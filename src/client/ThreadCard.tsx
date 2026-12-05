@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
 import { timeAgo } from "./time.js";
+import { btnLink, btnLinkDanger } from "./ui.js";
 
 interface Props {
   thread: Thread;
@@ -24,11 +25,11 @@ export function ThreadCard({ thread, me, disabled, send }: Props) {
   const ctx: Ctx = { thread, me, disabled, send, children };
 
   return (
-    <article className="thread">
+    <article className="flex flex-col gap-1 rounded-[10px] border border-line bg-card px-4 py-3.5">
       {(children.get(null) ?? []).map((c) => (
         <CommentView key={c.id} comment={c} depth={0} ctx={ctx} />
       ))}
-      <div className="thread-footer">
+      <div className="mt-2 border-t border-line pt-2.5">
         <Composer
           placeholder="Add to thread…"
           submitLabel="Add"
@@ -53,33 +54,33 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
   const liked = comment.likes.includes(me);
 
   return (
-    <div className="comment" style={{ marginLeft: depth > 0 && depth <= MAX_INDENT ? 20 : 0 }}>
+    <div className={`pt-1.5 ${depth > 0 ? "border-l-2 border-line pl-3" : ""}`} style={{ marginLeft: depth > 0 && depth <= MAX_INDENT ? 20 : 0 }}>
       {comment.deleted ? (
-        <p className="deleted">Comment deleted</p>
+        <p className="my-1 text-sm text-muted italic">Comment deleted</p>
       ) : (
         <>
-          <div className="comment-head">
-            <span className="author">{comment.author}</span>
-            <time dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
+          <div className="flex items-baseline gap-2 text-[13px]">
+            <span className="font-semibold">{comment.author}</span>
+            <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
               {timeAgo(comment.createdAt)}
             </time>
           </div>
-          <p className="body">{comment.body}</p>
-          <div className="comment-actions">
+          <p className="mt-0.5 mb-1 leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
+          <div className="mb-1 flex items-center gap-3.5 text-[13px]">
             <button
-              className={`like ${liked ? "liked" : ""}`}
+              className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
               disabled={disabled}
               title={comment.likes.join(", ") || "Like"}
               onClick={() => send({ type: "comment.like", threadId: thread.id, commentId: comment.id })}
             >
               {liked ? "♥" : "♡"} {comment.likes.length || ""}
             </button>
-            <button className="link" disabled={disabled} onClick={() => setReplying((r) => !r)}>
+            <button className={btnLink} disabled={disabled} onClick={() => setReplying((r) => !r)}>
               Reply
             </button>
             {comment.author === me && (
               <button
-                className="link danger"
+                className={btnLinkDanger}
                 disabled={disabled}
                 onClick={() => {
                   if (confirm("Delete this comment?")) {
@@ -95,6 +96,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
       )}
 
       {replying && !comment.deleted && (
+        <div className="mb-1 mt-1.5">
         <Composer
           autoFocus
           placeholder={`Reply to ${comment.author}…`}
@@ -107,6 +109,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
             return ok;
           }}
         />
+        </div>
       )}
 
       {replies.map((r) => (

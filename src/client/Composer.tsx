@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
+import { btn, btnSecondary, field, hint } from "./ui.js";
 
 interface Props {
   placeholder: string;
@@ -22,7 +23,7 @@ export function Composer({ placeholder, submitLabel, disabled, autoFocus, onSubm
 
   return (
     <form
-      className="composer"
+      className="flex flex-col gap-1.5"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -34,6 +35,7 @@ export function Composer({ placeholder, submitLabel, disabled, autoFocus, onSubm
         maxLength={LIMITS.bodyMax}
         placeholder={placeholder}
         rows={2}
+        className={`${field} min-h-11 resize-y`}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -44,14 +46,14 @@ export function Composer({ placeholder, submitLabel, disabled, autoFocus, onSubm
           }
         }}
       />
-      <div className="composer-actions">
-        <span className="hint">⌘/Ctrl + Enter to send</span>
+      <div className="flex items-center justify-end gap-2">
+        <span className={`${hint} mr-auto`}>⌘/Ctrl + Enter to send</span>
         {onCancel && (
-          <button type="button" className="secondary" onClick={onCancel}>
+          <button type="button" className={btnSecondary} onClick={onCancel}>
             Cancel
           </button>
         )}
-        <button type="submit" disabled={!trimmed || disabled}>
+        <button type="submit" className={btn} disabled={!trimmed || disabled}>
           {submitLabel}
         </button>
       </div>
