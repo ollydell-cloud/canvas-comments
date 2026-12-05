@@ -5,6 +5,12 @@ import { ITEMS, ItemsLayer } from "./items.js";
 const BOUNDS = boundsOf(ITEMS);
 /** Grid spacing in world pixels. */
 const GRID = 24;
+/**
+ * The dot grid is drawn once as a tile of this many pixels on its own layer, then
+ * moved and scaled with a transform (scale 1–2×), so the GPU composites it instead
+ * of the page repainting a background every frame.
+ */
+const GRID_TILE = 24;
 /** After this long without camera movement, re-render content sharply at the new zoom. */
 const SETTLE_MS = 150;
 const ANIMATION_MS = 220;
@@ -15,6 +21,7 @@ const INTERACTIVE = "button, input, textarea, select, a, label, [data-no-pan]";
 const CLICK_SLOP = 4;
 
 type Point = { x: number; y: number };
+type ViewRect = { left: number; top: number; width: number; height: number };
 
 // Safari reports trackpad pinches as non-standard gesture events.
 type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
@@ -28,7 +35,7 @@ export interface CanvasHandle {
 
 interface Props {
   ref?: Ref<CanvasHandle>;
-  /** Drawn in world space above the items. `var(--zoom)` holds the current zoom. */
+  /** Drawn in world space above the items, in a layer where `var(--zoom)` holds the current zoom. */
   children?: ReactNode;
   /** A click (not a drag) on the canvas or an item, in world coordinates, with the zoom at the time. */
   onCanvasClick?: (click: Point & { zoom: number }) => void;
@@ -37,44 +44,93 @@ interface Props {
 export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
+  /** Viewport position and size, kept by a ResizeObserver so input handlers never force a layout. */
+  const viewRect = useRef<ViewRect>({ left: 0, top: 0, width: 0, height: 0 });
+  /** Pending requestAnimationFrame for the next render, so input faster than the display is batched. */
+  const frame = useRef(0);
+  /** The zoom last written to the page, and the zoom the content was last rasterised at. */
+  const shownZoom = useRef(NaN);
+  const rasterZoom = useRef(NaN);
   const pointers = useRef(new Map<number, Point>());
   /** The current press, to tell a click from a drag or pinch. */
   const press = useRef<{ start: Point; moved: boolean; multi: boolean } | null>(null);
   const animation = useRef<{ frame: number; target: Camera } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const [zoom, setZoom] = useState(1); // live value, for the indicator
+  // React state changes only when the zoom crosses a limit or settles, never per frame.
+  const [atMin, setAtMin] = useState(false);
+  const [atMax, setAtMax] = useState(false);
   const [settledZoom, setSettledZoom] = useState(1); // for sharp 3D rendering
   const [dragging, setDragging] = useState(false);
 
-  /** Moves the camera. Writes styles directly so panning never re-renders React. */
-  const apply = useCallback((next: Camera) => {
-    camera.current = next;
+  /** Writes the current camera to the page. Only transforms change while panning. */
+  const render = useCallback(() => {
+    const next = camera.current;
     const world = worldRef.current;
-    const view = viewportRef.current;
-    if (!world || !view) return;
+    const grid = gridRef.current;
+    if (!world || !grid) return;
 
     world.style.transform = `translate3d(${next.x}px, ${next.y}px, 0) scale(${next.zoom})`;
-    world.style.setProperty("--zoom", String(next.zoom));
-    // Promote the layer only while moving: a promoted layer is rasterised once,
-    // so text would stay blurry after zooming in.
-    world.style.willChange = "transform";
 
-    // Keep the dot grid between 12 and 96 screen pixels apart at every zoom.
+    // Dot grid: screen spacing kept between 24 and 48 px by doubling or halving the
+    // world spacing; the rest is a transform of the pre-drawn tile.
     let step = GRID * next.zoom;
-    while (step < 12) step *= 4;
-    while (step > 96) step /= 4;
-    view.style.backgroundSize = `${step}px ${step}px`;
-    view.style.backgroundPosition = `${next.x}px ${next.y}px`;
+    while (step < GRID_TILE) step *= 2;
+    while (step >= GRID_TILE * 2) step /= 2;
+    const offset = (v: number) => (((v % step) + step) % step) - step;
+    grid.style.transform = `translate3d(${offset(next.x)}px, ${offset(next.y)}px, 0) scale(${step / GRID_TILE})`;
 
-    setZoom(next.zoom);
+    if (next.zoom === shownZoom.current) return; // a pure pan: nothing else changes
+    shownZoom.current = next.zoom;
+    // Only the pins read --zoom, so set it on their layer, not on everything in the world.
+    overlayRef.current?.style.setProperty("--zoom", String(next.zoom));
+    const label = zoomLabelRef.current;
+    if (label) {
+      label.textContent = `${Math.round(next.zoom * 100)}%`;
+      label.setAttribute("aria-label", `Zoom ${Math.round(next.zoom * 100)}%. Reset to 100%`);
+    }
+    setAtMin(next.zoom <= MIN_ZOOM);
+    setAtMax(next.zoom >= MAX_ZOOM);
+
+    // The world layer (will-change: transform) is rasterised once at its scale, so after
+    // the zoom settles, drop and re-create the layer to redraw text sharply at the new zoom.
+    // Pans don't change the scale, so they keep the layer and never re-rasterise.
     clearTimeout(settleTimer.current);
     settleTimer.current = setTimeout(() => {
+      const zoom = camera.current.zoom;
+      if (zoom === rasterZoom.current) return;
+      rasterZoom.current = zoom;
       world.style.willChange = "auto";
-      setSettledZoom(next.zoom);
+      requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "transform")));
+      setSettledZoom(zoom);
     }, SETTLE_MS);
   }, []);
+
+  /**
+   * Moves the camera. Input can arrive faster than the display refreshes, so the page is
+   * updated at most once per frame; `now` renders immediately (from inside an animation frame).
+   */
+  const apply = useCallback(
+    (next: Camera, now = false) => {
+      camera.current = next;
+      if (now) {
+        cancelAnimationFrame(frame.current);
+        frame.current = 0;
+        return render();
+      }
+      if (!frame.current) {
+        frame.current = requestAnimationFrame(() => {
+          frame.current = 0;
+          render();
+        });
+      }
+    },
+    [render],
+  );
 
   const stopAnimation = useCallback(() => {
     if (animation.current) cancelAnimationFrame(animation.current.frame);
@@ -84,13 +140,13 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
   const animateTo = useCallback(
     (target: Camera) => {
       stopAnimation();
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return apply(target);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return apply(target, true);
       const from = camera.current;
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / ANIMATION_MS);
         const eased = 1 - (1 - t) ** 3;
-        apply(interpolate(from, target, eased));
+        apply(interpolate(from, target, eased), true); // already inside a frame
         if (t < 1) animation.current = { frame: requestAnimationFrame(step), target };
         else animation.current = null;
       };
@@ -99,10 +155,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     [apply, stopAnimation],
   );
 
-  const viewportSize = () => {
-    const r = viewportRef.current!.getBoundingClientRect();
-    return { w: r.width, h: r.height };
-  };
+  const viewportSize = () => ({ w: viewRect.current.width, h: viewRect.current.height });
 
   /** Zooms about the viewport centre. Repeated presses build on the zoom being animated to. */
   const zoomBy = useCallback(
@@ -134,7 +187,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
         animateTo({ zoom, x: w / 2 - x * zoom, y: h / 2 - y * zoom });
       },
       centerRect(rect) {
-        const v = viewportRef.current!.getBoundingClientRect();
+        const v = viewRect.current;
         const dx = v.left + v.width / 2 - (rect.left + rect.width / 2);
         const dy = v.top + v.height / 2 - (rect.top + rect.height / 2);
         const c = camera.current;
@@ -144,11 +197,30 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     [animateTo],
   );
 
+  // Track the viewport's position and size, and size the grid layer to cover it.
   // Start with every item in view.
   useLayoutEffect(() => {
+    const view = viewportRef.current!;
+    const measure = () => {
+      const r = view.getBoundingClientRect();
+      viewRect.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+      const grid = gridRef.current!;
+      // Local size: covers the viewport plus one tile of offset at the smallest scale (1×).
+      grid.style.width = `${r.width + GRID_TILE * 4}px`;
+      grid.style.height = `${r.height + GRID_TILE * 4}px`;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    window.addEventListener("resize", measure);
     const { w, h } = viewportSize();
-    if (w && h) apply(fitBounds(BOUNDS, w, h));
-    return () => clearTimeout(settleTimer.current);
+    if (w && h) apply(fitBounds(BOUNDS, w, h), true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      clearTimeout(settleTimer.current);
+      cancelAnimationFrame(frame.current);
+    };
   }, [apply]);
 
   // Wheel and Safari gesture listeners must be non-passive to stop the browser scrolling or zooming the page.
@@ -158,7 +230,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       stopAnimation();
-      const r = view.getBoundingClientRect();
+      const r = viewRect.current;
       const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? r.height : 1;
       const dx = e.deltaX * unit;
       const dy = e.deltaY * unit;
@@ -186,7 +258,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
       // Touch pinches are handled with pointer events; this is only for trackpads.
       if (pointers.current.size > 0) return;
       const g = e as GestureEvent;
-      const r = view.getBoundingClientRect();
+      const r = viewRect.current;
       apply(zoomAt(camera.current, g.scale / lastScale, g.clientX - r.left, g.clientY - r.top));
       lastScale = g.scale;
     };
@@ -261,7 +333,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
 
     const mid = (p: readonly [Point, Point]) => ({ x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 });
     const dist = (p: readonly [Point, Point]) => Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
-    const r = viewportRef.current!.getBoundingClientRect();
+    const r = viewRect.current;
     const m0 = mid(before);
     const m1 = mid(after);
     const d0 = dist(before);
@@ -277,7 +349,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     const p = press.current;
     press.current = null;
     if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
-    const r = viewportRef.current!.getBoundingClientRect();
+    const r = viewRect.current;
     const c = camera.current;
     onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom, zoom: c.zoom });
   };
@@ -288,7 +360,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_1px,transparent_0)] ${dragging ? "cursor-grabbing" : onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${dragging ? "cursor-grabbing" : onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
@@ -298,25 +370,27 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
         aria-label="Canvas"
         role="application"
       >
-        <div ref={worldRef} className="absolute top-0 left-0 origin-top-left">
+        <div
+          ref={gridRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 origin-top-left bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] will-change-transform"
+          style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
+        />
+        <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
           <ItemsLayer zoom={settledZoom} />
-          {children}
+          <div ref={overlayRef} className="absolute top-0 left-0">
+            {children}
+          </div>
         </div>
       </div>
 
       <div className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
-        <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={zoom <= MIN_ZOOM} aria-label="Zoom out" title="Zoom out (−)">
+        <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out" title="Zoom out (−)">
           −
         </button>
-        <button
-          className={`${control} w-16 tabular-nums`}
-          onClick={resetZoom}
-          aria-label={`Zoom ${Math.round(zoom * 100)}%. Reset to 100%`}
-          title="Reset to 100% (0)"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={zoom >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (+)">
+        {/* Text and label are written by render(), so zooming doesn't re-render React. */}
+        <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums`} onClick={resetZoom} title="Reset to 100% (0)" />
+        <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in" title="Zoom in (+)">
           +
         </button>
         <span className="h-5 w-px bg-line" />

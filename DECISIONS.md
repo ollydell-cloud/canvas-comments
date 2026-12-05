@@ -123,7 +123,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 **Why:**
 - With a handful of items, DOM elements are fast enough. They also keep text, images and interactive components such as the checklist working normally, with no canvas library to learn.
 - Updating the transform directly keeps panning smooth.
-- While the view is moving, the browser treats the layer as one image. When movement stops, it redraws it, so text stays sharp at high zoom. The 3D models redraw at higher resolution at the same moment.
+- The layer stays on the GPU, so moving it doesn't repaint anything. When the zoom stops changing, it is redrawn once so text stays sharp at high zoom, and the 3D models redraw at a matching resolution (see decision 20).
 - Zoom stays fixed on the point under the pointer, or between two fingers when pinching. Trackpads, mouse wheels, touch and Safari's own pinch events are all handled.
 
 **Cost:** Every item stays in the page even when off screen, and each 3D model uses its own WebGL context. Browsers allow only about 16 of those.
@@ -193,6 +193,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 **Cost:** Without accounts, two people using the same name share one colour, and the most recent choice wins. The map grows with every name ever used.
 
 **Revisit when:** Sign-in exists. Then attach the avatar to the account, and consider uploaded pictures.
+
+### 20. Canvas frames do the minimum, and a benchmark checks it
+
+**Decision:** Each animation frame writes only the transforms that changed: the world and the dot grid when panning, plus the pins' `--zoom` when zooming. Input events are batched into one write per frame. The grid is its own layer, the world and every pin keep their GPU layers all the time, and they are redrawn only once the zoom settles. 3D models resize their drawing buffers in steps of √2. `npm run bench:canvas` measures the result in Chrome.
+
+**Why:**
+- The canvas already ran at 60 frames per second, but it repainted on every pan frame and redid most of its raster work on every zoom frame. Slower devices and more content would show that first.
+- Measured with a 4× slower CPU: panning and animated navigation went from hundreds of repaints to none, and pinch-zoom raster time fell from 84 ms to 20 ms. Full results are in the technical docs (Canvas internals, Performance).
+- The camera maths (`interpolate`) was already right; the cost was in the work each frame did, not the path.
+- A repeatable benchmark makes future canvas changes comparable, instead of judged by feel.
+
+**Cost:** Keeping layers on the GPU uses more video memory. That is fine with a few items and 40 pins, but not with thousands. The benchmark needs Google Chrome and measures only Chrome.
+
+**Revisit when:** Pins number in the hundreds (then give them one shared layer), or the benchmark shows long frames.
 
 ## Not done yet
 

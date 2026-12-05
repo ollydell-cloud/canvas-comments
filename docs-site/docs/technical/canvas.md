@@ -33,16 +33,47 @@ Helpers in `camera.ts`:
 
 ## Rendering
 
-`InfiniteCanvas.apply(camera)` is the only place the view changes. It:
+The canvas is three layers inside the viewport, each moved with one CSS transform:
 
-1. Sets `transform: translate3d(x, y, 0) scale(zoom)` on the world element.
-2. Sets the CSS variable `--zoom` on it, which pins use to stay the same size.
-3. Moves and resizes the dot grid, which is a background image on the viewport. The grid stays between 12 and 96 screen pixels apart by stepping in powers of 4.
-4. Updates the zoom indicator.
+| Layer | Contents | Transform |
+|---|---|---|
+| Grid | The dot pattern, a screen-sized element (plus a margin) with a repeating background | `translate3d(…) scale(…)`, set from the camera |
+| World | All items, and an overlay holding the comment pins | `translate3d(x, y, 0) scale(zoom)` |
+| Overlay (inside the world) | Comment pins and the new comment box | None; it carries the CSS variable `--zoom` |
 
-It writes styles directly instead of going through React state, so panning never re-renders React. React re-renders only when the zoom percentage shown changes.
+Each layer has `will-change: transform`, so the browser keeps it on the GPU as a separate layer, and moving it is compositing only, with no repaint.
 
-**Sharpness:** while the camera moves, the world element gets `will-change: transform`, so the browser moves it as one image, which is fast. 150 ms after movement stops (`SETTLE_MS`), that is removed, so the browser redraws text and images sharply at the new zoom. The 3D models re-render at that moment too, at a resolution that matches the zoom.
+### One write per frame
+
+`apply(camera, now?)` in `InfiniteCanvas.tsx` is the only place the view changes. It stores the camera in a ref and schedules a single `requestAnimationFrame` that calls `render()`. Several input events in one frame (pointer moves, wheel ticks) result in one write. Animations call `apply(camera, true)`, which renders straight away because they already run inside a frame.
+
+`render()`:
+
+1. Sets the world transform.
+2. Moves the grid. The grid element is drawn once with dots `GRID_TILE` (24) pixels apart and is never resized while moving. Its scale keeps the spacing between 24 and 48 screen pixels, by halving or doubling the world grid step, and its offset is the camera position modulo that spacing, so the dots line up with the world.
+3. Returns early if the zoom hasn't changed, so a pan writes only two transforms.
+4. When the zoom changes, it sets `--zoom` on the overlay (not the world, so only the pins recalculate styles), and updates the zoom indicator's text directly.
+
+None of this goes through React state, so moving never re-renders React. React re-renders only when a zoom limit is reached (to disable **+** or **−**), and once when the zoom settles (below).
+
+Viewport size and position are measured once and kept up to date by a `ResizeObserver` (`viewRect`). Input handlers read them from there instead of calling `getBoundingClientRect()`, which can force a layout in the middle of a frame.
+
+### Sharp text after zooming
+
+A layer with `will-change: transform` is drawn at one resolution and then scaled, so text would go soft after zooming in. 150 ms after the zoom stops changing (`SETTLE_MS`), `render()`:
+
+1. Removes `will-change` from the world for two frames, so the browser redraws it at the new scale, then puts it back.
+2. Sets `settledZoom`, which re-renders the items once. The 3D models then resize their drawing buffers to match.
+
+Panning never triggers this, because the zoom is unchanged.
+
+### Animated navigation
+
+Animations (zoom buttons, keys, **Fit**, opening a thread at its saved zoom) use `interpolate()` from `camera.ts`. It hasn't changed: the zoom moves at a constant rate in log space, about the one screen point both cameras agree on. What changed is the cost of each animation frame: one call to `render()`, writing two or three transforms, with no React render, no style recalculation for the items and no repaint.
+
+### Pins
+
+Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: transform`, so it's its own small layer. When the zoom changes, the browser recalculates the pins' styles but doesn't repaint them.
 
 ## Input
 
@@ -88,7 +119,7 @@ To add an item kind, extend the `CanvasItem` union, add it to `ITEMS`, and rende
 `Model3D.tsx` is loaded with `React.lazy`, so three.js (about 535 kB) is a separate chunk that doesn't delay the rest of the app.
 
 - Each model has its own WebGL renderer, scene, two lights, and a rotating mesh.
-- **Resolution:** the drawing buffer matches the on-screen size, `devicePixelRatio × zoom`, capped at 4096 pixels per side (`MAX_BUFFER_SIDE`) and at the GPU's maximum viewport size. Above that, a model softens instead of using more GPU memory.
+- **Resolution:** the drawing buffer matches the on-screen size, `devicePixelRatio × zoom`, rounded up to the next power of √2. Small zoom changes then reuse the existing buffer instead of reallocating it. The size is capped at 4096 pixels per side (`MAX_BUFFER_SIDE`) and at the GPU's maximum viewport size. Above that, a model softens instead of using more GPU memory.
 - **Animation** runs only while the model is visible (an `IntersectionObserver`), and not at all with reduced motion.
 - Browsers allow about 16 WebGL contexts per page, so many more models would need one shared renderer.
 
@@ -99,3 +130,57 @@ To add an item kind, extend the `CanvasItem` union, add it to `ITEMS`, and rende
 - Each pin sits in a zero-size element at the anchor point. Its content is aligned bottom-left and scaled by `calc(1 / var(--zoom))` from the bottom-left corner. That keeps the pin's tip exactly on the point and the pin a constant 32 px on screen at every zoom.
 - The new comment box uses the same positioning. When it opens, the app calls `centerRect` with the box's screen rectangle.
 - Which pins are shown follows the list filter (Open, Resolved or All), and the selected thread is always shown.
+
+## Performance
+
+### Benchmark
+
+`scripts/bench-canvas.mjs` measures the canvas in Chrome. Run it after a build:
+
+```bash
+npm run build
+npm run bench:canvas        # median of 3 runs; `npm run bench:canvas -- 5` for 5
+```
+
+It starts its own server from `dist/` on port 3199, with a temporary data folder seeded with 40 pinned threads, so it never touches real data. It needs Google Chrome installed. It opens the app at 1400 × 860 with 2× pixel density, hides the comments panel, slows the CPU 4×, and records a Chrome trace for each scenario:
+
+| Scenario | What it does |
+|---|---|
+| Drag pan | Three 40-step drags, with pauses between them |
+| Pinch zoom | 30 Ctrl + wheel steps in, 30 out, at the pointer |
+| Wheel pan | 30 wheel steps down, 30 up |
+| Animated zoom | Reset to 100% (**0**), then **Fit** (**1**): two 220 ms animations |
+
+| Column | Meaning |
+|---|---|
+| `mainThreadMs` | Total time the page's main thread was busy |
+| `styleMs` | Style recalculation |
+| `layouts`, `layoutMs` | Layout passes and their time |
+| `paints`, `paintMs` | Paint operations and their time |
+| `rasterMs` | Turning painted content into pixels |
+| `p95FrameMs`, `longFrames` | 95th-percentile frame interval, and frames over 25 ms |
+
+The numbers depend on the machine; compare runs on the same machine, before and after a change.
+
+### Results of the rendering changes
+
+Before: the previous version, with the grid as a viewport background resized on every move, `--zoom` on the whole world, `will-change` switched on and off around every movement, and an immediate style write per input event. After: the version described in [Rendering](#rendering). Same machine (Apple silicon, Chrome), median of 3 runs.
+
+| Scenario | Measure | Before | After |
+|---|---|---:|---:|
+| Drag pan | Main thread | 342 ms | 276 ms |
+| | Style | 28.8 ms | 19.6 ms |
+| | Paints | 240 (30.1 ms) | **0** |
+| | Raster | 3.5 ms | **0** |
+| Pinch zoom | Main thread | 429 ms | 325 ms |
+| | Style | 125 ms | 88 ms |
+| | Paints | 363 (29.6 ms) | 178 (13.0 ms) |
+| | Raster | 84.2 ms | **19.5 ms** |
+| Wheel pan | Main thread | 181 ms | 172 ms |
+| | Paints | 196 (13.5 ms) | **0** |
+| Animated zoom | Main thread | 34.8 ms | 33.2 ms |
+| | Paints | 77 (3.6 ms) | **0** |
+
+All scenarios held 60 frames per second before and after (95th-percentile interval 16.7 ms, no long frames). The gain is headroom: panning and animations no longer repaint at all, and zooming does a quarter of the raster work, which matters on slower devices and with more content.
+
+Pinch zoom still has about 60 layouts (about 0.3 ms each), as before the change. Their cost is small, and they aren't caused by the zoom indicator's text.

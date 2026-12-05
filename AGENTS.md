@@ -36,6 +36,7 @@ npm run typecheck    # client and server
 npm run build        # client → dist/client, server → dist/node, docs → docs-site/build
 npm start            # production server on $PORT (default 3001), serves /docs too
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
+npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
 ```
 
 Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs both on every push and pull request.
@@ -46,6 +47,7 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 - `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`).
 - `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
+- `scripts/bench-canvas.mjs`: canvas performance benchmark.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
 
 ## Conventions and gotchas
@@ -53,8 +55,8 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 - **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
-- **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which writes styles directly. Don't move camera state into React state.
-- **Pins** live in world space and use `scale(calc(1 / var(--zoom)))` to keep a constant screen size.
+- **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which batches them into one `render()` per animation frame that writes transforms directly. Don't move camera state into React state, and don't call `getBoundingClientRect()` in input handlers (use `viewRect`). After canvas changes, run `npm run bench:canvas` before and after and update the results in `technical/canvas.md`.
+- **Pins** live in the world's overlay element, which carries `--zoom`, and use `scale(calc(1 / var(--zoom)))` to keep a constant screen size.
 - **Don't let the browser scroll the canvas.** Focus text boxes with `preventScroll: true`; the viewport resets any scroll to 0.
 - **Elements that should not pan or add comments** when clicked: use a native interactive element or add `data-no-pan`.
 - **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
@@ -64,4 +66,4 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 
 ## Deploying
 
-Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railway deploys only after CI passes (Wait for CI). Verify with `curl https://canvas-comments-production.up.railway.app/healthz`. Commit or push only when asked.
+Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railway deploys only after CI passes (Wait for CI). Railway starts `node dist/node/server/index.js` directly, not `npm start`, so the server receives `SIGTERM` and saves pending writes before exiting. Verify with `curl https://canvas-comments-production.up.railway.app/healthz`. Commit or push only when asked.

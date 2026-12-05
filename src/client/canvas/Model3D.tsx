@@ -28,6 +28,8 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const renderRef = useRef<() => void>(() => {});
+  /** Pixel ratio the drawing buffer currently has. */
+  const appliedRatio = useRef(0);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -89,17 +91,25 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
       renderer.dispose();
       rendererRef.current = null;
       renderRef.current = () => {};
+      appliedRatio.current = 0;
     };
   }, [kind, color]);
 
-  // Match the drawing buffer to the on-screen size, so zooming in stays crisp.
+  // Match the drawing buffer to the on-screen size, so zooming in stays crisp. The ratio is
+  // rounded up to steps of √2, so small zoom changes reuse the existing buffer instead of
+  // reallocating it (each one can be up to 4096² pixels).
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     const gl = renderer.getContext();
     const [maxW, maxH] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
     const maxSide = Math.min(MAX_BUFFER_SIDE, maxW ?? MAX_BUFFER_SIDE, maxH ?? MAX_BUFFER_SIDE);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio * zoom, maxSide / size));
+    const wanted = window.devicePixelRatio * zoom;
+    const stepped = Math.SQRT2 ** Math.ceil(Math.log(wanted) / Math.log(Math.SQRT2));
+    const ratio = Math.min(stepped, maxSide / size);
+    if (Math.abs(ratio - appliedRatio.current) < 1e-6) return;
+    appliedRatio.current = ratio;
+    renderer.setPixelRatio(ratio);
     renderer.setSize(size, size, false);
     renderRef.current();
   }, [size, zoom, kind, color]);

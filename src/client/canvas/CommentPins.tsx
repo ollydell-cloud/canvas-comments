@@ -81,7 +81,7 @@ export function CommentPins({ threads, selectedId, onSelect, draft, onDraftSubmi
 function Pinned({ x, y, z, children }: { x: number; y: number; z: number; children: ReactNode }) {
   return (
     <div className="absolute size-0" style={{ left: x, top: y, zIndex: z }}>
-      <div className="absolute bottom-0 left-0 origin-bottom-left" style={{ transform: "scale(calc(1 / var(--zoom, 1)))" }}>
+      <div className="absolute bottom-0 left-0 origin-bottom-left will-change-transform" style={{ transform: "scale(calc(1 / var(--zoom, 1)))" }}>
         {children}
       </div>
     </div>

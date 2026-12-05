@@ -35,6 +35,8 @@ sidebar_label: Project structure
 │           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           └── assets/             Images used by items
+├── scripts/
+│   └── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, build (app and docs)
 ├── railway.json               Railway build, start and health check

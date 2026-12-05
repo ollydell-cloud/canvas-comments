@@ -10,7 +10,7 @@ sidebar_label: Deployment and CI
 1. A commit is pushed to `main`.
 2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, runs `npm run typecheck`, and runs `npm run build`, which includes the docs. A broken link in the docs fails the build.
 3. **Railway** is connected to the repository with **Wait for CI** on, so it deploys only once CI has passed.
-4. Railway runs the build command from `railway.json`, starts `npm start`, and switches traffic over once `GET /healthz` responds.
+4. Railway runs the build command from `railway.json`, starts the server, and switches traffic over once `GET /healthz` responds. It then stops the previous version.
 
 Live app: https://canvas-comments-production.up.railway.app. The documentation is at `/docs/` on the same address.
 
@@ -21,7 +21,7 @@ Live app: https://canvas-comments-production.up.railway.app. The documentation i
 | Setting | Value |
 |---|---|
 | Build command | Installs the docs dependencies, then `npm run build` |
-| Start command | `npm start` |
+| Start command | `node dist/node/server/index.js`: Node directly, not `npm start` (see below) |
 | Health check | `/healthz` |
 | Restart policy | On failure |
 
@@ -31,6 +31,14 @@ On the service:
 - **One replica.** State is in memory and on one volume; see [Data model and storage](data-model.md#storage).
 - **Settings → Source:** `main` branch, auto-deploy on, **Wait for CI** on.
 - **Settings → Networking:** a public domain.
+
+## Clean shutdown
+
+When Railway replaces or stops a version, it sends `SIGTERM` to the container's main process. The server handles it: it closes WebSocket connections with code 1012, waits for queued file writes (`flush()`), logs `SIGTERM received, shutting down`, and exits.
+
+That only works if Node itself receives the signal. Under `npm start`, the chain is npm → `sh -c` → node, and the signal doesn't always get through. The old version's log then ends with `npm error … signal SIGTERM`, which Railway reports as a crash, and writes in progress can be lost. Starting Node directly avoids both.
+
+When checking the logs of a version that was replaced, expect `SIGTERM received, shutting down` and no npm errors.
 
 ## Checking a deploy
 

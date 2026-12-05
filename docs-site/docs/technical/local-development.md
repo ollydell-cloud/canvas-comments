@@ -51,6 +51,17 @@ npm run build       # client → dist/client, server → dist/node, docs → doc
 
 CI runs both on every push and pull request. The docs build fails on broken links.
 
+## Measure canvas performance
+
+After a change to the canvas, compare its cost before and after on the same machine:
+
+```bash
+npm run build
+npm run bench:canvas
+```
+
+It needs Google Chrome. See [Canvas internals](canvas.md#performance) for what it measures.
+
 ## Run a production build locally
 
 ```bash

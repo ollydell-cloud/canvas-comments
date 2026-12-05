@@ -4,7 +4,7 @@
     "buildCommand": "npm ci --prefix docs-site && npm run build"
   },
   "deploy": {
-    "startCommand": "npm start",
+    "startCommand": "node dist/node/server/index.js",
     "healthcheckPath": "/healthz",
     "restartPolicyType": "ON_FAILURE"
   }
