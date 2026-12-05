@@ -4,6 +4,9 @@ export const LIMITS = {
   authorMax: 40,
   bodyMax: 4000,
   objectIdMax: 128,
+  /** Threads on the canvas, and comments in one thread: stops a public demo filling its disk. */
+  threadsMax: 2000,
+  commentsPerThreadMax: 500,
   /** Canvas zoom range (0.1 = 10%). */
   zoomMin: 0.1,
   zoomMax: 64,

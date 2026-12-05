@@ -60,6 +60,6 @@ These are deliberate for a demo:
 
 - No authentication: usernames are an honour system, so author-only actions are not security.
 - One instance only: state lives in memory and on one volume.
-- No rate limiting.
+- Rate limits are per IP address, so people behind one office network share them. See [Rate limits](realtime-protocol.md#rate-limits).
 - No automated UI tests: the interface is checked by hand in a browser. Unit tests cover the rules and logic.
 - Canvas items are hard-coded in `src/client/canvas/items.tsx`.

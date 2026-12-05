@@ -47,7 +47,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `seed.ts` (test content generator).
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
 - `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.

@@ -2,6 +2,7 @@
   "name": "canvas-comments",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Realtime threaded comments prototype, destined for an infinite canvas.",
   "engines": {

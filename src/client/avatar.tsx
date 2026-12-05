@@ -8,7 +8,7 @@ const LIGHT_TEXT = "#ffffff";
 const DARK_TEXT = "#1d1d1f";
 
 /**
- * 1 or 2 letters from a name: the first letter of a single name ("Oliver" → "O"),
+ * 1 or 2 letters from a name: the first letter of a single name ("Maya" → "M"),
  * or the first letters of the first and last names ("John Doe" → "JD",
  * "Mary Ann Smith" → "MS").
  */

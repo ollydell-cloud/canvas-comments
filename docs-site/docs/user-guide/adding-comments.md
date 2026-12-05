@@ -42,4 +42,6 @@ Hover over a pin to see who started the thread and the first comment. Click a pi
 ## Limits
 
 - A comment can be up to 4,000 characters.
+- A thread can hold up to 500 comments, and the canvas up to 2,000 threads.
+- To keep the demo usable for everyone, there's a limit on how fast you can post: about 5 new pins and 30 comments, replies, likes or other changes a minute. Normal use doesn't come close. If you go over it, a message says how many seconds to wait.
 - On a phone's on-screen keyboard there's usually no Shift + Return, so comments from a phone are one paragraph.

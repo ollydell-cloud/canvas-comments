@@ -17,6 +17,8 @@ sidebar_label: Project structure
 │   │   ├── threads.test.ts    Tests for the comment rules
 │   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread files
+│   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
+│   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── seed.ts            Test content generator (npm run seed), development only
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json and includes the tests
@@ -54,6 +56,7 @@ sidebar_label: Project structure
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts, in Node (npm test)
 ├── railway.json               Railway build, start and health check
+├── LICENSE                    MIT
 ├── DECISIONS.md               Product and technical decisions, with reasons
 ├── AGENTS.md                  Notes for coding agents and contributors
 ├── index.html                 Vite HTML entry

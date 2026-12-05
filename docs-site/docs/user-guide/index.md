@@ -20,7 +20,7 @@ That's it. There's no password. Your browser remembers your name and colour, so 
 
 Your avatar is a coloured circle with your initials. It appears next to your name everywhere, so people can recognise who wrote what at a glance.
 
-- **The letters** come from your name: one letter for a single name ("Oliver" → **O**), or the first letters of your first and last names ("John Doe" → **JD**).
+- **The letters** come from your name: one letter for a single name ("Maya" → **M**), or the first letters of your first and last names ("John Doe" → **JD**).
 - **The colour** is the one you picked. If you don't pick one, the app suggests one based on your name.
 - **The letters** are shown in white or dark grey, whichever is easier to read on your colour.
 

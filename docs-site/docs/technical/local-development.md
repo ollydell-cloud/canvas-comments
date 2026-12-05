@@ -119,6 +119,7 @@ All are optional.
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
+| `TRUST_PROXY` | `1` on Railway, else off | `1`: take the visitor's address for [rate limits](realtime-protocol.md#rate-limits) from `X-Forwarded-For`. Only set it behind a proxy that adds that header |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 
 ## Testing changes
@@ -136,6 +137,7 @@ Tests sit next to the code they test, as `*.test.ts`, and run in Node with [Vite
 | File | Covers |
 |---|---|
 | `src/server/threads.test.ts` | The comment rules: validation and limits, replies, editing, likes, resolving, and every deletion case |
+| `src/server/rateLimit.test.ts` | Token buckets, per-visitor limits, and which `X-Forwarded-For` entry is trusted |
 | `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
 | `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
 | `src/client/timeline.test.ts` | Where resolve and reopen events go among a thread's comments |

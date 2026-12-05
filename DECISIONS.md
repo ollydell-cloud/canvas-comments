@@ -318,6 +318,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** There are more kinds of thread activity (moved, assigned): add types to `ThreadEvent`.
 
+### 29. Rate limits per IP address before making the repository public
+
+**Decision:** Each visitor (IP address) may have 10 connections open, create 5 threads a minute (bursts of 5), and make 30 other changes a minute (bursts of 30). Token buckets in memory, in `src/server/rateLimit.ts`. The canvas holds at most 2000 threads, and a thread 500 comments.
+
+**Why:**
+- Making the repository public publishes the demo's URL, and the demo has no sign-in. Without limits, one script could flood the canvas for everyone or fill the volume.
+- Per address, not per connection: one person can open any number of connections.
+- In memory, like everything else: there is one instance, and losing the counts on restart is harmless.
+- The address is the last `X-Forwarded-For` entry, the one Railway's proxy adds; earlier entries can be invented by the client.
+
+**Cost:** People behind one address (an office network) share the limits. A comment refused by the limit is not kept in the box, so its text is lost. Someone with many addresses can still get past them.
+
+**Revisit when:** Real users share an address and hit the limits; or abuse continues despite them, which means sign-in is needed.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
@@ -325,7 +339,6 @@ These were left out deliberately for the demo. Each is the next step if its trig
 | Not done | Add when |
 |---|---|
 | Sign-in | Anyone outside the demo uses the app |
-| Rate limiting | The URL is shared publicly |
 | Automated UI tests (Playwright in CI) | A UI regression reaches production, or more than one person works on the client |
 | Backups of the Railway volume | Comments need to be kept |
 | Edit history | Readers need to see what an edited comment said before |

@@ -116,7 +116,14 @@ describe("addComment", () => {
     expect(thread.comments.map((c) => c.parentId)).toEqual([null, null, ids[0]]);
   });
 
-  it("rejects a reply to a comment that doesn't exist", () => {
+  it("stops at the maximum number of comments in a thread", () => {
+    const { thread } = threadWith();
+    for (let i = 1; i < LIMITS.commentsPerThreadMax; i++) addComment(thread, "Bob", "More", null);
+    expect(thread.comments).toHaveLength(LIMITS.commentsPerThreadMax);
+    expect(() => addComment(thread, "Bob", "One too many", null)).toThrow(/This thread is full/);
+  });
+
+    it("rejects a reply to a comment that doesn't exist", () => {
     const { thread } = threadWith();
     expect(() => addComment(thread, "Bob", "Hi", "missing")).toThrow("That comment no longer exists.");
   });

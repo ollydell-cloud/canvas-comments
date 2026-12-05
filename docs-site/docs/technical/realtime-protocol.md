@@ -73,6 +73,21 @@ So the indicator disappears at most 5 seconds after someone stops typing, even i
 - **While disconnected**, the UI disables sending and shows the connection state in the header.
 - **Restarts:** on shutdown the server closes sockets with code 1012 ("Server restarting"), and clients reconnect when it's back.
 
+## Rate limits
+
+The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visitor, identified by IP address. Every tab from the same address shares the limits. Values are in `RATE_LIMITS`:
+
+| What | Limit | When exceeded |
+|---|---|---|
+| Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
+| `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*`, `thread.resolve`) | Bursts of 30, then 30 a minute | `error`: "You're doing that too quickly. Try again in N s." |
+| `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
+
+Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
+
+**The visitor's address:** behind Railway's proxy, the server sees the proxy's address, so `visitorAddress()` uses the last entry of `X-Forwarded-For`, which the proxy adds. Earlier entries come from the client and could be invented to dodge the limits. This is on when `RAILWAY_ENVIRONMENT` is set, or with `TRUST_PROXY=1`; otherwise the socket address is used.
+
 ## HTTP endpoints
 
 | Path | Returns |

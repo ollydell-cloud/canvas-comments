@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
+import { type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
 import { ThreadStore } from "./store.js";
@@ -131,6 +132,23 @@ const server = http.createServer(async (req, res) => {
 // ---------- WebSocket: realtime comments ----------
 
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024 });
+
+// Rate limits, per visitor (IP address). On Railway the visitor's address comes from the proxy's
+// X-Forwarded-For header; elsewhere set TRUST_PROXY=1 only when behind a proxy that sets it.
+const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY === "1" : !!process.env.RAILWAY_ENVIRONMENT;
+const limiter = new RateLimiter();
+const visitors = new Map<WebSocket, string>();
+const connectionsFrom = (visitor: string) => [...visitors.values()].filter((v) => v === visitor).length;
+/** Which limit a message counts against; typing is already throttled by the client and expires on its own. */
+const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
+  hello: "actions",
+  "thread.create": "threads",
+  "comment.add": "actions",
+  "comment.edit": "actions",
+  "comment.like": "actions",
+  "comment.delete": "actions",
+  "thread.resolve": "actions",
+};
 const authors = new Map<WebSocket, string>();
 const alive = new WeakSet<WebSocket>();
 
@@ -204,6 +222,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
 
   switch (msg.type) {
     case "thread.create": {
+      if (store.size >= LIMITS.threadsMax) throw new UserError("The canvas is full. Resolve or delete some threads first.");
       const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor));
       await store.save(thread);
       broadcast({ type: "thread.upsert", thread });
@@ -260,7 +279,13 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   }
 }
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req) => {
+  const visitor = visitorAddress(req, TRUST_PROXY);
+  if (connectionsFrom(visitor) >= RATE_LIMITS.connections) {
+    ws.close(1008, "Too many connections");
+    return;
+  }
+  visitors.set(ws, visitor);
   alive.add(ws);
   ws.on("pong", () => alive.add(ws));
 
@@ -272,6 +297,12 @@ wss.on("connection", (ws) => {
     } catch {
       return send(ws, { type: "error", message: "Messages must be JSON objects." });
     }
+    const kind = LIMITED[msg.type];
+    const allowed = kind ? limiter.take(visitor, kind) : { ok: true as const };
+    if (!allowed.ok) {
+      const what = kind === "threads" ? "adding comments to new spots" : "doing that";
+      return send(ws, { type: "error", message: `You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.` });
+    }
     try {
       await handle(ws, msg);
     } catch (err) {
@@ -282,6 +313,7 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("close", () => {
+    visitors.delete(ws);
     setTyping(ws, null);
     if (authors.delete(ws)) broadcastPresence();
   });
@@ -297,6 +329,7 @@ const heartbeat = setInterval(() => {
     alive.delete(ws);
     ws.ping();
   }
+  limiter.sweep();
 }, 30_000);
 
 server.listen(PORT, () => {

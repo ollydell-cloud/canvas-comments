@@ -95,6 +95,9 @@ export function createThread(author: string, body: string, anchor: Anchor): Thre
 }
 
 export function addComment(thread: Thread, author: string, body: string, parentId: unknown): void {
+  if (thread.comments.length >= LIMITS.commentsPerThreadMax) {
+    throw new UserError(`This thread is full (${LIMITS.commentsPerThreadMax} comments). Start a new one.`);
+  }
   if (parentId != null) {
     const parent = findComment(thread, parentId);
     if (parent.deleted) throw new UserError("You can't reply to a deleted comment.");

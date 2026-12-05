@@ -84,12 +84,16 @@ Run `npm run docs:dev` for a live preview. The reasons behind the main design ch
 
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
-Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`.
+Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`, `TRUST_PROXY` (on by default on Railway).
+
+## Licence
+
+[MIT](LICENSE).
 
 ## Limitations (by design, for a demo)
 
 - No authentication. Usernames are honour-system, so "only the author can delete" is not security.
 - Everything is in memory on a single instance, which is fine for demo-scale data.
-- No rate limiting.
+- Rate limits per IP address (connections, new threads, other changes), and caps on threads and comments, keep the public demo usable. They're not a defence against a determined attacker.
 - Canvas items are fixed examples; they can't be added or moved.
 - No automated UI tests. Unit tests cover the rules and logic; the interface is checked by hand.

@@ -102,6 +102,8 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | `anchor.x`, `anchor.y` | Finite numbers |
 | Avatar colour | `#rrggbb` (`AVATAR_COLOR_PATTERN`), stored in lower case |
 | WebSocket message | 64 KB |
+| Threads on the canvas | 2000 (`threadsMax`) |
+| Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
 
