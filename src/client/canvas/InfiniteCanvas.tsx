@@ -456,7 +456,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         aria-describedby={helpId}
       >
         <p id={helpId} className="sr-only">
-          Comment pins and items are listed in order. To add a comment, press C or use the Add comment button: it goes in the
+          Comment pins and items are listed in order. To add a comment, press C or use the Add comment button at the top left: it goes in the
           centre of the view. Plus and minus zoom, 0 goes to 100%, 1 fits everything. Drag or scroll to move.
         </p>
         <div
@@ -482,6 +482,17 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         {anchor && anchored}
       </div>
 
+      {onCanvasClick && (
+        <button
+          className="absolute top-4 left-4 grid size-9 cursor-pointer place-items-center rounded-lg border border-line bg-card text-xl leading-none shadow-sm hover:bg-bg"
+          onClick={commentAtCentre}
+          aria-label="Add comment"
+          title="Add a comment in the centre of the view (C)"
+        >
+          <span aria-hidden="true">+</span>
+        </button>
+      )}
+
       <div role="group" aria-label="Canvas controls" className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
         <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out" title="Zoom out (−)">
           −
@@ -495,14 +506,6 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         <button className={control} onClick={fit} title="Zoom to fit (1)">
           Fit
         </button>
-        {onCanvasClick && (
-          <>
-            <span className="h-5 w-px bg-line" />
-            <button className={control} onClick={commentAtCentre} title="Add a comment in the centre of the view (C)">
-              Add comment
-            </button>
-          </>
-        )}
       </div>
     </div>
   );

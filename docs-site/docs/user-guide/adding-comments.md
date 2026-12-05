@@ -16,7 +16,7 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
    - To put the comment somewhere else, click the new spot. The box moves there and keeps what you've typed.
    - To cancel, press **Escape**.
 
-With the keyboard, press **C**, or the **Add comment** button at the bottom right of the canvas, to open the new comment box in the centre of the view.
+With the keyboard, press **C**, or the **+** button at the top left of the canvas, to open the new comment box in the centre of the view.
 
 Your comment appears as a pin, and the thread opens in the comments panel so you can see it.
 

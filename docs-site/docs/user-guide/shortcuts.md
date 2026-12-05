@@ -37,7 +37,7 @@ While typing a comment:
 
 Everything can be done with the keyboard, and screen readers announce each control by name.
 
-- Press **Tab** to move to the canvas buttons at the bottom right: zoom out, zoom in, the zoom level, **Fit** and **Add comment**. **Add comment** opens the new comment box in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
+- Press **Tab** to move to the canvas buttons: **+** at the top left (read out as "Add comment"), then zoom out, zoom in, the zoom level and **Fit** at the bottom left. **+** opens the new comment box in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
 - Each pin is a button. Its name says who started the thread and what they wrote, whether it's resolved, and who is typing.
 - When a thread opens, the keyboard focus moves to it. When it closes, focus goes back to the pin or list entry you opened it from.
 - During playback, each comment is read out as playback reaches it.

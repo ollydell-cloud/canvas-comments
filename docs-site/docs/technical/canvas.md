@@ -104,7 +104,7 @@ All input handling is in `InfiniteCanvas.tsx`.
 | ⌘/Ctrl + wheel | Zooms at the pointer. Trackpad pinches arrive as wheel events with `ctrlKey` set. The step is `exp(-deltaY × 0.01)`, with `deltaY` clamped to ±30 |
 | Safari `gesture*` events | Zoom for Safari trackpad pinches. Ignored while touch pointers are down, because touch pinches are already handled as pointers |
 | Keys `+` `-` `0` `1` | Zoom in/out by 1.25×, reset to 100%, fit. Ignored while typing |
-| Key `c`, **Add comment** button | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
+| Key `c`, the **+** button (top left, `aria-label="Add comment"`) | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
 
 The wheel and gesture listeners are registered with `passive: false`, so `preventDefault()` stops the browser from scrolling or zooming the page.
 
