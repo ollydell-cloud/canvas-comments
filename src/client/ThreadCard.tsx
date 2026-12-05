@@ -114,7 +114,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
               />
             </div>
           ) : (
-            <p className="mt-0.5 mb-1 leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
+            <p className="mt-0.5 mb-1 text-sm leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
           )}
           <div className="mb-1 flex items-center gap-3.5 text-[13px]">
             <button
