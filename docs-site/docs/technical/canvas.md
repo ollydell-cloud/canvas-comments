@@ -146,7 +146,8 @@ To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_P
 
 `CommentPins.tsx` renders inside the world element, so pins are positioned in world coordinates and move with the canvas for free.
 
-- Each pin sits in a zero-size element at the anchor point. Its content is aligned bottom-left and scaled by `calc(1 / var(--zoom))` from the bottom-left corner. That keeps the pin's tip exactly on the point and the pin a constant 32 px on screen at every zoom.
+- Each pin sits in a zero-size element (`Pinned` in `CommentPins.tsx`) moved to the anchor point by `translate(x, y) scale(calc(1 / var(--zoom)))`. Its content is aligned bottom-left, so the pin's tip is exactly on the point and the pin a constant 32 px on screen at every zoom.
+- The point is in the transform, not in `left` and `top`, on purpose. Chrome snaps layout positions to whole pixels of the world, before the zoom magnifies them. With `left`/`top`, a pin placed at world x 48.34 was drawn, and clickable, at 48: at 64× that is 21 px on screen, up to 32 px. Transforms aren't snapped. `getBoundingClientRect()` doesn't show the error (it reports the unsnapped position); a screenshot or `elementFromPoint()` does. After the change, the tip is within 1 px of the click at every zoom. Canvas items aren't affected: their positions are whole numbers.
 - The new comment box uses the same positioning. When it opens, the app calls `revealRect` with the screen rectangle of the marker and box, so the canvas moves only if part of it would be hidden. `revealShift()` works out the pan for both this and the pinned thread card.
 - Which pins are shown follows the list filter (Open, Resolved or All), and the selected thread is always shown.
 - Each pin is a memoised `PinAt`, so a change to one thread re-renders its pin only. See [Re-rendering](client.md#re-rendering) for the props that keep it stable.

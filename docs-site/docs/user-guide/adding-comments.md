@@ -21,7 +21,7 @@ With the keyboard, press **C**, or the **+** button at the top left of the canva
 Your comment appears as a pin, and the thread opens in the comments panel so you can see it.
 
 :::info[What gets saved with your comment]
-- **The exact spot.** The pin stays on that spot however anyone pans or zooms.
+- **The exact spot.** The pin's point marks the spot you clicked, at any zoom, and stays on it however anyone pans or zooms.
 - **The item under it**, if you clicked one.
 - **Your zoom level.** When someone opens your comment from the list, the canvas moves to it at the zoom you were using, so they see what you saw. A comment on a small detail opens close up; a comment about the overall layout opens zoomed out.
 :::

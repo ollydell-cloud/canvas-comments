@@ -346,6 +346,14 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** The board itself becomes expensive to re-render for other people's changes (for example with many more panels): move threads into an external store read with `useSyncExternalStore`, so only subscribers update.
 
+### 31. Pins placed with a transform, not `left` and `top`
+
+**Decision:** Each pin's world position is in its transform, `translate(x, y) scale(calc(1 / var(--zoom)))`, not in `left` and `top`.
+
+**Why:** Chrome snaps layout positions to whole pixels in the element's own coordinates, here world pixels, and the world is then scaled by the zoom. A pin placed at a fractional point was drawn up to half a world pixel away: up to 32 px on screen at 64×, so at high zoom pins visibly missed the spot that was clicked. Transforms keep fractional positions. Rounding anchors to whole world pixels instead would put the same error into the saved data.
+
+**Cost:** None measured: the canvas benchmark is unchanged (every frame within 16.7 ms at p95, no paints while panning).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

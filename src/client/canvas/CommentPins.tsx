@@ -106,12 +106,19 @@ const PinAt = memo(function PinAt({
   );
 });
 
+/**
+ * Places its children with their bottom-left corner on the world point (x, y), at a constant
+ * screen size. The point goes in the transform, not in `left`/`top`: Chrome snaps layout
+ * positions to whole pixels of the world, which the zoom then magnifies (at 64× a pin landed up
+ * to 32 px from where it was placed). Transforms aren't snapped.
+ */
 function Pinned({ x, y, z, children }: { x: number; y: number; z: number; children: ReactNode }) {
   return (
-    <div className="absolute size-0" style={{ left: x, top: y, zIndex: z }}>
-      <div className="absolute bottom-0 left-0 origin-bottom-left will-change-transform" style={{ transform: "scale(calc(1 / var(--zoom, 1)))" }}>
-        {children}
-      </div>
+    <div
+      className="absolute top-0 left-0 size-0 will-change-transform"
+      style={{ transform: `translate(${x}px, ${y}px) scale(calc(1 / var(--zoom, 1)))`, zIndex: z }}
+    >
+      <div className="absolute bottom-0 left-0">{children}</div>
     </div>
   );
 }
