@@ -1,21 +1,8 @@
 import { createContext, useContext } from "react";
-import type { Avatars } from "../shared/protocol.js";
+import { AVATAR_COLORS, type Avatars } from "../shared/protocol.js";
 
-/** Colours offered when choosing a username. Each has ≥4.5:1 contrast with its letter colour. */
-export const AVATAR_COLORS = [
-  { name: "Red", value: "#d93636" },
-  { name: "Orange", value: "#e8590c" },
-  { name: "Amber", value: "#f5b301" },
-  { name: "Lime", value: "#82c91e" },
-  { name: "Green", value: "#237032" },
-  { name: "Teal", value: "#0b7285" },
-  { name: "Sky", value: "#4dabf7" },
-  { name: "Blue", value: "#3a5bd9" },
-  { name: "Violet", value: "#7048e8" },
-  { name: "Pink", value: "#d6336c" },
-  { name: "Brown", value: "#8d5a3b" },
-  { name: "Slate", value: "#495057" },
-] as const;
+// The palette is shared with the server (the test content generator uses it too).
+export { AVATAR_COLORS };
 
 const LIGHT_TEXT = "#ffffff";
 const DARK_TEXT = "#1d1d1f";

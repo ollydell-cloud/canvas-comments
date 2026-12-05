@@ -51,6 +51,41 @@ npm run build       # client → dist/client, server → dist/node, docs → doc
 
 CI runs both on every push and pull request. The docs build fails on broken links.
 
+## Generate test content
+
+To try the app with many people and comments, generate them into your local data folder:
+
+```bash
+npm run seed                                   # 50 users, 100 threads, up to 20 replies each
+npm run seed -- --users 50 --threads 100 --max-replies 20
+npm run seed -- --threads 500 --clear          # replace what's there
+npm run seed -- --help                         # all options
+```
+
+Then restart the server (stop `npm run dev` and start it again): it reads the data folder only when it starts.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--users` | 50 | People commenting. Names are made up from first and last names; about 1 in 6 is a single name |
+| `--threads` | 100 | Threads, each started by one comment |
+| `--max-replies` | 20 | Most replies in one thread. Most threads get a few; some get close to this |
+| `--days` | 14 | Timestamps are spread over this many days before now, so lists and [playback](../user-guide/playback.md) have a realistic order |
+| `--resolved` | 0.2 | Share of threads that are resolved |
+| `--nesting` | 0.4 | Share of replies that answer another reply instead of the thread |
+| `--seed` | 1 | Same seed, same content. Change it for different content |
+| `--clear` | off | Delete the existing threads first. Avatar colours are kept |
+| `--data-dir` | `DATA_DIR`, else `./data` | Folder to write to |
+
+How it's generated (`src/server/seed.ts`):
+
+- Some people comment much more than others (a long-tail weighting), so a few users have many comments and most have a handful.
+- Every pin is on one of the canvas items, at a random spot inside it (kept 8% in from the edges), with that item's `objectId`. Bigger items get more pins, in proportion to their area. Each pin has a saved zoom between 50% and 400%, mostly 100%.
+- Text comes from built-in design-feedback phrases. A thread's first comment is mostly about the item it's on (the lighting on the 3D models, the wording on the note, the crop of the image, the progress bar on the checklist). Some replies mention the person they answer (`@Name`). About 30% of comments have likes and 5% are edited.
+- Each user gets an avatar colour from the palette, saved to `avatars.json`.
+- Threads are written with the same `ThreadStore` as the server, so the files are in the normal format.
+
+It refuses to run on Railway (`RAILWAY_ENVIRONMENT` or `RAILWAY_VOLUME_MOUNT_PATH` set) or with `NODE_ENV=production`.
+
 ## Measure canvas performance
 
 After a change to the canvas, compare its cost before and after on the same machine:

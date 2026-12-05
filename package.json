@@ -16,7 +16,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "docs:dev": "npm start --prefix docs-site",
     "docs:build": "npm run build --prefix docs-site",
-    "bench:canvas": "node scripts/bench-canvas.mjs"
+    "bench:canvas": "node scripts/bench-canvas.mjs",
+    "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

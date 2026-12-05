@@ -53,7 +53,7 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
           role="tab"
           aria-selected={filter === key}
           onClick={() => onFilter(key)}
-          className={`cursor-pointer rounded-md px-2.5 py-1 ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+          className={`cursor-pointer rounded-md px-2.5 py-1 whitespace-nowrap ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
         >
           {label} <span className="tabular-nums opacity-80">{counts[key]}</span>
         </button>

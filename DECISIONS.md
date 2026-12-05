@@ -264,6 +264,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Comments can be made from somewhere other than the canvas (for example email replies that start a thread); they would need a default position too.
 
+### 25. Test content is generated into the data folder, for development
+
+**Decision:** `npm run seed` generates users, threads and replies with a fixed seed and writes them straight into the local data folder, using the server's `ThreadStore`. It refuses to run on Railway. There is no admin page.
+
+**Why:**
+- The aim is to see how the app looks and performs with a lot of content, which is a development task, not a feature for users.
+- Writing files directly lets timestamps be spread over days, so lists and playback behave as with real use. Going through the WebSocket API would stamp everything "now".
+- A fixed seed makes runs repeatable, so before/after comparisons use the same content.
+- No admin page means nothing to protect on the hosted app, which has no sign-in.
+
+**Cost:** The server must be restarted to load the content. The text is repetitive, from a fixed set of phrases.
+
+**Revisit when:** Content needs generating on the hosted app (for a demo), or tests need it (then call `generate()` from the tests).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

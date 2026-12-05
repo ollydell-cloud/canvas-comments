@@ -37,6 +37,7 @@ npm run build        # client → dist/client, server → dist/node, docs → do
 npm start            # production server on $PORT (default 3001), serves /docs too
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
 npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
+npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
 Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs both on every push and pull request.
@@ -44,7 +45,7 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`).
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `seed.ts` (test content generator).
 - `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.

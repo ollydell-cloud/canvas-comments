@@ -54,6 +54,22 @@ export interface Thread {
   comments: Comment[];
 }
 
+/** Colours offered when choosing a username. Each has ≥4.5:1 contrast with its letter colour. */
+export const AVATAR_COLORS = [
+  { name: "Red", value: "#d93636" },
+  { name: "Orange", value: "#e8590c" },
+  { name: "Amber", value: "#f5b301" },
+  { name: "Lime", value: "#82c91e" },
+  { name: "Green", value: "#237032" },
+  { name: "Teal", value: "#0b7285" },
+  { name: "Sky", value: "#4dabf7" },
+  { name: "Blue", value: "#3a5bd9" },
+  { name: "Violet", value: "#7048e8" },
+  { name: "Pink", value: "#d6336c" },
+  { name: "Brown", value: "#8d5a3b" },
+  { name: "Slate", value: "#495057" },
+] as const;
+
 /** Avatar colours are 6-digit hex, e.g. "#3a5bd9". */
 export const AVATAR_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 

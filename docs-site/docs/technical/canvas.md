@@ -126,9 +126,9 @@ The component exposes `CanvasHandle` through `ref`:
 
 ## Items
 
-`items.tsx` defines `ITEMS`: each has an `id`, a world rectangle (`x`, `y`, `w`, `h`), a label, and a kind (`model`, `note`, `image` or `checklist`). `ItemsLayer` renders them and is memoised, so it re-renders only when the settled zoom changes. `itemAt(x, y)` returns the topmost item at a world point; it's used to record `anchor.objectId`.
+`items.tsx` defines `ITEMS`: each has an `id`, a world rectangle (`x`, `y`, `w`, `h`), a label, and a kind (`model`, `note`, `image` or `checklist`). The ids and rectangles come from `ITEM_PLACEMENTS` in `src/shared/canvasItems.ts`, so the server can use them too: the test content generator places pins on the items. `ItemsLayer` renders them and is memoised, so it re-renders only when the settled zoom changes. `itemAt(x, y)` returns the topmost item at a world point; it's used to record `anchor.objectId`.
 
-To add an item kind, extend the `CanvasItem` union, add it to `ITEMS`, and render it in `ItemBody`. The initial "fit" view uses the bounds of all items.
+To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_PLACEMENTS` and the item to `ITEMS`, and render it in `ItemBody`. The initial "fit" view uses the bounds of all items.
 
 ## 3D models
 

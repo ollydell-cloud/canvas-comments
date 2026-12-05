@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useState } from "react";
+import { ITEM_PLACEMENTS as at } from "../../shared/canvasItems.js";
 import type { Rect } from "./camera.js";
 import landscapeUrl from "./assets/landscape.svg";
 
@@ -11,22 +12,18 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "checklist" }
   );
 
-/** Placeholder content, in world coordinates. */
+/** Placeholder content. Positions and sizes are in src/shared/canvasItems.ts. */
 export const ITEMS: CanvasItem[] = [
-  { id: "knot", kind: "model", model: "knot", color: "#5b7cfa", label: "3D model · Torus knot", x: -460, y: -220, w: 300, h: 300 },
+  { ...at.knot, kind: "model", model: "knot", color: "#5b7cfa", label: "3D model · Torus knot" },
   {
-    id: "note",
+    ...at.note,
     kind: "note",
     label: "Sticky note",
-    x: -110,
-    y: -260,
-    w: 240,
-    h: 240,
     text: "Welcome to the canvas.\n\nClick anywhere to comment. Drag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
   },
-  { id: "image", kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset", x: -110, y: 10, w: 360, h: 240 },
-  { id: "checklist", kind: "checklist", label: "Component · Checklist", x: 300, y: -260, w: 280, h: 250 },
-  { id: "crystal", kind: "model", model: "crystal", color: "#f0708a", label: "3D model · Crystal", x: 340, y: 50, w: 200, h: 200 },
+  { ...at.image, kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" },
+  { ...at.checklist, kind: "checklist", label: "Component · Checklist" },
+  { ...at.crystal, kind: "model", model: "crystal", color: "#f0708a", label: "3D model · Crystal" },
 ];
 
 /** The item at a world point, if any; the topmost one wins. */

@@ -4,7 +4,7 @@ import type { Anchor, Thread } from "../shared/protocol.js";
 
 /**
  * Where threads saved before every thread needed a position are placed: just left of the
- * placeholder items (src/client/canvas/items.tsx starts at x = -460), stacked downwards, at 100%.
+ * placeholder items (src/shared/canvasItems.ts: the leftmost starts at x = -460), stacked downwards, at 100%.
  */
 const UNPINNED_START = { x: -520, y: -240, step: 48 };
 

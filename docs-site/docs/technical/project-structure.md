@@ -9,12 +9,14 @@ sidebar_label: Project structure
 .
 ├── src/
 │   ├── shared/
-│   │   └── protocol.ts        Types and limits shared by client and server
+│   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
+│   │   └── canvasItems.ts     Positions and sizes of the canvas items (used by items.tsx and seed.ts)
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
 │   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
+│   │   ├── seed.ts            Test content generator (npm run seed), development only
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json
 │   └── client/
 │       ├── main.tsx           Entry point
