@@ -15,7 +15,14 @@ These work when you're not typing in a comment box.
 | **−** | Zoom out |
 | **0** | Zoom to 100% |
 | **1** | Zoom to fit everything |
-| **Escape** | Close the new comment box; press again to close the open thread |
+| **Escape** | Close the new comment box, then stop playback, then close the open thread |
+
+During [playback](playback.md):
+
+| Key | Action |
+|---|---|
+| **Space** | Play or pause |
+| **→** / **←** | Next or previous comment |
 
 While typing a comment:
 

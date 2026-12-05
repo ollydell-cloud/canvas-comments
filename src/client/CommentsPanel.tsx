@@ -17,6 +17,8 @@ interface Props {
   me: string;
   disabled: boolean;
   send: (msg: ClientMessage) => boolean;
+  /** The comment playback is showing, if any. */
+  highlightId?: string | null;
 }
 
 export function CommentsPanel(props: Props) {
@@ -113,7 +115,7 @@ function StatusPill({ resolved }: { resolved: boolean }) {
   );
 }
 
-function ThreadView({ thread, onSelect, onShow, me, disabled, send }: Props & { thread: Thread }) {
+function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId }: Props & { thread: Thread }) {
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -147,7 +149,7 @@ function ThreadView({ thread, onSelect, onShow, me, disabled, send }: Props & { 
           <span>Not on the canvas</span>
         )}
       </div>
-      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} />
+      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} highlightId={highlightId} />
     </>
   );
 }

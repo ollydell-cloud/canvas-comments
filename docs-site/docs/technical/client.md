@@ -25,6 +25,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `filter` | `open`, `resolved` or `all`. Applies to the list and to which pins are shown |
 | `showComments` | Panel visible. Defaults to open on screens at least 768 px wide |
 | `pending` (ref) | Anchor of the thread just created. When a thread with that anchor and author arrives from the server, it's selected automatically |
+| `playback` | Comment playback, or null when stopped: the comment shown (`commentId`, `createdAt`), `playing`, `ended`, and `run`, a counter that restarts the countdown |
 
 ## Main interactions
 
@@ -36,7 +37,20 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | Clicks a pin | Selects the thread and opens the panel. The canvas doesn't move |
 | Clicks a thread in the list | Selects it, and `canvas.focus(x, y, zoom)` moves to its pin at the saved zoom |
 | Selects **Show on canvas** | Same move as from the list |
-| Presses Escape (not typing) | Closes the box, or else deselects the thread |
+| Presses Escape (not typing) | Closes the box, or else stops playback, or else deselects the thread |
+| Selects **Play comments** | Playback starts at the oldest comment (see below) |
+| Clicks a pin, a thread in the list, or the canvas during playback | Playback pauses |
+
+## Comment playback
+
+`playback.ts` holds the logic; `PlaybackBar.tsx` the controls.
+
+- **Order:** `playbackSteps(threads)` flattens every non-deleted comment of the threads matching the list filter, sorted by `createdAt` (then `id`). It's recomputed whenever threads arrive, so live comments join in time order.
+- **Position:** `positionOf(steps, state)` finds the current comment by id. If it has gone (deleted, or filtered out), it returns the first later comment with `exact: false`, so **Next** goes to it instead of skipping it.
+- **Showing a step:** `showStep()` in `App.tsx` selects the thread, opens the panel, and calls `showOnCanvas()` (the same `canvas.focus(x, y, zoom)` as the list) only when the thread is different from the one open. `ThreadCard` gets `highlightId`, which highlights that comment and scrolls it into view in the panel.
+- **Timing:** the countdown ring is an SVG circle with a CSS animation (`playback-countdown` in `styles.css`) lasting `PLAYBACK_STEP_MS` (3000). Its `animationend` event moves to the next comment, so there is no JavaScript timer: the ring and the jump can't drift apart, and pausing is `animation-play-state: paused`. Each step changes `run`, which is the circle's `key`, so the animation restarts.
+- **The end:** when the last countdown finishes, `ended` is set and the button becomes **Replay**.
+- **Keys:** Space, ← and → are handled in the same window `keydown` listener as Escape, only while playback is showing and not while typing.
 
 ## `useRealtime`
 
@@ -50,7 +64,8 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | Component | Notes |
 |---|---|
 | `Composer` | Text box for new comments, replies and edits. Enter submits, Shift+Enter adds a new line, Escape cancels; Enter is ignored while an IME is composing. `initialValue` for edits; `action` changes the hint ("send" or "save"). Auto-focus uses `preventScroll` (see [Canvas internals](canvas.md#input)) |
-| `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments |
+| `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments. `highlightId` highlights one comment for playback |
+| `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter } from "./CommentsPanel.js";
+import { PlaybackBar } from "./PlaybackBar.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { itemAt } from "./canvas/items.js";
 import { btnLink, btnSecondary } from "./ui.js";
+import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { useRealtime } from "./useRealtime.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
@@ -52,6 +54,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   /** Where my last new thread was dropped, so it can be opened once the server confirms it. */
   const pending = useRef<Anchor | null>(null);
   const canvas = useRef<CanvasHandle>(null);
+  const [playback, setPlayback] = useState<PlaybackState | null>(null);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   const openCount = rt.threads.filter((t) => !t.resolved).length;
@@ -59,6 +62,46 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const pinned = rt.threads.filter(
     (t) => t.id === selectedId || filter === "all" || t.resolved === (filter === "resolved"),
   );
+
+  // Playback goes through the comments in the list, oldest first.
+  const listed = useMemo(
+    () => rt.threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved")),
+    [rt.threads, filter],
+  );
+  const steps = useMemo(() => playbackSteps(listed), [listed]);
+  const at = playback ? positionOf(steps, playback) : null;
+  const current = at?.exact ? steps[at.index]! : null;
+  const nextIndex = at ? (at.exact ? at.index + 1 : at.index) : 0;
+  const ended = !!playback?.ended;
+
+  /** Shows one comment: opens its thread and, for a different thread, moves the canvas to its pin. */
+  const showStep = (step: PlaybackStep, playing: boolean) => {
+    setPlayback((p) => ({ commentId: step.comment.id, createdAt: step.comment.createdAt, playing, ended: false, run: (p?.run ?? 0) + 1 }));
+    setDraft(null);
+    setShowComments(true);
+    if (step.thread.id !== selectedId) {
+      setSelectedId(step.thread.id);
+      showOnCanvas(step.thread);
+    }
+  };
+  const playbackNext = () => {
+    const step = steps[nextIndex];
+    if (step) showStep(step, playback?.playing ?? true);
+    else setPlayback((p) => p && { ...p, playing: false, ended: true });
+  };
+  const playbackPrev = () => {
+    const step = steps[(at?.index ?? 0) - 1];
+    if (step) showStep(step, playback?.playing ?? false);
+  };
+  const playbackToggle = () => {
+    if (!playback || ended) {
+      if (steps[0]) showStep(steps[0], true);
+    } else {
+      setPlayback({ ...playback, playing: !playback.playing });
+    }
+  };
+  /** Choosing something else to look at pauses playback. */
+  const pausePlayback = () => setPlayback((p) => p && { ...p, playing: false });
 
   // Open my new thread as soon as it arrives from the server.
   useEffect(() => {
@@ -74,21 +117,39 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     }
   }, [rt.threads, author]);
 
-  // Escape closes the new-comment box, then the open thread.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || (e.target as Element).closest?.("input, textarea")) return;
+  // Escape closes the new-comment box, then playback, then the open thread.
+  // During playback, Space plays or pauses, and the arrow keys step through the comments.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const target = e.target as Element;
+    if (target.closest?.("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Escape") {
       if (draft) setDraft(null);
+      else if (playback) setPlayback(null);
       else setSelectedId(null);
-    };
+      return;
+    }
+    if (!playback) return;
+    if (e.key === " " && !target.closest?.("button, a, select")) {
+      e.preventDefault();
+      playbackToggle();
+    } else if (e.key === "ArrowRight") {
+      playbackNext();
+    } else if (e.key === "ArrowLeft") {
+      playbackPrev();
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keys.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [draft]);
+  }, []);
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
       // A click away from an open new-comment box closes it; otherwise it starts one.
       if (draft) return setDraft(null);
+      pausePlayback();
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
     },
@@ -112,6 +173,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   };
 
   const selectFromList = (id: string | null) => {
+    pausePlayback();
     setSelectedId(id);
     const thread = rt.threads.find((t) => t.id === id);
     if (thread) showOnCanvas(thread);
@@ -155,12 +217,13 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1">
+        <main className="relative min-w-0 flex-1">
           <InfiniteCanvas ref={canvas} onCanvasClick={onCanvasClick}>
             <CommentPins
               threads={pinned}
               selectedId={selectedId}
               onSelect={(id) => {
+                pausePlayback();
                 setDraft(null);
                 setSelectedId(id);
                 setShowComments(true);
@@ -172,6 +235,39 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               onReveal={(rect) => canvas.current?.centerRect(rect)}
             />
           </InfiniteCanvas>
+
+          {steps.length > 0 && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">
+              <div className="pointer-events-auto">
+                {playback ? (
+                  <PlaybackBar
+                    step={current}
+                    position={Math.min(steps.length, (at?.index ?? 0) + (at?.exact ? 1 : 0))}
+                    total={steps.length}
+                    playing={playback.playing}
+                    ended={ended}
+                    run={playback.run}
+                    onToggle={playbackToggle}
+                    onPrev={playbackPrev}
+                    onNext={playbackNext}
+                    onClose={() => setPlayback(null)}
+                    onElapsed={playbackNext}
+                  />
+                ) : (
+                  <button
+                    className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-card py-2 pr-4 pl-3 text-sm shadow-lg hover:border-accent"
+                    onClick={playbackToggle}
+                    title="Go through the comments in the list, oldest first"
+                  >
+                    <svg className="size-4 text-accent" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M8 5l11 7-11 7z" fill="currentColor" />
+                    </svg>
+                    Play comments
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </main>
 
         {showComments && (
@@ -200,6 +296,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               me={author}
               disabled={!connected}
               send={rt.send}
+              highlightId={current?.comment.id ?? null}
             />
           </aside>
         )}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
 import { Avatar } from "./avatar.js";
@@ -10,9 +10,11 @@ interface Props {
   me: string;
   disabled: boolean;
   send: (msg: ClientMessage) => boolean;
+  /** The comment being shown by playback: highlighted and scrolled into view. */
+  highlightId?: string | null;
 }
 
-export function ThreadCard({ thread, me, disabled, send }: Props) {
+export function ThreadCard({ thread, me, disabled, send, highlightId = null }: Props) {
   const children = useMemo(() => {
     const map = new Map<string | null, Comment[]>();
     for (const c of thread.comments) {
@@ -23,7 +25,7 @@ export function ThreadCard({ thread, me, disabled, send }: Props) {
     return map;
   }, [thread.comments]);
 
-  const ctx: Ctx = { thread, me, disabled, send, children };
+  const ctx: Ctx = { thread, me, disabled, send, highlightId, children };
 
   return (
     <article className="flex flex-col gap-1 rounded-[10px] border border-line bg-card px-4 py-3.5">
@@ -53,9 +55,19 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
   const { thread, me, disabled, send } = ctx;
   const replies = ctx.children.get(comment.id) ?? [];
   const liked = comment.likes.includes(me);
+  const highlighted = ctx.highlightId === comment.id;
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (highlighted) body.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [highlighted]);
 
   return (
     <div className={`pt-1.5 ${depth > 0 ? "border-l-2 border-line pl-3" : ""}`} style={{ marginLeft: depth > 0 && depth <= MAX_INDENT ? 20 : 0 }}>
+      <div
+        ref={body}
+        aria-current={highlighted || undefined}
+        className={`-mx-2 rounded-md px-2 transition-colors duration-300 ${highlighted ? "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] ring-1 ring-accent/40" : ""}`}
+      >
       {comment.deleted ? (
         <p className="my-1 text-sm text-muted italic">Comment deleted</p>
       ) : (
@@ -124,6 +136,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
           </div>
         </>
       )}
+      </div>
 
       {replying && !comment.deleted && (
         <div className="mb-1 mt-1.5">

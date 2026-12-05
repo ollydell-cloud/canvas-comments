@@ -208,6 +208,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Pins number in the hundreds (then give them one shared layer), or the benchmark shows long frames.
 
+### 21. Comment playback steps through comments, not threads
+
+**Decision:** **Play comments** shows every comment in the list one at a time, oldest first, for 3 seconds each. When the next comment is in another thread, the canvas moves to that pin at its saved zoom. It follows the list filter, and pauses when the user picks something else to look at. The countdown ring's CSS animation drives the timing.
+
+**Why:**
+- Conversations happen across pins: a reply to an old thread can come after a new thread. Playing comment by comment, in time order, retells the discussion as it happened, which playing thread by thread wouldn't.
+- Moving only when the thread changes keeps the view still while a thread's replies play, and reuses the saved zoom (decision 15's anchor), so each pin is seen as its author saw it.
+- Using the list filter means "play the open comments" needs no extra setting.
+- Advancing on the animation's end event keeps the ring and the jump in step, and pausing is one CSS property.
+
+**Cost:** The step length is fixed at 3 seconds, whatever the comment's length. Playback is per viewer: it isn't shared with others watching at the same time.
+
+**Revisit when:** Comments are often long (then scale the time with the text), or people want to present playback to others (then broadcast the position).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

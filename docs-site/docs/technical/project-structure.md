@@ -24,6 +24,8 @@ sidebar_label: Project structure
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
+│       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
+│       ├── playback.ts        Playback order and position (pure functions)
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting
