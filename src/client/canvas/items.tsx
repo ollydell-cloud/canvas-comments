@@ -86,11 +86,19 @@ function Checklist() {
     <div className={`${frame} flex flex-col gap-3 bg-card p-4`}>
       <div className="flex items-baseline justify-between">
         <h3 className="font-semibold">Canvas milestone</h3>
-        <span className="text-xs text-muted">
+        <span className="text-xs text-muted" aria-hidden="true">
           {count}/{TASKS.length}
         </span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-line">
+      <div
+        role="progressbar"
+        aria-label="Canvas milestone progress"
+        aria-valuemin={0}
+        aria-valuemax={TASKS.length}
+        aria-valuenow={count}
+        aria-valuetext={`${count} of ${TASKS.length} done`}
+        className="h-1.5 overflow-hidden rounded-full bg-line"
+      >
         <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${(count / TASKS.length) * 100}%` }} />
       </div>
       <ul className="flex flex-col gap-2 text-sm">

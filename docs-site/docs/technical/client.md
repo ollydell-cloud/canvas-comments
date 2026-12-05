@@ -65,17 +65,25 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 | Component | Notes |
 |---|---|
-| `Composer` | Text box for new comments, replies and edits. Enter submits, Shift+Enter adds a new line, Escape cancels; Enter is ignored while an IME is composing. `initialValue` for edits; `action` changes the hint ("send" or "save"). A **Cancel** button shows when `onCancel` is set, except with `cancelButton={false}` (the new comment box, which Escape or a click elsewhere closes). Auto-focus uses `preventScroll` (see [Canvas internals](canvas.md#input)) |
+| `Composer` | Text box for new comments, replies and edits. The "Enter to send · Shift + Enter for a new line" hint is the field's helper text, linked with `aria-describedby`. Enter submits, Shift+Enter adds a new line, Escape cancels; Enter is ignored while an IME is composing. `initialValue` for edits; `action` changes the hint ("send" or "save"). A **Cancel** button shows when `onCancel` is set, except with `cancelButton={false}` (the new comment box, which Escape or a click elsewhere closes). Auto-focus uses `preventScroll` (see [Canvas internals](canvas.md#input)) |
 | `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments. `highlightId` highlights one comment for playback |
 | `TypingIndicator`, `TypingDots` (`typing.tsx`) | "Ann is typing…" with pulsing dots, and `useTypingSignal()`, which throttles the `typing` messages. See [Realtime protocol](realtime-protocol.md#typing-indicators) |
 | `ThreadPopover` (`CommentsPanel.tsx`) | The open thread as a card beside its pin, passed to `InfiniteCanvas` as `anchored`. It renders `ThreadView` with `variant="card"`: a close button instead of the back link, and `ThreadCard` with `plain` (no border of its own). `data-thread-card` lets Escape in its empty comment box close it |
 | `FilterTabs` (`CommentsPanel.tsx`) | Open / Resolved / All tabs with counts. Used by the list header and by the rolled-up panel |
 | `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. Used for deleting a comment; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
-| `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop |
+| `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop. The author, visually hidden comment text and position are in an `aria-live` region |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
 | `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
+
+## Accessibility
+
+- **Labels.** Every text box has an accessible name: `Composer` takes `label` (default: its placeholder without the "…"), and its hint is linked with `aria-describedby`. The username field is `required` and described by the hints around it. Icon-only buttons have `aria-label`; their glyphs are `aria-hidden`.
+- **State.** Toggle buttons use `aria-pressed` (like, the filter buttons, the Panel/Pinned switch, the selected pin); buttons that open something use `aria-expanded` (reply, edit, the comments panel). The filters are a `group` of pressed buttons, not tabs, because they filter one list.
+- **Focus.** `ThreadView` is a focusable, named `group` ("Thread by Ann, resolved") and takes focus when a thread opens (`focusOnOpen`, off during playback so the playback controls keep it). Closing a thread calls `restoreFocus()`, which returns focus to its list entry (`data-thread-entry`) or pin (`data-pin`), but only if focus was lost to the page. Starting playback moves focus to the bar's play/pause button, because the **Play comments** button that had it is removed.
+- **Announcements.** The connection status is a `status` region; the playback bar's live region reads each comment's author and text; the avatar colour picker announces the colour chosen. The online count includes the names in visually hidden text.
+- **Canvas.** See [Canvas internals](canvas.md#input) for the region role and the `c` key.
 
 ## Styling
 

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { btnSecondary, field, hint } from "./ui.js";
 
 interface Props {
   placeholder: string;
+  /** Accessible name of the field, e.g. "Reply to Ann". Defaults to the placeholder without "…". */
+  label?: string;
   /** Starting text, e.g. when editing a comment. */
   initialValue?: string;
   /** What Enter does, shown in the hint. */
@@ -21,6 +23,7 @@ interface Props {
 
 export function Composer({
   placeholder,
+  label,
   initialValue = "",
   action = "send",
   disabled,
@@ -33,6 +36,7 @@ export function Composer({
   const [body, setBody] = useState(initialValue);
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const helpId = useId();
 
   // Focus without letting the browser scroll ancestors: on the canvas that would shift the whole view.
   useEffect(() => {
@@ -74,6 +78,8 @@ export function Composer({
         placeholder={placeholder}
         rows={2}
         enterKeyHint="send"
+        aria-label={label ?? placeholder.replace(/…$/, "")}
+        aria-describedby={helpId}
         className={`${field} min-h-11 resize-y`}
         onChange={(e) => {
           setBody(e.target.value);
@@ -92,7 +98,10 @@ export function Composer({
         }}
       />
       <div className="flex items-center justify-end gap-2">
-        <span className={`${hint} mr-auto`}>Enter to {action} · Shift + Enter for a new line</span>
+        {/* Helper text for the field: read out with it by screen readers. */}
+        <p id={helpId} className={`${hint} mr-auto`}>
+          Enter to {action} · Shift + Enter for a new line
+        </p>
         {onCancel && cancelButton && (
           <button type="button" className={btnSecondary} onClick={cancel}>
             Cancel

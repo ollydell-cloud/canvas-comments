@@ -15,6 +15,8 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
    - For a new line, press **Shift + Enter**.
    - To cancel, press **Escape**, or click somewhere else on the canvas.
 
+With the keyboard, press **C**, or the **Add comment** button at the bottom right of the canvas, to open the new comment box in the centre of the view.
+
 Your comment appears as a pin, and the thread opens in the comments panel so you can see it.
 
 :::info[What gets saved with your comment]

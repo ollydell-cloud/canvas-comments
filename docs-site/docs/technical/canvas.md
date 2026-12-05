@@ -104,6 +104,7 @@ All input handling is in `InfiniteCanvas.tsx`.
 | ⌘/Ctrl + wheel | Zooms at the pointer. Trackpad pinches arrive as wheel events with `ctrlKey` set. The step is `exp(-deltaY × 0.01)`, with `deltaY` clamped to ±30 |
 | Safari `gesture*` events | Zoom for Safari trackpad pinches. Ignored while touch pointers are down, because touch pinches are already handled as pointers |
 | Keys `+` `-` `0` `1` | Zoom in/out by 1.25×, reset to 100%, fit. Ignored while typing |
+| Key `c`, **Add comment** button | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
 
 The wheel and gesture listeners are registered with `passive: false`, so `preventDefault()` stops the browser from scrolling or zooming the page.
 
@@ -112,6 +113,8 @@ The wheel and gesture listeners are registered with `passive: false`, so `preven
 **Click versus drag:** a press counts as a click when the pointer moves no more than 4 screen pixels (`CLICK_SLOP`), only one pointer was involved, and it was the primary button. A click calls `onCanvasClick({ x, y, zoom })` with world coordinates, which the app uses to open a new comment box.
 
 **Animations** (buttons, keys, Fit, navigating to a pin) last 220 ms with ease-out, and are skipped when the user prefers reduced motion. Any user input cancels a running animation.
+
+**Screen readers:** the viewport is `role="region"` with `aria-label="Canvas"`, described by a visually hidden paragraph listing the keys. It is not `role="application"`, which would stop screen readers from browsing the pins and items inside it. The zoom controls are a labelled `group`.
 
 **Browser scrolling:** the viewport is `overflow: hidden`, but browsers can still scroll it, for example to reveal a focused text box. That would offset everything and break click positions. Text boxes are focused with `preventScroll: true`, and an `onScroll` handler resets any scroll to 0.
 

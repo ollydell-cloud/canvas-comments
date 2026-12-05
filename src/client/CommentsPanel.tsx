@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
@@ -27,10 +28,27 @@ interface Props {
   activeId?: string | null;
   /** Leave out the title and filter tabs, when they're shown elsewhere (the rolled-up panel). */
   headerless?: boolean;
+  /** Move keyboard focus into a thread when it opens (not during playback, which keeps focus on its controls). */
+  focusOnOpen?: boolean;
+}
+
+/** If focus was lost (its element went away), put it on `selector` instead. */
+function restoreFocus(selector: string) {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 }
 
 export function CommentsPanel(props: Props) {
-  return props.selected ? <ThreadView {...props} thread={props.selected} /> : <ListView {...props} />;
+  // Remember the thread that was open, so closing it returns focus to its entry in the list.
+  const lastOpen = useRef<string | null>(null);
+  useEffect(() => {
+    if (props.selected) lastOpen.current = props.selected.id;
+  }, [props.selected]);
+  return props.selected ? (
+    <ThreadView {...props} thread={props.selected} />
+  ) : (
+    <ListView {...props} returnFocusTo={lastOpen.current} />
+  );
 }
 
 /** Open / Resolved / All, with counts. */
@@ -46,12 +64,12 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
     ["all", "All"],
   ];
   return (
-    <div role="tablist" aria-label="Filter comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
+    // A group of pressed buttons, not tabs: they filter one list rather than switch between panels.
+    <div role="group" aria-label="Show comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
       {tabs.map(([key, label]) => (
         <button
           key={key}
-          role="tab"
-          aria-selected={filter === key}
+          aria-pressed={filter === key}
           onClick={() => onFilter(key)}
           className={`cursor-pointer rounded-md px-2.5 py-1 whitespace-nowrap ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
         >
@@ -62,8 +80,13 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, returnFocusTo }: Props & { returnFocusTo?: string | null }) {
   const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
+  useEffect(() => {
+    if (returnFocusTo) restoreFocus(`[data-thread-entry="${returnFocusTo}"]`);
+    // Only when the list comes back after a thread was closed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -99,6 +122,7 @@ function ThreadSummary({ thread, typing, active, onClick }: { thread: Thread; ty
   return (
     <button
       onClick={onClick}
+      data-thread-entry={thread.id}
       aria-current={active || undefined}
       className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"}`}
     >
@@ -135,6 +159,9 @@ function StatusPill({ resolved }: { resolved: boolean }) {
 
 /** The thread as a card beside its pin: the same view, with a close button instead of the back link. */
 export function ThreadPopover(props: Props & { thread: Thread }) {
+  // When the card closes, return focus to its pin if it was inside the card.
+  const id = props.thread.id;
+  useEffect(() => () => restoreFocus(`[data-pin="${id}"]`), [id]);
   return (
     <div
       role="dialog"
@@ -165,19 +192,35 @@ function ThreadView({
   notify,
   typing,
   variant = "panel",
+  focusOnOpen = true,
 }: Props & { thread: Thread; variant?: "panel" | "card" }) {
   const card = variant === "card";
+  // Opening a thread replaces what was clicked (a list entry) or appears elsewhere (a card),
+  // so move focus to the thread, where screen readers announce it.
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusOnOpen) container.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [thread.id]);
+  const starter = thread.comments[0];
   const resolve = (
     <button
       className={`${btnSecondary} ${card ? "px-2.5 py-1 text-[13px]" : ""}`}
       disabled={disabled}
       onClick={() => send({ type: "thread.resolve", threadId: thread.id, resolved: !thread.resolved })}
     >
-      {thread.resolved ? "Reopen" : "✓ Resolve"}
+      {thread.resolved ? (
+        "Reopen"
+      ) : (
+        <>
+          <span aria-hidden="true">✓ </span>Resolve
+        </>
+      )}
     </button>
   );
+  const name = `Thread by ${starter && !starter.deleted ? starter.author : "a deleted comment"}${thread.resolved ? ", resolved" : ""}`;
   return (
-    <>
+    <div ref={container} tabIndex={-1} role="group" aria-label={name} className={`flex flex-col outline-none ${card ? "gap-2" : "gap-3"}`}>
       {card ? (
         <div className="flex items-center gap-2">
           <StatusPill resolved={thread.resolved} />
@@ -225,6 +268,6 @@ function ThreadView({
         typing={typing[thread.id] ?? []}
         plain={card}
       />
-    </>
+    </div>
   );
 }

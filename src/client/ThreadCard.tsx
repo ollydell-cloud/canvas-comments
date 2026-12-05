@@ -104,6 +104,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
                 initialValue={comment.body}
                 action="save"
                 placeholder="Edit comment…"
+                label="Edit your comment"
                 disabled={disabled}
                 onCancel={() => setEditing(false)}
                 onSubmit={(body) => {
@@ -121,15 +122,25 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
               className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
               disabled={disabled}
               title={comment.likes.join(", ") || "Like"}
+              aria-pressed={liked}
+              aria-label={`Like${comment.likes.length ? `, ${comment.likes.length} ${comment.likes.length === 1 ? "like" : "likes"}: ${comment.likes.join(", ")}` : ""}`}
               onClick={() => send({ type: "comment.like", threadId: thread.id, commentId: comment.id })}
             >
-              {liked ? "♥" : "♡"} {comment.likes.length || ""}
+              <span aria-hidden="true">
+                {liked ? "♥" : "♡"} {comment.likes.length || ""}
+              </span>
             </button>
-            <button className={btnLink} disabled={disabled} onClick={() => setReplying((r) => !r)}>
+            <button
+              className={btnLink}
+              disabled={disabled}
+              aria-expanded={replying}
+              aria-label={`Reply to ${comment.author}`}
+              onClick={() => setReplying((r) => !r)}
+            >
               Reply
             </button>
             {comment.author === me && (
-              <button className={btnLink} disabled={disabled} onClick={() => setEditing((v) => !v)}>
+              <button className={btnLink} disabled={disabled} aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
                 Edit
               </button>
             )}

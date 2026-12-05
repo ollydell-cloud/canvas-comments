@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { ITEMS, ItemsLayer } from "./items.js";
 
@@ -81,6 +81,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   const gridRef = useRef<HTMLDivElement>(null);
   const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const anchoredRef = useRef<HTMLDivElement>(null);
+  const helpId = useId();
   /** The world point the anchored layer follows. */
   const anchorPoint = useRef<Point | null>(null);
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
@@ -350,12 +351,20 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     };
   }, [apply, stopAnimation]);
 
-  // Keyboard: + / - zoom, 0 resets to 100%, 1 fits everything. Ignored while typing.
+  /** Adds a comment at the centre of the view: the keyboard way to do what a click does. */
+  const commentAtCentre = useCallback(() => {
+    const c = camera.current;
+    const v = viewRect.current;
+    onCanvasClick?.({ x: (v.width / 2 - c.x) / c.zoom, y: (v.height / 2 - c.y) / c.zoom, zoom: c.zoom });
+  }, [onCanvasClick]);
+
+  // Keyboard: + / - zoom, 0 resets to 100%, 1 fits everything, C comments. Ignored while typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
-      if (e.key === "+" || e.key === "=") zoomBy(BUTTON_ZOOM_STEP);
+      if ((e.key === "c" || e.key === "C") && onCanvasClick) commentAtCentre();
+      else if (e.key === "+" || e.key === "=") zoomBy(BUTTON_ZOOM_STEP);
       else if (e.key === "-" || e.key === "_") zoomBy(1 / BUTTON_ZOOM_STEP);
       else if (e.key === "0") resetZoom();
       else if (e.key === "1") fit();
@@ -364,7 +373,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, resetZoom, fit]);
+  }, [zoomBy, resetZoom, fit, commentAtCentre, onCanvasClick]);
 
   // ---------- Pointer: drag to pan (mouse, pen, one finger), two-finger pinch to zoom ----------
 
@@ -441,9 +450,15 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         onPointerCancel={onPointerEnd}
         // The camera does all movement; undo any scrolling the browser does on its own (e.g. to show a focused field).
         onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
+        // A labelled region, not role="application", so screen readers can still read the pins and items in it.
+        role="region"
         aria-label="Canvas"
-        role="application"
+        aria-describedby={helpId}
       >
+        <p id={helpId} className="sr-only">
+          Comment pins and items are listed in order. To add a comment, press C or use the Add comment button: it goes in the
+          centre of the view. Plus and minus zoom, 0 goes to 100%, 1 fits everything. Drag or scroll to move.
+        </p>
         <div
           ref={gridRef}
           aria-hidden="true"
@@ -467,7 +482,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         {anchor && anchored}
       </div>
 
-      <div className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
+      <div role="group" aria-label="Canvas controls" className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
         <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out" title="Zoom out (−)">
           −
         </button>
@@ -480,6 +495,14 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         <button className={control} onClick={fit} title="Zoom to fit (1)">
           Fit
         </button>
+        {onCanvasClick && (
+          <>
+            <span className="h-5 w-px bg-line" />
+            <button className={control} onClick={commentAtCentre} title="Add a comment in the centre of the view (C)">
+              Add comment
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

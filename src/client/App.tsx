@@ -248,6 +248,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     highlightId: current?.comment.id ?? null,
     notify: rt.notify,
     typing,
+    focusOnOpen: !playback,
   };
 
   return (
@@ -256,8 +257,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
       <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
         <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
         <div className="flex items-center gap-3.5 text-[13px] text-muted">
-          <span title={rt.status}>
-            <span className={`mr-1 ${STATUS_DOT[rt.status]}`}>●</span>
+          <span role="status" aria-label="Connection" title={`Connection: ${rt.status}`}>
+            <span className={`mr-1 ${STATUS_DOT[rt.status]}`} aria-hidden="true">●</span>
             {rt.status === "open" ? "Live" : rt.status === "connecting" ? "Connecting…" : "Offline"}
           </span>
           <span className="flex items-center gap-1.5" title={rt.online.join(", ")}>
@@ -266,12 +267,13 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
                 <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
               ))}
             </span>
-            {rt.online.length > MAX_ONLINE_AVATARS && <span>+{rt.online.length - MAX_ONLINE_AVATARS}</span>}
+            {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS}</span>}
             {rt.online.length} online
+            <span className="sr-only">: {rt.online.join(", ")}</span>
           </span>
           <span className="flex items-center gap-1.5">
             <Avatar name={author} size="sm" />
-            {author} · <button className={btnLink} onClick={onChange}>change</button>
+            {author} · <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>change</button>
           </span>
           {wide && (
             <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
@@ -297,7 +299,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
             </div>
           )}
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
-            Help
+            Help<span className="sr-only"> (opens in a new tab)</span>
           </a>
           {!pinnedView && (
             <button
@@ -335,6 +337,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
                   highlightId={current?.comment.id ?? null}
                   notify={rt.notify}
                   typing={typing}
+                  focusOnOpen={!playback}
                 />
               )
             }

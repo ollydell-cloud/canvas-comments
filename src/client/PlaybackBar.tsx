@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Avatar } from "./avatar.js";
 import { PLAYBACK_STEP_MS, type PlaybackStep } from "./playback.js";
 import { timeAgo } from "./time.js";
@@ -27,6 +28,11 @@ const iconButton =
 /** Controls for comment playback, shown at the bottom centre of the canvas. */
 export function PlaybackBar({ step, position, total, playing, ended, run, onToggle, onPrev, onNext, onClose, onElapsed }: Props) {
   const label = ended ? "Replay from the first comment" : playing ? "Pause" : "Play";
+  // The Play comments button that started playback is gone; keep keyboard focus in the bar.
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body || !document.activeElement) toggle.current?.focus({ preventScroll: true });
+  }, []);
 
   return (
     <div
@@ -38,7 +44,7 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
         <Icon d="M6 6h2.5v12H6zM19 6l-9 6 9 6z" />
       </button>
 
-      <button className={`${iconButton} relative size-10`} onClick={onToggle} aria-label={label} title={`${label} (Space)`}>
+      <button ref={toggle} className={`${iconButton} relative size-10`} onClick={onToggle} aria-label={label} title={`${label} (Space)`}>
         {/* The countdown: fills over PLAYBACK_STEP_MS, and its end moves to the next comment. */}
         <svg className="absolute inset-0 -rotate-90" viewBox="0 0 40 40" aria-hidden="true">
           <circle cx="20" cy="20" r="17" fill="none" strokeWidth="3" className="stroke-line" />
@@ -78,6 +84,8 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
       <div className="mx-2 flex min-w-0 items-center gap-2 text-[13px]" aria-live="polite">
         {step && <Avatar name={step.comment.author} size="xs" />}
         <span className="max-w-40 truncate font-semibold">{step?.comment.author ?? "—"}</span>
+        {/* The comment itself is on the canvas; read it out here too, as the playback moves on. */}
+        {step && <span className="sr-only">: {step.comment.body}.</span>}
         {step && (
           <time className="text-xs whitespace-nowrap text-muted" dateTime={step.comment.createdAt}>
             {timeAgo(step.comment.createdAt)}

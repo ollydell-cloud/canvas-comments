@@ -102,6 +102,7 @@ function Pin({ thread, selected, typing, onClick }: { thread: Thread; selected: 
   return (
     <button
       type="button"
+      data-pin={thread.id}
       onClick={onClick}
       title={`${preview}${thread.resolved ? " (resolved)" : ""}${typing.length ? `\n${typingText(typing)}` : ""}`}
       aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}

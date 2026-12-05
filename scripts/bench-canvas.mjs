@@ -142,7 +142,7 @@ for (let run = 0; run < RUNS; run++) {
   await page.waitForTimeout(300);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-  const view = await page.locator("[role=application]").boundingBox();
+  const view = await page.locator("[role=region][aria-label=Canvas]").boundingBox();
 
   for (const [name, scenario] of Object.entries(SCENARIOS)) {
     await page.evaluate(() => {

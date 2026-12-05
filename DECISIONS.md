@@ -278,6 +278,19 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Content needs generating on the hosted app (for a demo), or tests need it (then call `generate()` from the tests).
 
+### 26. The canvas is a labelled region, with a keyboard way to comment
+
+**Decision:** The canvas viewport is `role="region"` named "Canvas", not `role="application"`. The **C** key and an **Add comment** button start a comment at the centre of the view. Opening a thread moves focus to it, and closing it returns focus to where it was opened from.
+
+**Why:**
+- `role="application"` turns off a screen reader's browse mode, so pins and items inside the canvas could not be read.
+- Adding a comment needed a click at a spot; without a mouse there was no way to start a thread.
+- Threads open away from what was clicked (a list entry replaced by the thread, or a card beside a pin), so without moving focus a screen reader user would not know anything had opened.
+
+**Cost:** Keyboard users choose a spot by moving the view first; there is no cursor to place a pin precisely.
+
+**Revisit when:** Precise placement without a mouse is needed: add a movable keyboard cursor on the canvas.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { AVATAR_COLORS, Avatar, fallbackColor } from "./avatar.js";
 import { btn, btnSecondary, field, hint } from "./ui.js";
@@ -18,6 +18,8 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
   const trimmed = name.trim();
   const color = picked ?? fallbackColor(trimmed);
   const isPreset = AVATAR_COLORS.some((c) => c.value === color);
+  const nameHelpId = useId();
+  const demoId = useId();
 
   return (
     <div className="grid min-h-screen place-items-center p-4">
@@ -32,7 +34,7 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
 
         <div className="mb-1 flex items-center gap-3">
           <Avatar name={trimmed || "?"} color={color} size="lg" />
-          <p className={hint}>This is how others will see you next to your comments.</p>
+          <p id={nameHelpId} className={hint}>This is how others will see you next to your comments.</p>
         </div>
 
         <label htmlFor="username">Choose a username</label>
@@ -40,6 +42,9 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           id="username"
           autoFocus
           className={field}
+          required
+          autoComplete="nickname"
+          aria-describedby={`${nameHelpId} ${demoId}`}
           maxLength={LIMITS.authorMax}
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -48,6 +53,10 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
 
         <fieldset className="mt-1 flex flex-col gap-2">
           <legend className="mb-2">Avatar colour</legend>
+          {/* The preview avatar above shows the choice; this says it in words. */}
+          <p className="sr-only" aria-live="polite">
+            Selected: {AVATAR_COLORS.find((c) => c.value === color)?.name ?? `custom colour ${color}`}
+          </p>
           <div className="flex flex-wrap gap-2">
             {AVATAR_COLORS.map((c) => (
               <label key={c.value} className="cursor-pointer" title={c.name}>
@@ -94,7 +103,7 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
             Continue
           </button>
         </div>
-        <p className={hint}>Demo only: there are no passwords, so anyone can use any name.</p>
+        <p id={demoId} className={hint}>Demo only: there are no passwords, so anyone can use any name.</p>
       </form>
     </div>
   );
