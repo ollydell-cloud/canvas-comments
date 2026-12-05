@@ -11,7 +11,7 @@ Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON 
 
 1. The client opens `ws(s)://<host>/ws`.
 2. It sends `hello` with its username.
-3. The server replies with `avatars` (everyone's avatar colours) and a `snapshot` of all threads, and broadcasts `presence` to everyone. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
+3. The server replies with `avatars` (everyone's avatar colours), a `snapshot` of all threads and the current `typing` state, and broadcasts `presence` to everyone. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
 4. From then on, the client sends intents and receives updates.
 
 The server sends updates only after it has applied and saved a change. The client never updates its own state ahead of the server, so a change appears for its author at the same moment as for everyone else.
@@ -27,6 +27,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `comment.like` | `threadId`, `commentId` | Toggles the sender's like |
 | `comment.delete` | `threadId`, `commentId` | Author only; see the deletion rules in [Data model](data-model.md#rules) |
 | `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens |
+| `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
 
 ## Server → client
 
@@ -36,10 +37,21 @@ The server sends updates only after it has applied and saved a change. The clien
 | `thread.upsert` | `thread` | To everyone, after any change to a thread. It carries the **whole** thread |
 | `thread.remove` | `threadId` | To everyone, when a thread's last comment is deleted |
 | `presence` | `authors` | To everyone, when someone says hello or disconnects. Sorted, unique names |
+| `typing` | `typing` | Thread ID → sorted names of people writing in it. To the new client after `hello`, and to everyone when it changes |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `error` | `message` | Only to the client whose message failed |
 
 Sending whole threads rather than diffs keeps clients from drifting out of sync. Thread sizes are small, so the extra bytes don't matter. See `DECISIONS.md` for when to revisit this.
+
+## Typing indicators
+
+"Ann is typing…" uses the `typing` messages. They are signals, not data: the server keeps them in memory (`typing` map and `setTyping()` in `src/server/index.ts`) and never writes them to disk.
+
+- **Client:** `useTypingSignal()` in `src/client/typing.tsx` sends `typing` with the thread ID when the text in a reply or **Add to thread** box changes, at most once every 2 seconds. It sends `threadId: null` once when the box is emptied, sent, cancelled, left (blur) or removed. Edits don't count. It uses `notify()` from `useRealtime`, which drops the message silently when offline instead of showing an error.
+- **Server:** each signal starts a timer of `LIMITS.typingTtlMs` (5 seconds). A repeat resets it; when it runs out, or the sender disconnects or adds a comment, the entry goes. The server broadcasts the whole `typing` state, only when it changes, so repeats cost nothing for other clients.
+- **Display:** `App.tsx` removes your own name, then shows the rest in the thread (above the reply box), on the list entry, and as a bubble on the pin.
+
+So the indicator disappears at most 5 seconds after someone stops typing, even if their browser closes without saying so.
 
 ## Example
 

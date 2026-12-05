@@ -1,7 +1,8 @@
-import type { ClientMessage, Thread } from "../shared/protocol.js";
+import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
+import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
 
 export type Filter = "open" | "resolved" | "all";
@@ -19,13 +20,16 @@ interface Props {
   send: (msg: ClientMessage) => boolean;
   /** The comment playback is showing, if any. */
   highlightId?: string | null;
+  notify: (msg: ClientMessage) => void;
+  /** Other people writing, by thread (excluding me). */
+  typing: Typing;
 }
 
 export function CommentsPanel(props: Props) {
   return props.selected ? <ThreadView {...props} thread={props.selected} /> : <ListView {...props} />;
 }
 
-function ListView({ threads, filter, onFilter, onSelect }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing }: Props) {
   const counts = {
     open: threads.filter((t) => !t.resolved).length,
     resolved: threads.filter((t) => t.resolved).length,
@@ -66,7 +70,7 @@ function ListView({ threads, filter, onFilter, onSelect }: Props) {
         <ul className="flex flex-col gap-2">
           {shown.map((t) => (
             <li key={t.id}>
-              <ThreadSummary thread={t} onClick={() => onSelect(t.id)} />
+              <ThreadSummary thread={t} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
             </li>
           ))}
         </ul>
@@ -75,7 +79,7 @@ function ListView({ threads, filter, onFilter, onSelect }: Props) {
   );
 }
 
-function ThreadSummary({ thread, onClick }: { thread: Thread; onClick: () => void }) {
+function ThreadSummary({ thread, typing, onClick }: { thread: Thread; typing: string[]; onClick: () => void }) {
   const first = thread.comments[0];
   const replies = thread.comments.length - 1;
 
@@ -101,6 +105,7 @@ function ThreadSummary({ thread, onClick }: { thread: Thread; onClick: () => voi
         {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
         {!thread.anchor && " · Not on the canvas"}
       </p>
+      {typing.length > 0 && <TypingIndicator names={typing} />}
     </button>
   );
 }
@@ -115,7 +120,7 @@ function StatusPill({ resolved }: { resolved: boolean }) {
   );
 }
 
-function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId }: Props & { thread: Thread }) {
+function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId, notify, typing }: Props & { thread: Thread }) {
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -149,7 +154,10 @@ function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId 
           <span>Not on the canvas</span>
         )}
       </div>
-      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} highlightId={highlightId} />
+      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} highlightId={highlightId}
+        notify={notify}
+        typing={typing[thread.id] ?? []}
+      />
     </>
   );
 }

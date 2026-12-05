@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
-import type { ClientMessage, ServerMessage, Thread } from "../shared/protocol.js";
+import { type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
 import { ThreadStore } from "./store.js";
 import {
@@ -150,6 +150,36 @@ function broadcastPresence(): void {
   broadcast({ type: "presence", authors: names });
 }
 
+// Who is writing a comment, and in which thread. Memory only: it's lost on restart, which is fine.
+const typing = new Map<WebSocket, { threadId: string; timer: ReturnType<typeof setTimeout> }>();
+
+function typingState(): Typing {
+  const state: Typing = {};
+  for (const [ws, { threadId }] of typing) {
+    const author = authors.get(ws);
+    if (author && !state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
+  }
+  for (const names of Object.values(state)) names.sort((a, b) => a.localeCompare(b));
+  return state;
+}
+
+/**
+ * Records that `ws` is typing in `threadId`, or has stopped (null). Broadcasts only when
+ * something changed; a repeat just extends the expiry, so a lost connection can't leave
+ * "is typing" showing for ever.
+ */
+function setTyping(ws: WebSocket, threadId: string | null): void {
+  const current = typing.get(ws);
+  if (current) clearTimeout(current.timer);
+  if (threadId === null) {
+    if (typing.delete(ws)) broadcast({ type: "typing", typing: typingState() });
+    return;
+  }
+  const timer = setTimeout(() => setTyping(ws, null), LIMITS.typingTtlMs);
+  typing.set(ws, { threadId, timer });
+  if (current?.threadId !== threadId) broadcast({ type: "typing", typing: typingState() });
+}
+
 function requireThread(threadId: unknown): Thread {
   const thread = typeof threadId === "string" ? store.get(threadId) : undefined;
   if (!thread) throw new UserError("That thread no longer exists.");
@@ -164,6 +194,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() });
     else send(ws, { type: "avatars", avatars: avatars.all() });
     send(ws, { type: "snapshot", threads: store.list() });
+    send(ws, { type: "typing", typing: typingState() });
     broadcastPresence();
     return;
   }
@@ -183,6 +214,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       addComment(thread, author, cleanBody(msg.body), msg.parentId);
       await store.save(thread);
       broadcast({ type: "thread.upsert", thread });
+      setTyping(ws, null); // the comment has arrived, so stop showing "typing"
       return;
     }
     case "comment.edit": {
@@ -217,6 +249,12 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       }
       return;
     }
+    case "typing": {
+      // Ignore threads that don't exist (e.g. deleted while someone was typing) rather than show an error.
+      const id = typeof msg.threadId === "string" && store.get(msg.threadId) ? msg.threadId : null;
+      setTyping(ws, id);
+      return;
+    }
     default:
       throw new UserError(`Unknown message type: ${(msg as { type?: unknown }).type}`);
   }
@@ -244,6 +282,7 @@ wss.on("connection", (ws) => {
   });
 
   ws.on("close", () => {
+    setTyping(ws, null);
     if (authors.delete(ws)) broadcastPresence();
   });
 });

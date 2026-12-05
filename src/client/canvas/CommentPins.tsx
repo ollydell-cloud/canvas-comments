@@ -1,7 +1,8 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import type { Thread } from "../../shared/protocol.js";
+import type { Thread, Typing } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
+import { TypingDots, typingText } from "../typing.js";
 
 export interface Draft {
   x: number;
@@ -14,6 +15,8 @@ export interface Draft {
 interface Props {
   threads: Thread[];
   selectedId: string | null;
+  /** Other people writing, by thread: their pins show a typing bubble. */
+  typing: Typing;
   onSelect: (id: string) => void;
   draft: Draft | null;
   onDraftSubmit: (body: string) => boolean;
@@ -27,7 +30,7 @@ interface Props {
  * Pins in world space. Each pin's tip sits on its anchor point, and the pin is
  * scaled by 1 / zoom so it stays the same size on screen at every zoom level.
  */
-export function CommentPins({ threads, selectedId, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal }: Props) {
+export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal }: Props) {
   const newComment = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = newComment.current;
@@ -47,7 +50,7 @@ export function CommentPins({ threads, selectedId, onSelect, draft, onDraftSubmi
       {threads.map((t) =>
         t.anchor ? (
           <Pinned key={t.id} x={t.anchor.x} y={t.anchor.y} z={t.id === selectedId ? 20 : t.resolved ? 1 : 10}>
-            <Pin thread={t} selected={t.id === selectedId} onClick={() => onSelect(t.id)} />
+            <Pin thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
           </Pinned>
         ) : null,
       )}
@@ -88,7 +91,7 @@ function Pinned({ x, y, z, children }: { x: number; y: number; z: number; childr
   );
 }
 
-function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean; onClick: () => void }) {
+function Pin({ thread, selected, typing, onClick }: { thread: Thread; selected: boolean; typing: string[]; onClick: () => void }) {
   const first = thread.comments[0];
   const author = first?.deleted ? "" : (first?.author ?? "");
   const replies = thread.comments.length - 1;
@@ -101,8 +104,8 @@ function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean;
     <button
       type="button"
       onClick={onClick}
-      title={`${preview}${thread.resolved ? " (resolved)" : ""}`}
-      aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}`}
+      title={`${preview}${thread.resolved ? " (resolved)" : ""}${typing.length ? `\n${typingText(typing)}` : ""}`}
+      aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
       aria-pressed={selected}
       className={[
         "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold tracking-tight text-white shadow-md transition-transform hover:scale-110",
@@ -115,6 +118,11 @@ function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean;
       {replies > 0 && (
         <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-fg px-1 text-[10px] leading-none text-bg">
           {replies + 1}
+        </span>
+      )}
+      {typing.length > 0 && (
+        <span className="absolute -top-2.5 -left-3 grid h-4 place-items-center rounded-full border border-line bg-card px-1.5 text-accent shadow-sm">
+          <TypingDots />
         </span>
       )}
     </button>

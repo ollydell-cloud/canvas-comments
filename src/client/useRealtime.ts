@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Avatars, ClientMessage, ServerMessage, Thread } from "../shared/protocol.js";
+import type { Avatars, ClientMessage, ServerMessage, Thread, Typing } from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -9,9 +9,13 @@ export interface Realtime {
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
   avatars: Avatars;
+  /** Who is writing in which thread, everyone included. */
+  typing: Typing;
   error: string | null;
   clearError: () => void;
   send: (msg: ClientMessage) => boolean;
+  /** Like send, for signals such as "typing": dropped silently when not connected. */
+  notify: (msg: ClientMessage) => void;
 }
 
 const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -22,6 +26,7 @@ export function useRealtime(author: string, color: string): Realtime {
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
+  const [typing, setTyping] = useState<Typing>({});
   const [error, setError] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
 
@@ -63,6 +68,9 @@ export function useRealtime(author: string, color: string): Realtime {
           case "avatars":
             setAvatars(msg.avatars);
             break;
+          case "typing":
+            setTyping(msg.typing);
+            break;
           case "error":
             setError(msg.message);
             break;
@@ -72,6 +80,7 @@ export function useRealtime(author: string, color: string): Realtime {
       ws.onclose = () => {
         if (socket.current === ws) socket.current = null;
         if (stopped) return;
+        setTyping({}); // out of date until reconnected
         setStatus("closed");
         const delay = Math.min(10_000, 500 * 2 ** attempt++);
         retry = setTimeout(connect, delay);
@@ -97,6 +106,11 @@ export function useRealtime(author: string, color: string): Realtime {
     return true;
   }, []);
 
+  const notify = useCallback((msg: ClientMessage) => {
+    const ws = socket.current;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }, []);
+
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { status, threads: sorted, online, avatars, error, clearError: () => setError(null), send };
+  return { status, threads: sorted, online, avatars, typing, error, clearError: () => setError(null), send, notify };
 }

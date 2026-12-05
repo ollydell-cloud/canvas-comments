@@ -7,6 +7,8 @@ export const LIMITS = {
   /** Canvas zoom range (0.1 = 10%). */
   zoomMin: 0.1,
   zoomMax: 64,
+  /** A "typing" signal lasts this long unless the client repeats it. */
+  typingTtlMs: 5000,
 } as const;
 
 /**
@@ -58,6 +60,9 @@ export const AVATAR_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 /** Username → avatar colour, for everyone who has chosen one. */
 export type Avatars = Record<string, string>;
 
+/** Thread id → names of the people writing a comment in it now. Not stored. */
+export type Typing = Record<string, string[]>;
+
 export type ClientMessage =
   | { type: "hello"; author: string; color?: string }
   | { type: "thread.create"; body: string; anchor?: Anchor | null }
@@ -65,7 +70,9 @@ export type ClientMessage =
   | { type: "comment.edit"; threadId: string; commentId: string; body: string }
   | { type: "comment.like"; threadId: string; commentId: string }
   | { type: "comment.delete"; threadId: string; commentId: string }
-  | { type: "thread.resolve"; threadId: string; resolved: boolean };
+  | { type: "thread.resolve"; threadId: string; resolved: boolean }
+  /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
+  | { type: "typing"; threadId: string | null };
 
 export type ServerMessage =
   | { type: "snapshot"; threads: Thread[] }
@@ -73,4 +80,5 @@ export type ServerMessage =
   | { type: "thread.remove"; threadId: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
+  | { type: "typing"; typing: Typing }
   | { type: "error"; message: string };

@@ -3,6 +3,7 @@ import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
 import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
+import { TypingIndicator, useTypingSignal } from "./typing.js";
 import { btnLink, btnLinkDanger } from "./ui.js";
 
 interface Props {
@@ -12,9 +13,14 @@ interface Props {
   send: (msg: ClientMessage) => boolean;
   /** The comment being shown by playback: highlighted and scrolled into view. */
   highlightId?: string | null;
+  /** Sends signals that aren't saved, such as "typing". */
+  notify: (msg: ClientMessage) => void;
+  /** Other people writing in this thread now. */
+  typing: string[];
 }
 
-export function ThreadCard({ thread, me, disabled, send, highlightId = null }: Props) {
+export function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing }: Props) {
+  const onTyping = useTypingSignal(notify, thread.id);
   const children = useMemo(() => {
     const map = new Map<string | null, Comment[]>();
     for (const c of thread.comments) {
@@ -25,17 +31,19 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null }: P
     return map;
   }, [thread.comments]);
 
-  const ctx: Ctx = { thread, me, disabled, send, highlightId, children };
+  const ctx: Ctx = { thread, me, disabled, send, highlightId, notify, typing, onTyping, children };
 
   return (
     <article className="flex flex-col gap-1 rounded-[10px] border border-line bg-card px-4 py-3.5">
       {(children.get(null) ?? []).map((c) => (
         <CommentView key={c.id} comment={c} depth={0} ctx={ctx} />
       ))}
-      <div className="mt-2 border-t border-line pt-2.5">
+      <TypingIndicator names={typing} className="mt-1" />
+      <div className="mt-1 border-t border-line pt-2.5">
         <Composer
           placeholder="Add to thread…"
           disabled={disabled}
+          onTyping={onTyping}
           onSubmit={(body) => send({ type: "comment.add", threadId: thread.id, parentId: null, body })}
         />
       </div>
@@ -45,6 +53,7 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null }: P
 
 interface Ctx extends Props {
   children: Map<string | null, Comment[]>;
+  onTyping: (active: boolean) => void;
 }
 
 const MAX_INDENT = 4;
@@ -144,6 +153,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
           autoFocus
           placeholder={`Reply to ${comment.author}…`}
           disabled={disabled}
+          onTyping={ctx.onTyping}
           onCancel={() => setReplying(false)}
           onSubmit={(body) => {
             const ok = send({ type: "comment.add", threadId: thread.id, parentId: comment.id, body });

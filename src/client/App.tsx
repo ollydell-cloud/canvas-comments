@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Anchor, Thread } from "../shared/protocol.js";
+import type { Anchor, Thread, Typing } from "../shared/protocol.js";
 import { CommentsPanel, type Filter } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { UsernameGate } from "./UsernameGate.js";
@@ -57,6 +57,15 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
+  // Other people typing, by thread. My own typing (in any tab) isn't shown to me.
+  const typing = useMemo(() => {
+    const others: Typing = {};
+    for (const [threadId, names] of Object.entries(rt.typing)) {
+      const rest = names.filter((n) => n !== author);
+      if (rest.length) others[threadId] = rest;
+    }
+    return others;
+  }, [rt.typing, author]);
   const openCount = rt.threads.filter((t) => !t.resolved).length;
   // The canvas shows the pins that match the filter, plus the open thread.
   const pinned = rt.threads.filter(
@@ -222,6 +231,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
             <CommentPins
               threads={pinned}
               selectedId={selectedId}
+              typing={typing}
               onSelect={(id) => {
                 pausePlayback();
                 setDraft(null);
@@ -297,6 +307,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               disabled={!connected}
               send={rt.send}
               highlightId={current?.comment.id ?? null}
+              notify={rt.notify}
+              typing={typing}
             />
           </aside>
         )}

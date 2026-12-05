@@ -1,0 +1,65 @@
+import { useCallback, useRef } from "react";
+import { type ClientMessage, LIMITS } from "../shared/protocol.js";
+
+/**
+ * How often to repeat "typing" while keys are pressed. Shorter than the server's expiry
+ * (LIMITS.typingTtlMs), so the indicator stays up while someone keeps typing, and disappears
+ * a few seconds after they stop.
+ */
+const REPEAT_MS = LIMITS.typingTtlMs / 2.5;
+
+/**
+ * Returns `(active) => void` for a comment box in `threadId`: call it with true on each change
+ * while the box has text, and false when it is emptied, sent, cancelled or left.
+ * Sends at most one "typing" message per REPEAT_MS, and one "stopped" message.
+ */
+export function useTypingSignal(notify: (msg: ClientMessage) => void, threadId: string) {
+  const lastSent = useRef(0);
+  return useCallback(
+    (active: boolean) => {
+      if (active) {
+        const now = Date.now();
+        if (now - lastSent.current < REPEAT_MS) return;
+        lastSent.current = now;
+        notify({ type: "typing", threadId });
+      } else if (lastSent.current) {
+        lastSent.current = 0;
+        notify({ type: "typing", threadId: null });
+      }
+    },
+    [notify, threadId],
+  );
+}
+
+/** "Ann is typing…", "Ann and Bo are typing…", "Ann, Bo and 2 others are typing…". */
+export function typingText(names: string[]): string {
+  if (names.length === 1) return `${names[0]} is typing…`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+  const others = names.length - 2;
+  return `${names[0]}, ${names[1]} and ${others} ${others === 1 ? "other" : "others"} are typing…`;
+}
+
+/** Three dots that pulse one after another. */
+export function TypingDots({ className = "" }: { className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-[3px] ${className}`} aria-hidden="true">
+      {[0, 150, 300].map((delay) => (
+        <span key={delay} className="size-1 animate-pulse rounded-full bg-current" style={{ animationDelay: `${delay}ms` }} />
+      ))}
+    </span>
+  );
+}
+
+/** "Ann is typing…" with pulsing dots; renders nothing when nobody is. Announced to screen readers. */
+export function TypingIndicator({ names, className = "" }: { names: string[]; className?: string }) {
+  return (
+    <p className={`flex min-h-4 items-center gap-1.5 text-xs text-muted ${className}`} aria-live="polite">
+      {names.length > 0 && (
+        <>
+          <TypingDots className="text-accent" />
+          <span className="truncate">{typingText(names)}</span>
+        </>
+      )}
+    </p>
+  );
+}

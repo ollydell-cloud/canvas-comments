@@ -222,6 +222,21 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Comments are often long (then scale the time with the text), or people want to present playback to others (then broadcast the position).
 
+### 22. "Is typing" is a signal that expires, not stored data
+
+**Decision:** While someone writes a reply, the client sends `typing` with the thread ID at most every 2 seconds, and `null` when they stop. The server keeps this in memory with a 5-second expiry per connection, clears it when the comment arrives or the connection closes, and broadcasts the full state only when it changes. Others see it in the thread, the list and on the pin.
+
+**Why:**
+- It only matters for a few seconds, so storing it would add writes for nothing.
+- The expiry means a crashed tab or a lost connection can't leave "is typing" showing for ever, with no clean-up job.
+- Clearing on `comment.add` on the server makes the indicator and the new comment change in the same moment, whatever order the client's messages arrive in.
+- Sending the whole state (like `presence`) keeps clients simple and correct after reconnecting.
+- Only the fact of typing is shared, never the text.
+
+**Cost:** One small message every 2 seconds per typist, and a broadcast whenever someone starts or stops. Fine for a small team.
+
+**Revisit when:** Many people use one board at once (then send typing only to people viewing that thread), or the app runs on more than one instance (then it needs a shared channel, like everything else realtime).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

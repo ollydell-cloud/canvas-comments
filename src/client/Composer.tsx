@@ -13,9 +13,11 @@ interface Props {
   /** Return false to keep the text (e.g. the send failed). */
   onSubmit: (body: string) => boolean | void;
   onCancel?: () => void;
+  /** Told true on each change while there is text, and false when it's emptied, sent, cancelled or left. */
+  onTyping?: (active: boolean) => void;
 }
 
-export function Composer({ placeholder, initialValue = "", action = "send", disabled, autoFocus, onSubmit, onCancel }: Props) {
+export function Composer({ placeholder, initialValue = "", action = "send", disabled, autoFocus, onSubmit, onCancel, onTyping }: Props) {
   const [body, setBody] = useState(initialValue);
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -28,9 +30,21 @@ export function Composer({ placeholder, initialValue = "", action = "send", disa
     el.setSelectionRange(el.value.length, el.value.length);
   }, [autoFocus]);
 
+  // Stop "typing" if the box goes away mid-sentence (thread closed, reply cancelled).
+  const typingRef = useRef(onTyping);
+  typingRef.current = onTyping;
+  useEffect(() => () => typingRef.current?.(false), []);
+
   const submit = () => {
     if (!trimmed || disabled) return;
-    if (onSubmit(trimmed) !== false) setBody("");
+    if (onSubmit(trimmed) !== false) {
+      setBody("");
+      onTyping?.(false);
+    }
+  };
+  const cancel = () => {
+    onTyping?.(false);
+    onCancel?.();
   };
 
   return (
@@ -49,21 +63,25 @@ export function Composer({ placeholder, initialValue = "", action = "send", disa
         rows={2}
         enterKeyHint="send"
         className={`${field} min-h-11 resize-y`}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value);
+          onTyping?.(e.target.value.trim() !== "");
+        }}
+        onBlur={() => onTyping?.(false)}
         onKeyDown={(e) => {
           // Enter sends; Shift + Enter adds a line. Ignore Enter while an IME is composing text.
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             submit();
           } else if (e.key === "Escape" && onCancel) {
-            onCancel();
+            cancel();
           }
         }}
       />
       <div className="flex items-center justify-end gap-2">
         <span className={`${hint} mr-auto`}>Enter to {action} · Shift + Enter for a new line</span>
         {onCancel && (
-          <button type="button" className={btnSecondary} onClick={onCancel}>
+          <button type="button" className={btnSecondary} onClick={cancel}>
             Cancel
           </button>
         )}
