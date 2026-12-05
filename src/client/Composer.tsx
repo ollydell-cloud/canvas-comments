@@ -80,7 +80,8 @@ export function Composer({
         enterKeyHint="send"
         aria-label={label ?? placeholder.replace(/…$/, "")}
         aria-describedby={helpId}
-        className={`${field} min-h-11 resize-y`}
+        // 14 px like the comment text with a mouse or trackpad. Touch screens keep 16 px: iOS Safari zooms into smaller text boxes.
+        className={`${field} min-h-11 resize-y leading-[1.45] [@media(pointer:fine)]:text-sm`}
         onChange={(e) => {
           setBody(e.target.value);
           onTyping?.(e.target.value.trim() !== "");
