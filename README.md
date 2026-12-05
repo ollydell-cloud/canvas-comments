@@ -73,6 +73,7 @@ HTTP: `GET /healthz` and `GET /api/threads`.
 1. In Railway, create a project, choose **Deploy from GitHub repo** and pick this repository. `railway.json` sets the build command, start command and health check.
 2. On the service, add a **Volume**, mounted at `/data`. The server uses `RAILWAY_VOLUME_MOUNT_PATH` automatically. Without a volume, comments are lost on every deploy.
 3. Under **Settings → Networking**, generate a public domain.
+4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**. Railway then deploys each push only after the GitHub Actions `CI` workflow (typecheck + build) passes.
 
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
