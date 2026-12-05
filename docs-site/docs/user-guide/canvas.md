@@ -31,6 +31,8 @@ You can also drag on top of most items. A short click without dragging adds a co
 
 Pinching and scrolling zoom towards the spot under your pointer, so you can zoom straight into a detail.
 
+The percentage at the bottom left shows the current zoom. Above 100%, its background fills up from left to right as you zoom in, and it's full at the maximum, 6400%. At the maximum, **+** is greyed out.
+
 The zoom controls also let you:
 
 - **Go back to 100%**: select the percentage, or press **0**.

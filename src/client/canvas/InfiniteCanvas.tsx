@@ -13,6 +13,12 @@ const GRID = 24;
 const GRID_TILE = 24;
 /** After this long without camera movement, re-render content sharply at the new zoom. */
 const SETTLE_MS = 150;
+
+/**
+ * How full the zoom indicator's background is, from 0 at 100% (or less) to 1 at the maximum
+ * zoom. Logarithmic, so each doubling of the zoom fills the same amount.
+ */
+const zoomFill = (zoom: number) => Math.min(1, Math.max(0, Math.log(zoom) / Math.log(MAX_ZOOM)));
 const ANIMATION_MS = 220;
 const BUTTON_ZOOM_STEP = 1.25;
 /** Elements that keep their own pointer behaviour instead of panning the canvas. */
@@ -92,6 +98,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     if (label) {
       label.textContent = `${Math.round(next.zoom * 100)}%`;
       label.setAttribute("aria-label", `Zoom ${Math.round(next.zoom * 100)}%. Reset to 100%`);
+      label.style.setProperty("--zoom-fill", `${zoomFill(next.zoom) * 100}%`);
     }
     setAtMin(next.zoom <= MIN_ZOOM);
     setAtMax(next.zoom >= MAX_ZOOM);
@@ -389,7 +396,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
           −
         </button>
         {/* Text and label are written by render(), so zooming doesn't re-render React. */}
-        <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums`} onClick={resetZoom} title="Reset to 100% (0)" />
+        <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`} onClick={resetZoom} title="Reset to 100% (0)" />
         <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in" title="Zoom in (+)">
           +
         </button>

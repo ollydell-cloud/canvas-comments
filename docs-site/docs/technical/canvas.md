@@ -52,7 +52,7 @@ Each layer has `will-change: transform`, so the browser keeps it on the GPU as a
 1. Sets the world transform.
 2. Moves the grid. The grid element is drawn once with dots `GRID_TILE` (24) pixels apart and is never resized while moving. Its scale keeps the spacing between 24 and 48 screen pixels, by halving or doubling the world grid step, and its offset is the camera position modulo that spacing, so the dots line up with the world.
 3. Returns early if the zoom hasn't changed, so a pan writes only two transforms.
-4. When the zoom changes, it sets `--zoom` on the overlay (not the world, so only the pins recalculate styles), and updates the zoom indicator's text directly.
+4. When the zoom changes, it sets `--zoom` on the overlay (not the world, so only the pins recalculate styles), and updates the zoom indicator directly: its text, and `--zoom-fill`, which sets how far its background fills. `zoomFill()` gives 0 at 100% or below and 1 at `MAX_ZOOM`, on a log scale, so each doubling fills the same amount (1/6 of the width).
 
 None of this goes through React state, so moving never re-renders React. React re-renders only when a zoom limit is reached (to disable **+** or **−**), and once when the zoom settles (below).
 
