@@ -122,7 +122,7 @@ The component exposes `CanvasHandle` through `ref`:
 | Method | Used for |
 |---|---|
 | `focus(x, y, zoom?)` | Centre a world point, at `zoom` if given. Used when opening a thread from the list, at the commenter's saved zoom |
-| `centerRect(rect)` | Pan so a screen rectangle is centred. Used to centre the new comment box |
+| `revealRect(rect)` | Pan just enough to bring a screen rectangle fully into view, within `REVEAL_MARGIN`; no movement if it's already in view. Used for the new comment box |
 
 ## Items
 
@@ -144,7 +144,7 @@ To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_P
 `CommentPins.tsx` renders inside the world element, so pins are positioned in world coordinates and move with the canvas for free.
 
 - Each pin sits in a zero-size element at the anchor point. Its content is aligned bottom-left and scaled by `calc(1 / var(--zoom))` from the bottom-left corner. That keeps the pin's tip exactly on the point and the pin a constant 32 px on screen at every zoom.
-- The new comment box uses the same positioning. When it opens, the app calls `centerRect` with the box's screen rectangle.
+- The new comment box uses the same positioning. When it opens, the app calls `revealRect` with the screen rectangle of the marker and box, so the canvas moves only if part of it would be hidden. `revealShift()` works out the pan for both this and the pinned thread card.
 - Which pins are shown follows the list filter (Open, Resolved or All), and the selected thread is always shown.
 
 ## Performance

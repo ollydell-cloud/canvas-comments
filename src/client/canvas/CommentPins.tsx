@@ -22,7 +22,7 @@ interface Props {
   onDraftSubmit: (body: string) => boolean;
   onDraftCancel: () => void;
   disabled: boolean;
-  /** Called with the screen rectangle of a new comment (pin and box), so the canvas can centre it. */
+  /** Called with the screen rectangle of a new comment (pin and box), so the canvas can bring it into view. */
   onReveal: (rect: DOMRect) => void;
 }
 

@@ -32,7 +32,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 | User does | What happens |
 |---|---|
-| Clicks the canvas with no box open | `draft` is set and the thread selection cleared. The box opens and is centred |
+| Clicks the canvas with no box open | `draft` is set and the thread selection cleared. The box opens; the canvas moves only if needed to show all of it (`revealRect`) |
 | Clicks the canvas with a box open | The box closes |
 | Presses Enter in the box | Sends `thread.create` with the anchor; the box closes; `pending` opens the thread when it arrives |
 | Clicks a pin | Panel view: selects the thread and opens the panel. Pinned view: opens the card, or closes it if it's already open. The canvas doesn't move, unless needed to show the card |

@@ -137,7 +137,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 - **Position:** each pin is saved in canvas coordinates, not screen coordinates, with the ID of the item under it, if any, and the commenter's zoom level.
 - **Size:** pins stay the same size on screen at every zoom.
 - **Viewing:** clicking a pin opens its thread in the side panel, without moving the canvas. Clicking a thread in the list, or **Show on canvas**, centres the pin at the zoom the commenter used when they placed it.
-- **New comment box:** the canvas pans so the box sits in the centre of the canvas area. The comments panel stays open.
+- **New comment box:** the canvas stays still, unless part of the box would be hidden; then it pans just enough to show it. The comments panel stays open. (It used to centre the box, which moved the canvas on every click.)
 
 **Why:**
 - Canvas coordinates keep pins on their spot however anyone pans or zooms.

@@ -357,7 +357,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               onDraftSubmit={createThread}
               onDraftCancel={() => setDraft(null)}
               disabled={!connected}
-              onReveal={(rect) => canvas.current?.centerRect(rect)}
+              onReveal={(rect) => canvas.current?.revealRect(rect)}
             />
           </InfiniteCanvas>
 

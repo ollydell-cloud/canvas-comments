@@ -33,6 +33,19 @@ const PIN_SIZE = 32;
 // Top clears the rolled-up comments panel (Pinned view); bottom clears the zoom and playback controls.
 const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 16 };
 
+/**
+ * How far to pan so a rectangle (in viewport coordinates) is inside the viewport's margins:
+ * 0 when it already is, otherwise just enough. Too big to fit: align its top or left edge.
+ */
+function revealShift(left: number, top: number, width: number, height: number, view: { width: number; height: number }) {
+  const shift = (start: number, size: number, min: number, max: number) =>
+    start < min || size > max - min ? min - start : start + size > max ? max - (start + size) : 0;
+  return {
+    dx: shift(left, width, REVEAL_MARGIN.left, view.width - REVEAL_MARGIN.right),
+    dy: shift(top, height, REVEAL_MARGIN.top, view.height - REVEAL_MARGIN.bottom),
+  };
+}
+
 type Point = { x: number; y: number };
 type ViewRect = { left: number; top: number; width: number; height: number };
 
@@ -42,8 +55,8 @@ type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 export interface CanvasHandle {
   /** Moves so the world point is in the centre of the view, at `zoom` if given (else the current zoom). */
   focus(x: number, y: number, zoom?: number | null): void;
-  /** Pans so a screen rectangle sits in the centre of the canvas area. */
-  centerRect(rect: DOMRect): void;
+  /** Pans just enough to bring a screen rectangle fully into view; doesn't move if it already is. */
+  revealRect(rect: DOMRect): void;
 }
 
 interface Props {
@@ -215,10 +228,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         const zoom = clampZoom(target ?? camera.current.zoom);
         animateTo({ zoom, x: w / 2 - x * zoom, y: h / 2 - y * zoom });
       },
-      centerRect(rect) {
+      revealRect(rect) {
         const v = viewRect.current;
-        const dx = v.left + v.width / 2 - (rect.left + rect.width / 2);
-        const dy = v.top + v.height / 2 - (rect.top + rect.height / 2);
+        const { dx, dy } = revealShift(rect.left - v.left, rect.top - v.top, rect.width, rect.height, v);
         const c = camera.current;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
       },
@@ -273,10 +285,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     // The content's rectangle once the camera arrives: it moves with the pin, unscaled.
     const left = content.left - v.left + pinX - (anchor.x * now.zoom + now.x);
     const top = content.top - v.top + pinY - (anchor.y * now.zoom + now.y);
-    const shift = (start: number, size: number, min: number, max: number) =>
-      start < min || size > max - min ? min - start : start + size > max ? max - (start + size) : 0;
-    const dx = shift(left, content.width, REVEAL_MARGIN.left, v.width - REVEAL_MARGIN.right);
-    const dy = shift(top, content.height, REVEAL_MARGIN.top, v.height - REVEAL_MARGIN.bottom);
+    const { dx, dy } = revealShift(left, top, content.width, content.height, v);
     if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...target, x: target.x + dx, y: target.y + dy });
     // Only when it opens at a new pin, not on every re-render of its contents.
     // eslint-disable-next-line react-hooks/exhaustive-deps
