@@ -11,6 +11,8 @@ interface Props {
   filter: Filter;
   onFilter: (f: Filter) => void;
   onSelect: (id: string | null) => void;
+  /** Moves the canvas to the thread's pin at the zoom it was created at. */
+  onShow: (thread: Thread) => void;
   me: string;
   disabled: boolean;
   send: (msg: ClientMessage) => boolean;
@@ -109,7 +111,7 @@ function StatusPill({ resolved }: { resolved: boolean }) {
   );
 }
 
-function ThreadView({ thread, onSelect, me, disabled, send }: Props & { thread: Thread }) {
+function ThreadView({ thread, onSelect, onShow, me, disabled, send }: Props & { thread: Thread }) {
   return (
     <>
       <div className="flex items-center justify-between gap-2">
@@ -131,7 +133,17 @@ function ThreadView({ thread, onSelect, me, disabled, send }: Props & { thread: 
             by {thread.resolvedBy} · {timeAgo(thread.resolvedAt)}
           </span>
         )}
-        {!thread.anchor && <span>Not on the canvas</span>}
+        {thread.anchor ? (
+          <button
+            className={`${btnLink} ml-auto`}
+            onClick={() => onShow(thread)}
+            title={thread.anchor.zoom ? `Centre the pin at ${Math.round(thread.anchor.zoom * 100)}%, the zoom it was added at` : "Centre the pin"}
+          >
+            Show on canvas{thread.anchor.zoom ? ` · ${Math.round(thread.anchor.zoom * 100)}%` : ""}
+          </button>
+        ) : (
+          <span>Not on the canvas</span>
+        )}
       </div>
       <ThreadCard thread={thread} me={me} disabled={disabled} send={send} />
     </>

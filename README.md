@@ -42,8 +42,8 @@ npm start          # production server on $PORT (default 3001)
 
 ## Behaviour
 
-- **Create** a thread: click anywhere on the canvas (a click, not a drag), type, and press Enter. The thread is pinned at that point in canvas coordinates, and remembers which item it was dropped on. The canvas pans so the new comment box sits in the centre.
-- **Open** a thread: click its pin, or click it in the comments list (the canvas pans to its pin).
+- **Create** a thread: click anywhere on the canvas (a click, not a drag), type, and press Enter. The thread is pinned at that point in canvas coordinates, and remembers which item it was dropped on and your zoom level. The canvas pans so the new comment box sits in the centre.
+- **Open** a thread: click its pin, or click it in the comments list. From the list, the canvas centres the pin at the zoom the commenter used, so you see what they saw. **Show on canvas** in the thread view does the same.
 - **Edit**: only the author can edit a comment. Edited comments show "(edited)".
 - **Resolve / Reopen**: anyone can resolve a thread or reopen it. The list filters by **Open**, **Resolved** or **All**, and the canvas shows only the pins that match.
 - **Add to** a thread: a new top-level comment in it.
@@ -76,7 +76,7 @@ Connect to `/ws` and send `hello` first. Every message is JSON. See `src/shared/
 | Client → server | Fields |
 |---|---|
 | `hello` | `author` |
-| `thread.create` | `body`, `anchor?` |
+| `thread.create` | `body`, `anchor?` (`{ objectId, x, y, zoom }`) |
 | `comment.add` | `threadId`, `parentId` (`null` adds to the thread), `body` |
 | `comment.edit` | `threadId`, `commentId`, `body` (author only) |
 | `comment.like` | `threadId`, `commentId` |

@@ -30,15 +30,17 @@ export function cleanAnchor(value: unknown): Anchor | null {
   if (value == null) return null;
   const a = value as Partial<Anchor>;
   const objectId = a.objectId ?? null;
+  const zoom = a.zoom ?? null;
   if (
     typeof value !== "object" ||
     !Number.isFinite(a.x) ||
     !Number.isFinite(a.y) ||
-    (objectId !== null && (typeof objectId !== "string" || objectId.length > LIMITS.objectIdMax))
+    (objectId !== null && (typeof objectId !== "string" || objectId.length > LIMITS.objectIdMax)) ||
+    (zoom !== null && (!Number.isFinite(zoom) || zoom < LIMITS.zoomMin || zoom > LIMITS.zoomMax))
   ) {
     throw new UserError("Invalid anchor.");
   }
-  return { objectId, x: a.x as number, y: a.y as number };
+  return { objectId, x: a.x as number, y: a.y as number, zoom };
 }
 
 function newComment(author: string, body: string, parentId: string | null): Comment {

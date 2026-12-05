@@ -1,5 +1,5 @@
 import { type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, fitBounds, interpolate, zoomAt } from "./camera.js";
+import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { ITEMS, ItemsLayer } from "./items.js";
 
 const BOUNDS = boundsOf(ITEMS);
@@ -20,8 +20,8 @@ type Point = { x: number; y: number };
 type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 
 export interface CanvasHandle {
-  /** Pans (keeping the zoom) so the world point is in the centre of the view. */
-  focus(x: number, y: number): void;
+  /** Moves so the world point is in the centre of the view, at `zoom` if given (else the current zoom). */
+  focus(x: number, y: number, zoom?: number | null): void;
   /** Pans so a screen rectangle sits in the centre of the canvas area. */
   centerRect(rect: DOMRect): void;
 }
@@ -30,8 +30,8 @@ interface Props {
   ref?: Ref<CanvasHandle>;
   /** Drawn in world space above the items. `var(--zoom)` holds the current zoom. */
   children?: ReactNode;
-  /** A click (not a drag) on the canvas or an item, in world coordinates. */
-  onCanvasClick?: (point: Point) => void;
+  /** A click (not a drag) on the canvas or an item, in world coordinates, with the zoom at the time. */
+  onCanvasClick?: (click: Point & { zoom: number }) => void;
 }
 
 export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
@@ -128,9 +128,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
   useImperativeHandle(
     ref,
     () => ({
-      focus(x, y) {
+      focus(x, y, target) {
         const { w, h } = viewportSize();
-        const { zoom } = camera.current;
+        const zoom = clampZoom(target ?? camera.current.zoom);
         animateTo({ zoom, x: w / 2 - x * zoom, y: h / 2 - y * zoom });
       },
       centerRect(rect) {
@@ -279,7 +279,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
     const r = viewportRef.current!.getBoundingClientRect();
     const c = camera.current;
-    onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom });
+    onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom, zoom: c.zoom });
   };
 
   const control = "grid h-8 place-items-center px-2.5 hover:bg-bg disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default";

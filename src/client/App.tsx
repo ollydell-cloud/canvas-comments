@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Anchor } from "../shared/protocol.js";
+import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter } from "./CommentsPanel.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
@@ -81,18 +81,18 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
   }, [draft]);
 
   const onCanvasClick = useCallback(
-    ({ x, y }: { x: number; y: number }) => {
+    ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
       // A click away from an open new-comment box closes it; otherwise it starts one.
       if (draft) return setDraft(null);
       setSelectedId(null);
-      setDraft({ x, y, objectId: itemAt(x, y)?.id ?? null });
+      setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
     },
     [draft],
   );
 
   const createThread = (body: string) => {
     if (!draft) return false;
-    const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y };
+    const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y, zoom: draft.zoom };
     const ok = rt.send({ type: "thread.create", body, anchor });
     if (ok) {
       pending.current = anchor;
@@ -101,10 +101,15 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
     return ok;
   };
 
+  /** Shows a thread's pin as its author saw it: centred, at the zoom they commented at. */
+  const showOnCanvas = (thread: Thread) => {
+    if (thread.anchor) canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
+  };
+
   const selectFromList = (id: string | null) => {
     setSelectedId(id);
-    const anchor = rt.threads.find((t) => t.id === id)?.anchor;
-    if (anchor) canvas.current?.focus(anchor.x, anchor.y);
+    const thread = rt.threads.find((t) => t.id === id);
+    if (thread) showOnCanvas(thread);
   };
 
   return (
@@ -175,6 +180,7 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
               filter={filter}
               onFilter={setFilter}
               onSelect={selectFromList}
+              onShow={showOnCanvas}
               me={author}
               disabled={!connected}
               send={rt.send}

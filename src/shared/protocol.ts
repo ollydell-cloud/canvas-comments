@@ -4,6 +4,9 @@ export const LIMITS = {
   authorMax: 40,
   bodyMax: 4000,
   objectIdMax: 128,
+  /** Canvas zoom range (0.1 = 10%). */
+  zoomMin: 0.1,
+  zoomMax: 8,
 } as const;
 
 /**
@@ -15,6 +18,11 @@ export interface Anchor {
   objectId: string | null;
   x: number;
   y: number;
+  /**
+   * The commenter's zoom when they placed the pin, so others can open the
+   * comment at the same zoom. Null for pins placed before zoom was saved.
+   */
+  zoom: number | null;
 }
 
 export interface Comment {

@@ -6,6 +6,8 @@ export interface Draft {
   x: number;
   y: number;
   objectId: string | null;
+  /** The zoom when the user clicked, saved with the pin. */
+  zoom: number;
 }
 
 interface Props {

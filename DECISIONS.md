@@ -134,14 +134,16 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Decision:**
 - **Adding:** a click on the canvas (a press that moves less than 4 pixels) opens a new comment box at that point. A drag still pans. A click while the box is open closes it, so clicking away never leaves a stray box.
-- **Position:** each pin is saved in canvas coordinates, not screen coordinates, with the ID of the item under it, if any.
+- **Position:** each pin is saved in canvas coordinates, not screen coordinates, with the ID of the item under it, if any, and the commenter's zoom level.
 - **Size:** pins stay the same size on screen at every zoom.
-- **Viewing:** clicking a pin opens its thread in the side panel. Clicking a thread in the list pans the canvas to its pin.
+- **Viewing:** clicking a pin opens its thread in the side panel, without moving the canvas. Clicking a thread in the list, or **Show on canvas**, centres the pin at the zoom the commenter used when they placed it.
 - **New comment box:** the canvas pans so the box sits in the centre of the canvas area. The comments panel stays open.
 
 **Why:**
 - Canvas coordinates keep pins on their spot however anyone pans or zooms.
 - Recording the item lets pins follow items later, once items can move.
+- Saving the zoom shows readers the level of detail the commenter was looking at. A comment on a small detail opens zoomed in, and a comment about the layout opens zoomed out. We save only the zoom, not the whole view, because screens differ in size: centring the pin at the commenter's zoom works on any screen. A pin click leaves the view alone, because the reader is already looking at it.
+- Pins placed before zoom was saved have no zoom, so navigating to them keeps the current zoom.
 - Pins of a fixed size stay readable and clickable at 10% zoom, and don't cover content at 800%.
 - Centring the box means it never opens under the panel or off the edge.
 

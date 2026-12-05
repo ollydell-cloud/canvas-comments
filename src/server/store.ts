@@ -5,6 +5,7 @@ import type { Thread } from "../shared/protocol.js";
 /** Fills in fields added after a thread file was written, so older files keep loading. */
 function upgrade(thread: Thread): Thread {
   thread.anchor ??= null;
+  if (thread.anchor) thread.anchor.zoom ??= null;
   thread.resolved ??= false;
   thread.resolvedBy ??= null;
   thread.resolvedAt ??= null;

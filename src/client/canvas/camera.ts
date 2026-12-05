@@ -1,3 +1,5 @@
+import { LIMITS } from "../../shared/protocol.js";
+
 // Camera math for the infinite canvas.
 // A world point (wx, wy) appears on screen at (wx * zoom + x, wy * zoom + y),
 // measured from the top-left corner of the canvas viewport.
@@ -15,8 +17,8 @@ export interface Rect {
   h: number;
 }
 
-export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 8;
+export const MIN_ZOOM = LIMITS.zoomMin;
+export const MAX_ZOOM = LIMITS.zoomMax;
 
 export const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 
