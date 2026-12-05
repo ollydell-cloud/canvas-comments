@@ -20,6 +20,7 @@ src/
   server/threads.ts    Comment rules: create, add, reply, like, delete
   server/store.ts      In-memory store persisted as JSON files
   client/              React UI (username gate, thread list, composer)
+  client/canvas/       Infinite canvas: camera maths, input handling, placeholder items, 3D models
 ```
 
 ## Running locally
@@ -47,6 +48,21 @@ npm start          # production server on $PORT (default 3001)
 - **Like**: toggles your like; hover to see who liked.
 - **Delete**: only the author can delete a comment. A comment that has replies becomes a "Comment deleted" placeholder. One without replies is removed, along with any placeholders that are left with no replies. A thread disappears when its last comment goes.
 - **Presence**: the header shows how many people are connected.
+- **Sending**: Enter sends a comment; Shift + Enter adds a new line.
+
+## Canvas
+
+The main area is a pan-and-zoom canvas with five placeholder items: two 3D models (three.js), a sticky note, an image and a checklist component. Comments sit in a side panel, which the header button shows or hides.
+
+| Action | Input |
+|---|---|
+| Pan | Drag the background, scroll with a trackpad or wheel, or drag with one finger |
+| Zoom at the pointer | Pinch (trackpad or touch), or ⌘/Ctrl + scroll |
+| Zoom in / out | `+` / `−`, or the buttons at the bottom left |
+| Reset to 100% | `0`, or click the zoom percentage |
+| Fit all items | `1`, or **Fit** |
+
+Zoom ranges from 10% to 800%. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, and `items.tsx` the placeholder items.
 
 ## WebSocket protocol
 

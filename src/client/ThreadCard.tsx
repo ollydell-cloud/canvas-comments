@@ -32,7 +32,6 @@ export function ThreadCard({ thread, me, disabled, send }: Props) {
       <div className="mt-2 border-t border-line pt-2.5">
         <Composer
           placeholder="Add to thread…"
-          submitLabel="Add"
           disabled={disabled}
           onSubmit={(body) => send({ type: "comment.add", threadId: thread.id, parentId: null, body })}
         />
@@ -100,7 +99,6 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
         <Composer
           autoFocus
           placeholder={`Reply to ${comment.author}…`}
-          submitLabel="Reply"
           disabled={disabled}
           onCancel={() => setReplying(false)}
           onSubmit={(body) => {
