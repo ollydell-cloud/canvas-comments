@@ -1,0 +1,46 @@
+---
+title: Questions and troubleshooting
+sidebar_label: Questions and troubleshooting
+---
+
+# Questions and troubleshooting
+
+### I clicked to comment but the view moved instead
+
+A click only adds a comment if the pointer barely moves while the button is down. Hold the mouse still while clicking.
+
+### I dragged to move the view but a comment box opened
+
+The pointer moved too little to count as a drag. Drag a little further, or press **Escape** to close the box.
+
+### Clicking a checkbox on the checklist didn't add a comment
+
+That's intended. Buttons and checkboxes keep working normally, so clicking them doesn't add a comment. Click next to them instead.
+
+### Why can't I edit or delete someone else's comment?
+
+Only the author of a comment can edit or delete it. The app recognises authors by their username.
+
+### Someone else is posting with my name
+
+There are no accounts or passwords, so anyone can pick any name. Treat names as labels, not proof of who wrote something.
+
+### The header says Connecting… or Offline
+
+Your connection to the server dropped, for example because your computer slept or the network changed. The app keeps trying to reconnect and catches up by itself when it does. Until then, you can't post or change anything.
+
+### A message says "That thread no longer exists"
+
+Someone deleted the last comment in that thread while you were looking at it.
+
+### Can I move, add or delete items on the canvas?
+
+Not yet. The items are fixed examples.
+
+### My checklist ticks disappeared when I reloaded
+
+Checklist ticks are only on your screen and aren't saved or shared.
+
+### Is anything private?
+
+No. Everything on the canvas, including names and comments, is visible to everyone who opens the app. Don't post passwords, personal details or anything confidential.

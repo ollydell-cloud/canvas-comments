@@ -20,7 +20,8 @@ src/
   server/threads.ts    Comment rules: create, add, reply, like, delete
   server/store.ts      In-memory store persisted as JSON files
   client/              React UI (username gate, thread list, composer)
-  client/canvas/       Infinite canvas: camera maths, input handling, placeholder items, 3D models
+  client/canvas/       Infinite canvas: camera maths, input handling, placeholder items, 3D models, pins
+docs-site/             Documentation site (Docusaurus), served at /docs
 ```
 
 ## Running locally
@@ -29,69 +30,26 @@ Requires Node 22+.
 
 ```sh
 npm install
-npm run dev        # API/WebSocket server on :3001, Vite on :5173 (proxies /ws and /api)
+npm ci --prefix docs-site   # documentation site, needed by npm run build
+npm run dev        # API/WebSocket server on :3001, Vite on :5173 (proxies /ws, /api and /docs)
 ```
 
 Open http://localhost:5173 in two browser windows with different usernames to see realtime updates. Data is written to `./data/threads/`, which git ignores.
 
 ```sh
 npm run typecheck
-npm run build      # client -> dist/client, server -> dist/node
-npm start          # production server on $PORT (default 3001)
+npm run build      # client -> dist/client, server -> dist/node, docs -> docs-site/build
+npm start          # production server on $PORT (default 3001), docs at /docs/
 ```
 
-## Behaviour
+## Documentation
 
-- **Create** a thread: click anywhere on the canvas (a click, not a drag), type, and press Enter. The thread is pinned at that point in canvas coordinates, and remembers which item it was dropped on and your zoom level. The canvas pans so the new comment box sits in the centre.
-- **Open** a thread: click its pin, or click it in the comments list. From the list, the canvas centres the pin at the zoom the commenter used, so you see what they saw. **Show on canvas** in the thread view does the same.
-- **Edit**: only the author can edit a comment. Edited comments show "(edited)".
-- **Resolve / Reopen**: anyone can resolve a thread or reopen it. The list filters by **Open**, **Resolved** or **All**, and the canvas shows only the pins that match.
-- **Add to** a thread: a new top-level comment in it.
-- **Reply** to a specific comment: comments nest.
-- **Like**: toggles your like; hover to see who liked.
-- **Delete**: only the author can delete a comment. A comment that has replies becomes a "Comment deleted" placeholder. One without replies is removed, along with any placeholders that are left with no replies. A thread disappears when its last comment goes.
-- **Presence**: the header shows how many people are connected.
-- **Sending**: Enter sends a comment; Shift + Enter adds a new line. Escape closes the new comment box, then the open thread.
-- **Pins** stay the same size on screen at every zoom. They show the author's initial, a ✓ when resolved, and the number of comments when there are replies.
-- Threads created before pins existed have no position. They appear in the list as "Not on the canvas".
+Full documentation is served by the app at [`/docs/`](https://canvas-comments-production.up.railway.app/docs/), built from `docs-site/` with Docusaurus:
 
-## Canvas
+- **User guide**: how to use the canvas and comments.
+- **Technical**: architecture, data model, realtime protocol, canvas internals, deployment.
 
-The main area is a pan-and-zoom canvas with five placeholder items: two 3D models (three.js), a sticky note, an image and a checklist component. Comments sit in a side panel, which the header button shows or hides. The panel shows either the list of threads or one open thread.
-
-| Action | Input |
-|---|---|
-| Pan | Drag the background, scroll with a trackpad or wheel, or drag with one finger |
-| Zoom at the pointer | Pinch (trackpad or touch), or ⌘/Ctrl + scroll |
-| Zoom in / out | `+` / `−`, or the buttons at the bottom left |
-| Reset to 100% | `0`, or click the zoom percentage |
-| Fit all items | `1`, or **Fit** |
-
-Zoom ranges from 10% to 6400%. The 3D models render sharper as you zoom in, up to a 4096-pixel drawing size each (about 680% for the larger model on a high-resolution screen), then soften slightly. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, `items.tsx` the placeholder items, and `CommentPins.tsx` the pins and the new comment box. The side panel is `src/client/CommentsPanel.tsx`.
-
-## WebSocket protocol
-
-Connect to `/ws` and send `hello` first. Every message is JSON. See `src/shared/protocol.ts` for the exact types.
-
-| Client → server | Fields |
-|---|---|
-| `hello` | `author` |
-| `thread.create` | `body`, `anchor?` (`{ objectId, x, y, zoom }`) |
-| `comment.add` | `threadId`, `parentId` (`null` adds to the thread), `body` |
-| `comment.edit` | `threadId`, `commentId`, `body` (author only) |
-| `comment.like` | `threadId`, `commentId` |
-| `comment.delete` | `threadId`, `commentId` |
-| `thread.resolve` | `threadId`, `resolved` (`true` resolves, `false` reopens) |
-
-| Server → client | Fields |
-|---|---|
-| `snapshot` | `threads` (sent after `hello`) |
-| `thread.upsert` | `thread` (the whole thread after any change) |
-| `thread.remove` | `threadId` |
-| `presence` | `authors` |
-| `error` | `message` (sent only to the client that caused it) |
-
-HTTP: `GET /healthz` and `GET /api/threads`.
+Run `npm run docs:dev` for a live preview. Contributors and coding agents: see [`AGENTS.md`](AGENTS.md); every behaviour change must update the docs.
 
 ## Deploying to Railway
 
@@ -102,7 +60,7 @@ HTTP: `GET /healthz` and `GET /api/threads`.
 
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
-Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`.
+Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`.
 
 ## Limitations (by design, for a demo)
 

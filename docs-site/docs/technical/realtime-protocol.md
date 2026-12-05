@@ -1,0 +1,72 @@
+---
+title: Realtime protocol
+sidebar_label: Realtime protocol
+---
+
+# Realtime protocol
+
+Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON object with a `type` field. The exact types are `ClientMessage` and `ServerMessage` in `src/shared/protocol.ts`.
+
+## Connection lifecycle
+
+1. The client opens `ws(s)://<host>/ws`.
+2. It sends `hello` with its username.
+3. The server replies with a `snapshot` of all threads, and broadcasts `presence` to everyone.
+4. From then on, the client sends intents and receives updates.
+
+The server sends updates only after it has applied and saved a change. The client never updates its own state ahead of the server, so a change appears for its author at the same moment as for everyone else.
+
+## Client → server
+
+| `type` | Fields | Effect |
+|---|---|---|
+| `hello` | `author` | Sets the connection's username. Must come first. |
+| `thread.create` | `body`, `anchor?` | New thread whose first comment is `body` |
+| `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
+| `comment.edit` | `threadId`, `commentId`, `body` | Author only |
+| `comment.like` | `threadId`, `commentId` | Toggles the sender's like |
+| `comment.delete` | `threadId`, `commentId` | Author only; see the deletion rules in [Data model](data-model.md#rules) |
+| `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens |
+
+## Server → client
+
+| `type` | Fields | Sent |
+|---|---|---|
+| `snapshot` | `threads` | After `hello`, to that client only |
+| `thread.upsert` | `thread` | To everyone, after any change to a thread. It carries the **whole** thread |
+| `thread.remove` | `threadId` | To everyone, when a thread's last comment is deleted |
+| `presence` | `authors` | To everyone, when someone says hello or disconnects. Sorted, unique names |
+| `error` | `message` | Only to the client whose message failed |
+
+Sending whole threads rather than diffs keeps clients from drifting out of sync. Thread sizes are small, so the extra bytes don't matter. See `DECISIONS.md` for when to revisit this.
+
+## Example
+
+```js
+// client → server
+{ "type": "hello", "author": "ada" }
+{ "type": "thread.create", "body": "Is this colour right?",
+  "anchor": { "objectId": "image", "x": 64.5, "y": 120, "zoom": 2.33 } }
+
+// server → every client
+{ "type": "thread.upsert", "thread": { "id": "…", "anchor": { … }, "resolved": false,
+  "comments": [ { "id": "…", "parentId": null, "author": "ada", "body": "Is this colour right?", … } ], … } }
+```
+
+## Keeping connections healthy
+
+- **Heartbeat:** every 30 seconds the server pings each connection, and terminates any that didn't answer the previous ping, such as a laptop that went to sleep.
+- **Reconnection:** `useRealtime` reconnects with backoff: 0.5 s, 1 s, 2 s, … up to 10 s. On reconnect it sends `hello` again and receives a fresh `snapshot`, so missed updates are recovered.
+- **While disconnected**, the UI disables sending and shows the connection state in the header.
+- **Restarts:** on shutdown the server closes sockets with code 1012 ("Server restarting"), and clients reconnect when it's back.
+
+## HTTP endpoints
+
+| Path | Returns |
+|---|---|
+| `GET /healthz` | `{ "ok": true, "threads": <count> }`. Railway uses it as the health check |
+| `GET /api/threads` | All threads, newest first (read-only) |
+| `GET /docs/…` | This documentation |
+| Anything else | The built client; unknown paths get `index.html` |
+
+All writes go through the WebSocket. There are no write endpoints over HTTP.

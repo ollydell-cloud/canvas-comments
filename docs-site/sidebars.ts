@@ -1,0 +1,27 @@
+import type { SidebarsConfig } from "@docusaurus/plugin-content-docs";
+
+// Two audiences, two sidebars. Add new pages here as well as in docs/.
+const sidebars: SidebarsConfig = {
+  userGuide: [
+    "user-guide/index",
+    "user-guide/canvas",
+    "user-guide/adding-comments",
+    "user-guide/conversations",
+    "user-guide/finding-and-resolving",
+    "user-guide/shortcuts",
+    "user-guide/faq",
+  ],
+  technical: [
+    "technical/index",
+    "technical/local-development",
+    "technical/project-structure",
+    "technical/data-model",
+    "technical/realtime-protocol",
+    "technical/canvas",
+    "technical/client",
+    "technical/deployment",
+    "technical/documentation",
+  ],
+};
+
+export default sidebars;

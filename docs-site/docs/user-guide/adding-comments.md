@@ -1,0 +1,42 @@
+---
+title: Adding comments
+sidebar_label: Adding comments
+---
+
+# Adding comments
+
+Every comment thread starts at a spot on the canvas, marked with a pin.
+
+## Add a comment
+
+1. **Click the spot** you want to comment on: empty canvas or any item, such as the picture or a 3D model. Click without dragging; a drag moves the view instead.
+2. A **new comment box** opens next to a dashed **+** marker. The canvas moves so the box is in the middle of the view.
+3. **Type your comment** and press **Enter** to post it.
+   - For a new line, press **Shift + Enter**.
+   - To cancel, press **Escape**, select **Cancel**, or click somewhere else on the canvas.
+
+Your comment appears as a pin, and the thread opens in the comments panel so you can see it.
+
+:::info[What gets saved with your comment]
+- **The exact spot.** The pin stays on that spot however anyone pans or zooms.
+- **The item under it**, if you clicked one.
+- **Your zoom level.** When someone opens your comment from the list, the canvas moves to it at the zoom you were using, so they see what you saw. A comment on a small detail opens close up; a comment about the overall layout opens zoomed out.
+:::
+
+## Reading the pins
+
+| Pin | Meaning |
+|---|---|
+| Blue with a letter | An open thread. The letter is the first letter of the name of whoever started it. |
+| Small number on the corner | How many comments the thread has, once someone has replied. |
+| Grey with a ✓ | A resolved thread. |
+| Highlighted ring | The thread that's open in the comments panel. |
+
+Pins stay the same size on screen whatever the zoom, so they're always easy to click.
+
+Hover over a pin to see who started the thread and the first comment. Click a pin to open the whole thread in the comments panel.
+
+## Limits
+
+- A comment can be up to 4,000 characters.
+- On a phone's on-screen keyboard there's usually no Shift + Return, so comments from a phone are one paragraph.

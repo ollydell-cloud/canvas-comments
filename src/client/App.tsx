@@ -127,6 +127,9 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
           <span>
             {author} · <button className={btnLink} onClick={onSignOut}>change</button>
           </span>
+          <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
+            Help
+          </a>
           <button
             className={btnSecondary}
             onClick={() => setShowComments((v) => !v)}

@@ -1,0 +1,68 @@
+---
+title: Project structure
+sidebar_label: Project structure
+---
+
+# Project structure
+
+```text
+.
+├── src/
+│   ├── shared/
+│   │   └── protocol.ts        Types and limits shared by client and server
+│   ├── server/
+│   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
+│   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
+│   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
+│   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json
+│   └── client/
+│       ├── main.tsx           Entry point
+│       ├── App.tsx            Username gate, then the board: header, canvas, comments panel, state
+│       ├── useRealtime.ts     WebSocket connection, reconnection, thread state
+│       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
+│       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
+│       ├── Composer.tsx       Text box used for new comments, replies and edits
+│       ├── UsernameGate.tsx   First screen: choose a username
+│       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
+│       ├── time.ts            "5 minutes ago" formatting
+│       ├── styles.css         Tailwind import, colour tokens, light and dark palettes
+│       └── canvas/
+│           ├── InfiniteCanvas.tsx  Camera, pointer/wheel/gesture/keyboard input, zoom controls
+│           ├── camera.ts           Pure pan and zoom maths
+│           ├── items.tsx           The placeholder items and their rendering
+│           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
+│           ├── CommentPins.tsx     Pins and the new comment box, in world space
+│           └── assets/             Images used by items
+├── docs-site/                 Docusaurus documentation (this site)
+├── .github/workflows/ci.yml   CI: typecheck, build (app and docs)
+├── railway.json               Railway build, start and health check
+├── DECISIONS.md               Product and technical decisions, with reasons
+├── AGENTS.md                  Notes for coding agents and contributors
+├── index.html                 Vite HTML entry
+├── vite.config.ts             Vite: React, Tailwind, dev proxy
+├── tsconfig.json              Client (and shared) TypeScript config, used by Vite and editors
+└── tsconfig.server.json       Server (and shared) TypeScript config, builds to dist/node
+```
+
+## Build output
+
+```text
+dist/
+├── client/   Vite build of the React app
+└── node/     Compiled server (dist/node/server/index.js is the entry point)
+docs-site/build/  Docusaurus build, served at /docs
+```
+
+`dist/`, `docs-site/build/` and `data/` are git-ignored. The docs are built inside `docs-site/` rather than `dist/`, because the root `package.json` sets `"type": "module"`. That would make Node treat Docusaurus's CommonJS build files as ES modules, and the build would fail.
+
+## Where to make common changes
+
+| Change | Files |
+|---|---|
+| A new message or field | `src/shared/protocol.ts`, then `src/server/threads.ts` and `src/server/index.ts`, then the client |
+| A new rule for comments | `src/server/threads.ts` |
+| A new stored field | `src/shared/protocol.ts`, plus a default in `upgrade()` in `src/server/store.ts` so old files still load |
+| A canvas item | `src/client/canvas/items.tsx` |
+| Canvas input or camera behaviour | `src/client/canvas/InfiniteCanvas.tsx`, `src/client/canvas/camera.ts` |
+| Pins | `src/client/canvas/CommentPins.tsx` |
+| Colours | `src/client/styles.css` |

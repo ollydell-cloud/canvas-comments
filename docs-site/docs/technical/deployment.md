@@ -1,0 +1,55 @@
+---
+title: Deployment and CI
+sidebar_label: Deployment and CI
+---
+
+# Deployment and CI
+
+## How a change reaches production
+
+1. A commit is pushed to `main`.
+2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, runs `npm run typecheck`, and runs `npm run build`, which includes the docs. A broken link in the docs fails the build.
+3. **Railway** is connected to the repository with **Wait for CI** on, so it deploys only once CI has passed.
+4. Railway runs the build command from `railway.json`, starts `npm start`, and switches traffic over once `GET /healthz` responds.
+
+Live app: https://canvas-comments-production.up.railway.app. The documentation is at `/docs/` on the same address.
+
+## Railway configuration
+
+`railway.json`:
+
+| Setting | Value |
+|---|---|
+| Build command | Installs the docs dependencies, then `npm run build` |
+| Start command | `npm start` |
+| Health check | `/healthz` |
+| Restart policy | On failure |
+
+On the service:
+
+- **Volume** mounted at `/data`. The server picks it up from `RAILWAY_VOLUME_MOUNT_PATH`. Without it, comments are lost on every deploy.
+- **One replica.** State is in memory and on one volume; see [Data model and storage](data-model.md#storage).
+- **Settings → Source:** `main` branch, auto-deploy on, **Wait for CI** on.
+- **Settings → Networking:** a public domain.
+
+## Checking a deploy
+
+```bash
+gh run list --limit 1                       # CI result for the latest push
+gh api repos/<owner>/<repo>/deployments     # Railway records each deployment on GitHub
+curl https://canvas-comments-production.up.railway.app/healthz
+```
+
+The deployment's status on GitHub turns to `success` once Railway has switched to the new version.
+
+## Rolling back
+
+In Railway, open the service's **Deployments**, choose an earlier deployment and select **Redeploy**. Or revert the commit on `main`; CI and Railway deploy the revert as usual.
+
+## Data on deploys
+
+Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there.
+
+## Why not deploy from GitHub Actions?
+
+An earlier version ran `railway up` from Actions. That needs a Railway project token, which requires a verified Railway account. Railway's own GitHub integration with Wait for CI gives the same guarantee without storing a token. See decision 11 in `DECISIONS.md`.

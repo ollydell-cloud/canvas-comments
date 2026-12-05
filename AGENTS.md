@@ -1,0 +1,66 @@
+# AGENTS.md
+
+Guidance for AI coding agents and contributors working on this repository.
+
+## What this is
+
+Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One Node service serves the React client, a WebSocket API at `/ws`, and the documentation at `/docs/`. Data is one JSON file per thread. Hosted on Railway (single instance, volume at `/data`).
+
+- Live app: https://canvas-comments-production.up.railway.app
+- Docs: https://canvas-comments-production.up.railway.app/docs/ (source in `docs-site/docs/`)
+- Decisions and their reasons: `DECISIONS.md`
+
+## Keep the documentation up to date
+
+**Every change to behaviour, setup or architecture must update the documentation in the same commit.** The task isn't done until the docs match the code.
+
+| If you change… | Update |
+|---|---|
+| Anything a user sees or does (UI text, controls, shortcuts, limits) | `docs-site/docs/user-guide/` |
+| Messages or fields in `src/shared/protocol.ts` | `docs-site/docs/technical/realtime-protocol.md`, `data-model.md` |
+| Rules in `src/server/threads.ts` | `technical/data-model.md` (Rules), and the user guide |
+| Canvas behaviour | `technical/canvas.md`, `user-guide/canvas.md`, `user-guide/shortcuts.md` |
+| Files or folders | `technical/project-structure.md` |
+| Scripts, environment variables, setup | `technical/local-development.md`, and this file |
+| Build, hosting, CI | `technical/deployment.md`, and this file |
+| A significant decision | Add an entry to `DECISIONS.md` |
+
+User guide pages are for non-technical readers: plain language, and the exact UI labels in bold. Technical pages are for developers: name files and functions. New pages must be added to `docs-site/sidebars.ts`. Link between pages with relative `.md` paths; the docs build fails on broken links.
+
+## Commands
+
+```bash
+npm install && npm ci --prefix docs-site   # install the app and the docs site
+npm run dev          # server :3001 + Vite :5173 (open 5173)
+npm run typecheck    # client and server
+npm run build        # client → dist/client, server → dist/node, docs → docs-site/build
+npm start            # production server on $PORT (default 3001), serves /docs too
+npm run docs:dev     # docs live preview at http://localhost:3000/docs/
+```
+
+Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs both on every push and pull request.
+
+## Layout
+
+- `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files).
+- `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`.
+- `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
+- `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
+
+## Conventions and gotchas
+
+- **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
+- **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
+- **Single instance only.** State is in memory and on one volume.
+- **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which writes styles directly. Don't move camera state into React state.
+- **Pins** live in world space and use `scale(calc(1 / var(--zoom)))` to keep a constant screen size.
+- **Don't let the browser scroll the canvas.** Focus text boxes with `preventScroll: true`; the viewport resets any scroll to 0.
+- **Elements that should not pan or add comments** when clicked: use a native interactive element or add `data-no-pan`.
+- **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
+- **Comments in the UI:** Enter sends, Shift+Enter adds a new line (`Composer.tsx`).
+- **No automated tests yet.** Verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway test scripts out of the repository.
+
+## Deploying
+
+Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railway deploys only after CI passes (Wait for CI). Verify with `curl https://canvas-comments-production.up.railway.app/healthz`. Commit or push only when asked.

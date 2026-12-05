@@ -168,6 +168,18 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Cost:** As with deleting, anyone using the same username can edit (decision 2).
 
+### 18. Documentation lives in the repo and ships with the app
+
+**Decision:** The documentation is a Docusaurus site in `docs-site/`, with two sections: a user guide for people using the app, and technical docs for developers. The app's own server serves the built site at `/docs/`, so it deploys with every release. CI builds it, and broken links fail the build. `AGENTS.md` requires every behaviour change to update the docs in the same commit.
+
+**Why:** Docs next to the code get reviewed and changed with it. Serving them from the app needs no second host or GitHub Pages, which a private repository would complicate. The build failing on broken links catches pages that drift apart.
+
+**Cost:**
+- Railway and CI also install the docs site's dependencies, which adds build time.
+- The technical docs are public along with the app.
+
+**Revisit when:** The repository or the technical docs need to be private. Then serve only the user guide publicly, or host the docs separately behind sign-in.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

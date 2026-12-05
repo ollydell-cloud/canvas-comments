@@ -1,0 +1,46 @@
+---
+title: Finding and resolving comments
+sidebar_label: Finding and resolving
+---
+
+# Finding and resolving comments
+
+## The comments list
+
+The comments panel lists every thread. Each entry shows:
+
+- who started the thread
+- when it last changed
+- whether it's **Open** or **Resolved**
+- the start of the first comment
+- how many replies it has
+
+**Click an entry** to open the thread. The canvas moves to the thread's pin, at the zoom level the commenter was using.
+
+To come back to the list, select **← All comments**.
+
+## Filter: Open, Resolved, All
+
+The tabs at the top of the list show how many threads are in each group:
+
+- **Open**: threads still being discussed. This is the default.
+- **Resolved**: threads that are done.
+- **All**: everything.
+
+The filter applies to the canvas too: it shows only the pins that match, plus the thread you have open. For example, choose **Open** to hide finished discussions and see only what still needs attention.
+
+## Resolve a thread
+
+When a discussion is finished, open the thread and select **✓ Resolve**. The thread moves to the **Resolved** group, its pin turns grey with a ✓, and the panel shows who resolved it and when.
+
+Anyone can resolve a thread, and anyone can bring it back by selecting **Reopen**.
+
+Replying to a resolved thread doesn't reopen it. If the discussion starts again, select **Reopen**.
+
+## Go back to a comment's spot
+
+In an open thread, select **Show on canvas**. The canvas moves to the pin at the zoom the commenter used; the percentage is shown on the button. This is useful after you've moved away while reading.
+
+## Threads that aren't on the canvas
+
+Threads created before comments could be pinned show "Not on the canvas". They have no pin, but you can read and reply to them as usual.

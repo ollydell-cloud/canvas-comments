@@ -23,11 +23,13 @@ const PORT = Number(process.env.PORT ?? 3001);
 const DATA_ROOT = process.env.DATA_DIR ?? process.env.RAILWAY_VOLUME_MOUNT_PATH ?? "data";
 const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
+// Docusaurus build of docs-site/, served at /docs/.
+const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 
 const store = new ThreadStore(THREADS_DIR);
 await store.load();
 
-// ---------- HTTP: health check, read-only API, built client ----------
+// ---------- HTTP: health check, read-only API, docs, built client ----------
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -45,11 +47,11 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(JSON.stringify(body));
 }
 
-async function serveFile(res: http.ServerResponse, file: string, immutable: boolean): Promise<boolean> {
+async function serveFile(res: http.ServerResponse, file: string, immutable: boolean, status = 200): Promise<boolean> {
   try {
     const info = await stat(file);
     if (!info.isFile()) return false;
-    res.writeHead(200, {
+    res.writeHead(status, {
       "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
       "content-length": info.size,
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
@@ -59,6 +61,42 @@ async function serveFile(res: http.ServerResponse, file: string, immutable: bool
   } catch {
     return false;
   }
+}
+
+async function isFile(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Serves the documentation site. Docusaurus builds one index.html per page
+ * folder (trailingSlash: true), so /docs/x/ maps to x/index.html, and /docs/x
+ * redirects to /docs/x/.
+ */
+async function serveDocs(res: http.ServerResponse, pathname: string): Promise<void> {
+  if (pathname === "/docs") {
+    res.writeHead(301, { location: "/docs/" });
+    return void res.end();
+  }
+  const rel = path.normalize(pathname.slice("/docs/".length) || ".");
+  const target = path.join(DOCS_DIR, rel);
+  if (target !== DOCS_DIR && !target.startsWith(DOCS_DIR + path.sep)) return sendJson(res, 400, { error: "Bad path" });
+
+  if (pathname.endsWith("/")) {
+    if (await serveFile(res, path.join(target, "index.html"), false)) return;
+  } else if (await serveFile(res, target, pathname.startsWith("/docs/assets/"))) {
+    return;
+  } else if (await isFile(path.join(target, "index.html"))) {
+    res.writeHead(301, { location: `${pathname}/` });
+    return void res.end();
+  }
+
+  if (await serveFile(res, path.join(DOCS_DIR, "404.html"), false, 404)) return;
+  res.writeHead(404, { "content-type": "text/plain" });
+  res.end("Docs not built. Run `npm run docs:build`, or `npm run docs:dev` for a live preview.");
 }
 
 const server = http.createServer(async (req, res) => {
@@ -74,6 +112,8 @@ const server = http.createServer(async (req, res) => {
   } catch {
     return sendJson(res, 400, { error: "Bad path" });
   }
+  if (pathname === "/docs" || pathname.startsWith("/docs/")) return serveDocs(res, pathname);
+
   const file = path.join(CLIENT_DIR, path.normalize(pathname));
   if (file.startsWith(CLIENT_DIR + path.sep) && (await serveFile(res, file, pathname.startsWith("/assets/")))) {
     return;

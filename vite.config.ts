@@ -15,6 +15,7 @@ export default defineConfig({
       "/ws": { target: `ws://localhost:${serverPort}`, ws: true },
       "/api": `http://localhost:${serverPort}`,
       "/healthz": `http://localhost:${serverPort}`,
+      "/docs": `http://localhost:${serverPort}`,
     },
   },
 });
