@@ -28,6 +28,7 @@ sidebar_label: Project structure
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
+│       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext

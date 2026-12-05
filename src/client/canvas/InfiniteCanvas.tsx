@@ -457,7 +457,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       >
         <p id={helpId} className="sr-only">
           Comment pins and items are listed in order. To add a comment, press C or use the Add comment button at the top left: it goes in the
-          centre of the view. Plus and minus zoom, 0 goes to 100%, 1 fits everything. Drag or scroll to move.
+          centre of the view. Plus and minus zoom, 0 goes to 100%, 1 fits everything, question mark lists every shortcut. Drag or scroll to move.
         </p>
         <div
           ref={gridRef}

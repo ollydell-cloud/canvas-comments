@@ -5,17 +5,20 @@ sidebar_label: Keyboard and gestures
 
 # Keyboard and gestures
 
+To see the keyboard shortcuts while you work, click **Shortcuts** at the top of the page, or press **?**.
+
 ## Keyboard
 
 These work when you're not typing in a comment box.
 
 | Key | Action |
 |---|---|
-| **+** | Zoom in |
-| **−** | Zoom out |
+| **+** (or **=**) | Zoom in |
+| **−** (or **_**) | Zoom out |
 | **0** | Zoom to 100% |
 | **1** | Zoom to fit everything |
 | **C** | Add a comment in the centre of the view |
+| **?** | Show the keyboard shortcuts |
 | **Escape** | Close the new comment box, then stop playback, then close the open thread. In a [pinned](thread-views.md) thread card, Escape also closes the card when the comment box is empty. With nothing open, Escape rolls up the comments list |
 
 During [playback](playback.md):

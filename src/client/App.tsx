@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread, Typing } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
+import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
@@ -74,6 +75,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const pending = useRef<Anchor | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -166,6 +168,11 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
       return;
     }
     if (target.closest?.("input, textarea")) return;
+    if (e.key === "?") {
+      e.preventDefault();
+      setShowShortcuts(true);
+      return;
+    }
     if (e.key === "Escape") {
       if (draft) setDraft(null);
       else if (playback) setPlayback(null);
@@ -298,6 +305,14 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               </div>
             </div>
           )}
+          <button
+            className="cursor-pointer text-muted hover:text-accent"
+            onClick={() => setShowShortcuts(true)}
+            aria-haspopup="dialog"
+            title="Keyboard shortcuts (?)"
+          >
+            Shortcuts
+          </button>
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help<span className="sr-only"> (opens in a new tab)</span>
           </a>
@@ -440,6 +455,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
           </aside>
         )}
       </div>
+      <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
     </div>
     </AvatarContext>
   );

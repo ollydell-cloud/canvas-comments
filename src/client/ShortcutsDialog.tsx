@@ -1,0 +1,113 @@
+import { useEffect, useId, useRef } from "react";
+import { btnSecondary } from "./ui.js";
+
+/** Every keyboard shortcut, by where it works. Keep in step with docs-site/docs/user-guide/shortcuts.md. */
+const GROUPS: { title: string; note?: string; keys: [keys: string[], action: string][] }[] = [
+  {
+    title: "Canvas",
+    note: "When you're not typing in a comment box.",
+    keys: [
+      [["+"], "Zoom in"],
+      [["−"], "Zoom out"],
+      [["0"], "Zoom to 100%"],
+      [["1"], "Zoom to fit everything"],
+      [["C"], "Add a comment in the centre of the view"],
+      [["Esc"], "Close the new comment box, stop playback, close the thread, then roll up the list"],
+      [["?"], "Show these shortcuts"],
+    ],
+  },
+  {
+    title: "Playback",
+    keys: [
+      [["Space"], "Play or pause"],
+      [["→"], "Next comment"],
+      [["←"], "Previous comment"],
+    ],
+  },
+  {
+    title: "Writing a comment",
+    keys: [
+      [["Enter"], "Send, or save when editing"],
+      [["Shift", "Enter"], "New line"],
+      [["Esc"], "Cancel"],
+    ],
+  },
+];
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+}
+
+/** The keyboard shortcuts, in a modal on the native <dialog> (focus trap, Escape, backdrop). */
+export function ShortcutsDialog({ open, onClose }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const close = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (open && !el.open) {
+      el.showModal();
+      // showModal() focuses the first control (the docs link); start on Close instead.
+      close.current?.focus();
+    } else if (!open && el.open) el.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100vw-2rem))] rounded-xl border border-line bg-card p-5 text-fg shadow-2xl backdrop:bg-black/40"
+      // Keep keys inside the dialog from reaching the canvas and playback listeners.
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      {open && (
+        <>
+          <h2 id={titleId} className="text-base font-semibold">
+            Keyboard shortcuts
+          </h2>
+          {GROUPS.map((group) => (
+            <section key={group.title} className="mt-4">
+              <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{group.title}</h3>
+              {group.note && <p className="mt-0.5 text-xs text-muted">{group.note}</p>}
+              <table className="mt-2 w-full text-sm">
+                <tbody>
+                  {group.keys.map(([keys, action]) => (
+                    <tr key={keys.join("+") + action} className="border-t border-line first:border-t-0">
+                      <th scope="row" className="w-28 py-1.5 pr-3 text-left align-top font-normal whitespace-nowrap">
+                        {keys.map((k, i) => (
+                          <span key={k}>
+                            {i > 0 && <span className="mx-1 text-muted">+</span>}
+                            <kbd className="inline-block min-w-6 rounded border border-line bg-bg px-1.5 py-0.5 text-center font-sans text-xs shadow-[0_1px_0_var(--border)]">
+                              {k}
+                            </kbd>
+                          </span>
+                        ))}
+                      </th>
+                      <td className="py-1.5 align-top">{action}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          ))}
+          <div className="mt-5 flex items-center justify-between gap-3">
+            <a className="text-sm text-muted hover:text-accent" href="/docs/user-guide/shortcuts/" target="_blank" rel="noopener">
+              Mouse, trackpad and touch<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <button type="button" className={btnSecondary} onClick={onClose} ref={close}>
+              Close
+            </button>
+          </div>
+        </>
+      )}
+    </dialog>
+  );
+}
