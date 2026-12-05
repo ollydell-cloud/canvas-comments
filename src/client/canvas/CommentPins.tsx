@@ -70,6 +70,7 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
                 disabled={disabled}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
+                cancelButton={false} // Escape or a click elsewhere closes it
               />
             </div>
           </div>

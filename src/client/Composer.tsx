@@ -13,11 +13,23 @@ interface Props {
   /** Return false to keep the text (e.g. the send failed). */
   onSubmit: (body: string) => boolean | void;
   onCancel?: () => void;
+  /** Show a Cancel button when `onCancel` is set (default). Escape cancels either way. */
+  cancelButton?: boolean;
   /** Told true on each change while there is text, and false when it's emptied, sent, cancelled or left. */
   onTyping?: (active: boolean) => void;
 }
 
-export function Composer({ placeholder, initialValue = "", action = "send", disabled, autoFocus, onSubmit, onCancel, onTyping }: Props) {
+export function Composer({
+  placeholder,
+  initialValue = "",
+  action = "send",
+  disabled,
+  autoFocus,
+  onSubmit,
+  onCancel,
+  cancelButton = true,
+  onTyping,
+}: Props) {
   const [body, setBody] = useState(initialValue);
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -81,7 +93,7 @@ export function Composer({ placeholder, initialValue = "", action = "send", disa
       />
       <div className="flex items-center justify-end gap-2">
         <span className={`${hint} mr-auto`}>Enter to {action} · Shift + Enter for a new line</span>
-        {onCancel && (
+        {onCancel && cancelButton && (
           <button type="button" className={btnSecondary} onClick={cancel}>
             Cancel
           </button>
