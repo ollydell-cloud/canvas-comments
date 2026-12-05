@@ -117,7 +117,6 @@ function ThreadSummary({ thread, typing, active, onClick }: { thread: Thread; ty
       </p>
       <p className="text-xs text-muted">
         {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
-        {!thread.anchor && " · Not on the canvas"}
       </p>
       {typing.length > 0 && <TypingIndicator names={typing} />}
     </button>
@@ -208,17 +207,13 @@ function ThreadView({
             by {thread.resolvedBy} · {timeAgo(thread.resolvedAt)}
           </span>
         )}
-        {thread.anchor ? (
-          <button
-            className={`${btnLink} ml-auto`}
-            onClick={() => onShow(thread)}
-            title={thread.anchor.zoom ? `Centre the pin at ${Math.round(thread.anchor.zoom * 100)}%, the zoom it was added at` : "Centre the pin"}
-          >
-            Show on canvas{thread.anchor.zoom ? ` · ${Math.round(thread.anchor.zoom * 100)}%` : ""}
-          </button>
-        ) : (
-          <span>Not on the canvas</span>
-        )}
+        <button
+          className={`${btnLink} ml-auto`}
+          onClick={() => onShow(thread)}
+          title={thread.anchor.zoom ? `Centre the pin at ${Math.round(thread.anchor.zoom * 100)}%, the zoom it was added at` : "Centre the pin"}
+        >
+          Show on canvas{thread.anchor.zoom ? ` · ${Math.round(thread.anchor.zoom * 100)}%` : ""}
+        </button>
       </div>
       <ThreadCard
         thread={thread}

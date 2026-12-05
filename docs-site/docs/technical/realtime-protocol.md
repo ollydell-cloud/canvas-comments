@@ -21,7 +21,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `type` | Fields | Effect |
 |---|---|---|
 | `hello` | `author`, `color?` | Sets the connection's username, and optionally its avatar colour (`#rrggbb`). Must come first. |
-| `thread.create` | `body`, `anchor?` | New thread whose first comment is `body` |
+| `thread.create` | `body`, `anchor` | New thread whose first comment is `body`, pinned at `anchor`. Required: a thread without a position is refused |
 | `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
 | `comment.edit` | `threadId`, `commentId`, `body` | Author only |
 | `comment.like` | `threadId`, `commentId` | Toggles the sender's like |

@@ -33,8 +33,8 @@ export function cleanBody(value: unknown): string {
   return body;
 }
 
-export function cleanAnchor(value: unknown): Anchor | null {
-  if (value == null) return null;
+export function cleanAnchor(value: unknown): Anchor {
+  if (value == null) throw new UserError("A comment needs a position on the canvas.");
   const a = value as Partial<Anchor>;
   const objectId = a.objectId ?? null;
   const zoom = a.zoom ?? null;
@@ -77,7 +77,7 @@ function touch(thread: Thread): void {
   thread.updatedAt = new Date().toISOString();
 }
 
-export function createThread(author: string, body: string, anchor: Anchor | null): Thread {
+export function createThread(author: string, body: string, anchor: Anchor): Thread {
   const now = new Date().toISOString();
   return {
     id: randomUUID(),

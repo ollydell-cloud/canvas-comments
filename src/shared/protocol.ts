@@ -46,8 +46,8 @@ export interface Thread {
   id: string;
   createdAt: string;
   updatedAt: string;
-  /** Null for threads created before the canvas; they appear only in the list. */
-  anchor: Anchor | null;
+  /** Where the thread is pinned. Every thread has one. */
+  anchor: Anchor;
   resolved: boolean;
   resolvedBy: string | null;
   resolvedAt: string | null;
@@ -65,7 +65,7 @@ export type Typing = Record<string, string[]>;
 
 export type ClientMessage =
   | { type: "hello"; author: string; color?: string }
-  | { type: "thread.create"; body: string; anchor?: Anchor | null }
+  | { type: "thread.create"; body: string; anchor: Anchor }
   | { type: "comment.add"; threadId: string; parentId: string | null; body: string }
   | { type: "comment.edit"; threadId: string; commentId: string; body: string }
   | { type: "comment.like"; threadId: string; commentId: string }

@@ -8,11 +8,11 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 ### 1. Threads first, then pinned to the canvas
 
-**Decision:** We built comment threads as a plain list first, then added the canvas (decision 14) and pinned threads to it (decision 15). Every thread has had an `anchor` field (`{ objectId, x, y }` or `null`) from the start, so pinning needed no change to how threads are stored.
+**Decision:** We built comment threads as a plain list first, then added the canvas (decision 14) and pinned threads to it (decision 15). Every thread has had an `anchor` field from the start, so pinning needed no change to how threads are stored. Since decision 24, every thread must have one.
 
 **Why:** The hard parts of comments are realtime sync, nesting and deletion, and none of them depend on the canvas. Having the anchor in the data model from the start means the canvas can use it without migrating existing data.
 
-**Cost:** Threads created before pinning have no position. They stay in the list as "Not on the canvas".
+**Cost:** Threads created before pinning had no position. They were shown as "Not on the canvas" until decision 24 gave them one.
 
 ### 2. Usernames without accounts
 
@@ -239,7 +239,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 ### 23. Threads can open beside their pin, as an option
 
-**Decision:** A **Threads in: Panel / Pinned** switch. Pinned opens the thread in a card beside its pin, which follows the pin in screen space, and rolls the side panel up into a bar of filters over the canvas, with the list one click away. Panel is the default; the choice is saved per browser. Narrow screens and threads without a pin always use the panel.
+**Decision:** A **Threads in: Panel / Pinned** switch. Pinned opens the thread in a card beside its pin, which follows the pin in screen space, and rolls the side panel up into a bar of filters over the canvas, with the list one click away. Panel is the default; the choice is saved per browser. Narrow screens always use the panel.
 
 **Why:**
 - In the panel, the conversation is away from what it's about. Beside the pin, both are in view.
@@ -251,6 +251,18 @@ Each entry says what we chose, why, what it costs, and what would make us change
 **Cost:** The card can cover nearby pins and items. It goes off screen with its pin rather than sticking to the edge. Two places render a thread (panel and card), sharing `ThreadView`.
 
 **Revisit when:** Cards often cover what they discuss (then let them be dragged aside, with a line to the pin), or people want several threads open at once.
+
+### 24. Every thread has a position
+
+**Decision:** A thread must have an anchor: the server refuses `thread.create` without one. Threads saved before this are given a position when the server loads them, in a column just left of the canvas items at 100%, and the position is saved.
+
+**Why:**
+- Comments are about places on the canvas. A thread without a position has no context, and every view had to handle it as a special case (the list label, the pinned card, playback, navigation).
+- Placing old threads keeps their comments, unlike deleting them, and needs no separate migration step: it happens once, on load, and is logged.
+
+**Cost:** Old threads sit at an arbitrary spot, not where they were meant to be. With no other client creating threads, nothing else changes.
+
+**Revisit when:** Comments can be made from somewhere other than the canvas (for example email replies that start a thread); they would need a default position too.
 
 ## Not done yet
 

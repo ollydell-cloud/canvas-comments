@@ -78,7 +78,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
   const pinnedView = view === "pinned" && wide;
-  const popover = pinnedView && selected?.anchor ? selected : null;
+  const popover = pinnedView ? selected : null;
   // Other people typing, by thread. My own typing (in any tab) isn't shown to me.
   const typing = useMemo(() => {
     const others: Typing = {};
@@ -110,7 +110,6 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     setPlayback((p) => ({ commentId: step.comment.id, createdAt: step.comment.createdAt, playing, ended: false, run: (p?.run ?? 0) + 1 }));
     setDraft(null);
     if (!pinnedView) setShowComments(true);
-    else if (!step.thread.anchor) setListOpen(true); // no pin: it can only be shown in the list
     if (step.thread.id !== selectedId) {
       setSelectedId(step.thread.id);
       showOnCanvas(step.thread);
@@ -140,7 +139,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     const p = pending.current;
     if (!p) return;
     const mine = rt.threads.find(
-      (t) => t.anchor?.x === p.x && t.anchor.y === p.y && t.comments[0]?.author === author,
+      (t) => t.anchor.x === p.x && t.anchor.y === p.y && t.comments[0]?.author === author,
     );
     if (mine) {
       pending.current = null;
@@ -215,14 +214,14 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
   /** Shows a thread's pin as its author saw it: centred, at the zoom they commented at. */
   const showOnCanvas = (thread: Thread) => {
-    if (thread.anchor) canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
+    canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
   };
 
   const selectFromList = (id: string | null) => {
     pausePlayback();
     setSelectedId(id);
     const thread = rt.threads.find((t) => t.id === id);
-    if (thread?.anchor) setListOpen(false); // roll up, so the card beside the pin is in view
+    if (thread) setListOpen(false); // roll up, so the card beside the pin is in view
     if (thread) showOnCanvas(thread);
   };
 

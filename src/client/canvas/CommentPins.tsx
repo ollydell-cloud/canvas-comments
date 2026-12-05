@@ -47,13 +47,11 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
 
   return (
     <>
-      {threads.map((t) =>
-        t.anchor ? (
-          <Pinned key={t.id} x={t.anchor.x} y={t.anchor.y} z={t.id === selectedId ? 20 : t.resolved ? 1 : 10}>
-            <Pin thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
-          </Pinned>
-        ) : null,
-      )}
+      {threads.map((t) => (
+        <Pinned key={t.id} x={t.anchor.x} y={t.anchor.y} z={t.id === selectedId ? 20 : t.resolved ? 1 : 10}>
+          <Pin thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
+        </Pinned>
+      ))}
 
       {draft && (
         <Pinned x={draft.x} y={draft.y} z={30}>

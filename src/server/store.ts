@@ -1,10 +1,15 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Thread } from "../shared/protocol.js";
+import type { Anchor, Thread } from "../shared/protocol.js";
+
+/**
+ * Where threads saved before every thread needed a position are placed: just left of the
+ * placeholder items (src/client/canvas/items.tsx starts at x = -460), stacked downwards, at 100%.
+ */
+const UNPINNED_START = { x: -520, y: -240, step: 48 };
 
 /** Fills in fields added after a thread file was written, so older files keep loading. */
 function upgrade(thread: Thread): Thread {
-  thread.anchor ??= null;
   if (thread.anchor) thread.anchor.zoom ??= null;
   thread.resolved ??= false;
   thread.resolvedBy ??= null;
@@ -27,6 +32,7 @@ export class ThreadStore {
 
   async load(): Promise<void> {
     await mkdir(this.dir, { recursive: true });
+    const unpinned: Thread[] = [];
     for (const name of await readdir(this.dir)) {
       if (!name.endsWith(".json")) continue;
       const file = path.join(this.dir, name);
@@ -36,9 +42,19 @@ export class ThreadStore {
           throw new Error("not a thread");
         }
         this.threads.set(thread.id, upgrade(thread));
+        if (!thread.anchor) unpinned.push(thread);
       } catch (err) {
         console.warn(`Skipping unreadable thread file ${file}:`, err);
       }
+    }
+
+    // Every thread needs a position. Give older ones without one a place, oldest first, and save it.
+    unpinned.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    for (const [i, thread] of unpinned.entries()) {
+      const anchor: Anchor = { objectId: null, x: UNPINNED_START.x, y: UNPINNED_START.y + i * UNPINNED_START.step, zoom: 1 };
+      thread.anchor = anchor;
+      console.log(`Thread ${thread.id} had no position; pinned at ${anchor.x}, ${anchor.y}`);
+      await this.save(thread);
     }
   }
 

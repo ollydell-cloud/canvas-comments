@@ -41,6 +41,6 @@ Replying to a resolved thread doesn't reopen it. If the discussion starts again,
 
 In an open thread, select **Show on canvas**. The canvas moves to the pin at the zoom the commenter used; the percentage is shown on the button. This is useful after you've moved away while reading.
 
-## Threads that aren't on the canvas
+## Older threads
 
-Threads created before comments could be pinned show "Not on the canvas". They have no pin, but you can read and reply to them as usual.
+Every thread has a pin. Threads written before comments could be pinned have been given one, in a column just left of the items on the canvas. Use **Show on canvas** to find them.

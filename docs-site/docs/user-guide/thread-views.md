@@ -33,7 +33,6 @@ Switch back to **Panel** to get the full panel and the **Hide comments** button 
 
 [Playback](playback.md) works in both modes. With **Pinned**, the card moves from pin to pin as the comments play.
 
-## When the panel is used anyway
+## Small screens
 
-- On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown.
-- Threads from before pins existed aren't on the canvas, so they open in the unrolled list.
+On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown.
