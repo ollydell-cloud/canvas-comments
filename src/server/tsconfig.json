@@ -1,0 +1,5 @@
+{
+  // Lets editors find the server settings (they only look for tsconfig.json).
+  // The build still uses ../../tsconfig.server.json directly.
+  "extends": "../../tsconfig.server.json"
+}
