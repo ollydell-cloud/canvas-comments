@@ -86,6 +86,20 @@ Keep the service at **one replica**: the volume and the in-memory state both bel
 
 Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`, `TRUST_PROXY` (only behind a non-Railway proxy that sets `X-Forwarded-For`).
 
+## How long it took
+
+Built in one afternoon: **about 4 hours 15 minutes**, from creating the repository at 14:41 to making it public at about 19:55 on 5 December 2026 (CET). That covers 36 commits, about 4,100 lines of application code, 77 unit tests, 18 documentation pages and 29 recorded decisions. It was built with [Claude Code](https://claude.com/claude-code) as a pair programmer: commits carry its co-author line.
+
+Times come from the repository's creation date and the commit history, so they measure elapsed time, not time spent typing.
+
+| Time (CET) | Took | Phase | What was built |
+|---|---|---|---|
+| 14:41–15:43 | ~1 h | Foundation | Realtime threaded comments over WebSockets, JSON file storage, Tailwind styling, Railway hosting with CI, the decisions log |
+| 15:51–16:34 | ~45 min | Canvas | Pan-and-zoom canvas with 3D models, comments pinned to spots at the commenter's zoom, editing and resolving, the documentation site, avatars |
+| 16:57–17:56 | ~1 h | Collaboration | Faster canvas rendering with a benchmark, comment playback, "is typing" indicators, a styled delete dialog, threads beside their pin (Pinned view), a position required for every thread |
+| 18:26–19:11 | ~45 min | Polish and accessibility | Test content generator, text sizing, a less jumpy new comment box, screen reader support, the **+** button, the keyboard shortcuts dialog |
+| 19:26–19:55 | ~30 min | Quality and release | Unit tests and linting, resolve and reopen history in conversations, rate limits, MIT licence, public repository |
+
 ## Licence
 
 [MIT](LICENSE).
