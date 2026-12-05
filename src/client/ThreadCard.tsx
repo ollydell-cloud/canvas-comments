@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
@@ -61,6 +62,7 @@ const MAX_INDENT = 4;
 function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number; ctx: Ctx }) {
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const { thread, me, disabled, send } = ctx;
   const replies = ctx.children.get(comment.id) ?? [];
   const liked = comment.likes.includes(me);
@@ -133,15 +135,29 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
               <button
                 className={btnLinkDanger}
                 disabled={disabled}
-                onClick={() => {
-                  if (confirm("Delete this comment?")) {
-                    send({ type: "comment.delete", threadId: thread.id, commentId: comment.id });
-                  }
-                }}
+                onClick={() => setConfirmingDelete(true)}
+                aria-haspopup="dialog"
               >
                 Delete
               </button>
             )}
+            <ConfirmDialog
+              open={confirmingDelete}
+              title="Delete this comment?"
+              confirmLabel="Delete"
+              onCancel={() => setConfirmingDelete(false)}
+              onConfirm={() => {
+                setConfirmingDelete(false);
+                send({ type: "comment.delete", threadId: thread.id, commentId: comment.id });
+              }}
+            >
+              <blockquote className="line-clamp-3 border-l-2 border-line pl-3 whitespace-pre-wrap text-fg wrap-anywhere">
+                {comment.body}
+              </blockquote>
+              <p>
+                {deleteOutcome(thread, comment, replies.length > 0)} This can't be undone.
+              </p>
+            </ConfirmDialog>
           </div>
         </>
       )}
@@ -169,4 +185,17 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
       ))}
     </div>
   );
+}
+
+/**
+ * What deleting will do, for the confirmation. Mirrors deleteComment() in src/server/threads.ts,
+ * which decides; this is only the wording.
+ */
+function deleteOutcome(thread: Thread, comment: Comment, hasReplies: boolean): string {
+  if (hasReplies) return "It will show as “Comment deleted”, so the replies still make sense.";
+  // Placeholders always have replies, so if this is the only live comment, every placeholder
+  // is above it and goes with it: the thread is left empty.
+  const live = thread.comments.filter((c) => !c.deleted).length;
+  if (live === 1) return "It's the only comment in the thread, so the thread and its pin will be removed too.";
+  return "It will be removed from the thread.";
 }

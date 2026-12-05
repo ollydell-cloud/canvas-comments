@@ -23,6 +23,7 @@ sidebar_label: Project structure
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
+│       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── playback.ts        Playback order and position (pure functions)

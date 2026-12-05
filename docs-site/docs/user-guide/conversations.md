@@ -40,7 +40,9 @@ Select **♡** under a comment to like it. Select it again to take your like bac
 ## Delete your comment
 
 1. Select **Delete** under one of your own comments.
-2. Confirm.
+2. A box asks **Delete this comment?**. It shows the comment and says what will happen. Select **Delete** to confirm, or **Cancel** (or press **Escape**, or click outside the box) to keep it.
+
+**Cancel** is selected when the box opens, so pressing **Enter** doesn't delete by accident.
 
 What happens next depends on the replies:
 
