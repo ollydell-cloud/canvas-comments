@@ -42,17 +42,22 @@ npm start          # production server on $PORT (default 3001)
 
 ## Behaviour
 
-- **Create** a thread: its first comment.
+- **Create** a thread: click anywhere on the canvas (a click, not a drag), type, and press Enter. The thread is pinned at that point in canvas coordinates, and remembers which item it was dropped on. The canvas pans so the new comment box sits in the centre.
+- **Open** a thread: click its pin, or click it in the comments list (the canvas pans to its pin).
+- **Edit**: only the author can edit a comment. Edited comments show "(edited)".
+- **Resolve / Reopen**: anyone can resolve a thread or reopen it. The list filters by **Open**, **Resolved** or **All**, and the canvas shows only the pins that match.
 - **Add to** a thread: a new top-level comment in it.
 - **Reply** to a specific comment: comments nest.
 - **Like**: toggles your like; hover to see who liked.
 - **Delete**: only the author can delete a comment. A comment that has replies becomes a "Comment deleted" placeholder. One without replies is removed, along with any placeholders that are left with no replies. A thread disappears when its last comment goes.
 - **Presence**: the header shows how many people are connected.
-- **Sending**: Enter sends a comment; Shift + Enter adds a new line.
+- **Sending**: Enter sends a comment; Shift + Enter adds a new line. Escape closes the new comment box, then the open thread.
+- **Pins** stay the same size on screen at every zoom. They show the author's initial, a ✓ when resolved, and the number of comments when there are replies.
+- Threads created before pins existed have no position. They appear in the list as "Not on the canvas".
 
 ## Canvas
 
-The main area is a pan-and-zoom canvas with five placeholder items: two 3D models (three.js), a sticky note, an image and a checklist component. Comments sit in a side panel, which the header button shows or hides.
+The main area is a pan-and-zoom canvas with five placeholder items: two 3D models (three.js), a sticky note, an image and a checklist component. Comments sit in a side panel, which the header button shows or hides. The panel shows either the list of threads or one open thread.
 
 | Action | Input |
 |---|---|
@@ -62,7 +67,7 @@ The main area is a pan-and-zoom canvas with five placeholder items: two 3D model
 | Reset to 100% | `0`, or click the zoom percentage |
 | Fit all items | `1`, or **Fit** |
 
-Zoom ranges from 10% to 800%. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, and `items.tsx` the placeholder items.
+Zoom ranges from 10% to 800%. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, `items.tsx` the placeholder items, and `CommentPins.tsx` the pins and the new comment box. The side panel is `src/client/CommentsPanel.tsx`.
 
 ## WebSocket protocol
 
@@ -73,8 +78,10 @@ Connect to `/ws` and send `hello` first. Every message is JSON. See `src/shared/
 | `hello` | `author` |
 | `thread.create` | `body`, `anchor?` |
 | `comment.add` | `threadId`, `parentId` (`null` adds to the thread), `body` |
+| `comment.edit` | `threadId`, `commentId`, `body` (author only) |
 | `comment.like` | `threadId`, `commentId` |
 | `comment.delete` | `threadId`, `commentId` |
+| `thread.resolve` | `threadId`, `resolved` (`true` resolves, `false` reopens) |
 
 | Server → client | Fields |
 |---|---|
@@ -96,10 +103,6 @@ HTTP: `GET /healthz` and `GET /api/threads`.
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
 Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`.
-
-## Towards the canvas
-
-Each thread already has an `anchor` field (`{ objectId, x, y }` or `null`), which the server validates and stores. The current UI always sends `null`. The canvas will set it when a thread is pinned to an object or a point, and filter or position threads by it.
 
 ## Limitations (by design, for a demo)
 

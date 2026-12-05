@@ -7,8 +7,9 @@ export const LIMITS = {
 } as const;
 
 /**
- * Where a thread is pinned. Unused by the current UI; reserved for the
- * infinite canvas, where a thread will attach to an object (or a free point).
+ * Where a thread is pinned, in canvas (world) coordinates, so the pin stays put
+ * however the canvas is panned or zoomed. `objectId` names the canvas item the
+ * pin was dropped on, or is null for empty canvas.
  */
 export interface Anchor {
   objectId: string | null;
@@ -23,6 +24,8 @@ export interface Comment {
   author: string;
   body: string;
   createdAt: string;
+  /** Set when the author edits the text. */
+  editedAt: string | null;
   /** Usernames that liked this comment. */
   likes: string[];
   /** Soft-deleted: kept as a placeholder because it still has replies. */
@@ -33,7 +36,11 @@ export interface Thread {
   id: string;
   createdAt: string;
   updatedAt: string;
+  /** Null for threads created before the canvas; they appear only in the list. */
   anchor: Anchor | null;
+  resolved: boolean;
+  resolvedBy: string | null;
+  resolvedAt: string | null;
   comments: Comment[];
 }
 
@@ -41,8 +48,10 @@ export type ClientMessage =
   | { type: "hello"; author: string }
   | { type: "thread.create"; body: string; anchor?: Anchor | null }
   | { type: "comment.add"; threadId: string; parentId: string | null; body: string }
+  | { type: "comment.edit"; threadId: string; commentId: string; body: string }
   | { type: "comment.like"; threadId: string; commentId: string }
-  | { type: "comment.delete"; threadId: string; commentId: string };
+  | { type: "comment.delete"; threadId: string; commentId: string }
+  | { type: "thread.resolve"; threadId: string; resolved: boolean };
 
 export type ServerMessage =
   | { type: "snapshot"; threads: Thread[] }

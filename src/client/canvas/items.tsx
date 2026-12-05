@@ -21,13 +21,18 @@ export const ITEMS: CanvasItem[] = [
     x: -110,
     y: -260,
     w: 240,
-    h: 220,
-    text: "Welcome to the canvas.\n\nDrag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
+    h: 240,
+    text: "Welcome to the canvas.\n\nClick anywhere to comment. Drag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
   },
   { id: "image", kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset", x: -110, y: 10, w: 360, h: 240 },
   { id: "checklist", kind: "checklist", label: "Component · Checklist", x: 300, y: -260, w: 280, h: 250 },
   { id: "crystal", kind: "model", model: "crystal", color: "#f0708a", label: "3D model · Crystal", x: 340, y: 50, w: 200, h: 200 },
 ];
+
+/** The item at a world point, if any; the topmost one wins. */
+export function itemAt(x: number, y: number): CanvasItem | undefined {
+  return [...ITEMS].reverse().find((i) => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h);
+}
 
 /** All items, positioned in world space. Re-renders only when the settled zoom changes. */
 export const ItemsLayer = memo(function ItemsLayer({ zoom }: { zoom: number }) {

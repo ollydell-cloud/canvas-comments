@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { Composer } from "./Composer.js";
-import { ThreadCard } from "./ThreadCard.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Anchor } from "../shared/protocol.js";
+import { CommentsPanel, type Filter } from "./CommentsPanel.js";
 import { UsernameGate } from "./UsernameGate.js";
-import { InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { CommentPins, type Draft } from "./canvas/CommentPins.js";
+import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { itemAt } from "./canvas/items.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { useRealtime } from "./useRealtime.js";
 
@@ -39,6 +41,71 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
   const rt = useRealtime(author);
   const connected = rt.status === "open";
   const [showComments, setShowComments] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const [filter, setFilter] = useState<Filter>("open");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  /** Where my last new thread was dropped, so it can be opened once the server confirms it. */
+  const pending = useRef<Anchor | null>(null);
+  const canvas = useRef<CanvasHandle>(null);
+
+  const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
+  const openCount = rt.threads.filter((t) => !t.resolved).length;
+  // The canvas shows the pins that match the filter, plus the open thread.
+  const pinned = rt.threads.filter(
+    (t) => t.id === selectedId || filter === "all" || t.resolved === (filter === "resolved"),
+  );
+
+  // Open my new thread as soon as it arrives from the server.
+  useEffect(() => {
+    const p = pending.current;
+    if (!p) return;
+    const mine = rt.threads.find(
+      (t) => t.anchor?.x === p.x && t.anchor.y === p.y && t.comments[0]?.author === author,
+    );
+    if (mine) {
+      pending.current = null;
+      setSelectedId(mine.id);
+      setShowComments(true);
+    }
+  }, [rt.threads, author]);
+
+  // Escape closes the new-comment box, then the open thread.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || (e.target as Element).closest?.("input, textarea")) return;
+      if (draft) setDraft(null);
+      else setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft]);
+
+  const onCanvasClick = useCallback(
+    ({ x, y }: { x: number; y: number }) => {
+      // A click away from an open new-comment box closes it; otherwise it starts one.
+      if (draft) return setDraft(null);
+      setSelectedId(null);
+      setDraft({ x, y, objectId: itemAt(x, y)?.id ?? null });
+    },
+    [draft],
+  );
+
+  const createThread = (body: string) => {
+    if (!draft) return false;
+    const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y };
+    const ok = rt.send({ type: "thread.create", body, anchor });
+    if (ok) {
+      pending.current = anchor;
+      setDraft(null);
+    }
+    return ok;
+  };
+
+  const selectFromList = (id: string | null) => {
+    setSelectedId(id);
+    const anchor = rt.threads.find((t) => t.id === id)?.anchor;
+    if (anchor) canvas.current?.focus(anchor.x, anchor.y);
+  };
 
   return (
     <div className="flex h-dvh flex-col">
@@ -61,21 +128,36 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
             aria-expanded={showComments}
             aria-controls="comments-panel"
           >
-            {showComments ? "Hide comments" : `Comments (${rt.threads.length})`}
+            {showComments ? "Hide comments" : `Comments (${openCount})`}
           </button>
         </div>
       </header>
 
       <div className="relative flex min-h-0 flex-1">
         <main className="min-w-0 flex-1">
-          <InfiniteCanvas />
+          <InfiniteCanvas ref={canvas} onCanvasClick={onCanvasClick}>
+            <CommentPins
+              threads={pinned}
+              selectedId={selectedId}
+              onSelect={(id) => {
+                setDraft(null);
+                setSelectedId(id);
+                setShowComments(true);
+              }}
+              draft={draft}
+              onDraftSubmit={createThread}
+              onDraftCancel={() => setDraft(null)}
+              disabled={!connected}
+              onReveal={(rect) => canvas.current?.centerRect(rect)}
+            />
+          </InfiniteCanvas>
         </main>
 
         {showComments && (
           <aside
             id="comments-panel"
             aria-label="Comments"
-            className="flex w-[380px] shrink-0 flex-col gap-3.5 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
+            className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
           >
             {rt.error && (
               <div
@@ -87,19 +169,16 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
               </div>
             )}
 
-            <Composer
-              placeholder="Start a new thread…"
+            <CommentsPanel
+              threads={rt.threads}
+              selected={selected}
+              filter={filter}
+              onFilter={setFilter}
+              onSelect={selectFromList}
+              me={author}
               disabled={!connected}
-              onSubmit={(body) => rt.send({ type: "thread.create", body })}
+              send={rt.send}
             />
-
-            {rt.threads.length === 0 ? (
-              <p className="mt-8 text-center text-muted">No threads yet. Start one above.</p>
-            ) : (
-              rt.threads.map((thread) => (
-                <ThreadCard key={thread.id} thread={thread} me={author} disabled={!connected} send={rt.send} />
-              ))
-            )}
           </aside>
         )}
       </div>

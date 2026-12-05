@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { btnSecondary, field, hint } from "./ui.js";
 
 interface Props {
   placeholder: string;
+  /** Starting text, e.g. when editing a comment. */
+  initialValue?: string;
+  /** What Enter does, shown in the hint. */
+  action?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   /** Return false to keep the text (e.g. the send failed). */
@@ -11,9 +15,18 @@ interface Props {
   onCancel?: () => void;
 }
 
-export function Composer({ placeholder, disabled, autoFocus, onSubmit, onCancel }: Props) {
-  const [body, setBody] = useState("");
+export function Composer({ placeholder, initialValue = "", action = "send", disabled, autoFocus, onSubmit, onCancel }: Props) {
+  const [body, setBody] = useState(initialValue);
   const trimmed = body.trim();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
+  // Focus without letting the browser scroll ancestors: on the canvas that would shift the whole view.
+  useEffect(() => {
+    if (!autoFocus || !textarea.current) return;
+    const el = textarea.current;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus]);
 
   const submit = () => {
     if (!trimmed || disabled) return;
@@ -30,7 +43,7 @@ export function Composer({ placeholder, disabled, autoFocus, onSubmit, onCancel 
     >
       <textarea
         value={body}
-        autoFocus={autoFocus}
+        ref={textarea}
         maxLength={LIMITS.bodyMax}
         placeholder={placeholder}
         rows={2}
@@ -48,7 +61,7 @@ export function Composer({ placeholder, disabled, autoFocus, onSubmit, onCancel 
         }}
       />
       <div className="flex items-center justify-end gap-2">
-        <span className={`${hint} mr-auto`}>Enter to send · Shift + Enter for a new line</span>
+        <span className={`${hint} mr-auto`}>Enter to {action} · Shift + Enter for a new line</span>
         {onCancel && (
           <button type="button" className={btnSecondary} onClick={onCancel}>
             Cancel

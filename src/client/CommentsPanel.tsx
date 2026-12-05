@@ -1,0 +1,139 @@
+import type { ClientMessage, Thread } from "../shared/protocol.js";
+import { ThreadCard } from "./ThreadCard.js";
+import { timeAgo } from "./time.js";
+import { btnLink, btnSecondary, hint } from "./ui.js";
+
+export type Filter = "open" | "resolved" | "all";
+
+interface Props {
+  threads: Thread[];
+  selected: Thread | null;
+  filter: Filter;
+  onFilter: (f: Filter) => void;
+  onSelect: (id: string | null) => void;
+  me: string;
+  disabled: boolean;
+  send: (msg: ClientMessage) => boolean;
+}
+
+export function CommentsPanel(props: Props) {
+  return props.selected ? <ThreadView {...props} thread={props.selected} /> : <ListView {...props} />;
+}
+
+function ListView({ threads, filter, onFilter, onSelect }: Props) {
+  const counts = {
+    open: threads.filter((t) => !t.resolved).length,
+    resolved: threads.filter((t) => t.resolved).length,
+    all: threads.length,
+  };
+  const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
+  const tabs: [Filter, string][] = [
+    ["open", "Open"],
+    ["resolved", "Resolved"],
+    ["all", "All"],
+  ];
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Comments</h2>
+        <div role="tablist" aria-label="Filter comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={filter === key}
+              onClick={() => onFilter(key)}
+              className={`cursor-pointer rounded-md px-2.5 py-1 ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+            >
+              {label} <span className="tabular-nums opacity-80">{counts[key]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className={hint}>Click anywhere on the canvas to add a comment.</p>
+
+      {shown.length === 0 ? (
+        <p className="mt-8 text-center text-muted">
+          {filter === "resolved" ? "No resolved comments." : filter === "open" ? "No open comments." : "No comments yet."}
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {shown.map((t) => (
+            <li key={t.id}>
+              <ThreadSummary thread={t} onClick={() => onSelect(t.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function ThreadSummary({ thread, onClick }: { thread: Thread; onClick: () => void }) {
+  const first = thread.comments[0];
+  const replies = thread.comments.length - 1;
+
+  return (
+    <button
+      onClick={onClick}
+      className="flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border border-line bg-card px-3.5 py-3 text-left hover:border-accent"
+    >
+      <div className="flex w-full items-baseline gap-2 text-[13px]">
+        <span className="font-semibold">{first?.deleted ? "Deleted comment" : first?.author}</span>
+        <time className="text-xs text-muted" dateTime={thread.updatedAt}>
+          {timeAgo(thread.updatedAt)}
+        </time>
+        <span className="ml-auto">
+          <StatusPill resolved={thread.resolved} />
+        </span>
+      </div>
+      <p className={`line-clamp-2 text-sm wrap-anywhere ${first?.deleted ? "text-muted italic" : ""}`}>
+        {first?.deleted ? "Comment deleted" : first?.body}
+      </p>
+      <p className="text-xs text-muted">
+        {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
+        {!thread.anchor && " · Not on the canvas"}
+      </p>
+    </button>
+  );
+}
+
+function StatusPill({ resolved }: { resolved: boolean }) {
+  return resolved ? (
+    <span className="rounded-full bg-line px-2 py-0.5 text-[11px] font-medium text-muted">Resolved</span>
+  ) : (
+    <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-[11px] font-medium text-accent">
+      Open
+    </span>
+  );
+}
+
+function ThreadView({ thread, onSelect, me, disabled, send }: Props & { thread: Thread }) {
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <button className={`${btnLink} text-sm`} onClick={() => onSelect(null)}>
+          ← All comments
+        </button>
+        <button
+          className={btnSecondary}
+          disabled={disabled}
+          onClick={() => send({ type: "thread.resolve", threadId: thread.id, resolved: !thread.resolved })}
+        >
+          {thread.resolved ? "Reopen" : "✓ Resolve"}
+        </button>
+      </div>
+      <div className="flex items-center gap-2 text-xs text-muted">
+        <StatusPill resolved={thread.resolved} />
+        {thread.resolved && thread.resolvedBy && thread.resolvedAt && (
+          <span>
+            by {thread.resolvedBy} · {timeAgo(thread.resolvedAt)}
+          </span>
+        )}
+        {!thread.anchor && <span>Not on the canvas</span>}
+      </div>
+      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} />
+    </>
+  );
+}

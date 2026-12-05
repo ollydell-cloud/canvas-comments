@@ -13,6 +13,8 @@ import {
   cleanBody,
   createThread,
   deleteComment,
+  editComment,
+  setResolved,
   toggleLike,
 } from "./threads.js";
 
@@ -131,6 +133,20 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "comment.add": {
       const thread = requireThread(msg.threadId);
       addComment(thread, author, cleanBody(msg.body), msg.parentId);
+      await store.save(thread);
+      broadcast({ type: "thread.upsert", thread });
+      return;
+    }
+    case "comment.edit": {
+      const thread = requireThread(msg.threadId);
+      editComment(thread, author, msg.commentId, cleanBody(msg.body));
+      await store.save(thread);
+      broadcast({ type: "thread.upsert", thread });
+      return;
+    }
+    case "thread.resolve": {
+      const thread = requireThread(msg.threadId);
+      setResolved(thread, author, msg.resolved);
       await store.save(thread);
       broadcast({ type: "thread.upsert", thread });
       return;

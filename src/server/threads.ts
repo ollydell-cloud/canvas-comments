@@ -48,6 +48,7 @@ function newComment(author: string, body: string, parentId: string | null): Comm
     author,
     body,
     createdAt: new Date().toISOString(),
+    editedAt: null,
     likes: [],
     deleted: false,
   };
@@ -74,6 +75,9 @@ export function createThread(author: string, body: string, anchor: Anchor | null
     createdAt: now,
     updatedAt: now,
     anchor,
+    resolved: false,
+    resolvedBy: null,
+    resolvedAt: null,
     comments: [newComment(author, body, null)],
   };
 }
@@ -84,6 +88,26 @@ export function addComment(thread: Thread, author: string, body: string, parentI
     if (parent.deleted) throw new UserError("You can't reply to a deleted comment.");
   }
   thread.comments.push(newComment(author, body, (parentId as string | null) ?? null));
+  touch(thread);
+}
+
+export function editComment(thread: Thread, author: string, commentId: unknown, body: string): void {
+  const comment = findComment(thread, commentId);
+  if (comment.deleted) throw new UserError("You can't edit a deleted comment.");
+  if (comment.author !== author) throw new UserError("You can only edit your own comments.");
+  if (comment.body === body) return;
+  comment.body = body;
+  comment.editedAt = new Date().toISOString();
+  touch(thread);
+}
+
+/** Anyone can resolve or reopen a thread (there are no roles in this demo). */
+export function setResolved(thread: Thread, author: string, resolved: unknown): void {
+  if (typeof resolved !== "boolean") throw new UserError("Invalid resolved value.");
+  if (thread.resolved === resolved) return;
+  thread.resolved = resolved;
+  thread.resolvedBy = resolved ? author : null;
+  thread.resolvedAt = resolved ? new Date().toISOString() : null;
   touch(thread);
 }
 

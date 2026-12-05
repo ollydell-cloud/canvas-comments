@@ -48,6 +48,7 @@ const MAX_INDENT = 4;
 
 function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number; ctx: Ctx }) {
   const [replying, setReplying] = useState(false);
+  const [editing, setEditing] = useState(false);
   const { thread, me, disabled, send } = ctx;
   const replies = ctx.children.get(comment.id) ?? [];
   const liked = comment.likes.includes(me);
@@ -63,8 +64,31 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
             <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
               {timeAgo(comment.createdAt)}
             </time>
+            {comment.editedAt && (
+              <span className="text-xs text-muted" title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}>
+                (edited)
+              </span>
+            )}
           </div>
-          <p className="mt-0.5 mb-1 leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
+          {editing ? (
+            <div className="mt-1 mb-2">
+              <Composer
+                autoFocus
+                initialValue={comment.body}
+                action="save"
+                placeholder="Edit comment…"
+                disabled={disabled}
+                onCancel={() => setEditing(false)}
+                onSubmit={(body) => {
+                  const ok = body === comment.body || send({ type: "comment.edit", threadId: thread.id, commentId: comment.id, body });
+                  if (ok) setEditing(false);
+                  return ok;
+                }}
+              />
+            </div>
+          ) : (
+            <p className="mt-0.5 mb-1 leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
+          )}
           <div className="mb-1 flex items-center gap-3.5 text-[13px]">
             <button
               className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
@@ -77,6 +101,11 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
             <button className={btnLink} disabled={disabled} onClick={() => setReplying((r) => !r)}>
               Reply
             </button>
+            {comment.author === me && (
+              <button className={btnLink} disabled={disabled} onClick={() => setEditing((v) => !v)}>
+                Edit
+              </button>
+            )}
             {comment.author === me && (
               <button
                 className={btnLinkDanger}

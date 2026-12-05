@@ -1,0 +1,115 @@
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import type { Thread } from "../../shared/protocol.js";
+import { Composer } from "../Composer.js";
+
+export interface Draft {
+  x: number;
+  y: number;
+  objectId: string | null;
+}
+
+interface Props {
+  threads: Thread[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  draft: Draft | null;
+  onDraftSubmit: (body: string) => boolean;
+  onDraftCancel: () => void;
+  disabled: boolean;
+  /** Called with the screen rectangle of a new comment (pin and box), so the canvas can centre it. */
+  onReveal: (rect: DOMRect) => void;
+}
+
+/**
+ * Pins in world space. Each pin's tip sits on its anchor point, and the pin is
+ * scaled by 1 / zoom so it stays the same size on screen at every zoom level.
+ */
+export function CommentPins({ threads, selectedId, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal }: Props) {
+  const newComment = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = newComment.current;
+    if (!box) return;
+    // The pin and its box together, so both end up in view.
+    const pin = box.getBoundingClientRect();
+    const popover = box.lastElementChild!.getBoundingClientRect();
+    const left = Math.min(pin.left, popover.left);
+    const top = Math.min(pin.top, popover.top);
+    onReveal(new DOMRect(left, top, Math.max(pin.right, popover.right) - left, Math.max(pin.bottom, popover.bottom) - top));
+    // Only when a new box opens, not on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.x, draft?.y]);
+
+  return (
+    <>
+      {threads.map((t) =>
+        t.anchor ? (
+          <Pinned key={t.id} x={t.anchor.x} y={t.anchor.y} z={t.id === selectedId ? 20 : t.resolved ? 1 : 10}>
+            <Pin thread={t} selected={t.id === selectedId} onClick={() => onSelect(t.id)} />
+          </Pinned>
+        ) : null,
+      )}
+
+      {draft && (
+        <Pinned x={draft.x} y={draft.y} z={30}>
+          <div ref={newComment} className="relative" data-no-pan>
+            <span className="grid size-8 place-items-center rounded-full rounded-bl-none border-2 border-dashed border-accent bg-card text-lg leading-none text-accent shadow-md">
+              +
+            </span>
+            <div
+              className="absolute top-0 left-10 w-72 rounded-xl border border-line bg-card p-3 shadow-lg"
+              role="dialog"
+              aria-label="New comment"
+            >
+              <Composer
+                autoFocus
+                placeholder="Add a comment…"
+                disabled={disabled}
+                onSubmit={onDraftSubmit}
+                onCancel={onDraftCancel}
+              />
+            </div>
+          </div>
+        </Pinned>
+      )}
+    </>
+  );
+}
+
+function Pinned({ x, y, z, children }: { x: number; y: number; z: number; children: ReactNode }) {
+  return (
+    <div className="absolute size-0" style={{ left: x, top: y, zIndex: z }}>
+      <div className="absolute bottom-0 left-0 origin-bottom-left" style={{ transform: "scale(calc(1 / var(--zoom, 1)))" }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean; onClick: () => void }) {
+  const first = thread.comments[0];
+  const author = first?.deleted ? "" : (first?.author ?? "");
+  const replies = thread.comments.length - 1;
+  const preview = first && !first.deleted ? `${first.author}: ${first.body}` : "Comment thread";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${preview}${thread.resolved ? " (resolved)" : ""}`}
+      aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}`}
+      aria-pressed={selected}
+      className={[
+        "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-sm font-semibold text-white shadow-md transition-transform hover:scale-110",
+        thread.resolved ? "bg-muted opacity-75" : "bg-accent",
+        selected ? "scale-115 ring-4 ring-accent/35" : "",
+      ].join(" ")}
+    >
+      {thread.resolved ? "✓" : author.slice(0, 1).toUpperCase() || "•"}
+      {replies > 0 && (
+        <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-fg px-1 text-[10px] leading-none text-bg">
+          {replies + 1}
+        </span>
+      )}
+    </button>
+  );
+}

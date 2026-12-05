@@ -6,13 +6,13 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 ## Product
 
-### 1. Threads now, canvas later
+### 1. Threads first, then pinned to the canvas
 
-**Decision:** Build comment threads as a plain list first, then add the canvas beside them (decision 14). Every thread has an `anchor` field (`{ objectId, x, y }` or `null`) that the server already checks and stores. The UI always sends `null` for now.
+**Decision:** We built comment threads as a plain list first, then added the canvas (decision 14) and pinned threads to it (decision 15). Every thread has had an `anchor` field (`{ objectId, x, y }` or `null`) from the start, so pinning needed no change to how threads are stored.
 
 **Why:** The hard parts of comments are realtime sync, nesting and deletion, and none of them depend on the canvas. Having the anchor in the data model from the start means the canvas can use it without migrating existing data.
 
-**Revisit when:** Comments are pinned to canvas items. The canvas will set the anchor and filter or position threads by it.
+**Cost:** Threads created before pinning have no position. They stay in the list as "Not on the canvas".
 
 ### 2. Usernames without accounts
 
@@ -130,6 +130,42 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** The canvas holds hundreds of items or many 3D models. Then render only the items in view, and draw all 3D models into one shared WebGL view.
 
+### 15. Comments are pins on the canvas
+
+**Decision:**
+- **Adding:** a click on the canvas (a press that moves less than 4 pixels) opens a new comment box at that point. A drag still pans. A click while the box is open closes it, so clicking away never leaves a stray box.
+- **Position:** each pin is saved in canvas coordinates, not screen coordinates, with the ID of the item under it, if any.
+- **Size:** pins stay the same size on screen at every zoom.
+- **Viewing:** clicking a pin opens its thread in the side panel. Clicking a thread in the list pans the canvas to its pin.
+- **New comment box:** the canvas pans so the box sits in the centre of the canvas area. The comments panel stays open.
+
+**Why:**
+- Canvas coordinates keep pins on their spot however anyone pans or zooms.
+- Recording the item lets pins follow items later, once items can move.
+- Pins of a fixed size stay readable and clickable at 10% zoom, and don't cover content at 800%.
+- Centring the box means it never opens under the panel or off the edge.
+
+**Cost:** Pins don't move with items yet, because items can't move. The text box in the new comment box is focused without letting the browser scroll, and the canvas undoes any scrolling the browser does on its own. Otherwise the browser would shift the canvas to show the box and break the click positions.
+
+### 16. Resolving is per thread, and anyone can do it
+
+**Decision:**
+- Threads, not single comments, are open or resolved. The server records who resolved a thread and when.
+- Anyone can resolve or reopen a thread. Replying to a resolved thread doesn't reopen it.
+- The list filters by Open, Resolved or All, and the canvas shows only the pins that match the filter, plus the open thread.
+
+**Why:** This matches how design review tools work: a thread is a conversation about one spot, and resolving closes the conversation. There are no roles in this demo (decision 2), so limiting who can resolve would be meaningless.
+
+**Revisit when:** Sign-in exists. Then consider limiting resolving to the thread's author or to editors.
+
+### 17. Only the author can edit a comment
+
+**Decision:** The author can change a comment's text. The server records when it was edited, and everyone sees "(edited)" next to the time. Editing uses the same box as replying: Enter saves and Escape cancels. The server keeps no history of earlier text.
+
+**Why:** It is the smallest version that is still honest, because readers can see a comment changed.
+
+**Cost:** As with deleting, anyone using the same username can edit (decision 2).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
@@ -140,5 +176,6 @@ These were left out deliberately for the demo. Each is the next step if its trig
 | Rate limiting | The URL is shared publicly |
 | Automated tests for the comment rules in `src/server/threads.ts` | The deletion rules change, or before the canvas work starts |
 | Backups of the Railway volume | Comments need to be kept |
-| Editing comments | Users ask for it. It needs an edited flag and timestamp. |
+| Edit history | Readers need to see what an edited comment said before |
+| Pins that follow items | Items can be moved. Use the saved item ID. |
 | Moving, adding or saving canvas items | The canvas needs real content. The items are hard-coded in `src/client/canvas/items.tsx`. |

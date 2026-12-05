@@ -2,6 +2,16 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/pro
 import path from "node:path";
 import type { Thread } from "../shared/protocol.js";
 
+/** Fills in fields added after a thread file was written, so older files keep loading. */
+function upgrade(thread: Thread): Thread {
+  thread.anchor ??= null;
+  thread.resolved ??= false;
+  thread.resolvedBy ??= null;
+  thread.resolvedAt ??= null;
+  for (const c of thread.comments) c.editedAt ??= null;
+  return thread;
+}
+
 /**
  * Keeps every thread in memory and persists each one to `<dir>/<threadId>.json`.
  * Writes for the same thread are queued so they land in order, and each write
@@ -24,7 +34,7 @@ export class ThreadStore {
         if (typeof thread.id !== "string" || !Array.isArray(thread.comments)) {
           throw new Error("not a thread");
         }
-        this.threads.set(thread.id, thread);
+        this.threads.set(thread.id, upgrade(thread));
       } catch (err) {
         console.warn(`Skipping unreadable thread file ${file}:`, err);
       }

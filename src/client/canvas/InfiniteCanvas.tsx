@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { ITEMS, ItemsLayer } from "./items.js";
 
@@ -11,17 +11,36 @@ const ANIMATION_MS = 220;
 const BUTTON_ZOOM_STEP = 1.25;
 /** Elements that keep their own pointer behaviour instead of panning the canvas. */
 const INTERACTIVE = "button, input, textarea, select, a, label, [data-no-pan]";
+/** A press that moves less than this many screen pixels is a click, not a drag. */
+const CLICK_SLOP = 4;
 
 type Point = { x: number; y: number };
 
 // Safari reports trackpad pinches as non-standard gesture events.
 type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
 
-export function InfiniteCanvas() {
+export interface CanvasHandle {
+  /** Pans (keeping the zoom) so the world point is in the centre of the view. */
+  focus(x: number, y: number): void;
+  /** Pans so a screen rectangle sits in the centre of the canvas area. */
+  centerRect(rect: DOMRect): void;
+}
+
+interface Props {
+  ref?: Ref<CanvasHandle>;
+  /** Drawn in world space above the items. `var(--zoom)` holds the current zoom. */
+  children?: ReactNode;
+  /** A click (not a drag) on the canvas or an item, in world coordinates. */
+  onCanvasClick?: (point: Point) => void;
+}
+
+export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   const pointers = useRef(new Map<number, Point>());
+  /** The current press, to tell a click from a drag or pinch. */
+  const press = useRef<{ start: Point; moved: boolean; multi: boolean } | null>(null);
   const animation = useRef<{ frame: number; target: Camera } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -37,6 +56,7 @@ export function InfiniteCanvas() {
     if (!world || !view) return;
 
     world.style.transform = `translate3d(${next.x}px, ${next.y}px, 0) scale(${next.zoom})`;
+    world.style.setProperty("--zoom", String(next.zoom));
     // Promote the layer only while moving: a promoted layer is rasterised once,
     // so text would stay blurry after zooming in.
     world.style.willChange = "transform";
@@ -104,6 +124,25 @@ export function InfiniteCanvas() {
     const { w, h } = viewportSize();
     animateTo(fitBounds(BOUNDS, w, h));
   }, [animateTo]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus(x, y) {
+        const { w, h } = viewportSize();
+        const { zoom } = camera.current;
+        animateTo({ zoom, x: w / 2 - x * zoom, y: h / 2 - y * zoom });
+      },
+      centerRect(rect) {
+        const v = viewportRef.current!.getBoundingClientRect();
+        const dx = v.left + v.width / 2 - (rect.left + rect.width / 2);
+        const dy = v.top + v.height / 2 - (rect.top + rect.height / 2);
+        const c = camera.current;
+        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
+      },
+    }),
+    [animateTo],
+  );
 
   // Start with every item in view.
   useLayoutEffect(() => {
@@ -189,8 +228,9 @@ export function InfiniteCanvas() {
     if (e.button === 1) e.preventDefault(); // no middle-click autoscroll
     stopAnimation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (pointers.current.size === 0) press.current = { start: { x: e.clientX, y: e.clientY }, moved: false, multi: false };
+    else if (press.current) press.current.multi = true;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    setDragging(true);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -199,6 +239,11 @@ export function InfiniteCanvas() {
     if (!prev) return;
     const now = { x: e.clientX, y: e.clientY };
     const c = camera.current;
+    const p = press.current;
+    if (p && !p.moved && Math.hypot(now.x - p.start.x, now.y - p.start.y) > CLICK_SLOP) {
+      p.moved = true;
+      setDragging(true);
+    }
 
     if (map.size === 1) {
       map.set(e.pointerId, now);
@@ -227,26 +272,35 @@ export function InfiniteCanvas() {
   };
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
-    pointers.current.delete(e.pointerId);
-    if (pointers.current.size === 0) setDragging(false);
+    if (!pointers.current.delete(e.pointerId) || pointers.current.size > 0) return;
+    setDragging(false);
+    const p = press.current;
+    press.current = null;
+    if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
+    const r = viewportRef.current!.getBoundingClientRect();
+    const c = camera.current;
+    onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom });
   };
 
   const control = "grid h-8 place-items-center px-2.5 hover:bg-bg disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default";
 
   return (
-    <div className="relative size-full overflow-hidden">
+    <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_1px,transparent_0)] ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_1px,transparent_0)] ${dragging ? "cursor-grabbing" : onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
+        // The camera does all movement; undo any scrolling the browser does on its own (e.g. to show a focused field).
+        onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
         aria-label="Canvas"
         role="application"
       >
         <div ref={worldRef} className="absolute top-0 left-0 origin-top-left">
           <ItemsLayer zoom={settledZoom} />
+          {children}
         </div>
       </div>
 
