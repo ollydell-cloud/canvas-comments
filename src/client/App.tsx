@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread, Typing } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
@@ -107,6 +107,10 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const nextIndex = at ? (at.exact ? at.index + 1 : at.index) : 0;
   const ended = !!playback?.ended;
 
+  const showOnCanvas = (thread: Thread) => {
+    canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
+  };
+
   /** Shows one comment: opens its thread and, for a different thread, moves the canvas to its pin. */
   const showStep = (step: PlaybackStep, playing: boolean) => {
     setPlayback((p) => ({ commentId: step.comment.id, createdAt: step.comment.createdAt, playing, ended: false, run: (p?.run ?? 0) + 1 }));
@@ -134,7 +138,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     }
   };
   /** Choosing something else to look at pauses playback. */
-  const pausePlayback = () => setPlayback((p) => p && { ...p, playing: false });
+  const pausePlayback = useCallback(() => setPlayback((p) => p && { ...p, playing: false }), []);
 
   // Open my new thread as soon as it arrives from the server.
   useEffect(() => {
@@ -152,8 +156,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
   // Escape closes the new-comment box, then playback, then the open thread.
   // During playback, Space plays or pauses, and the arrow keys step through the comments.
-  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
-  keys.current = (e) => {
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target as Element;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // In a thread card, Escape in an empty comment box closes the card (a box with text keeps it).
@@ -189,9 +192,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     } else if (e.key === "ArrowLeft") {
       playbackPrev();
     }
-  };
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => keys.current(e);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -205,7 +207,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
     },
-    [draft, popover],
+    [draft, popover, pausePlayback],
   );
 
   const createThread = (body: string) => {
@@ -220,10 +222,6 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   };
 
   /** Shows a thread's pin as its author saw it: centred, at the zoom they commented at. */
-  const showOnCanvas = (thread: Thread) => {
-    canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
-  };
-
   const selectFromList = (id: string | null) => {
     pausePlayback();
     setSelectedId(id);

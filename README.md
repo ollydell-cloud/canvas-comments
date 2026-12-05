@@ -1,28 +1,38 @@
 # Canvas Comments
 
-A prototype of realtime threaded comments. Several people can post, reply, like and delete, and everyone sees the changes immediately over WebSockets. The long-term goal is to attach these threads to objects on an infinite canvas.
+Realtime threaded comments pinned to a pan-and-zoom canvas. People drop comment threads on exact spots of the canvas, reply, like, edit, delete and resolve them, and everyone sees each change immediately over WebSockets.
 
-This is a demo. There are no accounts: you pick a username, and anyone can pick any name.
+This is a demo. There are no accounts: you pick a username and an avatar colour, and anyone can pick any name.
 
-**Live demo:** https://canvas-comments-production.up.railway.app
+**Live demo:** https://canvas-comments-production.up.railway.app · **Docs:** [/docs/](https://canvas-comments-production.up.railway.app/docs/)
+
+## Features
+
+- **Infinite canvas** with pan and zoom (mouse, trackpad, touch, keyboard) and example items, including two 3D models.
+- **Pinned threads:** click any spot to comment. Each pin remembers the item under it and your zoom level.
+- **Conversations:** nested replies, likes, editing, deletion, resolve and reopen, and "… is typing" indicators.
+- **Two ways to read threads:** in the side panel, or in a card beside the pin.
+- **Playback** steps through every comment in the order it was written, moving the canvas to each pin.
+- **Keyboard and screen readers:** every action works without a mouse. Press **?** to see the shortcuts.
 
 ## Stack
 
-- **One TypeScript service**: a Node HTTP server that serves the built React client, a `/ws` WebSocket endpoint and a small read-only API.
-- **Client**: React + Vite.
-- **Storage**: one JSON file per thread in `<DATA_DIR>/threads/<threadId>.json`. Threads are loaded into memory at startup and written back after every change. Each write goes to a temp file and is renamed into place, and writes to the same thread are queued so they land in order.
-- **Hosting**: Railway, with a volume for the JSON files.
+- **One TypeScript service:** a Node HTTP server that serves the built React client, a `/ws` WebSocket endpoint, the docs at `/docs`, and a small read-only API.
+- **Client:** React 19, Vite, Tailwind CSS v4, three.js for the 3D models.
+- **Storage:** one JSON file per thread in `<DATA_DIR>/threads/<threadId>.json`, also held in memory. Writes go to a temp file and are renamed into place, queued per thread.
+- **Hosting:** Railway, single instance, with a volume for the JSON files.
 
-```
+```text
 src/
-  shared/protocol.ts   Types for threads, comments and WebSocket messages (used by both sides)
-  server/index.ts      HTTP + WebSocket server, presence, heartbeat
-  server/threads.ts    Comment rules: create, add, reply, like, delete
-  server/store.ts      In-memory store persisted as JSON files
-  client/              React UI (username gate, thread list, composer)
-  client/canvas/       Infinite canvas: camera maths, input handling, placeholder items, 3D models, pins
-docs-site/             Documentation site (Docusaurus), served at /docs
+  shared/          Types, limits and messages shared by client and server (protocol.ts)
+  server/          HTTP + WebSocket server, comment rules (threads.ts), storage (store.ts), test content (seed.ts)
+  client/          React UI: board state (App.tsx), panel, thread cards, composer, playback, dialogs
+  client/canvas/   Infinite canvas: camera maths, input, items, 3D models, pins
+scripts/           Canvas performance benchmark
+docs-site/         Documentation site (Docusaurus), served at /docs
 ```
+
+See [Project structure](docs-site/docs/technical/project-structure.md) for every file.
 
 ## Running locally
 
@@ -31,32 +41,46 @@ Requires Node 22+.
 ```sh
 npm install
 npm ci --prefix docs-site   # documentation site, needed by npm run build
-npm run dev        # API/WebSocket server on :3001, Vite on :5173 (proxies /ws, /api and /docs)
+npm run dev                 # server on :3001, Vite on :5173 (proxies /ws, /api and /docs)
 ```
 
-Open http://localhost:5173 in two browser windows with different usernames to see realtime updates. Data is written to `./data/threads/`, which git ignores.
+Open http://localhost:5173 in two browser windows with different usernames to see realtime updates. Data is written to `./data/`, which git ignores.
+
+To fill the canvas with test users, threads and replies:
 
 ```sh
-npm run typecheck
-npm run build      # client -> dist/client, server -> dist/node, docs -> docs-site/build
-npm start          # production server on $PORT (default 3001), docs at /docs/
+npm run seed                # then restart npm run dev; npm run seed -- --help for options
 ```
+
+## Checks
+
+```sh
+npm run typecheck   # client, server and tests
+npm run lint        # oxlint, including the React hooks rules
+npm test            # unit tests (Vitest): comment rules, storage, playback order
+npm run build       # client -> dist/client, server -> dist/node, docs -> docs-site/build
+npm start           # production server on $PORT (default 3001), docs at /docs/
+```
+
+CI runs typecheck, lint, tests and build on every push and pull request. After canvas changes, also run `npm run bench:canvas` (after `npm run build`).
 
 ## Documentation
 
 Full documentation is served by the app at [`/docs/`](https://canvas-comments-production.up.railway.app/docs/), built from `docs-site/` with Docusaurus:
 
-- **User guide**: how to use the canvas and comments.
-- **Technical**: architecture, data model, realtime protocol, canvas internals, deployment.
+- **User guide:** how to use the canvas and comments, in plain language. [Read it on GitHub](docs-site/docs/user-guide/index.md).
+- **Technical:** architecture, data model, realtime protocol, canvas internals, client, local development, deployment. [Read it on GitHub](docs-site/docs/technical/index.md).
 
-Run `npm run docs:dev` for a live preview. Contributors and coding agents: see [`AGENTS.md`](AGENTS.md); every behaviour change must update the docs.
+The pages also read well on GitHub, without the docs site's sidebar and note styling.
+
+Run `npm run docs:dev` for a live preview. The reasons behind the main design choices are in [`DECISIONS.md`](DECISIONS.md). Contributors and coding agents: see [`AGENTS.md`](AGENTS.md). Every behaviour change must update the docs in the same commit.
 
 ## Deploying to Railway
 
 1. In Railway, create a project, choose **Deploy from GitHub repo** and pick this repository. `railway.json` sets the build command, start command and health check.
 2. On the service, add a **Volume**, mounted at `/data`. The server uses `RAILWAY_VOLUME_MOUNT_PATH` automatically. Without a volume, comments are lost on every deploy.
 3. Under **Settings → Networking**, generate a public domain.
-4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**. Railway then deploys each push only after the GitHub Actions `CI` workflow (typecheck + build) passes.
+4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**. Railway then deploys each push only after the GitHub Actions `CI` workflow passes.
 
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
@@ -67,3 +91,5 @@ Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT
 - No authentication. Usernames are honour-system, so "only the author can delete" is not security.
 - Everything is in memory on a single instance, which is fine for demo-scale data.
 - No rate limiting.
+- Canvas items are fixed examples; they can't be added or moved.
+- No automated UI tests. Unit tests cover the rules and logic; the interface is checked by hand.

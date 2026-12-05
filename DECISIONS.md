@@ -291,6 +291,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Precise placement without a mouse is needed: add a movable keyboard cursor on the canvas.
 
+### 27. Unit tests with Vitest, lint with oxlint
+
+**Decision:** Plain logic has unit tests (`*.test.ts` next to the code, run by Vitest in Node): the comment rules, saving and loading files, and playback order. Lint is oxlint with the React hooks rules as errors. CI runs both before the build.
+
+**Why:**
+- The comment rules decide what happens to people's comments (especially deletion), and they are plain functions: cheap to test thoroughly.
+- ESLint's TypeScript support (typescript-eslint) only works with TypeScript up to 6.0, and this project uses TypeScript 7. oxlint parses TypeScript itself, so it doesn't depend on the TypeScript version, and it includes the React hooks rules. It is also fast enough to run on every save.
+- Turning on the hooks rules found three places that read or wrote a ref during render, and several effects that left dependencies out. They now use `useEffectEvent`, which says what they mean.
+- Vitest uses the same transform as Vite, so tests need no extra build setup.
+
+**Cost:** oxlint has fewer rules and plugins than ESLint, and no type-aware rules. The UI is still checked by hand.
+
+**Revisit when:** typescript-eslint supports TypeScript 7 and a type-aware rule is wanted; or UI tests are needed (see below).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
@@ -299,7 +313,7 @@ These were left out deliberately for the demo. Each is the next step if its trig
 |---|---|
 | Sign-in | Anyone outside the demo uses the app |
 | Rate limiting | The URL is shared publicly |
-| Automated tests for the comment rules in `src/server/threads.ts` | The deletion rules change, or before the canvas work starts |
+| Automated UI tests (Playwright in CI) | A UI regression reaches production, or more than one person works on the client |
 | Backups of the Railway volume | Comments need to be kept |
 | Edit history | Readers need to see what an edited comment said before |
 | Pins that follow items | Items can be moved. Use the saved item ID. |

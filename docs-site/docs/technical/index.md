@@ -45,7 +45,9 @@ One Node.js process does everything:
 | Client | React 19, Vite, Tailwind CSS v4, three.js (3D models, loaded lazily) |
 | Storage | JSON files on disk |
 | Hosting | Railway, with a volume mounted at `/data` |
-| CI | GitHub Actions: typecheck, build, docs build |
+| Tests | Vitest unit tests for the comment rules, file storage and playback order. See [Local development](local-development.md#unit-tests) |
+| Lint | oxlint, with the React hooks rules as errors |
+| CI | GitHub Actions: typecheck, lint, tests, build (app and docs) |
 | Docs | Docusaurus, served by the app at `/docs` |
 
 ## Design decisions
@@ -59,5 +61,5 @@ These are deliberate for a demo:
 - No authentication: usernames are an honour system, so author-only actions are not security.
 - One instance only: state lives in memory and on one volume.
 - No rate limiting.
-- No automated tests yet; changes are checked by typecheck, build and manual browser testing.
+- No automated UI tests: the interface is checked by hand in a browser. Unit tests cover the rules and logic.
 - Canvas items are hard-coded in `src/client/canvas/items.tsx`.

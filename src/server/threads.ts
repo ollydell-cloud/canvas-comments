@@ -4,6 +4,8 @@ import { AVATAR_COLOR_PATTERN, LIMITS, type Anchor, type Comment, type Thread } 
 /** Thrown for bad requests; the message is sent back to the client that sent it. */
 export class UserError extends Error {}
 
+// Control characters are what this strips, so the pattern has to contain them.
+// oxlint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 export function cleanAuthor(value: unknown): string {

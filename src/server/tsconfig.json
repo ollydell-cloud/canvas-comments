@@ -1,5 +1,7 @@
 {
   // Lets editors find the server settings (they only look for tsconfig.json).
-  // The build still uses ../../tsconfig.server.json directly.
-  "extends": "../../tsconfig.server.json"
+  // The build still uses ../../tsconfig.server.json directly. Unlike the build, this includes the tests.
+  "extends": "../../tsconfig.server.json",
+  "compilerOptions": { "noEmit": true },
+  "exclude": []
 }

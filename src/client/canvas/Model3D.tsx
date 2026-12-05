@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import * as THREE from "three";
 
 export type ModelKind = "knot" | "crystal";
@@ -98,7 +98,8 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
   // Match the drawing buffer to the on-screen size, so zooming in stays crisp. The ratio is
   // rounded up to steps of √2, so small zoom changes reuse the existing buffer instead of
   // reallocating it (each one can be up to 4096² pixels).
-  useEffect(() => {
+  // Also runs when the renderer is rebuilt (kind or colour changed), which resets its size.
+  const fitBuffer = useEffectEvent((size: number, zoom: number, _kind: ModelKind, _color: string) => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     const gl = renderer.getContext();
@@ -112,7 +113,8 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(size, size, false);
     renderRef.current();
-  }, [size, zoom, kind, color]);
+  });
+  useEffect(() => fitBuffer(size, zoom, kind, color), [size, zoom, kind, color]);
 
   return <canvas ref={canvasRef} className="block size-full" />;
 }

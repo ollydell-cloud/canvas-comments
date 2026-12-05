@@ -1,4 +1,4 @@
-import { type ReactNode, type Ref, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { ITEMS, ItemsLayer } from "./items.js";
 
@@ -37,6 +37,8 @@ const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 16 };
  * How far to pan so a rectangle (in viewport coordinates) is inside the viewport's margins:
  * 0 when it already is, otherwise just enough. Too big to fit: align its top or left edge.
  */
+const sizeOf = (rect: { width: number; height: number }) => ({ w: rect.width, h: rect.height });
+
 function revealShift(left: number, top: number, width: number, height: number, view: { width: number; height: number }) {
   const shift = (start: number, size: number, min: number, max: number) =>
     start < min || size > max - min ? min - start : start + size > max ? max - (start + size) : 0;
@@ -198,12 +200,11 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     [apply, stopAnimation],
   );
 
-  const viewportSize = () => ({ w: viewRect.current.width, h: viewRect.current.height });
 
   /** Zooms about the viewport centre. Repeated presses build on the zoom being animated to. */
   const zoomBy = useCallback(
     (factor: number) => {
-      const { w, h } = viewportSize();
+      const { w, h } = sizeOf(viewRect.current);
       const base = animation.current?.target ?? camera.current;
       animateTo(zoomAt(base, factor, w / 2, h / 2));
     },
@@ -211,13 +212,13 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   );
 
   const resetZoom = useCallback(() => {
-    const { w, h } = viewportSize();
+    const { w, h } = sizeOf(viewRect.current);
     const base = camera.current;
     animateTo(zoomAt(base, 1 / base.zoom, w / 2, h / 2));
   }, [animateTo]);
 
   const fit = useCallback(() => {
-    const { w, h } = viewportSize();
+    const { w, h } = sizeOf(viewRect.current);
     animateTo(fitBounds(BOUNDS, w, h));
   }, [animateTo]);
 
@@ -225,7 +226,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     ref,
     () => ({
       focus(x, y, target) {
-        const { w, h } = viewportSize();
+        const { w, h } = sizeOf(viewRect.current);
         const zoom = clampZoom(target ?? camera.current.zoom);
         animateTo({ zoom, x: w / 2 - x * zoom, y: h / 2 - y * zoom });
       },
@@ -255,7 +256,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const observer = new ResizeObserver(measure);
     observer.observe(view);
     window.addEventListener("resize", measure);
-    const { w, h } = viewportSize();
+    const { w, h } = sizeOf(viewRect.current);
     if (w && h) apply(fitBounds(BOUNDS, w, h), true);
     return () => {
       observer.disconnect();
@@ -267,7 +268,8 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
   // When content opens beside a pin: position it, choose its side, and pan just enough to show
   // it. If the camera is already moving (e.g. to the pin from the list), adjust where it lands.
-  useLayoutEffect(() => {
+  // Only when it opens at a new pin (its position is the trigger), not on every re-render of its contents.
+  const placeAnchored = useEffectEvent((_x?: number, _y?: number) => {
     anchorPoint.current = anchor ? { x: anchor.x, y: anchor.y } : null;
     const layer = anchoredRef.current;
     if (!anchor || !layer) return;
@@ -288,9 +290,10 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const top = content.top - v.top + pinY - (anchor.y * now.zoom + now.y);
     const { dx, dy } = revealShift(left, top, content.width, content.height, v);
     if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...target, x: target.x + dx, y: target.y + dy });
-    // Only when it opens at a new pin, not on every re-render of its contents.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchor?.x, anchor?.y]);
+  });
+  const anchorX = anchor?.x;
+  const anchorY = anchor?.y;
+  useLayoutEffect(() => placeAnchored(anchorX, anchorY), [anchorX, anchorY]);
 
   // Wheel and Safari gesture listeners must be non-passive to stop the browser scrolling or zooming the page.
   useEffect(() => {

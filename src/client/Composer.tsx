@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { btnSecondary, field, hint } from "./ui.js";
 
@@ -47,9 +47,8 @@ export function Composer({
   }, [autoFocus]);
 
   // Stop "typing" if the box goes away mid-sentence (thread closed, reply cancelled).
-  const typingRef = useRef(onTyping);
-  typingRef.current = onTyping;
-  useEffect(() => () => typingRef.current?.(false), []);
+  const stopTyping = useEffectEvent(() => onTyping?.(false));
+  useEffect(() => () => stopTyping(), []);
 
   const submit = () => {
     if (!trimmed || disabled) return;

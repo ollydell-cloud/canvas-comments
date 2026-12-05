@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import WebSocket from "ws";
+import { WebSocket } from "ws";
 
 const RUNS = Number(process.argv[2] ?? 3);
 const PORT = 3199;

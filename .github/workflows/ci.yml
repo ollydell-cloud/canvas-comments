@@ -23,4 +23,6 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix docs-site
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
       - run: npm run build # app and docs; broken doc links fail it

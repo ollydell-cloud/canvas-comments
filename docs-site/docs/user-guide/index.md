@@ -36,9 +36,14 @@ To change your name or avatar colour later, select **change** next to your name 
 - **The header** along the top shows:
   - **Live**, **Connecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**.
   - **Who's online**: avatars of the people who have the app open (up to four, then a count), and how many there are. Hover over it to see their names.
-  - Your avatar and name, **Help** (this guide), and the button that shows or hides the comments panel.
+  - Your avatar and name, and **change** to change them.
+  - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
+  - **Shortcuts**, which lists the keyboard shortcuts, and **Help** (this guide).
+  - The button that shows or hides the comments panel.
 - **The comments panel** on the right lists every comment thread. On a phone it's hidden at first. Select **Comments** in the header to open it.
+- **The + button** at the top left of the canvas adds a comment in the centre of the view.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
+- **Play comments**, at the bottom of the canvas, plays the comments back in the order they were written.
 
 ## Next steps
 
@@ -46,3 +51,6 @@ To change your name or avatar colour later, select **change** next to your name 
 - [Add a comment](adding-comments.md) to a spot on the canvas.
 - [Reply, edit, like and delete](conversations.md) comments.
 - [Find and resolve comments](finding-and-resolving.md).
+- [Choose where threads open](thread-views.md): in the panel or beside their pin.
+- [Play back the comments](playback.md) in the order they were written.
+- [Keyboard and gestures](shortcuts.md): every shortcut, and how to use the app without a mouse.

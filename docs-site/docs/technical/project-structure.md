@@ -14,10 +14,12 @@ sidebar_label: Project structure
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
+│   │   ├── threads.test.ts    Tests for the comment rules
 │   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
+│   │   ├── store.test.ts      Tests for saving and loading thread files
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── seed.ts            Test content generator (npm run seed), development only
-│   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json
+│   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json and includes the tests
 │   └── client/
 │       ├── main.tsx           Entry point
 │       ├── App.tsx            Username gate, then the board: header, canvas, comments panel, state
@@ -30,6 +32,7 @@ sidebar_label: Project structure
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
+│       ├── playback.test.ts   Tests for playback order and position
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
@@ -45,14 +48,17 @@ sidebar_label: Project structure
 ├── scripts/
 │   └── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 ├── docs-site/                 Docusaurus documentation (this site)
-├── .github/workflows/ci.yml   CI: typecheck, build (app and docs)
+├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
+├── .oxlintrc.json             Lint rules (npm run lint)
+├── vitest.config.ts           Unit tests: src/**/*.test.ts, in Node (npm test)
 ├── railway.json               Railway build, start and health check
 ├── DECISIONS.md               Product and technical decisions, with reasons
 ├── AGENTS.md                  Notes for coding agents and contributors
 ├── index.html                 Vite HTML entry
 ├── vite.config.ts             Vite: React, Tailwind, dev proxy
 ├── tsconfig.json              Client (and shared) TypeScript config, used by Vite and editors
-└── tsconfig.server.json       Server (and shared) TypeScript config, builds to dist/node
+├── tsconfig.server.json       Server (and shared) TypeScript config, builds to dist/node; leaves out tests
+└── tsconfig.test.json         Type-checks the server tests
 ```
 
 ## Build output

@@ -1,0 +1,11 @@
+{
+  // Type-checks the server tests (src/server/**/*.test.ts), which tsconfig.server.json leaves out of the build.
+  // Client tests are checked by tsconfig.json with the rest of the client.
+  "extends": "./tsconfig.server.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["src/server/**/*.test.ts", "vitest.config.ts"],
+  "exclude": []
+}

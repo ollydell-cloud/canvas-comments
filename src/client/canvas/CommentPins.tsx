@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { Thread, Typing } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
@@ -32,7 +32,8 @@ interface Props {
  */
 export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal }: Props) {
   const newComment = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  // Only when a new box opens or moves (its position is the trigger), not on every re-render.
+  const revealDraft = useEffectEvent((_x?: number, _y?: number) => {
     const box = newComment.current;
     if (!box) return;
     // The pin and its box together, so both end up in view.
@@ -43,9 +44,10 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
     onReveal(new DOMRect(left, top, Math.max(pin.right, popover.right) - left, Math.max(pin.bottom, popover.bottom) - top));
     // A box moved by clicking elsewhere keeps its text; give it the focus back.
     box.querySelector("textarea")?.focus({ preventScroll: true });
-    // Only when a new box opens or moves, not on every re-render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.x, draft?.y]);
+  });
+  const draftX = draft?.x;
+  const draftY = draft?.y;
+  useLayoutEffect(() => revealDraft(draftX, draftY), [draftX, draftY]);
 
   return (
     <>

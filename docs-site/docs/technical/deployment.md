@@ -8,7 +8,7 @@ sidebar_label: Deployment and CI
 ## How a change reaches production
 
 1. A commit is pushed to `main`.
-2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, runs `npm run typecheck`, and runs `npm run build`, which includes the docs. A broken link in the docs fails the build.
+2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, then runs `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`, which includes the docs. A broken link in the docs fails the build.
 3. **Railway** is connected to the repository with **Wait for CI** on, so it deploys only once CI has passed.
 4. Railway runs the build command from `railway.json`, starts the server, and switches traffic over once `GET /healthz` responds. It then stops the previous version.
 

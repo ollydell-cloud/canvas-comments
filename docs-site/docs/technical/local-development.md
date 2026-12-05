@@ -45,11 +45,13 @@ Opens http://localhost:3000/docs/ with live reload. See [Maintaining the documen
 ## Checks
 
 ```bash
-npm run typecheck   # client and server TypeScript projects
+npm run typecheck   # client, server and test TypeScript projects
+npm run lint        # oxlint, including the React hooks rules; warnings fail it
+npm test            # unit tests (Vitest); npm run test:watch reruns them as you edit
 npm run build       # client → dist/client, server → dist/node, docs → docs-site/build
 ```
 
-CI runs both on every push and pull request. The docs build fails on broken links.
+CI runs all four on every push and pull request. The docs build fails on broken links.
 
 ## Generate test content
 
@@ -121,13 +123,38 @@ All are optional.
 
 ## Testing changes
 
-There is no automated test suite yet. Before pushing:
+Before pushing:
 
-1. Run `npm run typecheck` and `npm run build`.
+1. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`.
 2. Test in a browser, with two users when the change affects realtime behaviour.
 3. For canvas changes, check panning, zooming (wheel, pinch, buttons, keys), and that pins stay on their points.
 
-Driving Chrome with Playwright works well for repeatable checks. Keep such scripts outside the repository, or add a proper test suite (see the "Not done yet" table in `DECISIONS.md`).
+### Unit tests
+
+Tests sit next to the code they test, as `*.test.ts`, and run in Node with [Vitest](https://vitest.dev). They cover logic that needs no browser:
+
+| File | Covers |
+|---|---|
+| `src/server/threads.test.ts` | The comment rules: validation and limits, replies, editing, likes, resolving, and every deletion case |
+| `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
+| `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
+
+When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.
+
+UI behaviour has no automated tests. Driving Chrome with Playwright works well for repeatable checks; keep such scripts outside the repository.
+
+### Lint
+
+`npm run lint` runs [oxlint](https://oxc.rs) with `.oxlintrc.json`. Correctness and suspicious-code rules are errors, and so are the React hooks rules (`rules-of-hooks`, effect and memo dependencies, no ref access during render). A few style rules are turned off there, each by name.
+
+For an effect that should run only when one value changes but read the latest props, use `useEffectEvent` and pass the trigger in, rather than leaving dependencies out:
+
+```tsx
+const focusThread = useEffectEvent((_openedId: string) => { if (focusOnOpen) container.current?.focus(); });
+useEffect(() => focusThread(thread.id), [thread.id]);
+```
+
+To allow one exception, put `// oxlint-disable-next-line <rule>` above the line, with a comment saying why.
 
 ## Editor setup
 

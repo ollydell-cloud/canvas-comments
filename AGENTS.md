@@ -32,7 +32,9 @@ User guide pages are for non-technical readers: plain language, and the exact UI
 ```bash
 npm install && npm ci --prefix docs-site   # install the app and the docs site
 npm run dev          # server :3001 + Vite :5173 (open 5173)
-npm run typecheck    # client and server
+npm run typecheck    # client, server and tests
+npm run lint         # oxlint (.oxlintrc.json), React hooks rules included; warnings fail it
+npm test             # unit tests (Vitest), *.test.ts next to the code; npm run test:watch while editing
 npm run build        # client → dist/client, server → dist/node, docs → docs-site/build
 npm start            # production server on $PORT (default 3001), serves /docs too
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
@@ -40,7 +42,7 @@ npm run bench:canvas # canvas performance benchmark in Chrome (after npm run bui
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
-Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs both on every push and pull request.
+Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. CI runs all four on every push and pull request.
 
 ## Layout
 
@@ -63,7 +65,8 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 - **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
 - **Comments in the UI:** Enter sends, Shift+Enter adds a new line (`Composer.tsx`).
 - **Showing a person:** use `<Avatar name=… />` next to their name. Colours come from `AvatarContext`; never hard-code text colour on a user colour, use `textColorFor()`.
-- **No automated tests yet.** Verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway test scripts out of the repository.
+- **Tests:** rules in `threads.ts`, file handling in `store.ts` and logic in `playback.ts` have unit tests; change or add tests with any change to them. UI has no automated tests: verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway browser scripts out of the repository.
+- **React hooks:** don't leave dependencies out of an effect or assign `ref.current` during render. For "run when X changes, read the latest props", use `useEffectEvent` and pass X in (see `technical/local-development.md`, Lint).
 
 ## Deploying
 

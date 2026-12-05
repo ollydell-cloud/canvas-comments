@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
@@ -41,13 +41,20 @@ function restoreFocus(selector: string) {
 export function CommentsPanel(props: Props) {
   // Remember the thread that was open, so closing it returns focus to its entry in the list.
   const lastOpen = useRef<string | null>(null);
+  const selectedId = props.selected?.id ?? null;
   useEffect(() => {
-    if (props.selected) lastOpen.current = props.selected.id;
-  }, [props.selected]);
+    if (selectedId) {
+      lastOpen.current = selectedId;
+    } else if (lastOpen.current) {
+      // Back to the list (rendered by now): return focus to the entry that was open.
+      restoreFocus(`[data-thread-entry="${lastOpen.current}"]`);
+      lastOpen.current = null;
+    }
+  }, [selectedId]);
   return props.selected ? (
     <ThreadView {...props} thread={props.selected} />
   ) : (
-    <ListView {...props} returnFocusTo={lastOpen.current} />
+    <ListView {...props} />
   );
 }
 
@@ -80,13 +87,8 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, returnFocusTo }: Props & { returnFocusTo?: string | null }) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless }: Props) {
   const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
-  useEffect(() => {
-    if (returnFocusTo) restoreFocus(`[data-thread-entry="${returnFocusTo}"]`);
-    // Only when the list comes back after a thread was closed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   return (
     <>
@@ -198,10 +200,11 @@ function ThreadView({
   // Opening a thread replaces what was clicked (a list entry) or appears elsewhere (a card),
   // so move focus to the thread, where screen readers announce it.
   const container = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // Only when a different thread opens (the id is the trigger), not when this one changes.
+  const focusThread = useEffectEvent((_openedId: string) => {
     if (focusOnOpen) container.current?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread.id]);
+  });
+  useEffect(() => focusThread(thread.id), [thread.id]);
   const starter = thread.comments[0];
   const resolve = (
     <button
