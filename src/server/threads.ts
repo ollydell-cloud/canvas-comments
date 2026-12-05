@@ -1,0 +1,123 @@
+import { randomUUID } from "node:crypto";
+import { LIMITS, type Anchor, type Comment, type Thread } from "../shared/protocol.js";
+
+/** Thrown for bad requests; the message is sent back to the client that sent it. */
+export class UserError extends Error {}
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+export function cleanAuthor(value: unknown): string {
+  if (typeof value !== "string") throw new UserError("Username is required.");
+  const author = value.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();
+  if (!author) throw new UserError("Username is required.");
+  if (author.length > LIMITS.authorMax) {
+    throw new UserError(`Username must be at most ${LIMITS.authorMax} characters.`);
+  }
+  return author;
+}
+
+export function cleanBody(value: unknown): string {
+  if (typeof value !== "string") throw new UserError("Message is required.");
+  const body = value.replace(CONTROL_CHARS, "").trim();
+  if (!body) throw new UserError("Message is empty.");
+  if (body.length > LIMITS.bodyMax) {
+    throw new UserError(`Message must be at most ${LIMITS.bodyMax} characters.`);
+  }
+  return body;
+}
+
+export function cleanAnchor(value: unknown): Anchor | null {
+  if (value == null) return null;
+  const a = value as Partial<Anchor>;
+  const objectId = a.objectId ?? null;
+  if (
+    typeof value !== "object" ||
+    !Number.isFinite(a.x) ||
+    !Number.isFinite(a.y) ||
+    (objectId !== null && (typeof objectId !== "string" || objectId.length > LIMITS.objectIdMax))
+  ) {
+    throw new UserError("Invalid anchor.");
+  }
+  return { objectId, x: a.x as number, y: a.y as number };
+}
+
+function newComment(author: string, body: string, parentId: string | null): Comment {
+  return {
+    id: randomUUID(),
+    parentId,
+    author,
+    body,
+    createdAt: new Date().toISOString(),
+    likes: [],
+    deleted: false,
+  };
+}
+
+function findComment(thread: Thread, commentId: unknown): Comment {
+  const comment = thread.comments.find((c) => c.id === commentId);
+  if (!comment) throw new UserError("That comment no longer exists.");
+  return comment;
+}
+
+function hasReplies(thread: Thread, commentId: string): boolean {
+  return thread.comments.some((c) => c.parentId === commentId);
+}
+
+function touch(thread: Thread): void {
+  thread.updatedAt = new Date().toISOString();
+}
+
+export function createThread(author: string, body: string, anchor: Anchor | null): Thread {
+  const now = new Date().toISOString();
+  return {
+    id: randomUUID(),
+    createdAt: now,
+    updatedAt: now,
+    anchor,
+    comments: [newComment(author, body, null)],
+  };
+}
+
+export function addComment(thread: Thread, author: string, body: string, parentId: unknown): void {
+  if (parentId != null) {
+    const parent = findComment(thread, parentId);
+    if (parent.deleted) throw new UserError("You can't reply to a deleted comment.");
+  }
+  thread.comments.push(newComment(author, body, (parentId as string | null) ?? null));
+  touch(thread);
+}
+
+export function toggleLike(thread: Thread, author: string, commentId: unknown): void {
+  const comment = findComment(thread, commentId);
+  if (comment.deleted) throw new UserError("You can't like a deleted comment.");
+  const i = comment.likes.indexOf(author);
+  if (i === -1) comment.likes.push(author);
+  else comment.likes.splice(i, 1);
+  touch(thread);
+}
+
+/**
+ * Deletes a comment. A comment with replies becomes a "deleted" placeholder so
+ * the replies keep their context; otherwise it is removed, along with any
+ * placeholders left with no replies. Returns false when the thread is now empty.
+ */
+export function deleteComment(thread: Thread, author: string, commentId: unknown): boolean {
+  const comment = findComment(thread, commentId);
+  if (comment.deleted) return thread.comments.length > 0;
+  if (comment.author !== author) throw new UserError("You can only delete your own comments.");
+
+  if (hasReplies(thread, comment.id)) {
+    comment.deleted = true;
+    comment.body = "";
+    comment.likes = [];
+  } else {
+    let current: Comment | undefined = comment;
+    while (current && (current === comment || (current.deleted && !hasReplies(thread, current.id)))) {
+      const removed: Comment = current;
+      thread.comments = thread.comments.filter((c) => c.id !== removed.id);
+      current = removed.parentId ? thread.comments.find((c) => c.id === removed.parentId) : undefined;
+    }
+  }
+  touch(thread);
+  return thread.comments.length > 0;
+}
