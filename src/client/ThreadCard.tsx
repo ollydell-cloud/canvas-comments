@@ -18,9 +18,11 @@ interface Props {
   notify: (msg: ClientMessage) => void;
   /** Other people writing in this thread now. */
   typing: string[];
+  /** Without its own border and padding, when it's already inside a card. */
+  plain?: boolean;
 }
 
-export function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing }: Props) {
+export function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing, plain = false }: Props) {
   const onTyping = useTypingSignal(notify, thread.id);
   const children = useMemo(() => {
     const map = new Map<string | null, Comment[]>();
@@ -35,7 +37,7 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null, not
   const ctx: Ctx = { thread, me, disabled, send, highlightId, notify, typing, onTyping, children };
 
   return (
-    <article className="flex flex-col gap-1 rounded-[10px] border border-line bg-card px-4 py-3.5">
+    <article className={`flex flex-col gap-1 ${plain ? "" : "rounded-[10px] border border-line bg-card px-4 py-3.5"}`}>
       {(children.get(null) ?? []).map((c) => (
         <CommentView key={c.id} comment={c} depth={0} ctx={ctx} />
       ))}

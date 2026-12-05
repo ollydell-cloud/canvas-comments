@@ -25,6 +25,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `filter` | `open`, `resolved` or `all`. Applies to the list and to which pins are shown |
 | `showComments` | Panel visible. Defaults to open on screens at least 768 px wide |
 | `pending` (ref) | Anchor of the thread just created. When a thread with that anchor and author arrives from the server, it's selected automatically |
+| `view` | `panel` or `pinned`: where the open thread is shown. Saved in `localStorage` (`canvas-comments:view`). Pinned applies only on screens at least 768 px wide (`wide`), and only to threads with an anchor; then `popover` is the open thread, and the panel shows the list with that thread marked (`activeId`) |
 | `playback` | Comment playback, or null when stopped: the comment shown (`commentId`, `createdAt`), `playing`, `ended`, and `run`, a counter that restarts the countdown |
 
 ## Main interactions
@@ -34,7 +35,8 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | Clicks the canvas with no box open | `draft` is set and the thread selection cleared. The box opens and is centred |
 | Clicks the canvas with a box open | The box closes |
 | Presses Enter in the box | Sends `thread.create` with the anchor; the box closes; `pending` opens the thread when it arrives |
-| Clicks a pin | Selects the thread and opens the panel. The canvas doesn't move |
+| Clicks a pin | Panel view: selects the thread and opens the panel. Pinned view: opens the card, or closes it if it's already open. The canvas doesn't move, unless needed to show the card |
+| Clicks the canvas with a thread card open | The card closes; the next click adds a comment |
 | Clicks a thread in the list | Selects it, and `canvas.focus(x, y, zoom)` moves to its pin at the saved zoom |
 | Selects **Show on canvas** | Same move as from the list |
 | Presses Escape (not typing) | Closes the box, or else stops playback, or else deselects the thread |
@@ -66,6 +68,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `Composer` | Text box for new comments, replies and edits. Enter submits, Shift+Enter adds a new line, Escape cancels; Enter is ignored while an IME is composing. `initialValue` for edits; `action` changes the hint ("send" or "save"). Auto-focus uses `preventScroll` (see [Canvas internals](canvas.md#input)) |
 | `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments. `highlightId` highlights one comment for playback |
 | `TypingIndicator`, `TypingDots` (`typing.tsx`) | "Ann is typing…" with pulsing dots, and `useTypingSignal()`, which throttles the `typing` messages. See [Realtime protocol](realtime-protocol.md#typing-indicators) |
+| `ThreadPopover` (`CommentsPanel.tsx`) | The open thread as a card beside its pin, passed to `InfiniteCanvas` as `anchored`. It renders `ThreadView` with `variant="card"`: a close button instead of the back link, and `ThreadCard` with `plain` (no border of its own). `data-thread-card` lets Escape in its empty comment box close it |
 | `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. Used for deleting a comment; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
 | `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread, Typing } from "../shared/protocol.js";
-import { CommentsPanel, type Filter } from "./CommentsPanel.js";
+import { CommentsPanel, type Filter, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
@@ -15,6 +15,11 @@ const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", close
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
+const VIEW_KEY = "canvas-comments:view";
+/** Where an open thread is shown: in the side panel, or in a card beside its pin. */
+type View = "panel" | "pinned";
+/** Narrower screens always use the panel: a card beside a pin would cover most of a phone. */
+const WIDE = "(min-width: 768px)";
 const MAX_ONLINE_AVATARS = 4;
 
 export function App() {
@@ -47,7 +52,19 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
-  const [showComments, setShowComments] = useState(() => window.matchMedia("(min-width: 768px)").matches);
+  const [showComments, setShowComments] = useState(() => window.matchMedia(WIDE).matches);
+  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "pinned" ? "pinned" : "panel"));
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const onChange = () => setWide(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  const chooseView = (next: View) => {
+    localStorage.setItem(VIEW_KEY, next);
+    setView(next);
+  };
   const [filter, setFilter] = useState<Filter>("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -57,6 +74,9 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
+  // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
+  const pinnedView = view === "pinned" && wide;
+  const popover = pinnedView && selected?.anchor ? selected : null;
   // Other people typing, by thread. My own typing (in any tab) isn't shown to me.
   const typing = useMemo(() => {
     const others: Typing = {};
@@ -87,7 +107,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const showStep = (step: PlaybackStep, playing: boolean) => {
     setPlayback((p) => ({ commentId: step.comment.id, createdAt: step.comment.createdAt, playing, ended: false, run: (p?.run ?? 0) + 1 }));
     setDraft(null);
-    setShowComments(true);
+    if (!pinnedView || !step.thread.anchor) setShowComments(true);
     if (step.thread.id !== selectedId) {
       setSelectedId(step.thread.id);
       showOnCanvas(step.thread);
@@ -122,16 +142,28 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     if (mine) {
       pending.current = null;
       setSelectedId(mine.id);
-      setShowComments(true);
+      if (!pinnedView) setShowComments(true);
     }
-  }, [rt.threads, author]);
+  }, [rt.threads, author, pinnedView]);
 
   // Escape closes the new-comment box, then playback, then the open thread.
   // During playback, Space plays or pauses, and the arrow keys step through the comments.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const target = e.target as Element;
-    if (target.closest?.("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // In a thread card, Escape in an empty comment box closes the card (a box with text keeps it).
+    if (
+      e.key === "Escape" &&
+      !e.defaultPrevented &&
+      target instanceof HTMLTextAreaElement &&
+      target.value.trim() === "" &&
+      target.closest("[data-thread-card]")
+    ) {
+      setSelectedId(null);
+      return;
+    }
+    if (target.closest?.("input, textarea")) return;
     if (e.key === "Escape") {
       if (draft) setDraft(null);
       else if (playback) setPlayback(null);
@@ -156,13 +188,14 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
-      // A click away from an open new-comment box closes it; otherwise it starts one.
+      // A click away from an open new-comment box, or thread card, closes it; otherwise it starts one.
       if (draft) return setDraft(null);
       pausePlayback();
+      if (popover) return setSelectedId(null);
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
     },
-    [draft],
+    [draft, popover],
   );
 
   const createThread = (body: string) => {
@@ -211,6 +244,29 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
             <Avatar name={author} size="sm" />
             {author} · <button className={btnLink} onClick={onChange}>change</button>
           </span>
+          {wide && (
+            <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
+              <span>Threads in</span>
+              <div className="flex rounded-lg border border-line bg-bg p-0.5">
+                {(
+                  [
+                    ["panel", "Panel", "Open threads in the side panel"],
+                    ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
+                  ] as const
+                ).map(([key, label, title]) => (
+                  <button
+                    key={key}
+                    aria-pressed={view === key}
+                    title={title}
+                    onClick={() => chooseView(key)}
+                    className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help
           </a>
@@ -227,7 +283,31 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1">
-          <InfiniteCanvas ref={canvas} onCanvasClick={onCanvasClick}>
+          <InfiniteCanvas
+            ref={canvas}
+            onCanvasClick={onCanvasClick}
+            anchor={popover?.anchor ?? null}
+            anchored={
+              popover && (
+                <ThreadPopover
+                  key={popover.id}
+                  thread={popover}
+                  threads={rt.threads}
+                  selected={popover}
+                  filter={filter}
+                  onFilter={setFilter}
+                  onSelect={selectFromList}
+                  onShow={showOnCanvas}
+                  me={author}
+                  disabled={!connected}
+                  send={rt.send}
+                  highlightId={current?.comment.id ?? null}
+                  notify={rt.notify}
+                  typing={typing}
+                />
+              )
+            }
+          >
             <CommentPins
               threads={pinned}
               selectedId={selectedId}
@@ -235,8 +315,12 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               onSelect={(id) => {
                 pausePlayback();
                 setDraft(null);
-                setSelectedId(id);
-                setShowComments(true);
+                if (!pinnedView) {
+                  setSelectedId(id);
+                  setShowComments(true);
+                } else {
+                  setSelectedId((current) => (current === id ? null : id)); // a second click closes the card
+                }
               }}
               draft={draft}
               onDraftSubmit={createThread}
@@ -298,7 +382,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
             <CommentsPanel
               threads={rt.threads}
-              selected={selected}
+              selected={popover ? null : selected}
+              activeId={popover?.id ?? null}
               filter={filter}
               onFilter={setFilter}
               onSelect={selectFromList}

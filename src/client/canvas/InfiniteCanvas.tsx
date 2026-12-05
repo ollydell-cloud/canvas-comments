@@ -25,6 +25,12 @@ const BUTTON_ZOOM_STEP = 1.25;
 const INTERACTIVE = "button, input, textarea, select, a, label, [data-no-pan]";
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
+/** Width of content shown beside a pin (`anchored`), used to choose its side. */
+export const ANCHORED_WIDTH = 340;
+/** Gap between a pin and content beside it, and the margins kept when revealing it. */
+const ANCHORED_GAP = 12;
+const PIN_SIZE = 32;
+const REVEAL_MARGIN = { top: 16, right: 16, bottom: 72, left: 16 }; // bottom clears the controls
 
 type Point = { x: number; y: number };
 type ViewRect = { left: number; top: number; width: number; height: number };
@@ -45,14 +51,24 @@ interface Props {
   children?: ReactNode;
   /** A click (not a drag) on the canvas or an item, in world coordinates, with the zoom at the time. */
   onCanvasClick?: (click: Point & { zoom: number }) => void;
+  /**
+   * Content shown beside the pin at world point `anchor`, in screen space: it follows the pin
+   * while panning and zooming but isn't scaled, so text stays sharp. It opens on the pin's
+   * right, or its left if there's no room, and the canvas pans just enough to show it.
+   */
+  anchored?: ReactNode;
+  anchor?: Point | null;
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const zoomLabelRef = useRef<HTMLButtonElement>(null);
+  const anchoredRef = useRef<HTMLDivElement>(null);
+  /** The world point the anchored layer follows. */
+  const anchorPoint = useRef<Point | null>(null);
   const camera = useRef<Camera>({ x: 0, y: 0, zoom: 1 });
   /** Viewport position and size, kept by a ResizeObserver so input handlers never force a layout. */
   const viewRect = useRef<ViewRect>({ left: 0, top: 0, width: 0, height: 0 });
@@ -89,6 +105,11 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     while (step >= GRID_TILE * 2) step /= 2;
     const offset = (v: number) => (((v % step) + step) % step) - step;
     grid.style.transform = `translate3d(${offset(next.x)}px, ${offset(next.y)}px, 0) scale(${step / GRID_TILE})`;
+
+    // Content beside a pin: moved to the pin's screen position, never scaled.
+    const a = anchorPoint.current;
+    const layer = anchoredRef.current;
+    if (a && layer) layer.style.transform = `translate3d(${a.x * next.zoom + next.x}px, ${a.y * next.zoom + next.y}px, 0)`;
 
     if (next.zoom === shownZoom.current) return; // a pure pan: nothing else changes
     shownZoom.current = next.zoom;
@@ -230,6 +251,36 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     };
   }, [apply]);
 
+  // When content opens beside a pin: position it, choose its side, and pan just enough to show
+  // it. If the camera is already moving (e.g. to the pin from the list), adjust where it lands.
+  useLayoutEffect(() => {
+    anchorPoint.current = anchor ? { x: anchor.x, y: anchor.y } : null;
+    const layer = anchoredRef.current;
+    if (!anchor || !layer) return;
+    const v = viewRect.current;
+    const now = camera.current;
+    const target = animation.current?.target ?? now;
+    const pinX = anchor.x * target.zoom + target.x; // where the pin will be, in the viewport
+    const pinY = anchor.y * target.zoom + target.y;
+    const fitsRight = pinX + PIN_SIZE + ANCHORED_GAP + ANCHORED_WIDTH <= v.width - REVEAL_MARGIN.right;
+    const fitsLeft = pinX - ANCHORED_GAP - ANCHORED_WIDTH >= REVEAL_MARGIN.left;
+    layer.dataset.side = !fitsRight && fitsLeft ? "left" : "right";
+    render();
+
+    const content = layer.firstElementChild?.getBoundingClientRect();
+    if (!content) return;
+    // The content's rectangle once the camera arrives: it moves with the pin, unscaled.
+    const left = content.left - v.left + pinX - (anchor.x * now.zoom + now.x);
+    const top = content.top - v.top + pinY - (anchor.y * now.zoom + now.y);
+    const shift = (start: number, size: number, min: number, max: number) =>
+      start < min || size > max - min ? min - start : start + size > max ? max - (start + size) : 0;
+    const dx = shift(left, content.width, REVEAL_MARGIN.left, v.width - REVEAL_MARGIN.right);
+    const dy = shift(top, content.height, REVEAL_MARGIN.top, v.height - REVEAL_MARGIN.bottom);
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...target, x: target.x + dx, y: target.y + dy });
+    // Only when it opens at a new pin, not on every re-render of its contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anchor?.x, anchor?.y]);
+
   // Wheel and Safari gesture listeners must be non-passive to stop the browser scrolling or zooming the page.
   useEffect(() => {
     const view = viewportRef.current!;
@@ -271,11 +322,17 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
     };
     const prevent = (e: Event) => e.preventDefault();
 
+    // Over content beside a pin, the wheel scrolls it; only stop ⌘/Ctrl + wheel zooming the page.
+    const anchoredLayer = anchoredRef.current!;
+    const onAnchoredWheel = (e: WheelEvent) => (e.ctrlKey || e.metaKey) && e.preventDefault();
+    anchoredLayer.addEventListener("wheel", onAnchoredWheel, { passive: false });
+
     view.addEventListener("wheel", onWheel, { passive: false });
     view.addEventListener("gesturestart", onGestureStart);
     view.addEventListener("gesturechange", onGestureChange);
     view.addEventListener("gestureend", prevent);
     return () => {
+      anchoredLayer.removeEventListener("wheel", onAnchoredWheel);
       view.removeEventListener("wheel", onWheel);
       view.removeEventListener("gesturestart", onGestureStart);
       view.removeEventListener("gesturechange", onGestureChange);
@@ -389,6 +446,15 @@ export function InfiniteCanvas({ ref, children, onCanvasClick }: Props) {
             {children}
           </div>
         </div>
+      </div>
+
+      {/* Outside the viewport, so pointer and wheel events on it don't pan or zoom the canvas. */}
+      <div
+        ref={anchoredRef}
+        className="group/anchored pointer-events-none absolute top-0 left-0 size-0 will-change-transform"
+        hidden={!anchor}
+      >
+        {anchor && anchored}
       </div>
 
       <div className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">

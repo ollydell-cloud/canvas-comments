@@ -23,13 +23,15 @@ interface Props {
   notify: (msg: ClientMessage) => void;
   /** Other people writing, by thread (excluding me). */
   typing: Typing;
+  /** A thread open beside its pin, marked in the list. */
+  activeId?: string | null;
 }
 
 export function CommentsPanel(props: Props) {
   return props.selected ? <ThreadView {...props} thread={props.selected} /> : <ListView {...props} />;
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId }: Props) {
   const counts = {
     open: threads.filter((t) => !t.resolved).length,
     resolved: threads.filter((t) => t.resolved).length,
@@ -70,7 +72,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing }: Props) {
         <ul className="flex flex-col gap-2">
           {shown.map((t) => (
             <li key={t.id}>
-              <ThreadSummary thread={t} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
+              <ThreadSummary thread={t} typing={typing[t.id] ?? []} active={t.id === activeId} onClick={() => onSelect(t.id)} />
             </li>
           ))}
         </ul>
@@ -79,14 +81,15 @@ function ListView({ threads, filter, onFilter, onSelect, typing }: Props) {
   );
 }
 
-function ThreadSummary({ thread, typing, onClick }: { thread: Thread; typing: string[]; onClick: () => void }) {
+function ThreadSummary({ thread, typing, active, onClick }: { thread: Thread; typing: string[]; active: boolean; onClick: () => void }) {
   const first = thread.comments[0];
   const replies = thread.comments.length - 1;
 
   return (
     <button
       onClick={onClick}
-      className="flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border border-line bg-card px-3.5 py-3 text-left hover:border-accent"
+      aria-current={active || undefined}
+      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"}`}
     >
       <div className="flex w-full items-center gap-2 text-[13px]">
         {first && !first.deleted && <Avatar name={first.author} size="xs" />}
@@ -120,23 +123,75 @@ function StatusPill({ resolved }: { resolved: boolean }) {
   );
 }
 
-function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId, notify, typing }: Props & { thread: Thread }) {
+/** The thread as a card beside its pin: the same view, with a close button instead of the back link. */
+export function ThreadPopover(props: Props & { thread: Thread }) {
+  return (
+    <div
+      role="dialog"
+      aria-label="Comment thread"
+      data-thread-card
+      className="pointer-events-auto absolute -top-10 left-[44px] flex max-h-[min(60vh,34rem)] w-[340px] flex-col rounded-xl border border-line bg-card shadow-xl group-data-[side=left]/anchored:right-3 group-data-[side=left]/anchored:left-auto"
+    >
+      {/* Tail pointing at the pin. */}
+      <span
+        aria-hidden="true"
+        className="absolute top-[19px] -left-[7px] size-3 rotate-45 border-b border-l border-line bg-card group-data-[side=left]/anchored:-right-[7px] group-data-[side=left]/anchored:left-auto group-data-[side=left]/anchored:rotate-[225deg]"
+      />
+      <div className="relative flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain p-3">
+        <ThreadView {...props} variant="card" />
+      </div>
+    </div>
+  );
+}
+
+function ThreadView({
+  thread,
+  onSelect,
+  onShow,
+  me,
+  disabled,
+  send,
+  highlightId,
+  notify,
+  typing,
+  variant = "panel",
+}: Props & { thread: Thread; variant?: "panel" | "card" }) {
+  const card = variant === "card";
+  const resolve = (
+    <button
+      className={`${btnSecondary} ${card ? "px-2.5 py-1 text-[13px]" : ""}`}
+      disabled={disabled}
+      onClick={() => send({ type: "thread.resolve", threadId: thread.id, resolved: !thread.resolved })}
+    >
+      {thread.resolved ? "Reopen" : "✓ Resolve"}
+    </button>
+  );
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <button className={`${btnLink} text-sm`} onClick={() => onSelect(null)}>
-          ← All comments
-        </button>
-        <button
-          className={btnSecondary}
-          disabled={disabled}
-          onClick={() => send({ type: "thread.resolve", threadId: thread.id, resolved: !thread.resolved })}
-        >
-          {thread.resolved ? "Reopen" : "✓ Resolve"}
-        </button>
-      </div>
-      <div className="flex items-center gap-2 text-xs text-muted">
-        <StatusPill resolved={thread.resolved} />
+      {card ? (
+        <div className="flex items-center gap-2">
+          <StatusPill resolved={thread.resolved} />
+          <span className="ml-auto" />
+          {resolve}
+          <button
+            className="grid size-7 cursor-pointer place-items-center rounded-md text-lg leading-none text-muted hover:bg-bg hover:text-fg"
+            onClick={() => onSelect(null)}
+            aria-label="Close thread"
+            title="Close (Escape)"
+          >
+            ×
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between gap-2">
+          <button className={`${btnLink} text-sm`} onClick={() => onSelect(null)}>
+            ← All comments
+          </button>
+          {resolve}
+        </div>
+      )}
+      <div className="flex items-center gap-2 text-xs text-muted empty:hidden">
+        {!card && <StatusPill resolved={thread.resolved} />}
         {thread.resolved && thread.resolvedBy && thread.resolvedAt && (
           <span>
             by {thread.resolvedBy} · {timeAgo(thread.resolvedAt)}
@@ -154,9 +209,15 @@ function ThreadView({ thread, onSelect, onShow, me, disabled, send, highlightId,
           <span>Not on the canvas</span>
         )}
       </div>
-      <ThreadCard thread={thread} me={me} disabled={disabled} send={send} highlightId={highlightId}
+      <ThreadCard
+        thread={thread}
+        me={me}
+        disabled={disabled}
+        send={send}
+        highlightId={highlightId}
         notify={notify}
         typing={typing[thread.id] ?? []}
+        plain={card}
       />
     </>
   );

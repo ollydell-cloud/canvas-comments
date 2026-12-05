@@ -71,6 +71,22 @@ Panning never triggers this, because the zoom is unchanged.
 
 Animations (zoom buttons, keys, **Fit**, opening a thread at its saved zoom) use `interpolate()` from `camera.ts`. It hasn't changed: the zoom moves at a constant rate in log space, about the one screen point both cameras agree on. What changed is the cost of each animation frame: one call to `render()`, writing two or three transforms, with no React render, no style recalculation for the items and no repaint.
 
+### Content beside a pin (`anchored`)
+
+`InfiniteCanvas` takes `anchor` (a world point) and `anchored` (React content). The content is rendered in a screen-space layer that is a sibling of the viewport, not inside the world:
+
+- **It isn't scaled**, so text stays sharp at every zoom without the settle redraw.
+- **Pointer and wheel events on it don't reach the canvas**, so dragging over the card selects text and the wheel scrolls it. ⌘/Ctrl + wheel over it is prevented, so it doesn't zoom the page.
+- **`render()` moves it** to the anchor's screen position (`anchor × zoom + camera`) with one more transform per frame, only while something is anchored.
+
+When the anchor changes, a layout effect:
+
+1. Chooses a side: right of the pin, or left if `ANCHORED_WIDTH` (340) doesn't fit on the right and does on the left. It's stored as `data-side` on the layer, which the content styles with `group-data-[side=left]/anchored:`. The side is fixed while the card stays open.
+2. Measures the content and works out where it will be when the camera arrives: the target of a running animation (for example `focus()` from the list), or the current camera.
+3. Pans just enough to keep it inside the viewport, with margins (`REVEAL_MARGIN`; the bottom one clears the zoom controls and playback bar). If an animation is running, its target is adjusted instead, so there's one movement.
+
+The app uses this for [pinned threads](../user-guide/thread-views.md) (`ThreadPopover`).
+
 ### Pins
 
 Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: transform`, so it's its own small layer. When the zoom changes, the browser recalculates the pins' styles but doesn't repaint them.

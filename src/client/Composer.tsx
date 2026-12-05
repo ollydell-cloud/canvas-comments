@@ -74,6 +74,7 @@ export function Composer({ placeholder, initialValue = "", action = "send", disa
             e.preventDefault();
             submit();
           } else if (e.key === "Escape" && onCancel) {
+            e.preventDefault(); // handled here, so Escape doesn't also close the thread
             cancel();
           }
         }}

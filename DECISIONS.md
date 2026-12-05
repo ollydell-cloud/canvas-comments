@@ -237,6 +237,21 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Many people use one board at once (then send typing only to people viewing that thread), or the app runs on more than one instance (then it needs a shared channel, like everything else realtime).
 
+### 23. Threads can open beside their pin, as an option
+
+**Decision:** A **Threads in: Panel / Pinned** switch. Pinned opens the thread in a card beside its pin, which follows the pin in screen space. The list stays in the panel. Panel is the default; the choice is saved per browser. Narrow screens and threads without a pin always use the panel.
+
+**Why:**
+- In the panel, the conversation is away from what it's about. Beside the pin, both are in view.
+- Some people prefer a fixed panel (long threads, small canvas area), so it's a choice, not a replacement. Panel stays the default so nothing changes for existing users.
+- The card is in a screen-space layer, not in the world: text stays sharp at every zoom, it costs one transform per frame, and events on it don't pan or zoom the canvas.
+- When it opens, the canvas pans only as much as needed, and adjusts a navigation already under way, so opening a thread from the list is one movement.
+- The list stays in the panel because browsing and filtering don't depend on place.
+
+**Cost:** The card can cover nearby pins and items. It goes off screen with its pin rather than sticking to the edge. Two places render a thread (panel and card), sharing `ThreadView`.
+
+**Revisit when:** Cards often cover what they discuss (then let them be dragged aside, with a line to the pin), or people want several threads open at once.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

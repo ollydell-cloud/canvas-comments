@@ -7,6 +7,7 @@ const sidebars: SidebarsConfig = {
     "user-guide/canvas",
     "user-guide/adding-comments",
     "user-guide/conversations",
+    "user-guide/thread-views",
     "user-guide/finding-and-resolving",
     "user-guide/playback",
     "user-guide/shortcuts",
