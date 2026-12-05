@@ -191,10 +191,10 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
-      // A click away from an open new-comment box, or thread card, closes it; otherwise it starts one.
-      if (draft) return setDraft(null);
+      // A click away from a thread card closes it. Otherwise the click starts a new comment there,
+      // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
-      if (popover) return setSelectedId(null);
+      if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
     },

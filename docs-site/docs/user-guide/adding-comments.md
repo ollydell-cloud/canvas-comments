@@ -13,7 +13,8 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
 2. A **new comment box** opens next to a dashed **+** marker. The canvas stays where it is, unless part of the box would be hidden at the edge; then it moves just enough to show the whole box.
 3. **Type your comment** and press **Enter** to post it.
    - For a new line, press **Shift + Enter**.
-   - To cancel, press **Escape**, or click somewhere else on the canvas.
+   - To put the comment somewhere else, click the new spot. The box moves there and keeps what you've typed.
+   - To cancel, press **Escape**.
 
 With the keyboard, press **C**, or the **Add comment** button at the bottom right of the canvas, to open the new comment box in the centre of the view.
 

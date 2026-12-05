@@ -41,7 +41,9 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
     const left = Math.min(pin.left, popover.left);
     const top = Math.min(pin.top, popover.top);
     onReveal(new DOMRect(left, top, Math.max(pin.right, popover.right) - left, Math.max(pin.bottom, popover.bottom) - top));
-    // Only when a new box opens, not on every re-render.
+    // A box moved by clicking elsewhere keeps its text; give it the focus back.
+    box.querySelector("textarea")?.focus({ preventScroll: true });
+    // Only when a new box opens or moves, not on every re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.x, draft?.y]);
 
@@ -70,7 +72,7 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
                 disabled={disabled}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
-                cancelButton={false} // Escape or a click elsewhere closes it
+                cancelButton={false} // Escape closes it
               />
             </div>
           </div>
