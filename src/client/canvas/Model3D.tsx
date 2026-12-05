@@ -12,7 +12,12 @@ interface Props {
   zoom: number;
 }
 
-const MAX_PIXEL_RATIO = 3;
+/**
+ * Largest drawing buffer side, in device pixels. Rendering sharpens with zoom
+ * up to this size; beyond it the model softens rather than using more GPU memory
+ * (4096² is 64 MB per model).
+ */
+const MAX_BUFFER_SIDE = 4096;
 
 function geometryFor(kind: ModelKind): THREE.BufferGeometry {
   return kind === "knot" ? new THREE.TorusKnotGeometry(0.9, 0.3, 200, 32) : new THREE.IcosahedronGeometry(1.3, 0);
@@ -64,9 +69,20 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
       frame = requestAnimationFrame(tick);
     };
     if (reducedMotion) render();
-    else frame = requestAnimationFrame(tick);
+
+    // Animate only while the model is on screen: when zoomed in, its drawing buffer can be large.
+    const visibility = new IntersectionObserver(([entry]) => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (entry?.isIntersecting && !reducedMotion) {
+        last = performance.now();
+        frame = requestAnimationFrame(tick);
+      }
+    });
+    visibility.observe(canvas);
 
     return () => {
+      visibility.disconnect();
       cancelAnimationFrame(frame);
       geometry.dispose();
       material.dispose();
@@ -80,7 +96,10 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
-    renderer.setPixelRatio(Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio * zoom));
+    const gl = renderer.getContext();
+    const [maxW, maxH] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    const maxSide = Math.min(MAX_BUFFER_SIDE, maxW ?? MAX_BUFFER_SIDE, maxH ?? MAX_BUFFER_SIDE);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio * zoom, maxSide / size));
     renderer.setSize(size, size, false);
     renderRef.current();
   }, [size, zoom, kind, color]);

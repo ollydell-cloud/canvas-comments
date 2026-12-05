@@ -67,7 +67,7 @@ The main area is a pan-and-zoom canvas with five placeholder items: two 3D model
 | Reset to 100% | `0`, or click the zoom percentage |
 | Fit all items | `1`, or **Fit** |
 
-Zoom ranges from 10% to 800%. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, `items.tsx` the placeholder items, and `CommentPins.tsx` the pins and the new comment box. The side panel is `src/client/CommentsPanel.tsx`.
+Zoom ranges from 10% to 6400%. The 3D models render sharper as you zoom in, up to a 4096-pixel drawing size each (about 680% for the larger model on a high-resolution screen), then soften slightly. The code is in `src/client/canvas/`: `camera.ts` holds the pan and zoom maths, `InfiniteCanvas.tsx` the input handling and controls, `items.tsx` the placeholder items, and `CommentPins.tsx` the pins and the new comment box. The side panel is `src/client/CommentsPanel.tsx`.
 
 ## WebSocket protocol
 

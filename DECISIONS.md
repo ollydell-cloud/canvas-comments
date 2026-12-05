@@ -144,7 +144,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 - Recording the item lets pins follow items later, once items can move.
 - Saving the zoom shows readers the level of detail the commenter was looking at. A comment on a small detail opens zoomed in, and a comment about the layout opens zoomed out. We save only the zoom, not the whole view, because screens differ in size: centring the pin at the commenter's zoom works on any screen. A pin click leaves the view alone, because the reader is already looking at it.
 - Pins placed before zoom was saved have no zoom, so navigating to them keeps the current zoom.
-- Pins of a fixed size stay readable and clickable at 10% zoom, and don't cover content at 800%.
+- Pins of a fixed size stay readable and clickable at 10% zoom, and don't cover content at 6400%.
 - Centring the box means it never opens under the panel or off the edge.
 
 **Cost:** Pins don't move with items yet, because items can't move. The text box in the new comment box is focused without letting the browser scroll, and the canvas undoes any scrolling the browser does on its own. Otherwise the browser would shift the canvas to show the box and break the click positions.

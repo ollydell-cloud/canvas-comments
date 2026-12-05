@@ -6,7 +6,7 @@ export const LIMITS = {
   objectIdMax: 128,
   /** Canvas zoom range (0.1 = 10%). */
   zoomMin: 0.1,
-  zoomMax: 8,
+  zoomMax: 64,
 } as const;
 
 /**
