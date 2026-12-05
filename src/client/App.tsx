@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread, Typing } from "../shared/protocol.js";
-import { CommentsPanel, type Filter, ThreadPopover } from "./CommentsPanel.js";
+import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
@@ -61,6 +61,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
   }, []);
+  /** Pinned view: the panel is rolled up to its filters; this unrolls the list under them. */
+  const [listOpen, setListOpen] = useState(false);
   const chooseView = (next: View) => {
     localStorage.setItem(VIEW_KEY, next);
     setView(next);
@@ -107,7 +109,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const showStep = (step: PlaybackStep, playing: boolean) => {
     setPlayback((p) => ({ commentId: step.comment.id, createdAt: step.comment.createdAt, playing, ended: false, run: (p?.run ?? 0) + 1 }));
     setDraft(null);
-    if (!pinnedView || !step.thread.anchor) setShowComments(true);
+    if (!pinnedView) setShowComments(true);
+    else if (!step.thread.anchor) setListOpen(true); // no pin: it can only be shown in the list
     if (step.thread.id !== selectedId) {
       setSelectedId(step.thread.id);
       showOnCanvas(step.thread);
@@ -167,7 +170,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     if (e.key === "Escape") {
       if (draft) setDraft(null);
       else if (playback) setPlayback(null);
-      else setSelectedId(null);
+      else if (selectedId) setSelectedId(null);
+      else setListOpen(false);
       return;
     }
     if (!playback) return;
@@ -218,7 +222,33 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     pausePlayback();
     setSelectedId(id);
     const thread = rt.threads.find((t) => t.id === id);
+    if (thread?.anchor) setListOpen(false); // roll up, so the card beside the pin is in view
     if (thread) showOnCanvas(thread);
+  };
+
+  const errorBanner = rt.error && (
+    <div
+      className="flex justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--card))] px-3 py-2 text-sm"
+      role="alert"
+    >
+      {rt.error}
+      <button className={btnLink} onClick={rt.clearError}>dismiss</button>
+    </div>
+  );
+  const panelProps = {
+    threads: rt.threads,
+    selected: popover ? null : selected,
+    activeId: popover?.id ?? null,
+    filter,
+    onFilter: setFilter,
+    onSelect: selectFromList,
+    onShow: showOnCanvas,
+    me: author,
+    disabled: !connected,
+    send: rt.send,
+    highlightId: current?.comment.id ?? null,
+    notify: rt.notify,
+    typing,
   };
 
   return (
@@ -270,14 +300,16 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help
           </a>
-          <button
-            className={btnSecondary}
-            onClick={() => setShowComments((v) => !v)}
-            aria-expanded={showComments}
-            aria-controls="comments-panel"
-          >
-            {showComments ? "Hide comments" : `Comments (${openCount})`}
-          </button>
+          {!pinnedView && (
+            <button
+              className={btnSecondary}
+              onClick={() => setShowComments((v) => !v)}
+              aria-expanded={showComments}
+              aria-controls="comments-panel"
+            >
+              {showComments ? "Hide comments" : `Comments (${openCount})`}
+            </button>
+          )}
         </div>
       </header>
 
@@ -362,39 +394,47 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               </div>
             </div>
           )}
+          {pinnedView && (
+            <section
+              id="comments-panel"
+              aria-label="Comments"
+              className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-[380px] max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-line bg-bg shadow-lg"
+            >
+              <div className="flex items-center gap-2 py-2 pr-2 pl-3.5">
+                <h2 className="text-sm font-semibold">Comments</h2>
+                <span className="ml-auto" />
+                <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
+                <button
+                  className="grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
+                  onClick={() => setListOpen((open) => !open)}
+                  aria-expanded={listOpen}
+                  aria-controls="comments-list"
+                  aria-label={listOpen ? "Roll up the list" : "Show the list"}
+                  title={listOpen ? "Roll up the list" : "Show the list"}
+                >
+                  <svg className={`size-4 transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </div>
+              {rt.error && <div className="px-3 pb-3">{errorBanner}</div>}
+              {listOpen && (
+                <div id="comments-list" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line p-3">
+                  <CommentsPanel {...panelProps} headerless />
+                </div>
+              )}
+            </section>
+          )}
         </main>
 
-        {showComments && (
+        {!pinnedView && showComments && (
           <aside
             id="comments-panel"
             aria-label="Comments"
             className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
           >
-            {rt.error && (
-              <div
-                className="flex justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--danger)_40%,var(--border))] bg-[color-mix(in_srgb,var(--danger)_12%,var(--card))] px-3 py-2 text-sm"
-                role="alert"
-              >
-                {rt.error}
-                <button className={btnLink} onClick={rt.clearError}>dismiss</button>
-              </div>
-            )}
-
-            <CommentsPanel
-              threads={rt.threads}
-              selected={popover ? null : selected}
-              activeId={popover?.id ?? null}
-              filter={filter}
-              onFilter={setFilter}
-              onSelect={selectFromList}
-              onShow={showOnCanvas}
-              me={author}
-              disabled={!connected}
-              send={rt.send}
-              highlightId={current?.comment.id ?? null}
-              notify={rt.notify}
-              typing={typing}
-            />
+            {errorBanner}
+            <CommentsPanel {...panelProps} />
           </aside>
         )}
       </div>

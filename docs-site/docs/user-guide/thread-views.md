@@ -21,11 +21,19 @@ Switch with **Threads in: Panel / Pinned** at the top of the page. Your choice i
 - Everything works as in the panel: replying, editing, liking, deleting, **Resolve**, **Show on canvas**, and seeing who is typing.
 - To close the card, select **×**, press **Escape**, or click an empty part of the canvas. Clicking the canvas again then adds a comment as usual.
 
-The comments panel still lists every thread, with the open one outlined. Selecting a thread in the list moves the canvas to its pin, at the zoom its author used, and opens the card there. You can hide the panel with **Hide comments** and work only with pins.
+## The rolled-up panel
+
+With **Pinned**, the comments panel rolls up into a small bar at the top right of the canvas, so the canvas uses the full width. The bar keeps the filters:
+
+- **Open**, **Resolved** and **All**, with their counts, choose which pins are shown, as in the panel.
+- The arrow (**Show the list**) unrolls the list of threads under the bar, with the open thread outlined. Select a thread to go to its pin, at the zoom its author used: the list rolls up and the card opens there.
+- Select the arrow again (**Roll up the list**), or press **Escape**, to roll it up.
+
+Switch back to **Panel** to get the full panel and the **Hide comments** button again.
 
 [Playback](playback.md) works in both modes. With **Pinned**, the card moves from pin to pin as the comments play.
 
 ## When the panel is used anyway
 
 - On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown.
-- Threads from before pins existed aren't on the canvas, so they open in the panel.
+- Threads from before pins existed aren't on the canvas, so they open in the unrolled list.

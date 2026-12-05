@@ -25,7 +25,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `filter` | `open`, `resolved` or `all`. Applies to the list and to which pins are shown |
 | `showComments` | Panel visible. Defaults to open on screens at least 768 px wide |
 | `pending` (ref) | Anchor of the thread just created. When a thread with that anchor and author arrives from the server, it's selected automatically |
-| `view` | `panel` or `pinned`: where the open thread is shown. Saved in `localStorage` (`canvas-comments:view`). Pinned applies only on screens at least 768 px wide (`wide`), and only to threads with an anchor; then `popover` is the open thread, and the panel shows the list with that thread marked (`activeId`) |
+| `view` | `panel` or `pinned`: where the open thread is shown. Saved in `localStorage` (`canvas-comments:view`). Pinned applies only on screens at least 768 px wide (`wide`), and only to threads with an anchor; then `popover` is the open thread. In Pinned view the side panel isn't rendered: a floating `section` at the top right of the canvas holds the title and `FilterTabs`, and `listOpen` unrolls `CommentsPanel` (with `headerless`) under it. Selecting a thread with a pin rolls it up; the list marks the open thread (`activeId`). The header's **Hide comments** button is hidden |
 | `playback` | Comment playback, or null when stopped: the comment shown (`commentId`, `createdAt`), `playing`, `ended`, and `run`, a counter that restarts the countdown |
 
 ## Main interactions
@@ -69,6 +69,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments. `highlightId` highlights one comment for playback |
 | `TypingIndicator`, `TypingDots` (`typing.tsx`) | "Ann is typing…" with pulsing dots, and `useTypingSignal()`, which throttles the `typing` messages. See [Realtime protocol](realtime-protocol.md#typing-indicators) |
 | `ThreadPopover` (`CommentsPanel.tsx`) | The open thread as a card beside its pin, passed to `InfiniteCanvas` as `anchored`. It renders `ThreadView` with `variant="card"`: a close button instead of the back link, and `ThreadCard` with `plain` (no border of its own). `data-thread-card` lets Escape in its empty comment box close it |
+| `FilterTabs` (`CommentsPanel.tsx`) | Open / Resolved / All tabs with counts. Used by the list header and by the rolled-up panel |
 | `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. Used for deleting a comment; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
 | `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |

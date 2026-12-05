@@ -25,43 +25,54 @@ interface Props {
   typing: Typing;
   /** A thread open beside its pin, marked in the list. */
   activeId?: string | null;
+  /** Leave out the title and filter tabs, when they're shown elsewhere (the rolled-up panel). */
+  headerless?: boolean;
 }
 
 export function CommentsPanel(props: Props) {
   return props.selected ? <ThreadView {...props} thread={props.selected} /> : <ListView {...props} />;
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId }: Props) {
+/** Open / Resolved / All, with counts. */
+export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" | "filter" | "onFilter">) {
   const counts = {
     open: threads.filter((t) => !t.resolved).length,
     resolved: threads.filter((t) => t.resolved).length,
     all: threads.length,
   };
-  const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
   const tabs: [Filter, string][] = [
     ["open", "Open"],
     ["resolved", "Resolved"],
     ["all", "All"],
   ];
+  return (
+    <div role="tablist" aria-label="Filter comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
+      {tabs.map(([key, label]) => (
+        <button
+          key={key}
+          role="tab"
+          aria-selected={filter === key}
+          onClick={() => onFilter(key)}
+          className={`cursor-pointer rounded-md px-2.5 py-1 ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+        >
+          {label} <span className="tabular-nums opacity-80">{counts[key]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless }: Props) {
+  const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
 
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Comments</h2>
-        <div role="tablist" aria-label="Filter comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
-          {tabs.map(([key, label]) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={filter === key}
-              onClick={() => onFilter(key)}
-              className={`cursor-pointer rounded-md px-2.5 py-1 ${filter === key ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
-            >
-              {label} <span className="tabular-nums opacity-80">{counts[key]}</span>
-            </button>
-          ))}
+      {!headerless && (
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Comments</h2>
+          <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
         </div>
-      </div>
+      )}
       <p className={hint}>Click anywhere on the canvas to add a comment.</p>
 
       {shown.length === 0 ? (

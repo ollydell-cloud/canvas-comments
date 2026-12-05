@@ -83,7 +83,7 @@ When the anchor changes, a layout effect:
 
 1. Chooses a side: right of the pin, or left if `ANCHORED_WIDTH` (340) doesn't fit on the right and does on the left. It's stored as `data-side` on the layer, which the content styles with `group-data-[side=left]/anchored:`. The side is fixed while the card stays open.
 2. Measures the content and works out where it will be when the camera arrives: the target of a running animation (for example `focus()` from the list), or the current camera.
-3. Pans just enough to keep it inside the viewport, with margins (`REVEAL_MARGIN`; the bottom one clears the zoom controls and playback bar). If an animation is running, its target is adjusted instead, so there's one movement.
+3. Pans just enough to keep it inside the viewport, with margins (`REVEAL_MARGIN`; the top one clears the rolled-up comments panel, the bottom one the zoom controls and playback bar). If an animation is running, its target is adjusted instead, so there's one movement.
 
 The app uses this for [pinned threads](../user-guide/thread-views.md) (`ThreadPopover`).
 

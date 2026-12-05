@@ -30,7 +30,8 @@ export const ANCHORED_WIDTH = 340;
 /** Gap between a pin and content beside it, and the margins kept when revealing it. */
 const ANCHORED_GAP = 12;
 const PIN_SIZE = 32;
-const REVEAL_MARGIN = { top: 16, right: 16, bottom: 72, left: 16 }; // bottom clears the controls
+// Top clears the rolled-up comments panel (Pinned view); bottom clears the zoom and playback controls.
+const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 16 };
 
 type Point = { x: number; y: number };
 type ViewRect = { left: number; top: number; width: number; height: number };
