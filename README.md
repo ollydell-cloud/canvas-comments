@@ -4,6 +4,8 @@ A prototype of realtime threaded comments. Several people can post, reply, like 
 
 This is a demo. There are no accounts: you pick a username, and anyone can pick any name.
 
+**Live demo:** https://canvas-comments-production.up.railway.app
+
 ## Stack
 
 - **One TypeScript service**: a Node HTTP server that serves the built React client, a `/ws` WebSocket endpoint and a small read-only API.
