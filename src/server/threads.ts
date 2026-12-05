@@ -90,6 +90,7 @@ export function createThread(author: string, body: string, anchor: Anchor): Thre
     resolvedBy: null,
     resolvedAt: null,
     comments: [newComment(author, body, null)],
+    events: [],
   };
 }
 
@@ -116,9 +117,11 @@ export function editComment(thread: Thread, author: string, commentId: unknown, 
 export function setResolved(thread: Thread, author: string, resolved: unknown): void {
   if (typeof resolved !== "boolean") throw new UserError("Invalid resolved value.");
   if (thread.resolved === resolved) return;
+  const at = new Date().toISOString();
   thread.resolved = resolved;
   thread.resolvedBy = resolved ? author : null;
-  thread.resolvedAt = resolved ? new Date().toISOString() : null;
+  thread.resolvedAt = resolved ? at : null;
+  thread.events.push({ type: resolved ? "resolved" : "reopened", by: author, at });
   touch(thread);
 }
 

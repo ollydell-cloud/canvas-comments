@@ -15,6 +15,9 @@ function upgrade(thread: Thread): Thread {
   thread.resolvedBy ??= null;
   thread.resolvedAt ??= null;
   for (const c of thread.comments) c.editedAt ??= null;
+  // Threads resolved before events were recorded: their current resolution is the one event known.
+  thread.events ??=
+    thread.resolved && thread.resolvedBy && thread.resolvedAt ? [{ type: "resolved", by: thread.resolvedBy, at: thread.resolvedAt }] : [];
   return thread;
 }
 

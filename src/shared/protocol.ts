@@ -42,6 +42,14 @@ export interface Comment {
   deleted: boolean;
 }
 
+/** Something that happened to a thread, shown in its conversation. Not a comment: it can't be replied to, liked or deleted. */
+export interface ThreadEvent {
+  type: "resolved" | "reopened";
+  /** Who did it. */
+  by: string;
+  at: string;
+}
+
 export interface Thread {
   id: string;
   createdAt: string;
@@ -52,6 +60,8 @@ export interface Thread {
   resolvedBy: string | null;
   resolvedAt: string | null;
   comments: Comment[];
+  /** Resolving and reopening, oldest first. */
+  events: ThreadEvent[];
 }
 
 /** Colours offered when choosing a username. Each has ≥4.5:1 contrast with its letter colour. */

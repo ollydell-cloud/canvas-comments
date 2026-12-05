@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
+import type { ClientMessage, Comment, Thread, ThreadEvent } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
+import { timeline } from "./timeline.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
 import { btnLink, btnLinkDanger } from "./ui.js";
 
@@ -34,13 +35,19 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null, not
     return map;
   }, [thread.comments]);
 
+  const entries = useMemo(() => timeline(children.get(null) ?? [], thread.events), [children, thread.events]);
+
   const ctx: Ctx = { thread, me, disabled, send, highlightId, notify, typing, onTyping, children };
 
   return (
     <article className={`flex flex-col gap-1 ${plain ? "" : "rounded-[10px] border border-line bg-card px-4 py-3.5"}`}>
-      {(children.get(null) ?? []).map((c) => (
-        <CommentView key={c.id} comment={c} depth={0} ctx={ctx} />
-      ))}
+      {entries.map((entry) =>
+        entry.kind === "comment" ? (
+          <CommentView key={entry.comment.id} comment={entry.comment} depth={0} ctx={ctx} />
+        ) : (
+          <EventView key={`${entry.event.type}-${entry.event.at}`} event={entry.event} />
+        ),
+      )}
       <TypingIndicator names={typing} className="mt-1" />
       <div className="mt-1 border-t border-line pt-2.5">
         <Composer
@@ -51,6 +58,27 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null, not
         />
       </div>
     </article>
+  );
+}
+
+/** "Ann resolved this thread · 2h ago": a line in the conversation, not a comment. */
+function EventView({ event }: { event: ThreadEvent }) {
+  const resolved = event.type === "resolved";
+  return (
+    <p className="my-1.5 flex items-center gap-2 text-[13px] text-muted">
+      <span
+        aria-hidden="true"
+        className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] leading-none ${resolved ? "bg-line text-muted" : "bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-accent"}`}
+      >
+        {resolved ? "✓" : "↺"}
+      </span>
+      <span>
+        <span className="font-semibold text-fg">{event.by}</span> {resolved ? "resolved" : "reopened"} this thread{" "}
+        <time className="text-xs" dateTime={event.at} title={new Date(event.at).toLocaleString()}>
+          · {timeAgo(event.at)}
+        </time>
+      </span>
+    </p>
   );
 }
 

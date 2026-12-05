@@ -138,6 +138,7 @@ Tests sit next to the code they test, as `*.test.ts`, and run in Node with [Vite
 | `src/server/threads.test.ts` | The comment rules: validation and limits, replies, editing, likes, resolving, and every deletion case |
 | `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
 | `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
+| `src/client/timeline.test.ts` | Where resolve and reopen events go among a thread's comments |
 
 When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.
 

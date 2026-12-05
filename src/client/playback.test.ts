@@ -17,6 +17,7 @@ function thread(id: string, comments: Comment[]): Thread {
     resolvedBy: null,
     resolvedAt: null,
     comments,
+    events: [],
   };
 }
 

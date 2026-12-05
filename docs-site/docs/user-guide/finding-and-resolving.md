@@ -33,6 +33,8 @@ The filter applies to the canvas too: it shows only the pins that match, plus th
 
 When a discussion is finished, open the thread and select **✓ Resolve**. The thread moves to the **Resolved** group, its pin turns grey with a ✓, and the panel shows who resolved it and when.
 
+The conversation also gets a line saying so, such as "✓ **Ann** resolved this thread · 2 hours ago", in the order it happened among the comments. Reopening adds a line too: "↺ **Bob** reopened this thread". These lines stay in the thread as its history; they can't be replied to or deleted.
+
 Anyone can resolve a thread, and anyone can bring it back by selecting **Reopen**.
 
 Replying to a resolved thread doesn't reopen it. If the discussion starts again, select **Reopen**.

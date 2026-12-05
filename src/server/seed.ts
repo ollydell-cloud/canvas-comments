@@ -200,15 +200,17 @@ export function generate(options: SeedOptions, now = Date.now()): Generated {
     const last = Math.min(at, now);
     const resolved = rand() < options.resolved;
     const resolvedAt = resolved ? Math.min(now, last + rand() * 86_400_000) : null;
+    const resolvedBy = resolved ? someone() : null;
     threads.push({
       id: randomUUID(),
       createdAt: iso(start),
       updatedAt: iso(resolvedAt ?? last),
       anchor,
       resolved,
-      resolvedBy: resolved ? someone() : null,
+      resolvedBy,
       resolvedAt: resolvedAt === null ? null : iso(resolvedAt),
       comments,
+      events: resolvedBy && resolvedAt !== null ? [{ type: "resolved", by: resolvedBy, at: iso(resolvedAt) }] : [],
     });
   }
   return { threads, avatars };

@@ -305,6 +305,19 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** typescript-eslint supports TypeScript 7 and a type-aware rule is wanted; or UI tests are needed (see below).
 
+### 28. Resolving and reopening are events in the thread, not comments
+
+**Decision:** Each resolve or reopen adds a `ThreadEvent` (`type`, `by`, `at`) to `thread.events`, shown as a line in the conversation. Events are kept apart from `comments`.
+
+**Why:**
+- Readers of a thread need to know it was resolved, by whom, and whether the discussion carried on afterwards; `resolvedBy` only says who resolved it last.
+- As comments, they would need exceptions in every comment rule: no replies, likes, edits or deletion, not counted as replies, skipped by playback.
+- Older resolved threads get their current resolution as one event on load, so their history isn't empty.
+
+**Cost:** Resolving and reopening repeatedly adds a line each time; there is no undo that removes one.
+
+**Revisit when:** There are more kinds of thread activity (moved, assigned): add types to `ThreadEvent`.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

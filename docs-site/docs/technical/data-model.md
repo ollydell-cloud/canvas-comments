@@ -19,8 +19,21 @@ interface Thread {
   resolvedBy: string | null;
   resolvedAt: string | null;
   comments: Comment[];     // flat list in creation order; nesting comes from parentId
+  events: ThreadEvent[];   // resolved and reopened, oldest first
 }
 ```
+
+## Thread event
+
+```ts
+interface ThreadEvent {
+  type: "resolved" | "reopened";
+  by: string;              // who did it
+  at: string;              // ISO 8601
+}
+```
+
+Events are shown in the conversation ("Ann resolved this thread") but are not comments: they can't be replied to, liked, edited or deleted, they don't count as replies, and playback skips them. `setResolved()` adds one on every actual change, and none when the state is already what was asked. `timeline()` in `src/client/timeline.ts` places them among the top-level comments by time.
 
 ## Comment
 
@@ -74,7 +87,7 @@ The rules are enforced on the server in `src/server/threads.ts`, never only in t
 | Edit | Author only; not on deleted comments; `editedAt` set only if the text changed |
 | Like | Toggles; not on deleted comments |
 | Delete | Author only. With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed |
-| Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen |
+| Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen, and adds a `resolved` or `reopened` event. No change, no event |
 
 ## Validation and limits
 
@@ -97,7 +110,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 `ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`.
 
 - **Loading:** at startup, every `.json` file in the folder is read. Unreadable files are skipped with a warning.
-- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, `resolved` defaults to `false` and `anchor.zoom` to `null`, so older data keeps working. **When you add a field, add its default here.**
+- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, `resolved` defaults to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
 - **Threads without a position:** files written before every thread needed an anchor are given one by `ThreadStore.load()`: a column just left of the placeholder items (`UNPINNED_START` in `store.ts`, x = -520 from y = -240, 48 apart, oldest first), at zoom 1. The new anchor is saved straight away and logged (`Thread … had no position; pinned at …`), so it happens once.
 - **Atomic writes:** each save writes `<id>.json.tmp`, then renames it over `<id>.json`. A crash never leaves a half-written file.
 - **Ordering:** writes for the same thread are queued, so they land in the order they were made.

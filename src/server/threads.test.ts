@@ -158,7 +158,27 @@ describe("setResolved", () => {
     expect(thread).toMatchObject({ resolved: false, resolvedBy: null, resolvedAt: null });
   });
 
-  it("keeps the original resolver when resolved again", () => {
+  it("adds an event to the conversation each time it changes", () => {
+    const { thread } = threadWith();
+    expect(thread.events).toEqual([]);
+    setResolved(thread, "Bob", true);
+    setResolved(thread, "Cat", false);
+    expect(thread.events.map((e) => [e.type, e.by])).toEqual([
+      ["resolved", "Bob"],
+      ["reopened", "Cat"],
+    ]);
+    expect(thread.events[1]!.at).toBe(thread.updatedAt);
+  });
+
+  it("adds no event when nothing changes", () => {
+    const { thread } = threadWith();
+    setResolved(thread, "Bob", false);
+    setResolved(thread, "Bob", true);
+    setResolved(thread, "Cat", true);
+    expect(thread.events).toHaveLength(1);
+  });
+
+    it("keeps the original resolver when resolved again", () => {
     const { thread } = threadWith();
     setResolved(thread, "Bob", true);
     setResolved(thread, "Cat", true);

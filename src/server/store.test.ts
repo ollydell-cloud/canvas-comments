@@ -52,7 +52,24 @@ describe("ThreadStore", () => {
       resolvedBy: null,
       resolvedAt: null,
       comments: [{ editedAt: null }],
+      events: [],
     });
+  });
+
+  it("gives threads resolved before events were recorded their resolution as an event", async () => {
+    await writeJson(`${ID_A}.json`, {
+      id: ID_A,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      anchor: { objectId: null, x: 0, y: 0, zoom: 1 },
+      resolved: true,
+      resolvedBy: "Bob",
+      resolvedAt: "2026-01-02T00:00:00.000Z",
+      comments: [],
+    });
+    const store = new ThreadStore(dir);
+    await store.load();
+    expect(store.get(ID_A)!.events).toEqual([{ type: "resolved", by: "Bob", at: "2026-01-02T00:00:00.000Z" }]);
   });
 
   it("gives threads without a position one, oldest first, and saves it", async () => {

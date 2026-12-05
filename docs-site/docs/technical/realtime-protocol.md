@@ -26,7 +26,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `comment.edit` | `threadId`, `commentId`, `body` | Author only |
 | `comment.like` | `threadId`, `commentId` | Toggles the sender's like |
 | `comment.delete` | `threadId`, `commentId` | Author only; see the deletion rules in [Data model](data-model.md#rules) |
-| `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens |
+| `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens. The server adds the event to `thread.events` |
 | `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
 
 ## Server → client
