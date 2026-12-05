@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import type { Thread } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
+import { initials, textColorFor, useAvatarColor } from "../avatar.js";
 
 export interface Draft {
   x: number;
@@ -92,6 +93,9 @@ function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean;
   const author = first?.deleted ? "" : (first?.author ?? "");
   const replies = thread.comments.length - 1;
   const preview = first && !first.deleted ? `${first.author}: ${first.body}` : "Comment thread";
+  // Open pins wear the starter's avatar; resolved pins are grey with a tick.
+  const avatarColor = useAvatarColor(author);
+  const background = thread.resolved ? undefined : author ? avatarColor : undefined;
 
   return (
     <button
@@ -101,12 +105,13 @@ function Pin({ thread, selected, onClick }: { thread: Thread; selected: boolean;
       aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}`}
       aria-pressed={selected}
       className={[
-        "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-sm font-semibold text-white shadow-md transition-transform hover:scale-110",
-        thread.resolved ? "bg-muted opacity-75" : "bg-accent",
+        "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold tracking-tight text-white shadow-md transition-transform hover:scale-110",
+        thread.resolved ? "bg-muted opacity-75" : background ? "" : "bg-muted",
         selected ? "scale-115 ring-4 ring-accent/35" : "",
       ].join(" ")}
+      style={background ? { backgroundColor: background, color: textColorFor(background) } : undefined}
     >
-      {thread.resolved ? "✓" : author.slice(0, 1).toUpperCase() || "•"}
+      {thread.resolved ? "✓" : author ? initials(author) : "•"}
       {replies > 0 && (
         <span className="absolute -top-1.5 -right-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-fg px-1 text-[10px] leading-none text-bg">
           {replies + 1}

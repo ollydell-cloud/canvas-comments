@@ -10,23 +10,33 @@ Canvas Comments lets a group of people look at the same canvas and leave comment
 ## Open the app and pick a name
 
 1. Open the app in your browser.
-2. Under **Choose a username**, type the name others should see next to your comments, and select **Continue**.
+2. Under **Choose a username**, type the name others should see next to your comments.
+3. Under **Avatar colour**, pick a colour, or select **+** to choose any colour. The circle at the top previews your avatar.
+4. Select **Continue**.
 
-That's it. There's no password. Your browser remembers the name, so you won't be asked again on this device.
+That's it. There's no password. Your browser remembers your name and colour, so you won't be asked again on this device.
+
+## Your avatar
+
+Your avatar is a coloured circle with your initials. It appears next to your name everywhere, so people can recognise who wrote what at a glance.
+
+- **The letters** come from your name: one letter for a single name ("Oliver" → **O**), or the first letters of your first and last names ("John Doe" → **JD**).
+- **The colour** is the one you picked. If you don't pick one, the app suggests one based on your name.
+- **The letters** are shown in white or dark grey, whichever is easier to read on your colour.
 
 :::note[Anyone can use any name]
 Canvas Comments is a demo without accounts. Someone else could pick the same name as you, and the app can't tell you apart. Don't share anything private in it.
 :::
 
-To change your name later, select **change** next to your name at the top right.
+To change your name or avatar colour later, select **change** next to your name at the top right. The screen opens with your current choices; select **Cancel** to keep them. Others see your new colour straight away.
 
 ## What's on the screen
 
 - **The canvas** fills most of the window. It holds a few example items, such as two 3D models, a sticky note, a picture and a checklist. Comments appear on it as small pins.
 - **The header** along the top shows:
   - **Live**, **Connecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**.
-  - **N online**: how many people have the app open. Hover over it to see their names.
-  - Your name, **Help** (this guide), and the button that shows or hides the comments panel.
+  - **Who's online**: avatars of the people who have the app open (up to four, then a count), and how many there are. Hover over it to see their names.
+  - Your avatar and name, **Help** (this guide), and the button that shows or hides the comments panel.
 - **The comments panel** on the right lists every comment thread. On a phone it's hidden at first. Select **Comments** in the header to open it.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
 

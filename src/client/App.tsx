@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter } from "./CommentsPanel.js";
 import { UsernameGate } from "./UsernameGate.js";
+import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { itemAt } from "./canvas/items.js";
@@ -11,34 +12,38 @@ import { useRealtime } from "./useRealtime.js";
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
 
 const STORAGE_KEY = "canvas-comments:author";
+const COLOR_KEY = "canvas-comments:avatar-color";
+const MAX_ONLINE_AVATARS = 4;
 
 export function App() {
   const [author, setAuthor] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
+  const [color, setColor] = useState<string | null>(() => localStorage.getItem(COLOR_KEY));
+  const [changing, setChanging] = useState(false);
 
-  if (!author) {
+  if (!author || changing) {
     return (
       <UsernameGate
-        onSubmit={(name) => {
+        initialName={author ?? ""}
+        initialColor={color}
+        onCancel={author ? () => setChanging(false) : undefined}
+        onSubmit={(name, chosen) => {
           localStorage.setItem(STORAGE_KEY, name);
+          localStorage.setItem(COLOR_KEY, chosen);
           setAuthor(name);
+          setColor(chosen);
+          setChanging(false);
         }}
       />
     );
   }
 
-  return (
-    <Board
-      author={author}
-      onSignOut={() => {
-        localStorage.removeItem(STORAGE_KEY);
-        setAuthor(null);
-      }}
-    />
-  );
+  return <Board author={author} color={color ?? fallbackColor(author)} onChange={() => setChanging(true)} />;
 }
 
-function Board({ author, onSignOut }: { author: string; onSignOut: () => void }) {
-  const rt = useRealtime(author);
+function Board({ author, color, onChange }: { author: string; color: string; onChange: () => void }) {
+  const rt = useRealtime(author, color);
+  // My own colour applies straight away, before the server echoes it back.
+  const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
   const [showComments, setShowComments] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const [filter, setFilter] = useState<Filter>("open");
@@ -113,6 +118,7 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
   };
 
   return (
+    <AvatarContext value={avatars}>
     <div className="flex h-dvh flex-col">
       <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
         <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
@@ -121,11 +127,18 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
             <span className={`mr-1 ${STATUS_DOT[rt.status]}`}>●</span>
             {rt.status === "open" ? "Live" : rt.status === "connecting" ? "Connecting…" : "Offline"}
           </span>
-          <span title={rt.online.join(", ")}>
+          <span className="flex items-center gap-1.5" title={rt.online.join(", ")}>
+            <span className="flex -space-x-1" aria-hidden="true">
+              {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
+                <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
+              ))}
+            </span>
+            {rt.online.length > MAX_ONLINE_AVATARS && <span>+{rt.online.length - MAX_ONLINE_AVATARS}</span>}
             {rt.online.length} online
           </span>
-          <span>
-            {author} · <button className={btnLink} onClick={onSignOut}>change</button>
+          <span className="flex items-center gap-1.5">
+            <Avatar name={author} size="sm" />
+            {author} · <button className={btnLink} onClick={onChange}>change</button>
           </span>
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help
@@ -192,5 +205,6 @@ function Board({ author, onSignOut }: { author: string; onSignOut: () => void })
         )}
       </div>
     </div>
+    </AvatarContext>
   );
 }

@@ -9,9 +9,10 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 ## App flow
 
-1. `App` reads the username from `localStorage` (`canvas-comments:author`). If there isn't one, it shows `UsernameGate`.
+1. `App` reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
 2. Once a username is set, it renders `Board`, which:
-   - opens the realtime connection with `useRealtime(author)`
+   - opens the realtime connection with `useRealtime(author, color)`
+   - provides everyone's avatar colours through `AvatarContext`, with the user's own colour applied straight away
    - lays out the header, the canvas (`InfiniteCanvas` with `CommentPins` inside) and the comments panel (`CommentsPanel`)
    - holds the UI state shared between them
 
@@ -51,7 +52,9 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `Composer` | Text box for new comments, replies and edits. Enter submits, Shift+Enter adds a new line, Escape cancels; Enter is ignored while an IME is composing. `initialValue` for edits; `action` changes the hint ("send" or "save"). Auto-focus uses `preventScroll` (see [Canvas internals](canvas.md#input)) |
 | `ThreadCard` | Builds a parent → children map from the flat comment list and renders it recursively. Indents 20 px per level for the first 4 levels, less after that. Edit and Delete appear only on your own comments |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |
-| `CommentPins` | Pins and the new comment box, in world space |
+| `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
+| `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
+| `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
 
 ## Styling
 

@@ -4,6 +4,7 @@ import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import type { ClientMessage, ServerMessage, Thread } from "../shared/protocol.js";
+import { AvatarStore } from "./avatars.js";
 import { ThreadStore } from "./store.js";
 import {
   UserError,
@@ -11,6 +12,7 @@ import {
   cleanAnchor,
   cleanAuthor,
   cleanBody,
+  cleanColor,
   createThread,
   deleteComment,
   editComment,
@@ -28,6 +30,8 @@ const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 
 const store = new ThreadStore(THREADS_DIR);
 await store.load();
+const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
+await avatars.load();
 
 // ---------- HTTP: health check, read-only API, docs, built client ----------
 
@@ -154,7 +158,11 @@ function requireThread(threadId: unknown): Thread {
 
 async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (msg.type === "hello") {
-    authors.set(ws, cleanAuthor(msg.author));
+    const author = cleanAuthor(msg.author);
+    const color = cleanColor(msg.color);
+    authors.set(ws, author);
+    if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() });
+    else send(ws, { type: "avatars", avatars: avatars.all() });
     send(ws, { type: "snapshot", threads: store.list() });
     broadcastPresence();
     return;
@@ -262,7 +270,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();
-  await store.flush();
+  await Promise.all([store.flush(), avatars.flush()]);
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { LIMITS, type Anchor, type Comment, type Thread } from "../shared/protocol.js";
+import { AVATAR_COLOR_PATTERN, LIMITS, type Anchor, type Comment, type Thread } from "../shared/protocol.js";
 
 /** Thrown for bad requests; the message is sent back to the client that sent it. */
 export class UserError extends Error {}
@@ -14,6 +14,13 @@ export function cleanAuthor(value: unknown): string {
     throw new UserError(`Username must be at most ${LIMITS.authorMax} characters.`);
   }
   return author;
+}
+
+/** Avatar colour from hello: optional, 6-digit hex. */
+export function cleanColor(value: unknown): string | null {
+  if (value == null) return null;
+  if (typeof value !== "string" || !AVATAR_COLOR_PATTERN.test(value)) throw new UserError("Invalid avatar colour.");
+  return value.toLowerCase();
 }
 
 export function cleanBody(value: unknown): string {

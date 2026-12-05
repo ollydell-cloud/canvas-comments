@@ -180,6 +180,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** The repository or the technical docs need to be private. Then serve only the user guide publicly, or host the docs separately behind sign-in.
 
+### 19. Avatars: a chosen colour per username, with initials
+
+**Decision:** Users pick an avatar colour when choosing their username: 12 presets or any custom colour. The avatar shows 1 or 2 initials: the first letter of a single name, or the first letters of the first and last names. The server stores one colour per username in `avatars.json` and sends the full map to every client, so everyone sees the same colours. The letters are white or dark grey, whichever has more WCAG contrast with the background. Names without a chosen colour get a stable one from a hash of the name.
+
+**Why:**
+- Colour is the fastest visual cue for telling people apart, and initials confirm who it is.
+- Storing the colour per name rather than per comment means a change applies everywhere, including to old comments and pins.
+- Calculating the letter colour keeps custom colours readable.
+- Every preset has at least 4.5:1 contrast.
+
+**Cost:** Without accounts, two people using the same name share one colour, and the most recent choice wins. The map grows with every name ever used.
+
+**Revisit when:** Sign-in exists. Then attach the avatar to the account, and consider uploaded pictures.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

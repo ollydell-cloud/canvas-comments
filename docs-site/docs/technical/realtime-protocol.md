@@ -11,7 +11,7 @@ Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON 
 
 1. The client opens `ws(s)://<host>/ws`.
 2. It sends `hello` with its username.
-3. The server replies with a `snapshot` of all threads, and broadcasts `presence` to everyone.
+3. The server replies with `avatars` (everyone's avatar colours) and a `snapshot` of all threads, and broadcasts `presence` to everyone. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
 4. From then on, the client sends intents and receives updates.
 
 The server sends updates only after it has applied and saved a change. The client never updates its own state ahead of the server, so a change appears for its author at the same moment as for everyone else.
@@ -20,7 +20,7 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Effect |
 |---|---|---|
-| `hello` | `author` | Sets the connection's username. Must come first. |
+| `hello` | `author`, `color?` | Sets the connection's username, and optionally its avatar colour (`#rrggbb`). Must come first. |
 | `thread.create` | `body`, `anchor?` | New thread whose first comment is `body` |
 | `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
 | `comment.edit` | `threadId`, `commentId`, `body` | Author only |
@@ -36,6 +36,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `thread.upsert` | `thread` | To everyone, after any change to a thread. It carries the **whole** thread |
 | `thread.remove` | `threadId` | To everyone, when a thread's last comment is deleted |
 | `presence` | `authors` | To everyone, when someone says hello or disconnects. Sorted, unique names |
+| `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `error` | `message` | Only to the client whose message failed |
 
 Sending whole threads rather than diffs keeps clients from drifting out of sync. Thread sizes are small, so the extra bytes don't matter. See `DECISIONS.md` for when to revisit this.
@@ -44,7 +45,7 @@ Sending whole threads rather than diffs keeps clients from drifting out of sync.
 
 ```js
 // client → server
-{ "type": "hello", "author": "ada" }
+{ "type": "hello", "author": "ada", "color": "#3a5bd9" }
 { "type": "thread.create", "body": "Is this colour right?",
   "anchor": { "objectId": "image", "x": 64.5, "y": 120, "zoom": 2.33 } }
 

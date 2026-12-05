@@ -25,6 +25,14 @@ Only the author of a comment can edit or delete it. The app recognises authors b
 
 There are no accounts or passwords, so anyone can pick any name. Treat names as labels, not proof of who wrote something.
 
+### Two people with the same name have the same avatar colour
+
+Each name has one avatar colour: whichever was chosen most recently with that name. If two people use the same name, they share it. Pick a different name to tell yourselves apart.
+
+### Some people have avatars in colours they didn't choose
+
+People who commented before avatars existed haven't chosen a colour yet. The app gives them a colour based on their name, which stays the same until they choose their own.
+
 ### The header says Connecting… or Offline
 
 Your connection to the server dropped, for example because your computer slept or the network changed. The app keeps trying to reconnect and catches up by itself when it does. Until then, you can't post or change anything.

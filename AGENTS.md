@@ -43,8 +43,8 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files).
-- `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`.
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`).
+- `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
 
@@ -59,6 +59,7 @@ Before finishing a change, run `npm run typecheck` and `npm run build`. CI runs 
 - **Elements that should not pan or add comments** when clicked: use a native interactive element or add `data-no-pan`.
 - **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
 - **Comments in the UI:** Enter sends, Shift+Enter adds a new line (`Composer.tsx`).
+- **Showing a person:** use `<Avatar name=… />` next to their name. Colours come from `AvatarContext`; never hard-code text colour on a user colour, use `textColorFor()`.
 - **No automated tests yet.** Verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway test scripts out of the repository.
 
 ## Deploying

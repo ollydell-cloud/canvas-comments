@@ -52,8 +52,14 @@ export interface Thread {
   comments: Comment[];
 }
 
+/** Avatar colours are 6-digit hex, e.g. "#3a5bd9". */
+export const AVATAR_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+
+/** Username → avatar colour, for everyone who has chosen one. */
+export type Avatars = Record<string, string>;
+
 export type ClientMessage =
-  | { type: "hello"; author: string }
+  | { type: "hello"; author: string; color?: string }
   | { type: "thread.create"; body: string; anchor?: Anchor | null }
   | { type: "comment.add"; threadId: string; parentId: string | null; body: string }
   | { type: "comment.edit"; threadId: string; commentId: string; body: string }
@@ -66,4 +72,5 @@ export type ServerMessage =
   | { type: "thread.upsert"; thread: Thread }
   | { type: "thread.remove"; threadId: string }
   | { type: "presence"; authors: string[] }
+  | { type: "avatars"; avatars: Avatars }
   | { type: "error"; message: string };

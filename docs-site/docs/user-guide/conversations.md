@@ -5,7 +5,7 @@ sidebar_label: Replying, editing and deleting
 
 # Replying, editing and deleting
 
-Click a pin, or a thread in the comments panel, to open the thread. Every comment shows who wrote it and when, for example "5 minutes ago". Hover over the time to see the exact date and time.
+Click a pin, or a thread in the comments panel, to open the thread. Every comment shows the writer's avatar and name, and when it was written, for example "5 minutes ago". Hover over the time to see the exact date and time.
 
 ## Reply
 

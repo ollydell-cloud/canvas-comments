@@ -14,6 +14,7 @@ sidebar_label: Project structure
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
 │   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
+│   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json
 │   └── client/
 │       ├── main.tsx           Entry point
@@ -22,7 +23,8 @@ sidebar_label: Project structure
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
-│       ├── UsernameGate.tsx   First screen: choose a username
+│       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
+│       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting
 │       ├── styles.css         Tailwind import, colour tokens, light and dark palettes

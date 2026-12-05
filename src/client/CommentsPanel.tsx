@@ -1,5 +1,6 @@
 import type { ClientMessage, Thread } from "../shared/protocol.js";
 import { ThreadCard } from "./ThreadCard.js";
+import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
 
@@ -81,7 +82,8 @@ function ThreadSummary({ thread, onClick }: { thread: Thread; onClick: () => voi
       onClick={onClick}
       className="flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border border-line bg-card px-3.5 py-3 text-left hover:border-accent"
     >
-      <div className="flex w-full items-baseline gap-2 text-[13px]">
+      <div className="flex w-full items-center gap-2 text-[13px]">
+        {first && !first.deleted && <Avatar name={first.author} size="xs" />}
         <span className="font-semibold">{first?.deleted ? "Deleted comment" : first?.author}</span>
         <time className="text-xs text-muted" dateTime={thread.updatedAt}>
           {timeAgo(thread.updatedAt)}

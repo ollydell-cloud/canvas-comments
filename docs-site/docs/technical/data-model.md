@@ -52,6 +52,16 @@ interface Anchor {
 
 World coordinates are the canvas's own units. At 100% zoom, one unit is one CSS pixel. See [Canvas internals](canvas.md) for how they map to the screen.
 
+## Avatars
+
+```ts
+type Avatars = Record<string, string>; // username → "#rrggbb"
+```
+
+Avatar colours are stored per **username**, not per comment, so a colour change applies everywhere at once, including to old comments. The initials are worked out from the name on the client (`initials()` in `src/client/avatar.tsx`) and aren't stored.
+
+Names without a stored colour, such as authors from before avatars, get `fallbackColor(name)`: a palette colour picked from a hash of the name, so it's the same on every screen.
+
 ## Rules
 
 The rules are enforced on the server in `src/server/threads.ts`, never only in the UI.
@@ -77,6 +87,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | `anchor.objectId` | Up to 128 characters |
 | `anchor.zoom` | 0.1–64 (the canvas zoom range) |
 | `anchor.x`, `anchor.y` | Finite numbers |
+| Avatar colour | `#rrggbb` (`AVATAR_COLOR_PATTERN`), stored in lower case |
 | WebSocket message | 64 KB |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
@@ -91,5 +102,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 - **Ordering:** writes for the same thread are queued, so they land in the order they were made.
 - **Shutdown:** on `SIGTERM` or `SIGINT` the server closes connections and waits for queued writes (`flush()`) before exiting.
 - **Safety:** file names come only from server-generated UUIDs. `fileFor()` rejects anything else, so a path can never leave the folder.
+
+**Avatars** are kept by `AvatarStore` in `src/server/avatars.ts`, in one file: `<DATA_DIR>/avatars.json`. It uses the same queued, temp-file-and-rename writes, and invalid entries are skipped on load. There are no accounts, so a name's colour is whatever was most recently chosen with it.
 
 Because state is in memory and on one disk, the app must run as **a single instance**.

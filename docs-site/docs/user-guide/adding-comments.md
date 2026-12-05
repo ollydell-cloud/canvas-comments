@@ -27,7 +27,7 @@ Your comment appears as a pin, and the thread opens in the comments panel so you
 
 | Pin | Meaning |
 |---|---|
-| Blue with a letter | An open thread. The letter is the first letter of the name of whoever started it. |
+| Coloured, with initials | An open thread, shown with the avatar of whoever started it. |
 | Small number on the corner | How many comments the thread has, once someone has replied. |
 | Grey with a ✓ | A resolved thread. |
 | Highlighted ring | The thread that's open in the comments panel. |

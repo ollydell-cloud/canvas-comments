@@ -9,7 +9,7 @@ sidebar_label: Finding and resolving
 
 The comments panel lists every thread. Each entry shows:
 
-- who started the thread
+- who started the thread, with their avatar
 - when it last changed
 - whether it's **Open** or **Resolved**
 - the start of the first comment

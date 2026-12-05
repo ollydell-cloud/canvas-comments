@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ClientMessage, ServerMessage, Thread } from "../shared/protocol.js";
+import type { Avatars, ClientMessage, ServerMessage, Thread } from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -7,6 +7,8 @@ export interface Realtime {
   status: ConnectionStatus;
   threads: Thread[];
   online: string[];
+  /** Username → avatar colour, for everyone who has chosen one. */
+  avatars: Avatars;
   error: string | null;
   clearError: () => void;
   send: (msg: ClientMessage) => boolean;
@@ -15,10 +17,11 @@ export interface Realtime {
 const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 /** One WebSocket per signed-in user, reconnecting with backoff. */
-export function useRealtime(author: string): Realtime {
+export function useRealtime(author: string, color: string): Realtime {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [online, setOnline] = useState<string[]>([]);
+  const [avatars, setAvatars] = useState<Avatars>({});
   const [error, setError] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
 
@@ -35,7 +38,7 @@ export function useRealtime(author: string): Realtime {
       ws.onopen = () => {
         attempt = 0;
         setStatus("open");
-        ws.send(JSON.stringify({ type: "hello", author } satisfies ClientMessage));
+        ws.send(JSON.stringify({ type: "hello", author, color } satisfies ClientMessage));
       };
 
       ws.onmessage = (event) => {
@@ -56,6 +59,9 @@ export function useRealtime(author: string): Realtime {
             break;
           case "presence":
             setOnline(msg.authors);
+            break;
+          case "avatars":
+            setAvatars(msg.avatars);
             break;
           case "error":
             setError(msg.message);
@@ -79,7 +85,7 @@ export function useRealtime(author: string): Realtime {
       socket.current?.close();
       socket.current = null;
     };
-  }, [author]);
+  }, [author, color]);
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = socket.current;
@@ -92,5 +98,5 @@ export function useRealtime(author: string): Realtime {
   }, []);
 
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { status, threads: sorted, online, error, clearError: () => setError(null), send };
+  return { status, threads: sorted, online, avatars, error, clearError: () => setError(null), send };
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ClientMessage, Comment, Thread } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
+import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
 import { btnLink, btnLinkDanger } from "./ui.js";
 
@@ -59,7 +60,8 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
         <p className="my-1 text-sm text-muted italic">Comment deleted</p>
       ) : (
         <>
-          <div className="flex items-baseline gap-2 text-[13px]">
+          <div className="flex items-center gap-2 text-[13px]">
+            <Avatar name={comment.author} size="xs" />
             <span className="font-semibold">{comment.author}</span>
             <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
               {timeAgo(comment.createdAt)}
