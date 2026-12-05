@@ -35,6 +35,8 @@ sidebar_label: Project structure
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
 │       ├── playback.test.ts   Tests for playback order and position
+│       ├── typingState.ts     Other people's typing, without your own; keeps unchanged state
+│       ├── typingState.test.ts  Tests for the typing state
 │       ├── timeline.ts        A thread's top-level comments and events in one list, by time
 │       ├── timeline.test.ts   Tests for the timeline order
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
@@ -50,7 +52,8 @@ sidebar_label: Project structure
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           └── assets/             Images used by items
 ├── scripts/
-│   └── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
+│   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
+│   └── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
 ├── .oxlintrc.json             Lint rules (npm run lint)

@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { memo, useEffect, useEffectEvent, useRef } from "react";
+import { NOT_TYPING } from "./typingState.js";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
@@ -108,7 +109,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
         <ul className="flex flex-col gap-2">
           {shown.map((t) => (
             <li key={t.id}>
-              <ThreadSummary thread={t} typing={typing[t.id] ?? []} active={t.id === activeId} onClick={() => onSelect(t.id)} />
+              <ThreadSummary thread={t} typing={typing[t.id] ?? NOT_TYPING} active={t.id === activeId} onSelect={onSelect} />
             </li>
           ))}
         </ul>
@@ -117,13 +118,24 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
   );
 }
 
-function ThreadSummary({ thread, typing, active, onClick }: { thread: Thread; typing: string[]; active: boolean; onClick: () => void }) {
+/** One entry in the list. Memoised, like the pins: it re-renders only when its own thread changes. */
+const ThreadSummary = memo(function ThreadSummary({
+  thread,
+  typing,
+  active,
+  onSelect,
+}: {
+  thread: Thread;
+  typing: string[];
+  active: boolean;
+  onSelect: (id: string) => void;
+}) {
   const first = thread.comments[0];
   const replies = thread.comments.length - 1;
 
   return (
     <button
-      onClick={onClick}
+      onClick={() => onSelect(thread.id)}
       data-thread-entry={thread.id}
       aria-current={active || undefined}
       className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"}`}
@@ -147,7 +159,7 @@ function ThreadSummary({ thread, typing, active, onClick }: { thread: Thread; ty
       {typing.length > 0 && <TypingIndicator names={typing} />}
     </button>
   );
-}
+});
 
 function StatusPill({ resolved }: { resolved: boolean }) {
   return resolved ? (
@@ -268,7 +280,7 @@ function ThreadView({
         send={send}
         highlightId={highlightId}
         notify={notify}
-        typing={typing[thread.id] ?? []}
+        typing={typing[thread.id] ?? NOT_TYPING}
         plain={card}
       />
     </div>

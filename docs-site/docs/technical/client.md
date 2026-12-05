@@ -78,6 +78,31 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
 | `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
 
+## Re-rendering
+
+Fast-changing state stays out of React, and components re-render only when their own data changes.
+
+- **Camera and drag:** in refs and written straight to the DOM by `InfiniteCanvas`. See [Canvas internals](canvas.md#rendering).
+- **Comment text:** in each `Composer`'s own state. A keystroke re-renders that box only.
+- **Your own typing:** the server sends the typing list to everyone, including whoever is typing. `othersTyping()` (`typingState.ts`) drops your own name in `useRealtime` and keeps the previous state when nothing else changed, so starting and stopping typing doesn't re-render the board. Unchanged threads keep their typing array, and threads without typing share `NOT_TYPING`.
+- **Memoised components:** `PinAt` (one pin), `ThreadSummary` (one list entry), `ThreadCard` and `CommentView` (`memo`), and `ItemsLayer` (the canvas items). Their props are kept stable for it:
+  - A `thread.upsert` replaces one thread in `useRealtime`'s map; the others keep their objects.
+  - Callbacks passed to them are stable: `selectPin` and `selectFromList` in `App` use `useCallback`, reading the latest threads from a ref instead of depending on them. They take the thread id, so each item calls `onSelect(thread.id)` itself rather than getting its own closure.
+  - `ThreadCard` builds its context for `CommentView` with `useMemo`, without the typing list.
+
+**Measuring:** `npm run profile:renders` (after `npm run build`) builds an unminified client, seeds 100 threads with `npm run seed`, and counts component renders through React's DevTools hook in Chrome, with a second user making changes. Same data, before and after this work (83 pins shown):
+
+| Interaction | Before | After |
+|---|---|---|
+| Pan: 60-step drag | `InfiniteCanvas` 2 (cursor) | **nothing** |
+| Zoom: 30 Ctrl + wheel steps | `InfiniteCanvas` 3, `ItemsLayer` 1, `Model3D` 2 | the same: once when the zoom settles, to redraw the 3D models sharply |
+| Type a reply: 40 keys, then stop | `Board` 2, `Pin` 166, `CommentView` 26, `Composer` 43 | **`Composer` 41** only |
+| Type a new comment: 40 keys | `Composer` 40 | `Composer` 40 |
+| Someone else likes a comment | `Board` 1, `Pin` 83, `CommentView` 13 | `Board` 1, **`Pin` 1** |
+| Someone else types, then stops | `Board` 2, `Pin` 166, `CommentView` 26 | `Board` 2, **`Pin` 2** |
+
+`Board`, `InfiniteCanvas` and the panel still re-render for another user's change, but they are thin: the work is in the pins and comments, which now skip. To see why something re-rendered, use the React DevTools Profiler with "Record why each component rendered" in a development build (`npm run dev`).
+
 ## Accessibility
 
 - **Labels.** Every text box has an accessible name: `Composer` takes `label` (default: its placeholder without the "…"), and its hint is linked with `aria-describedby`. The username field is `required` and described by the hints around it. Icon-only buttons have `aria-label`; their glyphs are `aria-hidden`.

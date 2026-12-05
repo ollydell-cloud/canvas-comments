@@ -95,6 +95,7 @@ After a change to the canvas, compare its cost before and after on the same mach
 ```bash
 npm run build
 npm run bench:canvas
+npm run profile:renders     # which components re-render while panning, zooming and typing
 ```
 
 It needs Google Chrome. See [Canvas internals](canvas.md#performance) for what it measures.
@@ -140,6 +141,7 @@ Tests sit next to the code they test, as `*.test.ts`, and run in Node with [Vite
 | `src/server/rateLimit.test.ts` | Token buckets, per-visitor limits, and which `X-Forwarded-For` entry is trusted |
 | `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
 | `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
+| `src/client/typingState.test.ts` | Leaving out your own typing, and keeping the previous state when nothing else changed |
 | `src/client/timeline.test.ts` | Where resolve and reopen events go among a thread's comments |
 
 When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.

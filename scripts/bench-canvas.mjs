@@ -7,11 +7,11 @@
 // so it never touches real data. Drives the system Chrome with Playwright, at 2x pixel density
 // with the CPU slowed 4x, and reads the Chrome trace for each scenario.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { WebSocket } from "ws";
 
 const RUNS = Number(process.argv[2] ?? 3);
 const PORT = 3199;
@@ -21,6 +21,7 @@ const PINS = 40;
 // --- Server with seeded data ---------------------------------------------------------------
 
 const dataDir = mkdtempSync(join(tmpdir(), "canvas-bench-"));
+seed();
 const server = spawn(process.execPath, ["dist/node/server/index.js"], {
   env: { ...process.env, PORT: String(PORT), DATA_DIR: dataDir },
   stdio: "ignore",
@@ -41,23 +42,24 @@ async function waitForServer() {
   throw new Error("Server did not start. Run `npm run build` first.");
 }
 
-async function seed() {
-  const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
-  await new Promise((resolve, reject) => ws.once("open", resolve).once("error", reject));
-  ws.send(JSON.stringify({ type: "hello", author: "Bench Seeder" }));
+/**
+ * Writes the pins as thread files before the server starts. (Creating them through the
+ * WebSocket API would hit the rate limit of 5 new threads a minute.)
+ */
+function seed() {
+  const dir = join(dataDir, "threads");
+  mkdirSync(dir, { recursive: true });
   // Deterministic spread over the placeholder items.
   let s = 1;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const at = new Date().toISOString();
   for (let i = 0; i < PINS; i++) {
     const anchor = { objectId: null, x: -460 + rand() * 1060, y: -260 + rand() * 520, zoom: 1 };
-    ws.send(JSON.stringify({ type: "thread.create", body: `Benchmark pin ${i + 1}`, anchor }));
+    const id = randomUUID();
+    const comment = { id: randomUUID(), parentId: null, author: "Bench Seeder", body: `Benchmark pin ${i + 1}`, createdAt: at, editedAt: null, likes: [], deleted: false };
+    const thread = { id, createdAt: at, updatedAt: at, anchor, resolved: false, resolvedBy: null, resolvedAt: null, comments: [comment], events: [] };
+    writeFileSync(join(dir, `${id}.json`), JSON.stringify(thread));
   }
-  for (let i = 0; i < 50; i++) {
-    const threads = await (await fetch(`${URL}api/threads`)).json();
-    if (threads.length >= PINS) break;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  ws.close();
 }
 
 // --- Scenarios --------------------------------------------------------------------------------
@@ -127,7 +129,8 @@ function analyse(events) {
 // --- Run --------------------------------------------------------------------------------------
 
 await waitForServer();
-await seed();
+const loaded = (await (await fetch(`${URL}api/threads`)).json()).length;
+if (loaded !== PINS) throw new Error(`Expected ${PINS} pins, the server has ${loaded}.`);
 const browser = await chromium.launch({ channel: "chrome" });
 const results = {};
 

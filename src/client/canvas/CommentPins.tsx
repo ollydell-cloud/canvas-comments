@@ -1,8 +1,9 @@
-import { type ReactNode, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { type ReactNode, memo, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { Thread, Typing } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
 import { TypingDots, typingText } from "../typing.js";
+import { NOT_TYPING } from "../typingState.js";
 
 export interface Draft {
   x: number;
@@ -52,9 +53,7 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
   return (
     <>
       {threads.map((t) => (
-        <Pinned key={t.id} x={t.anchor.x} y={t.anchor.y} z={t.id === selectedId ? 20 : t.resolved ? 1 : 10}>
-          <Pin thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? []} onClick={() => onSelect(t.id)} />
-        </Pinned>
+        <PinAt key={t.id} thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? NOT_TYPING} onSelect={onSelect} />
       ))}
 
       {draft && (
@@ -83,6 +82,29 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
     </>
   );
 }
+
+/**
+ * One pin at its anchor. Memoised: it re-renders only when its own thread, selection or typing
+ * changes, not when another thread does (the props are kept stable for that: unchanged threads
+ * keep their object, `typing` reuses arrays, and `onSelect` is a stable callback).
+ */
+const PinAt = memo(function PinAt({
+  thread,
+  selected,
+  typing,
+  onSelect,
+}: {
+  thread: Thread;
+  selected: boolean;
+  typing: string[];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <Pinned x={thread.anchor.x} y={thread.anchor.y} z={selected ? 20 : thread.resolved ? 1 : 10}>
+      <Pin thread={thread} selected={selected} typing={typing} onClick={() => onSelect(thread.id)} />
+    </Pinned>
+  );
+});
 
 function Pinned({ x, y, z, children }: { x: number; y: number; z: number; children: ReactNode }) {
   return (

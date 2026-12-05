@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientMessage, Comment, Thread, ThreadEvent } from "../shared/protocol.js";
 import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -23,7 +23,8 @@ interface Props {
   plain?: boolean;
 }
 
-export function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing, plain = false }: Props) {
+/** A whole thread. Memoised: it re-renders when this thread, its typing or the playback highlight changes. */
+export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing, plain = false }: Props) {
   const onTyping = useTypingSignal(notify, thread.id);
   const children = useMemo(() => {
     const map = new Map<string | null, Comment[]>();
@@ -37,7 +38,12 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null, not
 
   const entries = useMemo(() => timeline(children.get(null) ?? [], thread.events), [children, thread.events]);
 
-  const ctx: Ctx = { thread, me, disabled, send, highlightId, notify, typing, onTyping, children };
+  // Stable while this thread is unchanged, so the memoised comments don't re-render for typing
+  // indicators or anything else outside the thread.
+  const ctx = useMemo<Ctx>(
+    () => ({ thread, me, disabled, send, highlightId, notify, onTyping, children }),
+    [thread, me, disabled, send, highlightId, notify, onTyping, children],
+  );
 
   return (
     <article className={`flex flex-col gap-1 ${plain ? "" : "rounded-[10px] border border-line bg-card px-4 py-3.5"}`}>
@@ -59,7 +65,7 @@ export function ThreadCard({ thread, me, disabled, send, highlightId = null, not
       </div>
     </article>
   );
-}
+});
 
 /** "Ann resolved this thread · 2h ago": a line in the conversation, not a comment. */
 function EventView({ event }: { event: ThreadEvent }) {
@@ -82,14 +88,14 @@ function EventView({ event }: { event: ThreadEvent }) {
   );
 }
 
-interface Ctx extends Props {
+interface Ctx extends Omit<Props, "typing" | "plain"> {
   children: Map<string | null, Comment[]>;
   onTyping: (active: boolean) => void;
 }
 
 const MAX_INDENT = 4;
 
-function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number; ctx: Ctx }) {
+const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number; ctx: Ctx }) {
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -226,7 +232,7 @@ function CommentView({ comment, depth, ctx }: { comment: Comment; depth: number;
       ))}
     </div>
   );
-}
+});
 
 /**
  * What deleting will do, for the confirmation. Mirrors deleteComment() in src/server/threads.ts,

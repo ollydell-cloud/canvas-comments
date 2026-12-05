@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { othersTyping } from "./typingState.js";
 import type { Avatars, ClientMessage, ServerMessage, Thread, Typing } from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
@@ -69,7 +70,7 @@ export function useRealtime(author: string, color: string): Realtime {
             setAvatars(msg.avatars);
             break;
           case "typing":
-            setTyping(msg.typing);
+            setTyping((prev) => othersTyping(prev, msg.typing, author));
             break;
           case "error":
             setError(msg.message);
@@ -80,7 +81,7 @@ export function useRealtime(author: string, color: string): Realtime {
       ws.onclose = () => {
         if (socket.current === ws) socket.current = null;
         if (stopped) return;
-        setTyping({}); // out of date until reconnected
+        setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
         setStatus("closed");
         const delay = Math.min(10_000, 500 * 2 ** attempt++);
         retry = setTimeout(connect, delay);

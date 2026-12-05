@@ -104,7 +104,6 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   const [atMin, setAtMin] = useState(false);
   const [atMax, setAtMax] = useState(false);
   const [settledZoom, setSettledZoom] = useState(1); // for sharp 3D rendering
-  const [dragging, setDragging] = useState(false);
 
   /** Writes the current camera to the page. Only transforms change while panning. */
   const render = useCallback(() => {
@@ -400,7 +399,8 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const p = press.current;
     if (p && !p.moved && Math.hypot(now.x - p.start.x, now.y - p.start.y) > CLICK_SLOP) {
       p.moved = true;
-      setDragging(true);
+      // The grabbing cursor is set on the element directly: drag state stays out of React.
+      e.currentTarget.dataset.dragging = "";
     }
 
     if (map.size === 1) {
@@ -431,7 +431,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId) || pointers.current.size > 0) return;
-    setDragging(false);
+    delete e.currentTarget.dataset.dragging;
     const p = press.current;
     press.current = null;
     if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
@@ -446,7 +446,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${dragging ? "cursor-grabbing" : onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none data-dragging:cursor-grabbing ${onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}

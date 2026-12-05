@@ -332,6 +332,20 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** Real users share an address and hit the limits; or abuse continues despite them, which means sign-in is needed.
 
+### 30. Memoised pins, entries and comments; your own typing kept out of React state
+
+**Decision:** Pins, list entries, thread cards and comments are memoised, with stable props (callbacks that take an id, shared empty arrays, unchanged threads keeping their objects). `useRealtime` drops your own name from the typing list and keeps the previous state when nothing else changed. Drag state is a DOM attribute. `npm run profile:renders` counts component renders per interaction.
+
+**Why:**
+- Typing a reply re-rendered the whole board twice (when typing started and stopped): the server sends the typing list to everyone, including whoever is typing, and the app filtered out its own name only after storing it. Each time, every pin (83 in the test) and every comment in the thread re-rendered.
+- A change to one thread, by anyone, re-rendered every pin.
+- Panning already moved the view with one transform without re-rendering pins or items; only the drag cursor went through React state.
+- Counting renders in a script makes the result repeatable and comparable, like the canvas benchmark, instead of a one-off Profiler recording.
+
+**Cost:** Memoisation only works while props stay stable, which is easy to break with an inline closure or `[]`. AGENTS.md lists the rules, and the profile script shows a regression.
+
+**Revisit when:** The board itself becomes expensive to re-render for other people's changes (for example with many more panels): move threads into an external store read with `useSyncExternalStore`, so only subscribers update.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

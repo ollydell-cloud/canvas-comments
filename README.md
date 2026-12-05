@@ -62,7 +62,34 @@ npm run build       # client -> dist/client, server -> dist/node, docs -> docs-s
 npm start           # production server on $PORT (default 3001), docs at /docs/
 ```
 
-CI runs typecheck, lint, tests and build on every push and pull request. After canvas changes, also run `npm run bench:canvas` (after `npm run build`).
+CI runs typecheck, lint, tests and build on every push and pull request. After canvas changes, also run `npm run bench:canvas`, and after UI changes `npm run profile:renders` (both after `npm run build`).
+
+## Performance and re-rendering
+
+Fast-changing state stays out of React, and components re-render only when their own data changes:
+
+- **Panning and zooming** move the view with one CSS transform on the world container, written directly to the DOM once per animation frame. The camera and the drag are not React state, so pins and items don't re-render while moving. The only re-render is one when a zoom gesture settles, so the 3D models are redrawn sharply at the new zoom.
+- **Typing a comment** keeps the text in the comment box's own state, so a keystroke re-renders that box only.
+- **Pins, list entries, thread cards and comments are memoised**, with stable props, so a change to one thread re-renders that thread only.
+
+**How it was measured.** `npm run profile:renders` drives two users in Chrome on 100 seeded threads and counts each component's renders through React's DevTools hook, the same data the React DevTools Profiler uses. `npm run bench:canvas` records Chrome Performance traces of panning and zooming with the CPU slowed 4×. Both run the same steps on the same data, so before and after are directly comparable. To inspect a single interaction, use the React DevTools Profiler with "Record why each component rendered" on `npm run dev`.
+
+**What I found and fixed:**
+
+| Interaction (83 pins shown) | Before | After |
+|---|---|---|
+| Pan: 60-step drag | `InfiniteCanvas` 2 | nothing |
+| Zoom: 30 wheel steps | `ItemsLayer` 1, `Model3D` 2 | the same (deliberate redraw when the zoom settles) |
+| Type a reply: 40 keys, then stop | board 2, pins 166, comments 26, comment box 43 | comment box 41 only |
+| Someone else likes a comment | board 1, pins 83, comments 13 | board 1, pin 1 |
+| Someone else types, then stops | board 2, pins 166, comments 26 | board 2, pins 2 |
+
+- **Typing re-rendered the whole board.** The comment text was already local, but the server sends the "is typing" list to everyone, including the person typing. The app stored it before filtering out your own name, so starting and stopping typing re-rendered the board, every pin and every comment. Your own name is now dropped before it reaches React state, and unchanged typing state keeps its old object.
+- **One thread's change re-rendered every pin.** Pins and comments weren't memoised, and they got new callbacks and new empty arrays on each render. They are now memoised, with callbacks that take a thread id and a shared empty typing list.
+- **The drag cursor was React state.** It is now a `data-dragging` attribute.
+- The canvas benchmark keeps every frame within 16.7 ms (p95) at 4× CPU slowdown, with no paints while panning.
+
+Details: [Re-rendering](docs-site/docs/technical/client.md#re-rendering) and [Canvas internals](docs-site/docs/technical/canvas.md).
 
 ## Documentation
 

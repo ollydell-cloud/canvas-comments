@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import type { Anchor, Thread, Typing } from "../shared/protocol.js";
+import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
@@ -81,15 +81,8 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
   const pinnedView = view === "pinned" && wide;
   const popover = pinnedView ? selected : null;
-  // Other people typing, by thread. My own typing (in any tab) isn't shown to me.
-  const typing = useMemo(() => {
-    const others: Typing = {};
-    for (const [threadId, names] of Object.entries(rt.typing)) {
-      const rest = names.filter((n) => n !== author);
-      if (rest.length) others[threadId] = rest;
-    }
-    return others;
-  }, [rt.typing, author]);
+  // Other people typing, by thread (useRealtime leaves out my own typing).
+  const typing = rt.typing;
   const openCount = rt.threads.filter((t) => !t.resolved).length;
   // The canvas shows the pins that match the filter, plus the open thread.
   const pinned = rt.threads.filter(
@@ -107,9 +100,9 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const nextIndex = at ? (at.exact ? at.index + 1 : at.index) : 0;
   const ended = !!playback?.ended;
 
-  const showOnCanvas = (thread: Thread) => {
+  const showOnCanvas = useCallback((thread: Thread) => {
     canvas.current?.focus(thread.anchor.x, thread.anchor.y, thread.anchor.zoom);
-  };
+  }, []);
 
   /** Shows one comment: opens its thread and, for a different thread, moves the canvas to its pin. */
   const showStep = (step: PlaybackStep, playing: boolean) => {
@@ -222,13 +215,35 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   };
 
   /** Shows a thread's pin as its author saw it: centred, at the zoom they commented at. */
-  const selectFromList = (id: string | null) => {
-    pausePlayback();
-    setSelectedId(id);
-    const thread = rt.threads.find((t) => t.id === id);
-    if (thread) setListOpen(false); // roll up, so the card beside the pin is in view
-    if (thread) showOnCanvas(thread);
-  };
+  // Stable callbacks for the memoised pins and list entries: they read the latest threads from
+  // a ref instead of depending on them, so a change to one thread doesn't re-render every pin.
+  const latestThreads = useRef(rt.threads);
+  useEffect(() => {
+    latestThreads.current = rt.threads;
+  });
+  const selectFromList = useCallback(
+    (id: string | null) => {
+      pausePlayback();
+      setSelectedId(id);
+      const thread = latestThreads.current.find((t) => t.id === id);
+      if (thread) setListOpen(false); // roll up, so the card beside the pin is in view
+      if (thread) showOnCanvas(thread);
+    },
+    [pausePlayback, showOnCanvas],
+  );
+  const selectPin = useCallback(
+    (id: string) => {
+      pausePlayback();
+      setDraft(null);
+      if (!pinnedView) {
+        setSelectedId(id);
+        setShowComments(true);
+      } else {
+        setSelectedId((current) => (current === id ? null : id)); // a second click closes the card
+      }
+    },
+    [pausePlayback, pinnedView],
+  );
 
   const errorBanner = rt.error && (
     <div
@@ -359,16 +374,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               threads={pinned}
               selectedId={selectedId}
               typing={typing}
-              onSelect={(id) => {
-                pausePlayback();
-                setDraft(null);
-                if (!pinnedView) {
-                  setSelectedId(id);
-                  setShowComments(true);
-                } else {
-                  setSelectedId((current) => (current === id ? null : id)); // a second click closes the card
-                }
-              }}
+              onSelect={selectPin}
               draft={draft}
               onDraftSubmit={createThread}
               onDraftCancel={() => setDraft(null)}

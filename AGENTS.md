@@ -39,6 +39,7 @@ npm run build        # client → dist/client, server → dist/node, docs → do
 npm start            # production server on $PORT (default 3001), serves /docs too
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
 npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
+npm run profile:renders # which components re-render per interaction (after npm run build)
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
@@ -59,6 +60,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
 - **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which batches them into one `render()` per animation frame that writes transforms directly. Don't move camera state into React state, and don't call `getBoundingClientRect()` in input handlers (use `viewRect`). After canvas changes, run `npm run bench:canvas` before and after and update the results in `technical/canvas.md`.
+- **Re-rendering:** pins (`PinAt`), list entries, `ThreadCard` and `CommentView` are memoised. Keep their props stable: pass `NOT_TYPING` instead of `[]`, pass stable `useCallback` handlers that take an id instead of inline closures, and don't put the typing list in `ThreadCard`'s context. Comment text stays in `Composer`'s own state. Check with `npm run profile:renders` and update the table in `technical/client.md`.
 - **Pins** live in the world's overlay element, which carries `--zoom`, and use `scale(calc(1 / var(--zoom)))` to keep a constant screen size.
 - **Don't let the browser scroll the canvas.** Focus text boxes with `preventScroll: true`; the viewport resets any scroll to 0.
 - **Elements that should not pan or add comments** when clicked: use a native interactive element or add `data-no-pan`.

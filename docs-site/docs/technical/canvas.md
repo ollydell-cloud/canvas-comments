@@ -54,7 +54,7 @@ Each layer has `will-change: transform`, so the browser keeps it on the GPU as a
 3. Returns early if the zoom hasn't changed, so a pan writes only two transforms.
 4. When the zoom changes, it sets `--zoom` on the overlay (not the world, so only the pins recalculate styles), and updates the zoom indicator directly: its text, and `--zoom-fill`, which sets how far its background fills. `zoomFill()` gives 0 at 100% or below and 1 at `MAX_ZOOM`, on a log scale, so each doubling fills the same amount (1/6 of the width).
 
-None of this goes through React state, so moving never re-renders React. React re-renders only when a zoom limit is reached (to disable **+** or **−**), and once when the zoom settles (below).
+None of this goes through React state, so moving never re-renders React. React re-renders only when a zoom limit is reached (to disable **+** or **−**), and once when the zoom settles (below). Dragging isn't React state either: the grabbing cursor comes from a `data-dragging` attribute set on the viewport in the pointer handlers. `npm run profile:renders` confirms it: a 60-step drag renders no components (see [Re-rendering](client.md#re-rendering)).
 
 Viewport size and position are measured once and kept up to date by a `ResizeObserver` (`viewRect`). Input handlers read them from there instead of calling `getBoundingClientRect()`, which can force a layout in the middle of a frame.
 
@@ -149,6 +149,7 @@ To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_P
 - Each pin sits in a zero-size element at the anchor point. Its content is aligned bottom-left and scaled by `calc(1 / var(--zoom))` from the bottom-left corner. That keeps the pin's tip exactly on the point and the pin a constant 32 px on screen at every zoom.
 - The new comment box uses the same positioning. When it opens, the app calls `revealRect` with the screen rectangle of the marker and box, so the canvas moves only if part of it would be hidden. `revealShift()` works out the pan for both this and the pinned thread card.
 - Which pins are shown follows the list filter (Open, Resolved or All), and the selected thread is always shown.
+- Each pin is a memoised `PinAt`, so a change to one thread re-renders its pin only. See [Re-rendering](client.md#re-rendering) for the props that keep it stable.
 
 ## Performance
 
@@ -161,7 +162,7 @@ npm run build
 npm run bench:canvas        # median of 3 runs; `npm run bench:canvas -- 5` for 5
 ```
 
-It starts its own server from `dist/` on port 3199, with a temporary data folder seeded with 40 pinned threads, so it never touches real data. It needs Google Chrome installed. It opens the app at 1400 × 860 with 2× pixel density, hides the comments panel, slows the CPU 4×, and records a Chrome trace for each scenario:
+It starts its own server from `dist/` on port 3199, with a temporary data folder seeded with 40 pinned threads, so it never touches real data. It writes the threads as files before starting the server: creating them through the WebSocket API would hit the [rate limit](realtime-protocol.md#rate-limits) of 5 new threads a minute. It stops if the server doesn't have all 40. It needs Google Chrome installed. It opens the app at 1400 × 860 with 2× pixel density, hides the comments panel, slows the CPU 4×, and records a Chrome trace for each scenario:
 
 | Scenario | What it does |
 |---|---|

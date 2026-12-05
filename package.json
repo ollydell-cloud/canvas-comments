@@ -21,6 +21,7 @@
     "docs:dev": "npm start --prefix docs-site",
     "docs:build": "npm run build --prefix docs-site",
     "bench:canvas": "node scripts/bench-canvas.mjs",
+    "profile:renders": "node scripts/profile-renders.mjs",
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {
