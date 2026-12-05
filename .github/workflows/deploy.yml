@@ -14,8 +14,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -32,7 +32,7 @@ jobs:
       # Project token: Railway → project → Settings → Tokens (scoped to the production environment).
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Uploads the repo; Railway builds and starts it using railway.json.
       # --ci streams build logs and fails the job if the build fails.
       - run: railway up --ci --service "${{ vars.RAILWAY_SERVICE }}"
