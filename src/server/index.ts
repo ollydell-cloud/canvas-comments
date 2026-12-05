@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
-import { type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
+import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
 import { ThreadStore } from "./store.js";
@@ -133,9 +133,10 @@ const server = http.createServer(async (req, res) => {
 
 const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024 });
 
-// Rate limits, per visitor (IP address). On Railway the visitor's address comes from the proxy's
-// X-Forwarded-For header; elsewhere set TRUST_PROXY=1 only when behind a proxy that sets it.
-const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY === "1" : !!process.env.RAILWAY_ENVIRONMENT;
+// Rate limits, per visitor (IP address). On Railway (RAILWAY_PROJECT_ID is always set there) the
+// address comes from X-Real-IP. Elsewhere set TRUST_PROXY=1 only behind a proxy that adds X-Forwarded-For.
+const ADDRESS_SOURCE: AddressSource =
+  process.env.TRUST_PROXY === "1" ? "forwarded" : process.env.RAILWAY_PROJECT_ID ? "railway" : "socket";
 const limiter = new RateLimiter();
 const visitors = new Map<WebSocket, string>();
 const connectionsFrom = (visitor: string) => [...visitors.values()].filter((v) => v === visitor).length;
@@ -280,7 +281,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
 }
 
 wss.on("connection", (ws, req) => {
-  const visitor = visitorAddress(req, TRUST_PROXY);
+  const visitor = visitorAddress(req, ADDRESS_SOURCE);
   if (connectionsFrom(visitor) >= RATE_LIMITS.connections) {
     ws.close(1008, "Too many connections");
     return;

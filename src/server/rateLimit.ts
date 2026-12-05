@@ -76,15 +76,25 @@ export class RateLimiter {
 }
 
 /**
- * The visitor's IP address. Behind a proxy (Railway), the address the server sees is the
- * proxy's, so use the last X-Forwarded-For entry: the one the proxy added. Earlier entries
- * come from the client and can be made up.
+ * Where the visitor's address comes from. Behind a proxy, the connection comes from the proxy,
+ * so its address is no use: take it from a header the proxy sets instead.
+ * - `railway`: `X-Real-IP`, which Railway's edge sets (its documented client-IP header).
+ * - `forwarded`: the last `X-Forwarded-For` entry, the one the nearest proxy added. Earlier
+ *   entries come from the client and can be made up.
+ * - `socket`: the connection's own address, with no proxy in front.
  */
-export function visitorAddress(req: IncomingMessage, trustProxy: boolean): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  const header = Array.isArray(forwarded) ? forwarded.join(",") : forwarded;
-  if (trustProxy && header) {
-    const last = header.split(",").at(-1)?.trim();
+export type AddressSource = "railway" | "forwarded" | "socket";
+
+export function visitorAddress(req: IncomingMessage, source: AddressSource): string {
+  const header = (name: string) => {
+    const value = req.headers[name];
+    return Array.isArray(value) ? value.join(",") : value;
+  };
+  if (source === "railway") {
+    const real = header("x-real-ip")?.trim();
+    if (real) return real;
+  } else if (source === "forwarded") {
+    const last = header("x-forwarded-for")?.split(",").at(-1)?.trim();
     if (last) return last;
   }
   return req.socket.remoteAddress ?? "unknown";

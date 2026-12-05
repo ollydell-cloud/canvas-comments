@@ -119,7 +119,7 @@ All are optional.
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
-| `TRUST_PROXY` | `1` on Railway, else off | `1`: take the visitor's address for [rate limits](realtime-protocol.md#rate-limits) from `X-Forwarded-For`. Only set it behind a proxy that adds that header |
+| `TRUST_PROXY` | Off | `1`: take the visitor's address for [rate limits](realtime-protocol.md#rate-limits) from `X-Forwarded-For`. Only set it behind a proxy that adds that header. Not needed on Railway, where `X-Real-IP` is used |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 
 ## Testing changes

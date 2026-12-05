@@ -86,7 +86,11 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
 
-**The visitor's address:** behind Railway's proxy, the server sees the proxy's address, so `visitorAddress()` uses the last entry of `X-Forwarded-For`, which the proxy adds. Earlier entries come from the client and could be invented to dodge the limits. This is on when `RAILWAY_ENVIRONMENT` is set, or with `TRUST_PROXY=1`; otherwise the socket address is used.
+**The visitor's address:** behind a proxy, every connection comes from the proxy, so `visitorAddress()` takes the address from a header instead:
+
+- **On Railway** (`RAILWAY_PROJECT_ID` is set): `X-Real-IP`, which Railway's edge sets. `X-Forwarded-For` isn't used there: Railway doesn't document it.
+- **With `TRUST_PROXY=1`:** the last `X-Forwarded-For` entry, the one the nearest proxy added. Earlier entries come from the client and could be invented to dodge the limits.
+- **Otherwise:** the connection's own address.
 
 ## HTTP endpoints
 

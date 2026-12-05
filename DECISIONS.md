@@ -326,7 +326,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 - Making the repository public publishes the demo's URL, and the demo has no sign-in. Without limits, one script could flood the canvas for everyone or fill the volume.
 - Per address, not per connection: one person can open any number of connections.
 - In memory, like everything else: there is one instance, and losing the counts on restart is harmless.
-- The address is the last `X-Forwarded-For` entry, the one Railway's proxy adds; earlier entries can be invented by the client.
+- On Railway the address is `X-Real-IP`, the client-IP header Railway documents. A first version used `X-Forwarded-For` and detected Railway with `RAILWAY_ENVIRONMENT`, which Railway doesn't set, so the live limit didn't apply; checking it on the live site caught this.
 
 **Cost:** People behind one address (an office network) share the limits. A comment refused by the limit is not kept in the box, so its text is lost. Someone with many addresses can still get past them.
 

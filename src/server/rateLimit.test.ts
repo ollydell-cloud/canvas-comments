@@ -54,12 +54,19 @@ describe("visitorAddress", () => {
   const req = (forwarded: string | undefined, remote = "10.0.0.1") =>
     ({ headers: forwarded === undefined ? {} : { "x-forwarded-for": forwarded }, socket: { remoteAddress: remote } }) as unknown as IncomingMessage;
 
-  it("uses the entry the proxy added, not ones the client could fake", () => {
-    expect(visitorAddress(req("6.6.6.6, 203.0.113.7"), true)).toBe("203.0.113.7");
+  it("uses the X-Forwarded-For entry the proxy added, not ones the client could fake", () => {
+    expect(visitorAddress(req("6.6.6.6, 203.0.113.7"), "forwarded")).toBe("203.0.113.7");
   });
 
-  it("uses the socket address without a trusted proxy", () => {
-    expect(visitorAddress(req("6.6.6.6"), false)).toBe("10.0.0.1");
-    expect(visitorAddress(req(undefined), true)).toBe("10.0.0.1");
+  it("uses X-Real-IP on Railway, ignoring X-Forwarded-For", () => {
+    const r = req("6.6.6.6");
+    r.headers["x-real-ip"] = "203.0.113.8";
+    expect(visitorAddress(r, "railway")).toBe("203.0.113.8");
+  });
+
+  it("uses the socket address without a proxy, or when the header is missing", () => {
+    expect(visitorAddress(req("6.6.6.6"), "socket")).toBe("10.0.0.1");
+    expect(visitorAddress(req(undefined), "forwarded")).toBe("10.0.0.1");
+    expect(visitorAddress(req("6.6.6.6"), "railway")).toBe("10.0.0.1");
   });
 });

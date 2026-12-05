@@ -84,7 +84,7 @@ Run `npm run docs:dev` for a live preview. The reasons behind the main design ch
 
 Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
 
-Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`, `TRUST_PROXY` (on by default on Railway).
+Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`, `TRUST_PROXY` (only behind a non-Railway proxy that sets `X-Forwarded-For`).
 
 ## Licence
 
