@@ -122,7 +122,8 @@ export type ServerMessage =
   | { type: "thread.upsert"; thread: Thread; requestId?: string }
   /** Several changed threads at once (threads.resolve). Empty only in the sender's reply. */
   | { type: "threads.upsert"; threads: Thread[]; requestId?: string }
-  | { type: "thread.remove"; threadId: string }
+  /** `by`: who deleted its last comment, so their own client can tell it was them. */
+  | { type: "thread.remove"; threadId: string; by: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }

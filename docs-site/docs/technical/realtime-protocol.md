@@ -37,7 +37,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `snapshot` | `threads` | After `hello`, to that client only |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
-| `thread.remove` | `threadId` | To everyone, when a thread's last comment is deleted |
+| `thread.remove` | `threadId`, `by` | To everyone, when a thread's last comment is deleted. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
 | `presence` | `authors` | To everyone, when someone says hello or disconnects. Sorted, unique names |
 | `typing` | `typing` | Thread ID → sorted names of people writing in it. To the new client after `hello`, and to everyone when it changes |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |

@@ -12,6 +12,8 @@ export interface Realtime {
   avatars: Avatars;
   /** Who is writing in which thread, everyone included. */
   typing: Typing;
+  /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
+  removedBy: Readonly<Record<string, string>>;
   error: string | null;
   clearError: () => void;
   send: (msg: ClientMessage) => boolean;
@@ -53,6 +55,7 @@ export function useRealtime(author: string, color: string): Realtime {
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [typing, setTyping] = useState<Typing>({});
+  const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const waiting = useRef<Waiting>(new Map());
@@ -105,6 +108,7 @@ export function useRealtime(author: string, color: string): Realtime {
               next.delete(msg.threadId);
               return next;
             });
+            setRemovedBy((prev) => ({ ...prev, [msg.threadId]: msg.by }));
             break;
           case "presence":
             setOnline(msg.authors);
@@ -193,5 +197,5 @@ export function useRealtime(author: string, color: string): Realtime {
   );
 
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { status, threads: sorted, online, avatars, typing, error, clearError: () => setError(null), send, notify, createThread, resolveThreads };
+  return { status, threads: sorted, online, avatars, typing, removedBy, error, clearError: () => setError(null), send, notify, createThread, resolveThreads };
 }

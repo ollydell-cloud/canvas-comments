@@ -29,6 +29,8 @@ The same happens when someone else **reopens** a thread while you're looking at 
 
 It works the other way round too. When someone else resolves a thread while you're looking at the **Open** list, it doesn't vanish from under your pointer: it stays in its place, faded and marked **Resolved**, and the button says **1 resolved thread**. Select the button and it leaves the list. A thread someone reopens while you're looking at the **Resolved** list stays the same way.
 
+A thread someone else deletes stays too, faded and marked **Deleted**, and the button says **1 deleted thread**. You can't open it any more, but it doesn't vanish until you select the button.
+
 Your own changes always show straight away. Under **All**, a thread that's resolved or reopened stays where it is, so nothing waits.
 
 ## Filter: Open, Resolved, All

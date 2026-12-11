@@ -288,7 +288,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         broadcast({ type: "thread.upsert", thread });
       } else {
         await store.remove(thread.id);
-        broadcast({ type: "thread.remove", threadId: thread.id });
+        broadcast({ type: "thread.remove", threadId: thread.id, by: author });
       }
       return;
     }
