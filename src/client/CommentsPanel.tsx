@@ -5,7 +5,7 @@ import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
-import { useNewArrivals } from "./newArrivals.js";
+import { useNewArrivals, waitingLabel } from "./newArrivals.js";
 import { timeAgo } from "./time.js";
 import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
@@ -97,8 +97,9 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
 
 function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me }: Props) {
   const matching = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
-  // Other people's new threads wait behind a button, so they don't push the list down under you.
-  const { held, reveal } = useNewArrivals(threads, me);
+  // Threads other people add, or reopen or resolve into this filter, wait behind a button, so
+  // they don't move the list under you.
+  const { held, reveal } = useNewArrivals(threads, me, filter);
   const shown = matching.filter((t) => !held.has(t.id));
   const waiting = matching.filter((t) => held.has(t.id));
 
@@ -131,8 +132,9 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
             className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg enabled:hover:brightness-110"
             onClick={showNew}
           >
-            <span aria-hidden="true">↑</span>
-            {waiting.length} new {waiting.length === 1 ? "comment" : "comments"}
+            {/* New threads go to the top; reopened and resolved ones return to their place by date. */}
+            {waiting.every((t) => held.get(t.id) === "new") && <span aria-hidden="true">↑</span>}
+            {waitingLabel(waiting.map((t) => held.get(t.id)!))}
           </button>
         )}
       </div>

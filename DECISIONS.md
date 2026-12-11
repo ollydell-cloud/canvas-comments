@@ -376,13 +376,13 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 ### 34. Other people's new threads wait behind a "new comments" button
 
-**Decision:** While the comments list is showing, threads that other people add aren't inserted at the top. A floating "↑ N new comments" button appears; selecting it adds them and scrolls to the newest. Your own threads and all pins appear straight away.
+**Decision:** While the comments list is showing, threads that other people add aren't inserted at the top. A floating "↑ N new comments" button appears; selecting it adds them and scrolls to the newest. Your own threads and all pins appear straight away. Threads someone else reopens under **Open**, or resolves under **Resolved**, wait behind the same button ("1 reopened thread"), since they would appear in the middle of the list.
 
 **Why:** The list is newest first, so each arrival pushed every entry down: you could click the wrong thread, and Chrome counted it as layout shift (0.013 per thread at 1440 × 900). Holding them back is the common pattern in feeds, and keeps the list still until you choose.
 
 **Cost:** New threads aren't in the list until you ask, although their pins, the filter counts and **Resolve all** include them. The list forgets what it held when it's replaced (opening a thread, in Panel view), and shows everything when it comes back.
 
-**Revisit when:** Reopened threads also need it: they rejoin the Open list in date order, which still moves the entries below them.
+**Revisit when:** Threads leaving the list need it too: one that someone else resolves under **Open** disappears, and the entries below move up.
 
 ## Not done yet
 

@@ -25,6 +25,8 @@ When someone else adds a comment while you're looking at the list, it isn't slip
 
 Select it to add the new threads to the list. The list scrolls to the newest one. Their pins appear on the canvas straight away, and your own new comments are never held back.
 
+The same happens when someone else **reopens** a thread while you're looking at the **Open** list, or **resolves** one while you're looking at the **Resolved** list. These threads go back to their place in the list, by date, so the button says what's waiting instead, for example **1 reopened thread** or **1 new comment · 2 reopened**. Under **All**, a thread that's resolved or reopened stays where it is, so nothing waits.
+
 ## Filter: Open, Resolved, All
 
 The tabs at the top of the list show how many threads are in each group:
