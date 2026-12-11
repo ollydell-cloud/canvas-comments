@@ -24,7 +24,7 @@ export const LIMITS = {
   /** Cursor positions beyond this far from the origin, in world units, are ignored. */
   cursorRange: 1_000_000,
   /** Robot users on one canvas, at most. */
-  robotsMax: 8,
+  robotsMax: 50,
   /** The most history entries sent for a canvas: the latest. */
   historyMax: 500,
   /** How much of a comment a history entry quotes. */
@@ -291,5 +291,7 @@ export type ServerMessage =
   | { type: "cursors"; cursors: RemoteCursor[] }
   /** One cursor moved, or left (`at` null), to everyone else on the canvas. */
   | { type: "cursor"; id: string; author: string; at: Point | null }
+  /** Several cursors moved or left at once: robot users, every LIMITS.cursorIntervalMs, so 50 robots are one message. */
+  | { type: "cursors.move"; cursors: { id: string; author: string; at: Point | null }[] }
   /** `code` marks errors the client acts on, beyond showing the message. */
   | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" };

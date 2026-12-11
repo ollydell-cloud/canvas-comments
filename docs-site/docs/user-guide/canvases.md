@@ -45,7 +45,7 @@ Each canvas has a **⋯** button with:
    - **Shape study**: six 3D shapes (sphere, cube, torus, cone, cylinder and octahedron) in different colours and finishes, with a note.
    - **Solar system**: a glowing sun, Earth, Mars and a ringed Saturn in 3D, with a note and a checklist of facts to check.
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
-4. To show someone how it feels when other people are on a canvas, check **Add robot users** and choose how many (1 to 8). See [Robot users](#robot-users) below.
+4. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
 5. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
 
 The new canvas opens straight away, and appears on everyone's dashboard. You can create a few canvases a minute; if you create them faster, the app asks you to wait.

@@ -208,6 +208,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "cursor":
             cursors.move(msg.id, msg.author, msg.at);
             break;
+          case "cursors.move":
+            cursors.moveAll(msg.cursors);
+            break;
           case "error":
             if (msg.code === "canvas-not-found") {
               setNotFound(true); // the page says so; no banner

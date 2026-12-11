@@ -153,15 +153,40 @@ describe("Robots", () => {
   function setup() {
     let time = 0;
     const emitted: { canvasId: string; id: string; author: string; at: unknown }[] = [];
-    const robots = new Robots({ emit: (canvasId, c) => emitted.push({ canvasId, ...c }), area: () => AREA, now: () => time, random: seeded(13) });
+    const batches: number[] = [];
+    const robots = new Robots({
+      emit: (canvasId, moved) => {
+        batches.push(moved.length);
+        for (const c of moved) emitted.push({ canvasId, ...c });
+      },
+      area: () => AREA,
+      now: () => time,
+      random: seeded(13),
+    });
     const advance = (ms: number) => {
       for (let t = 0; t < ms; t += 50) {
         time += 50;
         robots.tick();
       }
     };
-    return { robots, emitted, advance };
+    return { robots, emitted, batches, advance };
   }
+
+  it("has a distinct name for each robot, up to the limit", () => {
+    expect(ROBOT_NAMES).toHaveLength(LIMITS.robotsMax);
+    expect(new Set(ROBOT_NAMES).size).toBe(ROBOT_NAMES.length);
+    for (const name of ROBOT_NAMES) expect(name).toMatch(/^Robot [A-Z][a-z]+$/);
+  });
+
+  it("sends all of a canvas's moves in one message per tick, however many robots", () => {
+    const { robots, batches, advance } = setup();
+    robots.set("c", LIMITS.robotsMax, true);
+    advance(10_000);
+    // 200 ticks: at most one message each, and some carry many robots.
+    expect(batches.length).toBeLessThanOrEqual(200);
+    expect(Math.max(...batches)).toBeGreaterThan(10);
+    robots.stopAll();
+  });
 
   it("runs a canvas's robots only while it's watched, and says when who's online changed", () => {
     const { robots } = setup();
@@ -177,7 +202,7 @@ describe("Robots", () => {
 
   it("caps the number of robots", () => {
     const { robots } = setup();
-    robots.set("c", 99, true);
+    robots.set("c", 999, true);
     expect(robots.namesOn("c")).toHaveLength(ROBOT_NAMES.length);
     robots.stopAll();
   });
@@ -267,7 +292,9 @@ describe("robot comments", () => {
     let typingAt: { x: number; y: number } | null = null;
     const last = new Map<string, { x: number; y: number } | null>();
     const robots = new Robots({
-      emit: (_c, cursor) => last.set(cursor.author, cursor.at),
+      emit: (_c, moved) => {
+        for (const cursor of moved) last.set(cursor.author, cursor.at);
+      },
       area: () => AREA,
       now: () => time,
       random: seeded(22),

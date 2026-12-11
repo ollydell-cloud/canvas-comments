@@ -10,8 +10,14 @@ import { cleanCursorPoint } from "./cursors.js";
  * canvas, one of them goes to an open thread, types for a few seconds and replies with a canned line.
  */
 
-/** Robot names, in order: a canvas with 3 robots has the first 3. */
-export const ROBOT_NAMES = ["Robot Ada", "Robot Bo", "Robot Cleo", "Robot Dex", "Robot Eve", "Robot Finn", "Robot Gus", "Robot Ivy"] as const;
+/** Robot names, in order: a canvas with 3 robots has the first 3. One for each of LIMITS.robotsMax. */
+export const ROBOT_NAMES = [
+  "Ada", "Bo", "Cleo", "Dex", "Eve", "Finn", "Gus", "Ivy", "Jo", "Kai",
+  "Lena", "Max", "Nia", "Otto", "Pia", "Quinn", "Rex", "Sol", "Tia", "Uma",
+  "Vic", "Wren", "Xia", "Yuri", "Zoe", "Abe", "Bea", "Cal", "Dot", "Eli",
+  "Fay", "Gil", "Hal", "Ida", "Jay", "Kit", "Lou", "Mae", "Ned", "Ola",
+  "Pip", "Ray", "Sue", "Ted", "Una", "Val", "Wes", "Yan", "Zed", "Hana",
+].map((name) => `Robot ${name}`);
 
 /** Where on a canvas a robot may go: its items and its open threads' pins. */
 export interface Area {
@@ -268,8 +274,8 @@ export class Robots {
 
   constructor(
     private readonly options: {
-      /** A robot's pointer moved or left. */
-      emit: (canvasId: string, cursor: { id: string; author: string; at: Point | null }) => void;
+      /** Robots' pointers that moved or left, all of a canvas's at once (one message, however many robots). */
+      emit: (canvasId: string, cursors: { id: string; author: string; at: Point | null }[]) => void;
       /** Where a canvas's robots may go; asked whenever one picks a new target. */
       area: (canvasId: string) => Area;
       /** For robots that reply to threads. */
@@ -304,7 +310,8 @@ export class Robots {
     if (!session) return false;
     this.sessions.delete(canvasId);
     if (session.talk.phase === "typing") this.options.conversation?.typing(canvasId, ROBOT_NAMES[session.talk.robot]!, null);
-    session.sent.forEach((at, i) => at && this.options.emit(canvasId, { id: robotId(i), author: ROBOT_NAMES[i]!, at: null }));
+    const leaving = session.sent.flatMap((at, i) => (at ? [{ id: robotId(i), author: ROBOT_NAMES[i]!, at: null }] : []));
+    if (leaving.length) this.options.emit(canvasId, leaving);
     if (!this.sessions.size && this.timer) {
       clearInterval(this.timer);
       this.timer = null;
@@ -328,14 +335,16 @@ export class Robots {
   tick(): void {
     const now = this.now();
     for (const [canvasId, session] of this.sessions) {
+      const moved: { id: string; author: string; at: Point | null }[] = [];
       session.hands.forEach((hand, i) => {
         const raw = hand.at(now);
         const at = raw && cleanCursorPoint(raw);
         const before = session.sent[i];
         if (at === before || (at && before && at.x === before.x && at.y === before.y)) return;
         session.sent[i] = at;
-        this.options.emit(canvasId, { id: robotId(i), author: ROBOT_NAMES[i]!, at });
+        moved.push({ id: robotId(i), author: ROBOT_NAMES[i]!, at });
       });
+      if (moved.length) this.options.emit(canvasId, moved);
       this.converse(canvasId, session, now);
     }
   }

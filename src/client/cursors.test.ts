@@ -33,6 +33,32 @@ describe("CursorStore", () => {
     expect(store.get().size).toBe(0);
   });
 
+  it("applies several moves as one change", () => {
+    const store = new CursorStore();
+    store.move("r1", "Robot Ada", { x: 0, y: 0 });
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.moveAll([
+      { id: "r1", author: "Robot Ada", at: null },
+      { id: "r2", author: "Robot Bo", at: { x: 1, y: 1 } },
+      { id: "r3", author: "Robot Cleo", at: { x: 2, y: 2 } },
+      { id: "r9", author: "Robot Kai", at: null }, // not showing: nothing to remove
+    ]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect([...store.get().keys()]).toEqual(["r2", "r3"]);
+  });
+
+  it("changes nothing for moves that change nothing", () => {
+    const store = new CursorStore();
+    const before = store.get();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.moveAll([{ id: "r1", author: "Robot Ada", at: null }]);
+    store.moveAll([]);
+    expect(store.get()).toBe(before);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it("stops telling a listener once unsubscribed", () => {
     const store = new CursorStore();
     const listener = vi.fn();
