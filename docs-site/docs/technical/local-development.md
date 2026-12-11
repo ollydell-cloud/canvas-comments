@@ -100,6 +100,18 @@ npm run profile:renders     # which components re-render while panning, zooming 
 
 It needs Google Chrome. See [Canvas internals](canvas.md#performance) for what it measures.
 
+## Update the canvas type pictures
+
+The pictures of each canvas type, in the dashboard and the **New canvas** form, are made from real canvases. After changing a type's items (`TEMPLATE_ITEMS` in `items.tsx`):
+
+```bash
+npm run build
+npm run template-previews   # writes public/templates/<type>.webp and keys.json
+npm run build               # copies them into dist/client/templates/
+```
+
+Commit what it writes. It needs Google Chrome, and uses its own server and temporary data. The server also gives these pictures to canvases as their thumbnails (see [Data model](data-model.md#thumbnails)).
+
 ## Run a production build locally
 
 ```bash

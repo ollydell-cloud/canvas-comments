@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
+import { ShareButton } from "./Share.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
@@ -12,7 +13,7 @@ import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
-import { Link, navigate, useRoute } from "./route.js";
+import { DASHBOARD, Link, navigate, useRoute } from "./route.js";
 import { useRealtime } from "./useRealtime.js";
 
 const STORAGE_KEY = "canvas-comments:author";
@@ -36,6 +37,7 @@ export function App() {
   const [color, setColor] = useState<string | null>(() => localStorage.getItem(COLOR_KEY));
   const [changing, setChanging] = useState(false);
 
+  if (route.page === "home") return <Redirect to={DASHBOARD} />;
   if (!author || changing) {
     return (
       <UsernameGate
@@ -312,8 +314,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     <div className="flex h-dvh flex-col">
       <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
-          <Link href="/" className="shrink-0 text-muted hover:text-accent">
-            Canvases
+          <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
+            Dashboard
           </Link>
           <span aria-hidden="true" className="text-muted">/</span>
           <CanvasName
@@ -323,7 +325,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             threadCount={rt.threads.length}
             onRename={rt.renameCanvas}
             onLock={rt.lockCanvas}
-            onDelete={(id) => rt.deleteCanvas(id) && navigate("/")}
+            onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
           />
         </nav>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
@@ -376,6 +378,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help<span className="sr-only"> (opens in a new tab)</span>
           </a>
+          {rt.canvas && <ShareButton canvasId={rt.canvas.id} canvasName={rt.canvas.name} locked={rt.canvas.locked} />}
           {!pinnedView && (
             <button
               className={btnSecondary}
@@ -518,4 +521,10 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     </div>
     </AvatarContext>
   );
+}
+
+/** Replaces the address with `to` (for `/`, which the server also redirects). */
+function Redirect({ to }: { to: string }) {
+  useEffect(() => navigate(to, true), [to]);
+  return null;
 }

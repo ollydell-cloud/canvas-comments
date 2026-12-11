@@ -1,12 +1,16 @@
 import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from "react";
 
-/** The pages: the list of canvases at `/`, and one canvas at `/c/<id>`. */
-export type Route = { page: "index" } | { page: "canvas"; canvasId: string } | { page: "missing" };
+/** The dashboard: the list of canvases. `/` goes there. */
+export const DASHBOARD = "/dashboard";
+
+/** The pages: the dashboard, one canvas at `/c/<id>`, and `/`, which redirects to the dashboard. */
+export type Route = { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "missing" };
 
 export const canvasPath = (canvasId: string) => `/c/${encodeURIComponent(canvasId)}`;
 
 export function parseRoute(pathname: string): Route {
-  if (pathname === "/" || pathname === "") return { page: "index" };
+  if (pathname === "/" || pathname === "") return { page: "home" };
+  if (pathname === DASHBOARD || pathname === `${DASHBOARD}/`) return { page: "index" };
   const match = /^\/c\/([^/]+)\/?$/.exec(pathname);
   if (match) {
     try {
@@ -29,10 +33,11 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Goes to a page of the app without reloading it. */
-export function navigate(path: string) {
+/** Goes to a page of the app without reloading it; with `replace`, without a new history entry. */
+export function navigate(path: string, replace = false) {
   if (path === location.pathname) return;
-  history.pushState(null, "", path);
+  if (replace) history.replaceState(null, "", path);
+  else history.pushState(null, "", path);
   for (const listener of listeners) listener();
 }
 

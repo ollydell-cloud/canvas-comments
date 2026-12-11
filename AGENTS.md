@@ -40,6 +40,7 @@ npm start            # production server on $PORT (default 3001), serves /docs t
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
 npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
 npm run profile:renders # which components re-render per interaction (after npm run build)
+npm run template-previews # pictures of each canvas type into public/templates/ (after npm run build; rerun after changing TEMPLATE_ITEMS)
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
@@ -49,7 +50,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
 - `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `thumbnails.ts` (canvas thumbnail images), `pageMeta.ts` (link previews for canvas pages), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
-- `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the list of canvases), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
+- `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the dashboard) and `dashboard.ts` (its order), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`, `thumbnail.ts` (capturing the items for the list's thumbnails).
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
@@ -59,7 +60,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 - **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
-- **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases. The client has one connection per page: `/` is the index, `/c/<id>` a canvas (`Board`, keyed by the id). Link between pages with `Link` from `route.tsx`.
+- **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases. The client has one connection per page: `/dashboard` is the index (`/` redirects there), `/c/<id>` a canvas (`Board`, keyed by the id). Link between pages with `Link` from `route.tsx`.
 - **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which batches them into one `render()` per animation frame that writes transforms directly. Don't move camera state into React state, and don't call `getBoundingClientRect()` in input handlers (use `viewRect`). After canvas changes, run `npm run bench:canvas` before and after and update the results in `technical/canvas.md`.
 - **Re-rendering:** pins (`PinAt`), list entries, `ThreadCard` and `CommentView` are memoised. Keep their props stable: pass `NOT_TYPING` instead of `[]`, pass stable `useCallback` handlers that take an id instead of inline closures, and don't put the typing list in `ThreadCard`'s context. Comment text stays in `Composer`'s own state. Check with `npm run profile:renders` and update the table in `technical/client.md`.
 - **Pins** live in the world's overlay element, which carries `--zoom`, and are placed with `translate(x, y) scale(calc(1 / var(--zoom)))` to keep a constant screen size. Never position anything at a fractional world point with `left`/`top`: Chrome snaps those to whole world pixels, which the zoom magnifies (up to 32 px off at 64×).

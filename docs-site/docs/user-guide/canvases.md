@@ -7,29 +7,47 @@ sidebar_label: Canvases
 
 You can have several canvases, each with its own comments. For example, one per design or per review. Everyone can see and open every canvas.
 
-## The list of canvases
+## The dashboard
 
-When you open the app, you see **Canvases**: every canvas, oldest first, so new ones are added at the end. Each one shows:
+When you open the app, you see the dashboard (its address ends in `/dashboard`). At the top, **Start a new canvas** shows each kind of canvas with a picture of what's on it. Below it, **Canvases** lists every canvas. Each one shows:
 
-- **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid. A new canvas with demo items says **No preview yet** until someone has had it open for a few seconds.
-- **Its name**, and what it started with, such as **Blank** or **Solar system**. A locked canvas also says **Locked**.
-- **How many comments** it has: open threads, all threads, and when someone last added or changed a comment there ("active 5 minutes ago").
-- **Who's there now**: the avatars and names of the people who have that canvas open, or **No one here now**. This updates live as people open and leave canvases. You're shown as "(you)".
+- **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid.
+- **Its name**, and what it started with, such as **Shape study** or **Solar system**. A locked canvas also says **Locked**.
+- **How many comments** it has: open threads and all threads.
+- **Online users**: the avatars of the people who have that canvas open now. This updates live as people open and leave canvases.
+- **Last active**: when someone last added or changed a comment there, or created the canvas.
+- **Owner**: who created it, with their avatar. **Demo canvas** belongs to **Everyone**.
 
 Select a canvas to open it.
 
+### Choose what you see
+
+- **Filter by**: **Owned by anyone**, or only the canvases **Owned by me**.
+- **Sort by**: **Last active** (the busiest first), **Name**, or **Date created** (the newest first).
+- **Grid** or **List**: large pictures in a grid, or a compact list. Your choice of view and sort is kept for next time.
+
+The order is set when you open the dashboard or change the sort. After that, canvases don't move while you're looking, even when someone comments on one: new canvases appear at the end, and selecting **Sort by** again puts everything in order.
+
+### The ⋯ menu
+
+Each canvas has a **⋯** button with:
+
+- **Copy link**: copies the canvas's address, to send to someone.
+- **Lock** or **Unlock**, and **Delete…**: only on your own canvases. See [Your own canvases](#your-own-canvases).
+
 ## Create a canvas
 
-1. On the list of canvases, under **New canvas**, type a **Name** (up to 60 characters).
-2. Under **Start with**, choose:
+1. On the dashboard, under **Start a new canvas**, select the kind of canvas you want. Or select **Create new** and choose the kind in the form.
+2. Type a **Name** (up to 60 characters).
+3. Under **Start with**, check the kind of canvas. Each one shows a picture of what's on it:
    - **Blank**: an empty grid, for comments only.
    - **Demo items**: two 3D models, a sticky note, a picture and a checklist.
    - **Shape study**: six 3D shapes (sphere, cube, torus, cone, cylinder and octahedron) in different colours and finishes, with a note.
    - **Solar system**: a glowing sun, Earth, Mars and a ringed Saturn in 3D, with a note and a checklist of facts to check.
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
-3. Select **Create canvas**.
+4. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
 
-The new canvas opens straight away, and appears in everyone's list. You can create a few canvases a minute; if you create them faster, the app asks you to wait.
+The new canvas opens straight away, and appears on everyone's dashboard. You can create a few canvases a minute; if you create them faster, the app asks you to wait.
 
 ## Rename a canvas
 
@@ -40,7 +58,7 @@ Anyone can rename a canvas, unless it's locked. Everyone sees the new name strai
 
 ## Your own canvases
 
-The person who creates a canvas is its owner. Next to the name, the owner also sees **lock** and **delete**. **Demo canvas** has no owner, so it can't be locked or deleted.
+The person who creates a canvas is its owner. The owner can lock and delete it: on the canvas, with **lock** and **delete** next to its name, or on the dashboard, from its **⋯** menu. **Demo canvas** has no owner, so it can't be locked or deleted.
 
 :::note[Owners go by name]
 There are no accounts, so the app knows the owner by their username. Anyone who picks the same name can act as the owner.
@@ -48,23 +66,34 @@ There are no accounts, so the app knows the owner by their username. Anyone who 
 
 ### Lock a canvas
 
-Select **lock**. Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, or rename it. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
+Select **lock** (or **Lock** in the dashboard's **⋯** menu). Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, or rename it. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
 
 Select **unlock** to let everyone comment again.
 
 ### Delete a canvas
 
-1. Select **delete**.
+1. Select **delete** on the canvas, or **Delete…** in its **⋯** menu on the dashboard.
 2. Check the message, which says how many threads will go with it, and select **Delete canvas**.
 
-The canvas and all its comments are deleted for everyone, and you go back to the list. Anyone who had it open sees **Canvas deleted**. This can't be undone.
+The canvas and all its comments are deleted for everyone. If you were on the canvas, you go back to the dashboard. Anyone who had it open sees **Canvas deleted**. This can't be undone.
 
-## Go back to the list
+## Go back to the dashboard
 
-Select **Canvases** at the top left, or use your browser's back button.
+Select **Dashboard** at the top left, or use your browser's back button.
 
 ## Share a canvas
 
-Each canvas has its own web address. Copy it from your browser's address bar and send it to someone: it opens that canvas for them. If the canvas doesn't exist, you'll see **Canvas not found** and a link to the list.
+Each canvas has its own web address, which opens that canvas for anyone you send it to. If the canvas doesn't exist, they'll see **Canvas not found** and a link to the dashboard.
 
-When you paste the address into Slack, or another app that shows link previews, the preview shows the canvas's name, how many comments it has, and the same picture of its items as the list. A canvas that doesn't have a picture yet gets a preview without one. Apps keep previews for a while, so a preview may not show changes made since the link was first shared.
+On a canvas, select **Share** at the top right:
+
+- **On a phone or tablet**, your device's own share options open, so you can send the link with any app, such as Messages, Slack or email.
+- **On a computer**, a window opens with:
+  - **Link**: select **Copy link**, then paste it anywhere. If your browser can share, **Share via…** opens its share options too.
+  - **Embed**: select **Copy code**, and paste the code into a web page, such as a wiki or blog, to show the canvas there. People viewing it there choose a name first, as they do in the app, and can comment unless the canvas is locked.
+
+  Select **Done** or press **Escape** to close it.
+
+On the dashboard, **Copy link** in a canvas's **⋯** menu copies its address too.
+
+When you paste the address into Slack, or another app that shows link previews, the preview shows the canvas's name, how many comments it has, and the same picture of its items as the dashboard. A blank canvas has no picture, so its preview has none. Apps keep previews for a while, so a preview may not show changes made since the link was first shared.

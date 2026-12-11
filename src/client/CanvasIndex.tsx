@@ -1,22 +1,33 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
-import { Link, canvasPath, navigate } from "./route.js";
+import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
+import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
 import { timeAgo } from "./time.js";
-import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
+import { btn, btnLink, btnLinkDanger, btnSecondary, field, hint } from "./ui.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
 const MAX_AVATARS = 4;
+const PREFS_KEY = "canvas-comments:dashboard";
 
-const TEMPLATES: { value: CanvasTemplate; label: string; description: string }[] = [
-  { value: "blank", label: "Blank", description: "Only the grid, for comments" },
-  { value: "demo", label: "Demo items", description: "3D models, a sticky note, an image and a checklist" },
-  { value: "shapes", label: "Shape study", description: "Six 3D shapes in different colours and finishes" },
-  { value: "planets", label: "Solar system", description: "A glowing sun, Earth, Mars and a ringed Saturn, in 3D" },
-  { value: "ceramics", label: "Ceramics range", description: "Three 3D vases, a brief and a sign-off checklist" },
+/**
+ * The canvas types. `preview` is a picture of the type's items, from public/templates/, made by
+ * `npm run template-previews`: run it after changing TEMPLATE_ITEMS.
+ */
+const TEMPLATES: { value: CanvasTemplate; label: string; description: string; preview: string | null }[] = [
+  { value: "blank", label: "Blank", description: "Only the grid, for comments", preview: null },
+  { value: "demo", label: "Demo items", description: "3D models, a sticky note, an image and a checklist", preview: "/templates/demo.webp" },
+  { value: "shapes", label: "Shape study", description: "Six 3D shapes in different colours and finishes", preview: "/templates/shapes.webp" },
+  { value: "planets", label: "Solar system", description: "A glowing sun, Earth, Mars and a ringed Saturn, in 3D", preview: "/templates/planets.webp" },
+  { value: "ceramics", label: "Ceramics range", description: "Three 3D vases, a brief and a sign-off checklist", preview: "/templates/ceramics.webp" },
 ];
+const templateOf = (value: CanvasTemplate) => TEMPLATES.find((t) => t.value === value)!;
+
+/** The canvas's dotted grid, behind thumbnails and previews. */
+const GRID =
+  "overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px]";
 
 /** "Live", "Connecting…" or "Offline", with a coloured dot. */
 export function StatusLabel({ status }: { status: ConnectionStatus }) {
@@ -34,13 +45,73 @@ interface User {
   onChange: () => void;
 }
 
-/** The index page (`/`): every canvas, live, and a form to create one. */
+type ViewMode = "grid" | "list";
+interface Prefs {
+  view: ViewMode;
+  sort: Sort;
+}
+
+function loadPrefs(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    return { view: saved.view === "grid" ? "grid" : "list", sort: saved.sort && saved.sort in SORTS ? saved.sort : "active" };
+  } catch {
+    return { view: "list", sort: "active" };
+  }
+}
+
+/**
+ * The dashboard (`/dashboard`): the canvas types to start from, and every canvas, live, as a
+ * list or a grid, filtered by owner and sorted.
+ */
 export function CanvasIndex({ author, color, onChange }: User) {
   const rt = useRealtime(author, color, null);
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
+  const [prefs, setPrefs] = useState(loadPrefs);
+  const [owner, setOwner] = useState<Owner>("anyone");
+  const [creating, setCreating] = useState<CanvasTemplate | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
-    document.title = "Canvases · Canvas Comments";
+    document.title = "Dashboard · Canvas Comments";
   }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const updatePrefs = (change: Partial<Prefs>) => {
+    const next = { ...prefs, ...change };
+    setPrefs(next);
+    localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+  };
+
+  // The order on screen: sorted when the page loads or the sort or filter changes, then kept
+  // while canvases come, go and get busier (see keepOrder), so rows don't move under the pointer.
+  const byId = useMemo(() => new Map((rt.canvases ?? []).map((c) => [c.id, c])), [rt.canvases]);
+  const arranged = useMemo(() => arrange(rt.canvases ?? [], author, owner, prefs.sort), [rt.canvases, author, owner, prefs.sort]);
+  const orderKey = `${owner}:${prefs.sort}`;
+  const [order, setOrder] = useState({ key: orderKey, ids: arranged });
+  let ids = order.ids;
+  if (order.key !== orderKey) {
+    ids = arranged;
+    setOrder({ key: orderKey, ids });
+  } else {
+    const kept = keepOrder(order.ids, arranged);
+    if (!sameOrder(kept, order.ids)) {
+      ids = kept;
+      setOrder({ key: orderKey, ids });
+    }
+  }
+  const shown = ids.map((id) => byId.get(id)).filter((c) => c !== undefined);
+
+  const copyLink = (canvas: CanvasSummary) => {
+    navigator.clipboard.writeText(new URL(canvasPath(canvas.id), location.origin).href).then(
+      () => setNotice(`Link to “${canvas.name}” copied`),
+      () => setNotice("Couldn't copy the link"),
+    );
+  };
+  const actions: EntryActions = { me: author, disabled: rt.status !== "open", onLock: rt.lockCanvas, onDelete: rt.deleteCanvas, onCopyLink: copyLink };
 
   return (
     <AvatarContext value={avatars}>
@@ -59,33 +130,143 @@ export function CanvasIndex({ author, color, onChange }: User) {
           </div>
         </header>
 
-        <main className="mx-auto flex max-w-3xl flex-col gap-8 p-4 sm:p-6">
-          <NewCanvas rt={rt} />
-          <section aria-labelledby="canvases-heading" className="flex flex-col gap-3">
-            <h2 id="canvases-heading" className="text-base font-semibold">
-              Canvases{rt.canvases && <span className="ml-1.5 font-normal text-muted">{rt.canvases.length}</span>}
-            </h2>
+        <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
+          <TemplateStrip onPick={setCreating} />
+
+          <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="canvases-heading" className="text-xl font-semibold">
+                Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
+              </h2>
+              <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
+                <span aria-hidden="true">+ </span>Create new
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+              <Choice label="Filter by" value={owner} options={OWNERS} onChange={setOwner} />
+              <Choice label="Sort by" value={prefs.sort} options={SORTS} onChange={(sort) => updatePrefs({ sort })} />
+              <div className="ml-auto flex rounded-md border border-line" role="group" aria-label="Show as">
+                {(["grid", "list"] as const).map((v) => (
+                  <button
+                    key={v}
+                    aria-pressed={prefs.view === v}
+                    onClick={() => updatePrefs({ view: v })}
+                    className="cursor-pointer px-2.5 py-1 text-muted first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                  >
+                    {v === "grid" ? "Grid" : "List"}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {rt.canvases === null ? (
               <p className="text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading…"}</p>
+            ) : shown.length === 0 ? (
+              <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
+                {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
+              </p>
+            ) : prefs.view === "list" ? (
+              <CanvasTable canvases={shown} actions={actions} />
             ) : (
-              <ul className="flex flex-col gap-2.5">
-                {rt.canvases.map((c) => (
+              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {shown.map((c) => (
                   <li key={c.id}>
-                    <CanvasEntry canvas={c} me={author} />
+                    <CanvasCard canvas={c} actions={actions} />
                   </li>
                 ))}
               </ul>
             )}
           </section>
         </main>
+
+        <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
+        {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
+        <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
+          {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
+        </p>
       </div>
     </AvatarContext>
   );
 }
 
-function NewCanvas({ rt }: { rt: ReturnType<typeof useRealtime> }) {
+function Choice<K extends string>({ label, value, options, onChange }: { label: string; value: K; options: Record<K, string>; onChange: (value: K) => void }) {
+  const id = useId();
+  return (
+    <span className="flex items-center gap-2">
+      <label htmlFor={id} className="whitespace-nowrap text-muted">
+        {label}
+      </label>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value as K)} className={`${field} w-auto py-1`}>
+        {(Object.keys(options) as K[]).map((k) => (
+          <option key={k} value={k}>
+            {options[k]}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+/** The canvas types, each with a picture of its items: choosing one opens the create form. */
+function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void }) {
+  return (
+    <section aria-labelledby="templates-heading" className="rounded-xl bg-fg/[0.04] p-4 sm:p-5">
+      <h2 id="templates-heading" className="mb-3 text-base font-medium">
+        Start a new canvas
+      </h2>
+      <ul className="-mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+        {TEMPLATES.map((t) => (
+          <li key={t.value} className="shrink-0">
+            <button
+              onClick={() => onPick(t.value)}
+              aria-haspopup="dialog"
+              title={t.description}
+              className="group flex w-36 cursor-pointer flex-col gap-1.5 text-left sm:w-40"
+            >
+              <span aria-hidden="true" className={`${GRID} grid h-[84px] w-full place-items-center bg-card group-hover:border-accent group-focus-visible:outline-2 group-focus-visible:outline-accent`}>
+                {t.preview ? <img src={t.preview} alt="" className="size-full object-contain p-1" /> : <span className="text-3xl font-light text-muted">+</span>}
+              </span>
+              <span className="truncate text-[13px]">{t.value === "blank" ? "Blank canvas" : t.label}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The create form, in a dialog: a name, and the type, starting at the one chosen. */
+function CreateDialog({ template, rt, onClose }: { template: CanvasTemplate | null; rt: ReturnType<typeof useRealtime>; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const open = template !== null;
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    else if (!open && el.open) el.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="new-canvas-heading"
+      className="m-auto w-[min(44rem,calc(100vw-2rem))] rounded-xl border border-line bg-card p-5 text-fg shadow-2xl backdrop:bg-black/40"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      {/* Keyed by the type chosen: each opening starts a fresh form. */}
+      {template && <NewCanvas key={template} initial={template} rt={rt} onCancel={onClose} />}
+    </dialog>
+  );
+}
+
+function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
   const [name, setName] = useState("");
-  const [template, setTemplate] = useState<CanvasTemplate>("blank");
+  const [template, setTemplate] = useState<CanvasTemplate>(initial);
   const [creating, setCreating] = useState(false);
   const nameId = useId();
   const trimmed = name.trim();
@@ -93,10 +274,10 @@ function NewCanvas({ rt }: { rt: ReturnType<typeof useRealtime> }) {
   const create = () => {
     if (!trimmed || creating) return;
     const created = rt.createCanvas(trimmed, template);
-    if (!created) return; // not connected: the banner says so, and the name is kept
+    if (!created) return; // not connected: the line below says so, and the name is kept
     setCreating(true);
     rt.clearError();
-    // Open it once the server has saved it. A refusal is shown in the banner.
+    // Open it once the server has saved it. A refusal is shown below.
     created.then(
       (canvas) => navigate(canvasPath(canvas.id)),
       () => setCreating(false),
@@ -104,123 +285,305 @@ function NewCanvas({ rt }: { rt: ReturnType<typeof useRealtime> }) {
   };
 
   return (
-    <section aria-labelledby="new-canvas-heading">
-      <h2 id="new-canvas-heading" className="mb-3 text-base font-semibold">
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        create();
+      }}
+    >
+      <h2 id="new-canvas-heading" className="text-base font-semibold">
         New canvas
       </h2>
-      <form
-        className="flex flex-col gap-3 rounded-[10px] border border-line bg-card p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          create();
-        }}
-      >
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={nameId}>Name</label>
-          <input
-            id={nameId}
-            className={field}
-            required
-            autoComplete="off"
-            maxLength={LIMITS.canvasNameMax}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Launch review"
-          />
-        </div>
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1.5">Start with</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {TEMPLATES.map((t) => (
-              <label
-                key={t.value}
-                className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2.5 has-checked:border-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
-              >
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={nameId}>Name</label>
+        <input
+          id={nameId}
+          className={field}
+          required
+          autoFocus
+          autoComplete="off"
+          maxLength={LIMITS.canvasNameMax}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. Launch review"
+        />
+      </div>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1.5">Start with</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {TEMPLATES.map((t) => (
+            <label
+              key={t.value}
+              className="flex cursor-pointer flex-col gap-2 rounded-md border border-line p-2 has-checked:border-accent has-checked:outline-1 has-checked:outline-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
+            >
+              <span aria-hidden="true" className={`${GRID} block h-20 sm:h-24`}>
+                {t.preview && <img src={t.preview} alt="" className="size-full object-contain p-1" />}
+              </span>
+              <span className="flex items-start gap-2">
                 <input type="radio" name="template" value={t.value} checked={template === t.value} onChange={() => setTemplate(t.value)} className="mt-1" />
                 <span>
                   <span className="block font-medium">{t.label}</span>
                   <span className={hint}>{t.description}</span>
                 </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div className="flex items-center gap-3">
-          <button type="submit" className={btn} disabled={!trimmed || creating || rt.status !== "open"}>
-            {creating ? "Creating…" : "Create canvas"}
-          </button>
-          {/* Reserved line, so an error doesn't push the list down. */}
-          <p role="alert" className="min-h-5 text-[13px] text-danger">
-            {rt.error}
-          </p>
+              </span>
+            </label>
+          ))}
         </div>
-      </form>
-    </section>
+      </fieldset>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {/* Reserved line, so an error doesn't move the buttons. */}
+        <p role="alert" className="mr-auto min-h-5 text-[13px] text-danger">
+          {rt.status !== "open" ? "Not connected. Reconnecting…" : rt.error}
+        </p>
+        <button type="button" className={btnSecondary} onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className={btn} disabled={!trimmed || creating || rt.status !== "open"}>
+          {creating ? "Creating…" : "Create canvas"}
+        </button>
+      </div>
+    </form>
   );
 }
 
-function CanvasEntry({ canvas, me }: { canvas: CanvasSummary; me: string }) {
+interface EntryActions {
+  me: string;
+  /** Not connected: the owner's controls are shown but disabled. */
+  disabled: boolean;
+  onLock: (canvasId: string, locked: boolean) => boolean;
+  onDelete: (canvasId: string) => boolean;
+  onCopyLink: (canvas: CanvasSummary) => void;
+}
+
+const countsOf = (c: CanvasSummary) => `${c.open} open · ${c.threads} ${c.threads === 1 ? "thread" : "threads"}`;
+
+/** The list view: a table, a row per canvas. Each row opens its canvas (a stretched link). */
+function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions: EntryActions }) {
+  const th = "px-3 py-2 text-left text-xs font-medium text-muted";
+  return (
+    <table className="w-full table-fixed border-collapse text-[13px]">
+      <thead>
+        <tr className="border-b border-line">
+          <th scope="col" className={`${th} w-auto`}>Name</th>
+          <th scope="col" className={`${th} hidden w-44 md:table-cell`}>Online users</th>
+          <th scope="col" className={`${th} hidden w-32 sm:table-cell`}>Last active</th>
+          <th scope="col" className={`${th} hidden w-36 lg:table-cell`}>Owner</th>
+          <th scope="col" className={`${th} w-12`}>
+            <span className="sr-only">Actions</span>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {canvases.map((c) => (
+          <tr key={c.id} className="relative border-b border-line has-[a:hover]:bg-card has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-accent">
+            <td className="px-3 py-2.5">
+              <span className="flex items-center gap-3">
+                <Thumbnail canvas={c} className="h-9 w-16" />
+                <span className="flex min-w-0 flex-col">
+                  <Link href={canvasPath(c.id)} className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 focus-visible:outline-none">
+                    {c.name}
+                  </Link>
+                  <span className="truncate text-xs text-muted">
+                    {c.locked && <LockedLabel canvas={c} me={actions.me} />}
+                    {templateOf(c.template).label} · {countsOf(c)}
+                  </span>
+                </span>
+              </span>
+            </td>
+            <td className="hidden px-3 py-2.5 md:table-cell">
+              <OnlineUsers canvas={c} me={actions.me} compact />
+            </td>
+            <td className="hidden truncate px-3 py-2.5 text-muted sm:table-cell">{timeAgo(c.updatedAt)}</td>
+            <td className="hidden px-3 py-2.5 text-muted lg:table-cell">
+              <OwnerName canvas={c} />
+            </td>
+            <td className="px-3 py-2.5 text-right">
+              <CanvasMenu canvas={c} actions={actions} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** The grid view: a card per canvas, with a large picture. The whole card opens it. */
+function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: EntryActions }) {
+  return (
+    <div className="relative flex h-full flex-col gap-2.5 rounded-[10px] border border-line bg-card p-3 has-[a:hover]:border-accent has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent">
+      <Thumbnail canvas={canvas} className="aspect-[2/1] w-full" />
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <Link href={canvasPath(canvas.id)} className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none">
+            {canvas.name}
+          </Link>
+          <span className="truncate text-xs text-muted">
+            {canvas.locked && <LockedLabel canvas={canvas} me={actions.me} />}
+            {templateOf(canvas.template).label}
+          </span>
+        </div>
+        <CanvasMenu canvas={canvas} actions={actions} />
+      </div>
+      <p className="text-[13px] text-muted">
+        {countsOf(canvas)} · active {timeAgo(canvas.updatedAt)}
+      </p>
+      <div className="flex items-center justify-between gap-3">
+        <OnlineUsers canvas={canvas} me={actions.me} />
+        <span className="max-w-1/2 shrink-0 text-[13px] text-muted">
+          <OwnerName canvas={canvas} label />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Who owns the canvas, with their avatar; the default canvas belongs to everyone. */
+function OwnerName({ canvas, label = false }: { canvas: CanvasSummary; label?: boolean }) {
+  if (!canvas.createdBy) return <span>{label ? "Owner: everyone" : "Everyone"}</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${canvas.createdBy}`}>
+      {label && <span className="sr-only">Owner: </span>}
+      <Avatar name={canvas.createdBy} size="xs" />
+      <span className="truncate">{canvas.createdBy}</span>
+    </span>
+  );
+}
+
+function LockedLabel({ canvas, me }: { canvas: CanvasSummary; me: string }) {
+  return <span title={canvas.createdBy === me ? "Only you can change it" : `Read-only: only ${canvas.createdBy} can change it`}>Locked · </span>;
+}
+
+/** Who has the canvas open. One line, always: people arriving and leaving don't change its height. */
+function OnlineUsers({ canvas, me, compact = false }: { canvas: CanvasSummary; me: string; compact?: boolean }) {
   const { online } = canvas;
-  const template = TEMPLATES.find((t) => t.value === canvas.template)!;
   const who = online.map((name) => (name === me ? `${name} (you)` : name)).join(", ");
   return (
-    <Link
-      href={canvasPath(canvas.id)}
-      className="flex items-center gap-4 rounded-[10px] border border-line bg-card p-3 text-fg no-underline hover:border-accent focus-visible:outline-2 focus-visible:outline-accent sm:p-4"
-    >
-      <Thumbnail canvas={canvas} />
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <span className="flex items-baseline justify-between gap-3">
-        <span className="truncate font-semibold">{canvas.name}</span>
-        <span className="shrink-0 text-xs text-muted">
-          {canvas.locked && <span title={`Read-only: only ${canvas.createdBy} can change it`}>Locked · </span>}
-          {template.label}
-        </span>
-      </span>
-      <span className="text-[13px] text-muted">
-        {canvas.open} open · {canvas.threads} {canvas.threads === 1 ? "thread" : "threads"} · active {timeAgo(canvas.updatedAt)}
-      </span>
-      {/* One line, always: people arriving and leaving don't change the entry's height. */}
-      <span className="flex h-6 min-w-0 items-center gap-1.5 text-[13px] text-muted">
-        {online.length === 0 ? (
-          "No one here now"
-        ) : (
-          <>
-            <span className="flex shrink-0 -space-x-1" aria-hidden="true">
-              {online.slice(0, MAX_AVATARS).map((name) => (
-                <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
-              ))}
-            </span>
-            {online.length > MAX_AVATARS && <span aria-hidden="true">+{online.length - MAX_AVATARS}</span>}
-            <span className="truncate" title={who}>
-              <span className="sr-only">Here now: </span>
-              {who}
-            </span>
-          </>
-        )}
-      </span>
-      </span>
-    </Link>
+    <span className="flex h-6 min-w-0 items-center gap-1.5 text-[13px] text-muted">
+      {online.length === 0 ? (
+        compact ? <span aria-label="No one here now">–</span> : "No one here now"
+      ) : (
+        <>
+          <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+            {online.slice(0, MAX_AVATARS).map((name) => (
+              <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
+            ))}
+          </span>
+          {online.length > MAX_AVATARS && <span aria-hidden="true">+{online.length - MAX_AVATARS}</span>}
+          <span className={compact ? "sr-only" : "truncate"} title={who}>
+            <span className="sr-only">Here now: </span>
+            {who}
+          </span>
+        </>
+      )}
+    </span>
   );
 }
 
 /**
- * A picture of the canvas's items, without comments. A fixed size, so the picture arriving
- * doesn't move anything; until then, and for blank canvases, the canvas's dotted grid.
+ * The ⋯ menu on a canvas: copy its link, and for its owner, lock or unlock and delete. It sits
+ * above the stretched link, so clicking it doesn't open the canvas.
  */
-function Thumbnail({ canvas }: { canvas: CanvasSummary }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="grid h-[60px] w-[112px] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px] sm:h-[80px] sm:w-[160px]"
+function CanvasMenu({ canvas, actions }: { canvas: CanvasSummary; actions: EntryActions }) {
+  const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const owner = canvas.createdBy === actions.me;
+  const menuId = useId();
+
+  // Close on a click elsewhere, or Escape (focus back on the button).
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  const item = (label: ReactNode, onClick: () => void, danger = false, disabled = false) => (
+    <button
+      role="menuitem"
+      disabled={disabled}
+      onClick={() => {
+        setOpen(false);
+        onClick();
+      }}
+      className={`block w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-not-allowed disabled:opacity-50 ${danger ? "text-danger" : ""}`}
     >
-      {canvas.thumbnail ? (
-        <img src={thumbnailUrl(canvas.id, canvas.thumbnail)} alt="" loading="lazy" className="size-full object-contain" />
-      ) : (
-        canvas.template === "demo" && <span className="text-[11px] text-muted">No preview yet</span>
+      {label}
+    </button>
+  );
+
+  return (
+    <span ref={root} className="relative z-10 inline-block shrink-0">
+      <button
+        ref={button}
+        aria-label={`Actions for ${canvas.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen(!open)}
+        className={`${btnLink} rounded-md px-2 text-lg leading-6 hover:bg-fg/5`}
+      >
+        ⋯
+      </button>
+      {open && (
+        <span
+          id={menuId}
+          role="menu"
+          className="absolute top-full right-0 z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg"
+        >
+          {item("Copy link", () => actions.onCopyLink(canvas))}
+          {owner && item(canvas.locked ? "Unlock" : "Lock", () => actions.onLock(canvas.id, !canvas.locked), false, actions.disabled)}
+          {owner && item("Delete…", () => setConfirming(true), true, actions.disabled)}
+        </span>
+      )}
+      {owner && (
+        <ConfirmDialog
+          open={confirming}
+          title={`Delete “${canvas.name}”?`}
+          confirmLabel="Delete canvas"
+          onConfirm={() => {
+            setConfirming(false);
+            actions.onDelete(canvas.id);
+          }}
+          onCancel={() => setConfirming(false)}
+        >
+          {deleteWarning(canvas.threads)}
+        </ConfirmDialog>
       )}
     </span>
   );
+}
+
+/**
+ * A picture of the canvas's items, without comments, at a fixed size, so the picture arriving
+ * doesn't move anything. Until the canvas's own is captured, its type's preview (the items are
+ * the same). Blank canvases show only the canvas's dotted grid.
+ */
+function Thumbnail({ canvas, className }: { canvas: CanvasSummary; className: string }) {
+  const src = canvas.thumbnail ? thumbnailUrl(canvas.id, canvas.thumbnail) : templateOf(canvas.template).preview;
+  return (
+    <span aria-hidden="true" className={`${GRID} block shrink-0 ${className}`}>
+      {src && <img src={src} alt="" loading="lazy" className="size-full object-contain" />}
+    </span>
+  );
+}
+
+/** What deleting a canvas with `threads` threads takes with it. */
+function deleteWarning(threads: number): string {
+  return threads === 0
+    ? "The canvas will be deleted for everyone. This can't be undone."
+    : `The canvas and its ${threads} ${threads === 1 ? "thread" : "threads"} will be deleted for everyone. This can't be undone.`;
 }
 
 interface CanvasNameProps {
@@ -318,9 +681,7 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
             }}
             onCancel={() => setConfirming(false)}
           >
-            {threadCount === 0
-              ? "The canvas will be deleted for everyone. This can't be undone."
-              : `The canvas and its ${threadCount} ${threadCount === 1 ? "thread" : "threads"} will be deleted for everyone. This can't be undone.`}
+            {deleteWarning(threadCount)}
           </ConfirmDialog>
         </>
       )}
@@ -345,7 +706,7 @@ export function NotFound({ what, by }: { what: keyof typeof MISSING; by?: string
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
         <h1 className="text-xl font-bold">{title}</h1>
         <p className="text-muted">{by ? `${by} deleted this canvas, with its comments.` : text}</p>
-        <Link href="/" className={btn}>
+        <Link href={DASHBOARD} className={btn}>
           See all canvases
         </Link>
       </div>

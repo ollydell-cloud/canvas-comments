@@ -9,9 +9,9 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 ## App flow
 
-1. `App` reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
+1. `App` sends `/` to `/dashboard` (`Redirect`, replacing the history entry; the server also answers `/` with a redirect). It reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
 2. Once a username is set, it renders the page for the address (`useRoute()` in `route.tsx`):
-   - `/`: `CanvasIndex`, the list of canvases and the **New canvas** form.
+   - `/dashboard`: `CanvasIndex`, the dashboard: canvas types to start from, and every canvas.
    - `/c/<id>`: `Board` for that canvas, keyed by the id. The server sends this page with the canvas's link-preview tags; the client then sets `document.title` itself as the canvas is renamed.
    - Anything else: `NotFound` ("Page not found").
 3. `Board`:
@@ -24,14 +24,25 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 `src/client/route.tsx` is a small router, with no library:
 
-- `parseRoute(pathname)` reads the address into `{ page: "index" }`, `{ page: "canvas", canvasId }` or `{ page: "missing" }`. `canvasPath(id)` builds `/c/<id>`.
+- `parseRoute(pathname)` reads the address into `{ page: "home" }` (`/`), `{ page: "index" }` (`DASHBOARD`, `/dashboard`), `{ page: "canvas", canvasId }` or `{ page: "missing" }`. `canvasPath(id)` builds `/c/<id>`.
 - `useRoute()` reads `location.pathname` with `useSyncExternalStore`, re-rendering on `navigate()` and on the browser's back and forward buttons (`popstate`).
-- `navigate(path)` calls `history.pushState`, which doesn't fire `popstate`, so it tells the subscribers itself.
+- `navigate(path, replace?)` calls `history.pushState` (or `replaceState`), which doesn't fire `popstate`, so it tells the subscribers itself.
 - `Link` is an `<a>` with a real `href`: a plain click navigates in place, and Ctrl, Cmd, Shift or middle click keep the browser's own behaviour.
 
 The server and Vite's dev server both answer unknown paths with `index.html`, so a canvas address can be opened directly or reloaded.
 
-**`CanvasIndex`** (`CanvasIndex.tsx`) shows the `canvases` list in the server's order: oldest first, so a new canvas only adds to the end and nothing moves under the pointer. Each entry's "who's here" line has a fixed height, so people arriving and leaving don't change it, and the form's error line is reserved for the same reason. Each entry shows the canvas's thumbnail in a fixed-size box (`Thumbnail`): the dotted grid for blank canvases, or "No preview yet" until one is captured. `Board` captures and sends thumbnails (an effect on the items' fingerprint and the stored one; see [Canvas internals](canvas.md#thumbnails)). `CanvasName`, in the board's header, shows the name and renames it in place (Enter or leaving the box saves, Escape cancels). It shows **Locked** on a locked canvas, and **lock**/**unlock** and **delete** (with a `ConfirmDialog`) to the owner.
+**`CanvasIndex`** (`CanvasIndex.tsx`) is the dashboard:
+
+- **`TemplateStrip`:** a button per canvas type, with its preview picture (`TEMPLATES`, images in `public/templates/`, made by `npm run template-previews`). Choosing one, or **Create new**, opens `CreateDialog`: a native `<dialog>` holding the `NewCanvas` form, keyed by the type chosen so each opening starts fresh. The form's error line is reserved, so an error doesn't move the buttons.
+- **Filter, sort and view:** `arrange()` in `dashboard.ts` filters by owner and sorts (last active, name, or date created). The view (`CanvasTable` or `CanvasCard`s) and the sort are kept in `localStorage` (`canvas-comments:dashboard`); the filter isn't.
+- **A stable order:** the order on screen is sorted when the page loads or the sort or filter changes, then kept by `keepOrder()`: canvases keep their places as they get busier, gone ones leave, and new ones go at the end. It's adjusted during render, like the comments list's held threads, not in an effect. Sorting by last activity live would move rows under the pointer every time someone commented.
+- **Fixed sizes:** thumbnails have fixed boxes, online users a fixed-height line (avatars only, in the table), and "last active" stays on one line, so live updates don't change a row's height. Measured layout shift while another person comments: 0.0001.
+- **Entries:** the whole row or card opens the canvas, through a stretched link (`after:absolute after:inset-0` on the name's `Link`); `CanvasMenu` (**⋯**) sits above it (`z-10`), so its buttons aren't nested in the link. It offers **Copy link** to everyone, and **Lock**/**Unlock** and **Delete…** (with a `ConfirmDialog`) to the owner, sent with `lockCanvas` and `deleteCanvas` on the dashboard's own connection. It closes on Escape (focus back on the button) or a click elsewhere.
+- **`Thumbnail`:** the canvas's thumbnail, or until it has one, its type's preview (the items are the same); the dotted grid for blank canvases.
+
+**`ShareButton`** (`Share.tsx`), in the canvas's header: on touch-first devices with the Web Share API (`navigator.share` and `(pointer: coarse)`), it opens the system share sheet with the canvas's name and address; closing the sheet (`AbortError`) does nothing more, and any other failure falls back to the dialog. Elsewhere it opens `ShareDialog`, a native `<dialog>` with the link and the embed code (`embedCode()`: an `<iframe>` of `/c/<id>`, the name escaped), each with a copy button. The result ("Copied") has a reserved line; if the clipboard refuses, the text is selected for the person to copy. **Share via…** appears where `navigator.share` exists. Embedding works because the server sends no `X-Frame-Options` or `frame-ancestors`; inside the frame, the app is the same, username prompt included.
+
+`Board` captures and sends thumbnails (an effect on the items' fingerprint and the stored one; see [Canvas internals](canvas.md#thumbnails)). `CanvasName`, in the board's header, shows the name and renames it in place (Enter or leaving the box saves, Escape cancels). It shows **Locked** on a locked canvas, and **lock**/**unlock** and **delete** (with a `ConfirmDialog`) to the owner.
 
 ## Board state
 

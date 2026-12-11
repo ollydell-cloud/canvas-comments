@@ -139,6 +139,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 
 | Path | Returns |
 |---|---|
+| `GET /` | A redirect (302) to `/dashboard` |
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count> }`. Railway uses it as the health check |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ThumbnailType } from "../shared/protocol.js";
+import type { CanvasTemplate, CanvasThumbnail, ThumbnailType } from "../shared/protocol.js";
 
 /** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
 const VALID_ID = /^(?:[0-9a-f-]{36}|demo)$/;
@@ -38,6 +38,41 @@ export class ThumbnailStore {
       await unlink(this.file(canvasId, type));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+  }
+}
+
+export interface TemplatePreview {
+  thumbnail: Omit<CanvasThumbnail, "at">;
+  data: Buffer;
+}
+
+/**
+ * Pictures of each canvas type's items, made by `npm run template-previews` into
+ * `public/templates/` (in the build, `dist/client/templates/`): `<template>.webp`, and
+ * `keys.json` with each picture's items fingerprint. A canvas without a thumbnail gets its
+ * type's, since its items are its type's. With the fingerprint, browsers on the canvas see it's
+ * current and don't capture it again. Missing files mean no preview, never an error.
+ */
+export class TemplatePreviews {
+  private keys: Promise<Record<string, string>> | null = null;
+
+  constructor(private readonly dir: string) {}
+
+  async get(template: CanvasTemplate): Promise<TemplatePreview | null> {
+    if (template === "blank") return null;
+    this.keys ??= readFile(path.join(this.dir, "keys.json"), "utf8").then(
+      (text) => JSON.parse(text) as Record<string, string>,
+      () => ({}),
+    );
+    const key = (await this.keys)[template];
+    if (typeof key !== "string") return null;
+    try {
+      const data = await readFile(path.join(this.dir, `${template}.webp`));
+      const webp = data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP";
+      return webp ? { thumbnail: { key, type: "webp" }, data } : null;
+    } catch {
+      return null;
     }
   }
 }

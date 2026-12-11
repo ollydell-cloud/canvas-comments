@@ -19,7 +19,7 @@ import {
   setLocked,
 } from "./canvases.js";
 import { CanvasStore, ThreadStore } from "./store.js";
-import { ThumbnailStore } from "./thumbnails.js";
+import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import {
   UserError,
@@ -54,6 +54,26 @@ const canvases = new CanvasStore(CANVASES_DIR);
 await canvases.load(store.list().at(-1)?.createdAt); // the default canvas began with the oldest thread
 const thumbnails = new ThumbnailStore(THUMBNAILS_DIR);
 await thumbnails.init();
+const previews = new TemplatePreviews(path.join(CLIENT_DIR, "templates"));
+
+/**
+ * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
+ * captured one. True if it did; the caller saves the canvas and tells clients.
+ */
+async function addTemplateThumbnail(canvas: Canvas): Promise<boolean> {
+  if (canvas.thumbnail) return false;
+  const preview = await previews.get(canvas.template);
+  if (!preview) return false;
+  await thumbnails.save(canvas.id, preview.thumbnail.type, preview.data);
+  canvas.thumbnail = { ...preview.thumbnail, at: new Date().toISOString() };
+  return true;
+}
+
+// Canvases from before thumbnails, or created before the previews were built, get one now:
+// once each, since after that they have one.
+for (const canvas of canvases.list()) {
+  if (await addTemplateThumbnail(canvas)) await canvases.save(canvas);
+}
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 await avatars.load();
 
@@ -66,6 +86,7 @@ const MIME: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
@@ -161,6 +182,11 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 400, { error: "Bad path" });
   }
   if (pathname === "/docs" || pathname.startsWith("/docs/")) return serveDocs(res, pathname);
+  // The dashboard has its own address; / goes there (the client does the same under Vite).
+  if (pathname === "/") {
+    res.writeHead(302, { location: "/dashboard" + url.search });
+    return void res.end();
+  }
 
   const file = path.join(CLIENT_DIR, path.normalize(pathname));
   if (file.startsWith(CLIENT_DIR + path.sep) && (await serveFile(res, file, pathname.startsWith("/assets/")))) {
@@ -380,6 +406,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "canvas.create": {
       if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
       const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template));
+      await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       return;
