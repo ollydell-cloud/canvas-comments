@@ -418,6 +418,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Items become editable and saved on the server: capture when an edit is saved (the fingerprint can then come from the saved items), and consider capturing when someone leaves the canvas. If thumbnails are misused, check them on the server or make them the owner's only.
 
+### 38. Link previews come from the server; canvas types are fixed item sets
+
+**Decision:** For `/c/<id>`, the server adds the canvas's name, comment counts and thumbnail to `index.html` as Open Graph and Twitter tags (`pageMeta.ts`). The thumbnail is the same WebP the list uses. Canvas types (`blank`, `demo`, `shapes`, `planets`, `ceramics`) are fixed sets of items in the client (`TEMPLATE_ITEMS`); a canvas stores only its type.
+
+**Why:** Slack and similar apps read a page's HTML without running JavaScript, so the client can't set these tags; the server already knows every canvas. Reusing the thumbnail needs no second image. Fixed sets keep the protocol unchanged (a template name) and need no stored items, which don't exist yet.
+
+**Cost:** Slack shows WebP previews, but some apps only show PNG or JPEG, and would show no image. Apps cache previews, so they can be out of date. The link uses the address the visitor reached (Host and `X-Forwarded-Proto`). Changing a set's items changes what existing canvases of that type show.
+
+**Revisit when:** Previews matter in apps without WebP: capture a JPEG as well, at 1200 × 630. Items become editable: store them per canvas, starting from the type's set.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

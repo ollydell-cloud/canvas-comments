@@ -30,9 +30,8 @@ describe("cleanCanvasName", () => {
 });
 
 describe("cleanTemplate", () => {
-  it("accepts blank and demo only", () => {
-    expect(cleanTemplate("blank")).toBe("blank");
-    expect(cleanTemplate("demo")).toBe("demo");
+  it("accepts the known templates only", () => {
+    for (const template of ["blank", "demo", "shapes", "planets", "ceramics"]) expect(cleanTemplate(template)).toBe(template);
     for (const value of ["Blank", "", null, 1]) expect(() => cleanTemplate(value)).toThrow(UserError);
   });
 });

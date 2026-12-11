@@ -65,12 +65,11 @@ export interface ThreadEvent {
 }
 
 /**
- * What a canvas starts with: "demo" shows the placeholder items (src/shared/canvasItems.ts),
- * "blank" only the grid, for comments.
+ * What a canvas starts with: "blank" only the grid, for comments; the others a set of items
+ * (TEMPLATE_ITEMS in src/client/canvas/items.tsx). "demo" is the original placeholder set.
  */
-export type CanvasTemplate = "blank" | "demo";
-
-export const CANVAS_TEMPLATES: readonly CanvasTemplate[] = ["blank", "demo"];
+export const CANVAS_TEMPLATES = ["blank", "demo", "shapes", "planets", "ceramics"] as const;
+export type CanvasTemplate = (typeof CANVAS_TEMPLATES)[number];
 
 /** The canvas that existed before there could be several. Threads saved before then belong to it. */
 export const DEFAULT_CANVAS_ID = "demo";

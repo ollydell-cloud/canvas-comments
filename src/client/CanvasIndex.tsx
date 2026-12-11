@@ -13,6 +13,9 @@ const MAX_AVATARS = 4;
 const TEMPLATES: { value: CanvasTemplate; label: string; description: string }[] = [
   { value: "blank", label: "Blank", description: "Only the grid, for comments" },
   { value: "demo", label: "Demo items", description: "3D models, a sticky note, an image and a checklist" },
+  { value: "shapes", label: "Shape study", description: "Six 3D shapes in different colours and finishes" },
+  { value: "planets", label: "Solar system", description: "A glowing sun, Earth, Mars and a ringed Saturn, in 3D" },
+  { value: "ceramics", label: "Ceramics range", description: "Three 3D vases, a brief and a sign-off checklist" },
 ];
 
 /** "Live", "Connecting…" or "Offline", with a coloured dot. */

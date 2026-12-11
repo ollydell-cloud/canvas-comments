@@ -1,6 +1,6 @@
 import { LIMITS } from "../../shared/protocol.js";
 import { type Rect, boundsOf } from "./camera.js";
-import { ITEMS } from "./items.js";
+import type { CanvasItem } from "./items.js";
 
 /**
  * Bump when the thumbnail's look changes (size, framing, how items are drawn), so every canvas
@@ -20,16 +20,19 @@ function hash(text: string): string {
 }
 
 /**
- * Fingerprint of the items a thumbnail would show. When it differs from the one the stored
- * thumbnail was made from, a new one is captured. Items are fixed for now; when they can be
- * changed, this changes with them.
+ * Fingerprint of the items a thumbnail would show, or null when there are none (nothing to
+ * capture). When it differs from the one the stored thumbnail was made from, a new one is
+ * captured. Item sets are fixed for now; when items can be changed, this changes with them.
  */
-export const ITEMS_KEY = `v${THUMBNAIL_VERSION}-${hash(JSON.stringify(ITEMS))}`;
+export function itemsKey(items: CanvasItem[]): string | null {
+  return items.length ? `v${THUMBNAIL_VERSION}-${hash(JSON.stringify(items))}` : null;
+}
 
-const ITEMS_BOUNDS: Rect = (() => {
-  const b = boundsOf(ITEMS);
+/** The items' bounds, with room for their labels. */
+function frameOf(items: CanvasItem[]): Rect {
+  const b = boundsOf(items);
   return { x: b.x - PADDING.side, y: b.y - PADDING.top, w: b.w + PADDING.side * 2, h: b.h + PADDING.top + PADDING.side };
-})();
+}
 
 // ---------- Snapshots of WebGL canvases ----------
 
@@ -61,13 +64,14 @@ const bytesOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.index
  * A picture of the items in `layer` (the items only, in world space), as a data URL: WebP, or
  * JPEG on browsers that can't make WebP. Null if it isn't ready in time or is too large to send.
  */
-export async function captureItems(layer: HTMLElement): Promise<string | null> {
+export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Promise<string | null> {
+  if (items.length === 0) return null;
   for (let waited = 0; !ready(layer); waited += 250) {
     if (waited > 10_000) return null;
     await sleep(250);
   }
   const { domToJpeg, domToWebp } = await import("modern-screenshot");
-  const b = ITEMS_BOUNDS;
+  const b = frameOf(items);
   const options = {
     width: b.w,
     height: b.h,

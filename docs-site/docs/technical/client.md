@@ -12,7 +12,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 1. `App` reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
 2. Once a username is set, it renders the page for the address (`useRoute()` in `route.tsx`):
    - `/`: `CanvasIndex`, the list of canvases and the **New canvas** form.
-   - `/c/<id>`: `Board` for that canvas, keyed by the id.
+   - `/c/<id>`: `Board` for that canvas, keyed by the id. The server sends this page with the canvas's link-preview tags; the client then sets `document.title` itself as the canvas is renamed.
    - Anything else: `NotFound` ("Page not found").
 3. `Board`:
    - opens the realtime connection with `useRealtime(author, color, canvasId)`, and shows `NotFound` ("Canvas not found") if the server says the canvas doesn't exist

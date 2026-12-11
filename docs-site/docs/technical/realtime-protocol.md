@@ -144,6 +144,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
 | `GET /thumbnails/<canvasId>` | The canvas's thumbnail image, cached for a year (its address has `?v=`); 404 if it has none |
 | `GET /docs/…` | This documentation |
+| `GET /c/<canvasId>` | The built client's `index.html`, with the canvas's title and link-preview tags (Open Graph and Twitter: name, comment counts, thumbnail as `og:image`) added by `withPageMeta()` in `src/server/pageMeta.ts`, so apps such as Slack can preview the link without running the app. Unknown canvases get the plain page |
 | Anything else | The built client; unknown paths get `index.html` |
 
 All writes go through the WebSocket. There are no write endpoints over HTTP.
