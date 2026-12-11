@@ -93,6 +93,10 @@ Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: tr
 
 **Dragging a pin** (`useDrag()` in `CommentPins.tsx`): pins the person may move (`canMoveThread()`: the thread's starter or the canvas's owner, not on a canvas locked by someone else) take pointer events themselves, with pointer capture, and `touch-action: none`. The canvas ignores presses on buttons, so it doesn't pan. A press becomes a drag after 4 px (`DRAG_THRESHOLD`); a shorter one is a click and opens the thread. During the drag the pin gets a CSS `translate` in screen pixels: inside the 1/zoom-scaled wrapper, local pixels are screen pixels, so the camera isn't involved and nothing re-renders but the pin. On release, the drop point is the anchor plus the offset divided by `--zoom`; `Board` adds the item there and the current zoom and sends `thread.move`. The pin keeps its offset until the thread arrives with its new anchor, cleared during render so it never shows both, or until the move is refused.
 
+### Other people's cursors
+
+`RemoteCursors` (`src/client/canvas/RemoteCursors.tsx`) is a child of `InfiniteCanvas`, after the pins, in the overlay that carries `--zoom`. Each cursor is placed like a pin, at its world point and scaled by `1 / var(--zoom)`, so the arrow and name keep their screen size. It uses the separate `translate` and `scale` properties rather than `transform`, so its 100 ms linear transition animates only the movement, smoothing the 20-a-second updates (none with reduced motion). The layer is `aria-hidden`: who's here is in the header.
+
 ## Input
 
 All input handling is in `InfiniteCanvas.tsx`.
@@ -106,6 +110,7 @@ All input handling is in `InfiniteCanvas.tsx`.
 | ⌘/Ctrl + wheel | Zooms at the pointer. Trackpad pinches arrive as wheel events with `ctrlKey` set. The step is `exp(-deltaY × 0.01)`, with `deltaY` clamped to ±30 |
 | Safari `gesture*` events | Zoom for Safari trackpad pinches. Ignored while touch pointers are down, because touch pinches are already handled as pointers |
 | Keys `+` `-` `0` `1` | Zoom in/out by 1.25×, reset to 100%, fit. Ignored while typing |
+| Mouse or pen moving over the viewport (no button needed) | Kept in `pointerAt` (client coordinates); `emitCursor()` calls `onCursor` with the world point. `render()` calls it again when the camera moves under a still pointer. `pointerleave` and a hidden page report `null`. See [Cursors](realtime-protocol.md#cursors) |
 | Key `c`, the **+** button (top left, `aria-label="Add comment"`) | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
 
 The wheel and gesture listeners are registered with `passive: false`, so `preventDefault()` stops the browser from scrolling or zooming the page.
@@ -256,3 +261,17 @@ Pins gained drag handling (`useDrag()`: a ref and a state each, and pointer hand
 | Animated zoom | Main thread | 21 ms | 26 ms |
 
 The same layouts and paints, 60 frames per second and no long frames. `npm run profile:renders` is unchanged: panning re-renders nothing and zooming no pins. A dropped pin doesn't move between the drop and the server's answer (sampled every frame): pins animate only `scale` (hover), not `translate`, which the drag uses.
+
+### Results of the live cursors change
+
+`render()` now also reports the pointer's world position when the camera moves under it (throttled to 20 messages a second by `useRealtime`). Measured on the same machine, median of 3 runs, `main` and this change back to back:
+
+| Scenario | Measure | Before | After |
+|---|---|---:|---:|
+| Drag pan | Main thread | 307 ms | 306 ms |
+| Pinch zoom | Main thread | 349 ms | 337 ms |
+| | Paints | 141 | 143 (27.0 ms) |
+| Wheel pan | Main thread | 185 ms | 171 ms |
+| Animated zoom | Main thread | 34.3 ms | 34.8 ms |
+
+The same layouts, 60 frames per second and no long frames; the differences are within run-to-run variation. `npm run profile:renders` is unchanged. Other people's cursors re-render only `RemoteCursors`, not `Board` or the pins (see [Client](client.md#re-rendering)).

@@ -19,6 +19,12 @@ export const LIMITS = {
   zoomMax: 64,
   /** A "typing" signal lasts this long unless the client repeats it. */
   typingTtlMs: 5000,
+  /** A client sends its cursor position at most this often. */
+  cursorIntervalMs: 50,
+  /** Cursor positions beyond this far from the origin, in world units, are ignored. */
+  cursorRange: 1_000_000,
+  /** Robot users on one canvas, at most. */
+  robotsMax: 8,
   /** The most history entries sent for a canvas: the latest. */
   historyMax: 500,
   /** How much of a comment a history entry quotes. */
@@ -43,6 +49,18 @@ export interface Anchor {
    * comment at the same zoom. Null for pins placed before zoom was saved.
    */
   zoom: number | null;
+}
+
+/** A point in world coordinates (the canvas at 100%), the same for everyone whatever their pan and zoom. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Someone else's mouse pointer on the canvas. `id` is per connection, so two tabs with the same name are two cursors. */
+export interface RemoteCursor extends Point {
+  id: string;
+  author: string;
 }
 
 export interface Comment {
@@ -90,6 +108,8 @@ export interface Canvas {
   locked: boolean;
   /** A picture of the canvas's items, without comments, served at /thumbnails/<id>. Null until captured. */
   thumbnail: CanvasThumbnail | null;
+  /** Robot users (0 to LIMITS.robotsMax): pretend people whose pointers move around while someone has the canvas open. */
+  robots: number;
 }
 
 export const THUMBNAIL_TYPES = ["webp", "png", "jpeg"] as const;
@@ -204,7 +224,7 @@ export type ClientMessage =
    */
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
-  | { type: "canvas.create"; name: string; template: CanvasTemplate; requestId?: string }
+  | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string }
   /** Owner only. */
   | { type: "canvas.lock"; canvasId: string; locked: boolean }
@@ -238,7 +258,12 @@ export type ClientMessage =
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
-  | { type: "typing"; threadId: string | null };
+  | { type: "typing"; threadId: string | null }
+  /**
+   * Where the sender's mouse pointer is on the canvas, in world coordinates; null when it leaves
+   * the canvas. At most every LIMITS.cursorIntervalMs. Not saved. Invalid points count as null.
+   */
+  | { type: "cursor"; at: Point | null };
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
@@ -262,5 +287,9 @@ export type ServerMessage =
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }
+  /** Everyone else's cursors on the canvas, to a client after its hello. */
+  | { type: "cursors"; cursors: RemoteCursor[] }
+  /** One cursor moved, or left (`at` null), to everyone else on the canvas. */
+  | { type: "cursor"; id: string; author: string; at: Point | null }
   /** `code` marks errors the client acts on, beyond showing the message. */
   | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" };

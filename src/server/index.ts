@@ -7,6 +7,10 @@ import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress
 import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { HistoryStore, excerpt, historyOf, newEntry, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
+import { Cursors, cleanCursorPoint } from "./cursors.js";
+import { ROBOT_NAMES, Robots } from "./robots.js";
+import { robotLines } from "./robotLines.js";
+import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -14,6 +18,7 @@ import {
   cleanThumbnail,
   cleanThumbnailKey,
   createCanvas,
+  cleanRobots,
   renameCanvas,
   requireOwner,
   requireUnlocked,
@@ -244,6 +249,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "canvas.lock": "actions",
   "canvas.delete": "actions",
   "canvas.thumbnail": "actions", // sent once the items have stayed the same for a while, and only when they've changed
+  cursor: "cursors", // over the limit, positions are dropped without an error
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -289,7 +295,7 @@ function publish(
   broadcastCanvases();
 }
 
-/** Who has each canvas open: canvas id → names, each once, sorted. */
+/** Who has each canvas open, robot users included: canvas id → names, each once, sorted. */
 function onlineByCanvas(): Map<string, string[]> {
   const names = new Map<string, Set<string>>();
   for (const [ws, author] of authors) {
@@ -297,6 +303,12 @@ function onlineByCanvas(): Map<string, string[]> {
     if (!canvasId) continue;
     if (!names.has(canvasId)) names.set(canvasId, new Set());
     names.get(canvasId)!.add(author);
+  }
+  // Robot users are always listed, so the dashboard shows them; their pointers move only while someone watches.
+  for (const canvas of canvases.list()) {
+    if (!canvas.robots) continue;
+    if (!names.has(canvas.id)) names.set(canvas.id, new Set());
+    for (const robot of ROBOT_NAMES.slice(0, canvas.robots)) names.get(canvas.id)!.add(robot);
   }
   return new Map([...names].map(([id, set]) => [id, [...set].sort((a, b) => a.localeCompare(b))]));
 }
@@ -320,8 +332,80 @@ async function record(canvasId: string, type: HistoryType, by: string | null, fi
 const about = (thread: Thread) => ({ threadId: thread.id, subject: subjectOf(thread) });
 
 function broadcastPresence(canvasId: string): void {
+  // Presence changes when someone opens or leaves the canvas: start or stop its robots to match.
+  syncRobots(canvasId);
   broadcast({ type: "presence", authors: onlineByCanvas().get(canvasId) ?? [] }, canvasId);
   broadcastCanvases();
+}
+
+// Robot users: pretend people moving their pointers, on canvases created with them, while someone watches.
+const robots = new Robots({
+  emit: (canvasId, cursor) => broadcast({ type: "cursor", ...cursor }, canvasId),
+  area: (canvasId) => {
+    const canvas = canvases.get(canvasId);
+    return {
+      items: canvas ? Object.values(TEMPLATE_PLACEMENTS[canvas.template]) : [],
+      pins: store.list(canvasId).flatMap((t) => (t.resolved ? [] : [t.anchor])),
+    };
+  },
+  conversation: {
+    threads: (canvasId) => {
+      const canvas = canvases.get(canvasId);
+      if (!canvas || canvas.locked) return []; // robots never own a canvas, so a lock stops them
+      return store
+        .list(canvasId)
+        .filter((t) => !t.resolved && t.comments.length < LIMITS.commentsPerThreadMax)
+        .map((t) => ({ id: t.id, anchor: t.anchor, said: t.comments.map((c) => c.body) }));
+    },
+    lines: (canvasId) => robotLines(canvases.get(canvasId)?.template ?? "blank"),
+    typing: (canvasId, author, threadId) => {
+      const here = robotTyping.get(canvasId) ?? new Map<string, string>();
+      if (threadId) here.set(author, threadId);
+      else if (!here.delete(author)) return;
+      if (here.size) robotTyping.set(canvasId, here);
+      else robotTyping.delete(canvasId);
+      broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
+    },
+    reply: (canvasId, author, threadId, body) => void robotReply(canvasId, author, threadId, body),
+  },
+});
+
+/** Robot users typing on each canvas: canvas id → robot name → thread id. */
+const robotTyping = new Map<string, Map<string, string>>();
+
+/** A robot's reply: the same rules, saving, broadcast and history as a person's comment.add. */
+async function robotReply(canvasId: string, author: string, threadId: string, body: string): Promise<void> {
+  try {
+    const thread = store.get(threadId);
+    const canvas = canvases.get(canvasId);
+    if (!thread || !canvas || thread.canvasId !== canvasId || thread.resolved) return;
+    requireUnlocked(canvas, author);
+    addComment(thread, author, cleanBody(body), null);
+    await store.save(thread);
+    broadcast({ type: "thread.upsert", thread }, canvasId);
+    broadcastCanvases();
+    const comment = thread.comments.at(-1)!;
+    await record(canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+  } catch (err) {
+    if (!(err instanceof UserError)) console.error("Robot reply failed:", err);
+  }
+}
+
+/** Runs a canvas's robots while anyone has it open, and stops them when nobody does. */
+function syncRobots(canvasId: string): void {
+  const watched = [...rooms.values()].includes(canvasId);
+  robots.set(canvasId, canvases.get(canvasId)?.robots ?? 0, watched);
+}
+
+// Where everyone's mouse pointer is, per connection. Memory only, like typing.
+const cursors = new Cursors<WebSocket>();
+
+/** Moves (or hides, with null) a connection's cursor, and tells everyone else on its canvas. */
+function moveCursor(ws: WebSocket, at: ReturnType<typeof cleanCursorPoint>): void {
+  const canvasId = rooms.get(ws);
+  const author = authors.get(ws);
+  if (!canvasId || !author || !cursors.set(ws, at)) return;
+  broadcast({ type: "cursor", id: cursors.idOf(ws), author, at }, canvasId, ws);
 }
 
 // Who is writing a comment, and in which thread. Memory only: it's lost on restart, which is fine.
@@ -334,6 +418,9 @@ function typingState(canvasId: string): Typing {
     if (rooms.get(ws) !== canvasId) continue;
     const author = authors.get(ws);
     if (author && !state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
+  }
+  for (const [author, threadId] of robotTyping.get(canvasId) ?? []) {
+    if (!state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
   }
   for (const names of Object.values(state)) names.sort((a, b) => a.localeCompare(b));
   return state;
@@ -397,6 +484,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     const color = cleanColor(msg.color);
     const canvas = msg.canvasId == null ? null : (canvases.get(String(msg.canvasId)) ?? "missing");
     const previous = rooms.get(ws);
+    moveCursor(ws, null); // a second hello leaves the canvas it was on
     authors.set(ws, author);
     if (canvas === "missing") {
       // Nowhere: no threads, no list of canvases, until a hello names a canvas that exists.
@@ -412,6 +500,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     if (canvas) {
       send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id) });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
+      const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
+      send(ws, { type: "cursors", cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id)] });
       broadcastPresence(canvas.id);
     } else {
       send(ws, { type: "canvases", canvases: summaries() });
@@ -425,7 +515,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   switch (msg.type) {
     case "canvas.create": {
       if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
-      const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template));
+      const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template), cleanRobots(msg.robots));
       await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
@@ -465,8 +555,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const [client, room] of rooms) {
         if (room !== canvas.id) continue;
         setTyping(client, null);
+        cursors.set(client, null); // nobody is left on the canvas to tell
         rooms.delete(client);
       }
+      robots.stop(canvas.id);
       broadcastCanvases();
       return;
     }
@@ -597,6 +689,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       setTyping(ws, canType ? thread!.id : null);
       return;
     }
+    case "cursor":
+      // Shown on read-only (locked) canvases too: it's presence, not a change.
+      moveCursor(ws, cleanCursorPoint(msg.at));
+      return;
     default:
       throw new UserError(`Unknown message type: ${(msg as { type?: unknown }).type}`);
   }
@@ -626,6 +722,7 @@ wss.on("connection", (ws, req) => {
     const kind = LIMITED[msg.type];
     const allowed = kind ? limiter.take(visitor, kind) : { ok: true as const };
     if (!allowed.ok) {
+      if (kind === "cursors") return; // a signal: drop it rather than show an error
       const what = kind === "threads" ? "adding comments to new spots" : kind === "canvases" ? "creating canvases" : "doing that";
       return fail(`You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`);
     }
@@ -641,6 +738,8 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     visitors.delete(ws);
     setTyping(ws, null);
+    moveCursor(ws, null);
+    cursors.forget(ws);
     const canvasId = rooms.get(ws);
     rooms.delete(ws);
     if (authors.delete(ws) && canvasId) broadcastPresence(canvasId);
@@ -667,6 +766,7 @@ server.listen(PORT, () => {
 async function shutdown(signal: string): Promise<void> {
   console.log(`${signal} received, shutting down`);
   clearInterval(heartbeat);
+  robots.stopAll();
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();

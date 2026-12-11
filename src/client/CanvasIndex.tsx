@@ -267,13 +267,16 @@ function CreateDialog({ template, rt, onClose }: { template: CanvasTemplate | nu
 function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [template, setTemplate] = useState<CanvasTemplate>(initial);
+  const [withRobots, setWithRobots] = useState(false);
+  const [robots, setRobots] = useState(3);
   const [creating, setCreating] = useState(false);
   const nameId = useId();
+  const robotsId = useId();
   const trimmed = name.trim();
 
   const create = () => {
     if (!trimmed || creating) return;
-    const created = rt.createCanvas(trimmed, template);
+    const created = rt.createCanvas(trimmed, template, withRobots ? robots : 0);
     if (!created) return; // not connected: the line below says so, and the name is kept
     setCreating(true);
     rt.clearError();
@@ -331,6 +334,27 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
           ))}
         </div>
       </fieldset>
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="checkbox" checked={withRobots} onChange={(e) => setWithRobots(e.target.checked)} aria-describedby={`${robotsId}-hint`} />
+            Add robot users
+          </label>
+          <label className="flex items-center gap-2 has-disabled:opacity-50">
+            <span className="sr-only">Number of robot users</span>
+            <select id={robotsId} className={`${field} w-auto py-1`} value={robots} disabled={!withRobots} onChange={(e) => setRobots(Number(e.target.value))}>
+              {Array.from({ length: LIMITS.robotsMax }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p id={`${robotsId}-hint`} className={hint}>
+          For demos: pretend people who move their pointers around the canvas while anyone has it open. They don&apos;t comment.
+        </p>
+      </div>
       <div className="flex flex-wrap items-center justify-end gap-3">
         {/* Reserved line, so an error doesn't move the buttons. */}
         <p role="alert" className="mr-auto min-h-5 text-[13px] text-danger">

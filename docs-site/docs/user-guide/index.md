@@ -38,7 +38,7 @@ To change your name or avatar colour later, select **change** next to your name 
 - **The header** along the top shows:
   - **Dashboard**, which goes back to the list of canvases, and the canvas's name, with **rename** to change it.
   - **Live**, **Connecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**.
-  - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names.
+  - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names. Their mouse pointers show on the canvas too (see [Moving around the canvas](canvas.md#see-where-others-are-pointing)).
   - Your avatar and name, and **change** to change them.
   - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
   - **Shortcuts**, which lists the keyboard shortcuts, and **Help** (this guide).

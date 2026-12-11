@@ -18,6 +18,7 @@ interface Canvas {
   createdBy: string | null; // the owner; null for the default canvas
   locked: boolean;         // read-only for everyone but the owner
   thumbnail: CanvasThumbnail | null; // a picture of its items; null until captured
+  robots: number;          // robot users, 0–8, chosen at creation (see Realtime protocol, Robot users)
 }
 
 interface CanvasThumbnail {
@@ -138,6 +139,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Canvas name | 1–60 characters after cleaning (`canvasNameMax`); whitespace collapsed |
 | Thumbnail | A `data:image/(webp|png|jpeg);base64,` URL of at most 45,000 bytes (`thumbnailBytesMax`), whose first bytes match its type (`cleanThumbnail`) |
 | Thumbnail key | 1–64 letters, digits, `_`, `.` or `-` (`thumbnailKeyMax`) |
+| Robot users | A whole number from 0 to 8 (`robotsMax`); missing means 0 (`cleanRobots`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
@@ -149,7 +151,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
 - **Loading:** at startup, every `.json` file in the folder is read. Unreadable files are skipped with a warning.
-- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, a canvas's `locked` defaults to `false` and `thumbnail` to `null`; a thread's `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
+- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, a canvas's `locked` defaults to `false`, `thumbnail` to `null` and `robots` to `0`; a thread's `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
 - **Threads without a position:** files written before every thread needed an anchor are given one by `ThreadStore.load()`: a column just left of the placeholder items (`UNPINNED_START` in `store.ts`, x = -520 from y = -240, 48 apart, oldest first), at zoom 1. The new anchor is saved straight away and logged (`Thread … had no position; pinned at …`), so it happens once.
 - **Atomic writes:** each save writes `<id>.json.tmp`, then renames it over `<id>.json`. A crash never leaves a half-written file.
 - **Ordering:** writes for the same thread are queued, so they land in the order they were made.

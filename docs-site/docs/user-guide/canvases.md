@@ -45,9 +45,23 @@ Each canvas has a **⋯** button with:
    - **Shape study**: six 3D shapes (sphere, cube, torus, cone, cylinder and octahedron) in different colours and finishes, with a note.
    - **Solar system**: a glowing sun, Earth, Mars and a ringed Saturn in 3D, with a note and a checklist of facts to check.
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
-4. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
+4. To show someone how it feels when other people are on a canvas, check **Add robot users** and choose how many (1 to 8). See [Robot users](#robot-users) below.
+5. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
 
 The new canvas opens straight away, and appears on everyone's dashboard. You can create a few canvases a minute; if you create them faster, the app asks you to wait.
+
+### Robot users
+
+Robot users are pretend people, for demos. They're called **Robot Ada**, **Robot Bo**, **Robot Cleo** and so on, and they:
+
+- appear in **online** at the top of the canvas and on the dashboard, like real people;
+- move their mouse pointers around the canvas as a person would: over to an item or a comment, pausing to look, sometimes nudging a little, and now and then leaving the canvas for a few seconds;
+- reply to open comment threads. About once a minute, one of them moves to a thread's pin, shows "Robot Bo is typing…" for a few seconds, then adds a short reply that fits the canvas, like "Saturn's rings look great." The first one comes 15 to 30 seconds after you open the canvas. Their replies are saved like anyone's and appear in the canvas's history;
+- never start new threads, like, edit, delete, resolve or change the canvas. They don't reply on a locked canvas, or in resolved threads.
+
+To remove robot replies, delete the canvas, or resolve the threads you don't want them in.
+
+They're always listed as online, on the dashboard too, but they only move and reply while at least one real person has the canvas open. The number of robots is chosen when you create the canvas and can't be changed later.
 
 ## Rename a canvas
 

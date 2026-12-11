@@ -32,7 +32,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `type` | Fields | Effect |
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
-| `canvas.create` | `name`, `template`, `requestId?` | New canvas. `template` is `"blank"` (only the grid) or `"demo"` (the demo items). Answered with `canvas.upsert` |
+| `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`). `robots`: how many [robot users](#robot-users), 0 to 8, default 0. Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
@@ -47,6 +47,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `history.get` | `requestId?` | The canvas's history; answered with `history` |
 | `threads.resolve` | `threadIds`, `requestId?` | Resolves many threads in one request (**Resolve all**). Threads still open are resolved; missing or already resolved ones are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
 | `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
+| `cursor` | `at` | The sender's mouse pointer on the canvas, `{ x, y }` in world coordinates, or `null` when it leaves the canvas. Not saved. An invalid point counts as `null`, without an error. See [Cursors](#cursors) |
 
 ## Server → client
 
@@ -63,6 +64,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `history.add` | `entry` | To everyone on a canvas, after a change is recorded |
 | `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
 | `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
+| `cursors` | `cursors` | Everyone else's cursors on the canvas (`{ id, author, x, y }`), to the new client after `hello` |
+| `cursor` | `id`, `author`, `at` | One cursor moved, or left (`at: null`), to everyone else on the canvas. `id` is per connection, so two tabs with the same name are two cursors |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |
 
@@ -95,6 +98,25 @@ The ids aren't stored, and no other message uses them yet.
 - **Display:** `App.tsx` removes your own name, then shows the rest in the thread (above the reply box), on the list entry, and as a bubble on the pin.
 
 So the indicator disappears at most 5 seconds after someone stops typing, even if their browser closes without saying so.
+
+## Cursors
+
+Everyone's mouse pointer is shared with the others on the same canvas. Like typing, cursors are signals, not data: they're kept in memory (`Cursors` in `src/server/cursors.ts`), never saved, and not recorded in the history.
+
+- **World coordinates:** positions are canvas points at 100%, so each viewer draws a cursor on the same spot of the canvas whatever their own pan and zoom.
+- **Client:** `InfiniteCanvas` reports the mouse or pen position (`onCursor`) when the pointer moves, and when the camera moves under a still pointer (a scroll pans the canvas). It reports `null` when the pointer leaves the viewport or the page is hidden. Touch is never sent. `cursorSender()` (`src/client/cursors.ts`) throttles to one message per `LIMITS.cursorIntervalMs` (50 ms, so 20 a second): the first move goes at once, later ones are merged and the latest is sent when the interval ends, so the final position always arrives. There is one sender per connection.
+- **Server:** `cleanCursorPoint()` accepts finite numbers within `LIMITS.cursorRange` and rounds them to 1/100; anything else hides the cursor. A position is broadcast to everyone else on the canvas only if it changed. A cursor is hidden for everyone when its connection leaves the canvas (another `hello`), closes, or its canvas is deleted. Cursors work on locked canvases: pointing isn't a change.
+- **Received:** `useRealtime` keeps them in a `CursorStore` outside React state, cleared when the connection closes. See [Client](client.md#re-rendering).
+
+## Robot users
+
+A canvas created with `robots: n` has n pretend people, for demos, run by the server (`Robots` in `src/server/robots.ts`). To clients they are ordinary people: their names (`ROBOT_NAMES`: "Robot Ada", "Robot Bo"…) are always in `presence` and in the index's `online` (`onlineByCanvas()` adds them for every canvas with `robots`, watched or not, so the dashboard shows them), their pointers arrive as `cursor` messages (ids `r1`, `r2`…, unlike connections' `c…`) and in the `cursors` list after `hello`, their typing is in `typing`, and their replies arrive as `thread.upsert` and `history.add`, like anyone's.
+
+- **Moving only while watched:** `broadcastPresence()` calls `syncRobots()`, which starts a canvas's robots when its first person arrives and stops them (hiding their pointers) when its last one leaves or it's deleted. One timer runs every `LIMITS.cursorIntervalMs` (50 ms) for all canvases, only while any robots run, and robots send only positions that changed, so a resting robot costs nothing.
+- **Where they go:** the canvas's items (`TEMPLATE_PLACEMENTS` in `src/shared/canvasItems.ts`, the same positions the client draws) and its open threads' pins, read each time a robot picks a new target, plus open space within the items' bounds (or a screen-sized box on a blank canvas).
+- **How they move** (`RobotHand`): to a target (a point on an item 55% of the time, by a pin 25%, else open space; the nearest of three candidates 60% of the time), along a quadratic Bézier curve bent up to 20% of the distance to one side, with a minimum-jerk speed profile (smooth start and stop). A move lasts 250 ms to 1.8 s, longer for longer distances by Fitts's law. Long moves overshoot by 3–8% a quarter of the time, then correct in 120–260 ms. Then a pause: usually 0.5–3.5 s, sometimes 4–9 s. After a pause: a small fidget (12–45 world units) about a quarter of the time, leaving the canvas for 3–12 s about 1 time in 25 (coming back from an edge), otherwise a new target. Robots arrive one by one, 0.3–3 s after starting.
+- **Replies** (`converse()` in `Robots`, with the server's `Conversation` in `index.ts`): one at a time per canvas. The first is due 15–30 s after the robots start, then 60–90 s after each reply (`FIRST_COMMENT`, `COMMENT_GAP`). When one is due, a random robot picks a random open thread (none on a locked canvas, or in a full thread), and a line from `robotLines()` (`src/server/robotLines.ts`: lines for the canvas's type, then general ones) not yet said in that thread. Its hand `visit()`s a spot next to the pin; once there, the server adds the robot to `typing` (a `robotTyping` map merged into `typingState()`) for `typingTime()` (55 ms a character, 2.5–7 s), then removes it and calls `robotReply()`: the same `requireUnlocked()`, `addComment()` (top level, `parentId: null`), save, `thread.upsert` and `comment.added` history entry as a person's `comment.add`. If the thread is resolved, deleted or the canvas locked on the way, the robot stops typing and tries again 10–20 s later; with no open threads, it looks again 10–20 s later.
+- **Testing:** `robots.test.ts` runs hands with a seeded random source and checks the curves, durations, bounds, smoothness (no jump over 100 world units in 50 ms), pauses and leaving; and, with a fake clock and conversation, that a robot moves to the pin, types, replies, leaves at least a minute between replies, stays quiet without open threads, gives up when a thread closes, and stops typing when the robots stop.
 
 ## Example
 
@@ -130,6 +152,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
 | `hello` and every other change (`comment.*`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
+| `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
 

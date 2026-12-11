@@ -10,6 +10,7 @@ const canvas = (id: string, name: string, createdBy: string | null, createdAt: s
   createdBy,
   locked: false,
   thumbnail: null,
+  robots: 0,
   threads: 0,
   open: 0,
   updatedAt,

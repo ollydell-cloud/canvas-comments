@@ -98,6 +98,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 - `send()` returns `false`, and shows "Not connected. Reconnecting…", if the socket isn't open. Callers use the return value to keep the user's text when sending fails.
 - `createThread(body, anchor)` sends `thread.create` with a `requestId` and returns a promise of the saved thread, or `null` if not connected. `resolveThreads(threadIds)` does the same with `threads.resolve`, in batches of `LIMITS.batchMax`, and returns a promise of the threads the server changed. Both go through `request()`. Waiting requests are in a ref, by id, and are rejected when the connection closes. See [Request ids](realtime-protocol.md#request-ids).
 - `threads.upsert` replaces all its threads in one state update, so resolving 100 threads re-renders once.
+- `cursors` is a `CursorStore` filled by the `cursors` and `cursor` messages; `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
 
 ## Components
 
@@ -116,6 +117,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 | `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop. The author, visually hidden comment text and position are in an `aria-live` region |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, **Move** for those who may move it, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`), keyed by thread id (see [Layout shift](#layout-shift)) |
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
+| `RemoteCursors` | Other people's mouse pointers with their names, in their avatar colours. See [Canvas internals](canvas.md#other-peoples-cursors) |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
 | `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
 
@@ -125,6 +127,7 @@ Fast-changing state stays out of React, and components re-render only when their
 
 - **Camera and drag:** in refs and written straight to the DOM by `InfiniteCanvas`. See [Canvas internals](canvas.md#rendering).
 - **Comment text:** in each `Composer`'s own state. A keystroke re-renders that box only.
+- **Other people's cursors:** up to 20 messages a second per person, so they never touch React state in `useRealtime`. They go into a `CursorStore` (`cursors.ts`), which only `RemoteCursors` subscribes to (`useSyncExternalStore`), so a cursor moving re-renders that layer and its `CursorAt` entries, not `Board`, the pins or the panel. `onCursor={rt.moveCursor}` is a stable callback.
 - **Your own typing:** the server sends the typing list to everyone, including whoever is typing. `othersTyping()` (`typingState.ts`) drops your own name in `useRealtime` and keeps the previous state when nothing else changed, so starting and stopping typing doesn't re-render the board. Unchanged threads keep their typing array, and threads without typing share `NOT_TYPING`.
 - **Memoised components:** `PinAt` (one pin), `ThreadSummary` (one list entry), `ThreadCard` and `CommentView` (`memo`), and `ItemsLayer` (the canvas items). Their props are kept stable for it:
   - A `thread.upsert` replaces one thread in `useRealtime`'s map; the others keep their objects.

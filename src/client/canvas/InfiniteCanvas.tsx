@@ -90,9 +90,14 @@ interface Props {
   items: CanvasItem[];
   /** False on a read-only canvas: no Add comment button or C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
   canComment?: boolean;
+  /**
+   * The mouse or pen pointer's position in world coordinates, whenever it or the camera moves;
+   * null when it leaves the canvas or the page is hidden. Not called for touch.
+   */
+  onCursor?: (at: Point | null) => void;
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true }: Props) {
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true, onCursor }: Props) {
   const bounds = boundsFor(items);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -117,6 +122,23 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   const press = useRef<{ start: Point; moved: boolean; multi: boolean } | null>(null);
   const animation = useRef<{ frame: number; target: Camera } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** Where the mouse or pen is over the canvas, in client coordinates; null when it isn't. */
+  const pointerAt = useRef<Point | null>(null);
+  const onCursorRef = useRef(onCursor);
+  useEffect(() => {
+    onCursorRef.current = onCursor;
+  }, [onCursor]);
+
+  /** Reports the pointer's world position: called when the pointer moves, and when the camera moves under it. */
+  const emitCursor = useCallback(() => {
+    const send = onCursorRef.current;
+    if (!send) return;
+    const p = pointerAt.current;
+    if (!p) return send(null);
+    const r = viewRect.current;
+    const c = camera.current;
+    send({ x: (p.x - r.left - c.x) / c.zoom, y: (p.y - r.top - c.y) / c.zoom });
+  }, []);
 
   // React state changes only when the zoom crosses a limit or settles, never per frame.
   const [atMin, setAtMin] = useState(false);
@@ -145,6 +167,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const layer = anchoredRef.current;
     if (a && layer) layer.style.transform = `translate3d(${a.x * next.zoom + next.x}px, ${a.y * next.zoom + next.y}px, 0)`;
 
+    // Panning or zooming moves the world under a still pointer (e.g. a trackpad scroll).
+    if (pointerAt.current) emitCursor();
+
     if (next.zoom === shownZoom.current) return; // a pure pan: nothing else changes
     shownZoom.current = next.zoom;
     // Only the pins read --zoom, so set it on their layer, not on everything in the world.
@@ -170,7 +195,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "transform")));
       setSettledZoom(zoom);
     }, SETTLE_MS);
-  }, []);
+  }, [emitCursor]);
 
   /**
    * Moves the camera. Input can arrive faster than the display refreshes, so the page is
@@ -412,6 +437,10 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") {
+      pointerAt.current = { x: e.clientX, y: e.clientY };
+      emitCursor();
+    }
     const map = pointers.current;
     const prev = map.get(e.pointerId);
     if (!prev) return;
@@ -450,6 +479,23 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     apply({ ...zoomed, x: zoomed.x + m1.x - m0.x, y: zoomed.y + m1.y - m0.y });
   };
 
+  const onPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch" || !pointerAt.current) return;
+    pointerAt.current = null;
+    emitCursor();
+  };
+
+  // A hidden page (another tab, a minimised window) has no pointer on the canvas.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden" || !pointerAt.current) return;
+      pointerAt.current = null;
+      emitCursor();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [emitCursor]);
+
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId) || pointers.current.size > 0) return;
     delete e.currentTarget.dataset.dragging;
@@ -472,6 +518,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
+        onPointerLeave={onPointerLeave}
         // The camera does all movement; undo any scrolling the browser does on its own (e.g. to show a focused field).
         onScroll={(e) => e.currentTarget.scrollTo(0, 0)}
         // A labelled region, not role="application", so screen readers can still read the pins and items in it.

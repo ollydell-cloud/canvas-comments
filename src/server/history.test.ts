@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
 import { HistoryStore, excerpt, historyOf, newEntry, rebuiltHistory, subjectOf } from "./history.js";
 
-const CANVAS: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null };
+const CANVAS: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
 
 const comment = (id: string, author: string, body: string, createdAt: string, extra: object = {}) => ({
   id,
