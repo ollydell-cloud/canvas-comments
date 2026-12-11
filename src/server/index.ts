@@ -6,7 +6,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
-import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas } from "./canvases.js";
+import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas, requireOwner, requireUnlocked, setLocked } from "./canvases.js";
 import { CanvasStore, ThreadStore } from "./store.js";
 import {
   UserError,
@@ -160,6 +160,8 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "threads.resolve": "actions", // one action for the whole batch
   "canvas.create": "canvases",
   "canvas.rename": "actions",
+  "canvas.lock": "actions",
+  "canvas.delete": "actions",
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -247,6 +249,13 @@ function typingState(canvasId: string): Typing {
  * something changed; a repeat just extends the expiry, so a lost connection can't leave
  * "is typing" showing for ever.
  */
+/** Stops showing everyone on a canvas as typing, except `keep` (its owner, when it's locked). */
+function clearTyping(canvasId: string, keep: string | null): void {
+  for (const ws of typing.keys()) {
+    if (rooms.get(ws) === canvasId && authors.get(ws) !== keep) setTyping(ws, null);
+  }
+}
+
 function setTyping(ws: WebSocket, threadId: string | null): void {
   const current = typing.get(ws);
   if (current) clearTimeout(current.timer);
@@ -267,17 +276,23 @@ function requireCanvas(canvasId: unknown): Canvas {
   return canvas;
 }
 
-/** The canvas the connection is on; thread messages need one. */
+/** The canvas the connection is on, to change its threads: it must exist, and be unlocked unless the sender owns it. */
 function currentCanvas(ws: WebSocket): Canvas {
   const canvasId = rooms.get(ws);
   if (!canvasId) throw new UserError("Open a canvas first.");
-  return requireCanvas(canvasId);
+  const canvas = requireCanvas(canvasId);
+  requireUnlocked(canvas, authors.get(ws)!);
+  return canvas;
 }
 
-/** A thread on the connection's canvas. Threads on other canvases count as missing. */
+/**
+ * A thread on the connection's canvas, to change it. Threads on other canvases count as
+ * missing; a locked canvas refuses changes from anyone but its owner.
+ */
 function requireThread(ws: WebSocket, threadId: unknown): Thread {
   const thread = typeof threadId === "string" ? store.get(threadId) : undefined;
   if (!thread || thread.canvasId !== rooms.get(ws)) throw new UserError("That thread no longer exists.");
+  requireUnlocked(requireCanvas(thread.canvasId), authors.get(ws)!);
   return thread;
 }
 
@@ -322,10 +337,35 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     }
     case "canvas.rename": {
       const canvas = requireCanvas(msg.canvasId);
-      if (renameCanvas(canvas, cleanCanvasName(msg.name))) {
+      if (renameCanvas(canvas, author, cleanCanvasName(msg.name))) {
         await canvases.save(canvas);
         publish(ws, canvas.id, { type: "canvas.upsert", canvas });
       }
+      return;
+    }
+    case "canvas.lock": {
+      const canvas = requireCanvas(msg.canvasId);
+      if (setLocked(canvas, author, msg.locked)) {
+        await canvases.save(canvas);
+        publish(ws, canvas.id, { type: "canvas.upsert", canvas });
+        if (canvas.locked) clearTyping(canvas.id, canvas.createdBy); // others can't comment now
+      }
+      return;
+    }
+    case "canvas.delete": {
+      const canvas = requireCanvas(msg.canvasId);
+      requireOwner(canvas, author);
+      const threads = store.list(canvas.id);
+      await Promise.all(threads.map((t) => store.remove(t.id)));
+      await canvases.remove(canvas.id);
+      broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
+      // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
+      for (const [client, room] of rooms) {
+        if (room !== canvas.id) continue;
+        setTyping(client, null);
+        rooms.delete(client);
+      }
+      broadcastCanvases();
       return;
     }
     case "thread.create": {
@@ -393,8 +433,11 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     }
     case "typing": {
       // Ignore threads that don't exist here (e.g. deleted while someone was typing) rather than show an error.
+      // On a locked canvas, only the owner can comment, so only they are shown typing.
       const thread = typeof msg.threadId === "string" ? store.get(msg.threadId) : undefined;
-      setTyping(ws, thread && thread.canvasId === rooms.get(ws) ? thread.id : null);
+      const canvas = thread && thread.canvasId === rooms.get(ws) ? canvases.get(thread.canvasId) : undefined;
+      const canType = canvas && (!canvas.locked || canvas.createdBy === author);
+      setTyping(ws, canType ? thread!.id : null);
       return;
     }
     default:

@@ -8,7 +8,7 @@ import { createThread } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false };
 
 let dir: string;
 beforeEach(async () => {
@@ -135,18 +135,18 @@ describe("CanvasStore", () => {
     const store = new CanvasStore(dir);
     await store.load("2025-06-01T00:00:00.000Z");
     expect(store.list()).toEqual([
-      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null },
+      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null, locked: false },
     ]);
     expect(await readJson("demo")).toMatchObject({ id: "demo", name: "Demo canvas" });
   });
 
   it("keeps a renamed default canvas, and loads other canvases", async () => {
     await writeJson("demo.json", { ...DEMO, name: "Launch review" });
-    await writeJson(`${ID_A}.json`, { id: ID_A, name: "Sketches", template: "blank", createdAt: DEMO.createdAt, createdBy: "Ann" });
+    await writeJson(`${ID_A}.json`, { id: ID_A, name: "Sketches", template: "blank", createdAt: DEMO.createdAt, createdBy: "Ann" }); // from before locks
     const store = new CanvasStore(dir);
     await store.load();
     expect(store.get("demo")?.name).toBe("Launch review");
-    expect(store.get(ID_A)).toMatchObject({ name: "Sketches", template: "blank", createdBy: "Ann" });
+    expect(store.get(ID_A)).toMatchObject({ name: "Sketches", template: "blank", createdBy: "Ann", locked: false });
     expect(store.size).toBe(2);
   });
 

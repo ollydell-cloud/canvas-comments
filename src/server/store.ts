@@ -165,10 +165,11 @@ export class CanvasStore extends JsonStore<Canvas> {
     for (const canvas of await this.readAll(isCanvas)) {
       canvas.template ??= "demo";
       canvas.createdBy ??= null;
+      canvas.locked ??= false;
       this.items.set(canvas.id, canvas);
     }
     if (!this.items.has(DEFAULT_CANVAS_ID)) {
-      await this.save({ id: DEFAULT_CANVAS_ID, name: "Demo canvas", template: "demo", createdAt: since, createdBy: null });
+      await this.save({ id: DEFAULT_CANVAS_ID, name: "Demo canvas", template: "demo", createdAt: since, createdBy: null, locked: false });
     }
   }
 

@@ -6,7 +6,7 @@ import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
 import { timeline } from "./timeline.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
-import { btnLink, btnLinkDanger } from "./ui.js";
+import { btnLink, btnLinkDanger, hint } from "./ui.js";
 
 interface Props {
   thread: Thread;
@@ -21,10 +21,12 @@ interface Props {
   typing: string[];
   /** Without its own border and padding, when it's already inside a card. */
   plain?: boolean;
+  /** On a canvas locked by someone else: its owner. Replaces the comment box with a note. */
+  lockedBy?: string | null;
 }
 
 /** A whole thread. Memoised: it re-renders when this thread, its typing or the playback highlight changes. */
-export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing, plain = false }: Props) {
+export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send, highlightId = null, notify, typing, plain = false, lockedBy = null }: Props) {
   const onTyping = useTypingSignal(notify, thread.id);
   const children = useMemo(() => {
     const map = new Map<string | null, Comment[]>();
@@ -56,12 +58,16 @@ export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send,
       )}
       <TypingIndicator names={typing} className="mt-1" />
       <div className="mt-1 border-t border-line pt-2.5">
-        <Composer
-          placeholder="Add to thread…"
-          disabled={disabled}
-          onTyping={onTyping}
-          onSubmit={(body) => send({ type: "comment.add", threadId: thread.id, parentId: null, body })}
-        />
+        {lockedBy ? (
+          <p className={hint}>This canvas is locked. You can read it, but only {lockedBy} can comment.</p>
+        ) : (
+          <Composer
+            placeholder="Add to thread…"
+            disabled={disabled}
+            onTyping={onTyping}
+            onSubmit={(body) => send({ type: "comment.add", threadId: thread.id, parentId: null, body })}
+          />
+        )}
       </div>
     </article>
   );

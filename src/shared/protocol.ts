@@ -76,8 +76,10 @@ export interface Canvas {
   name: string;
   template: CanvasTemplate;
   createdAt: string;
-  /** Null for the default canvas, which nobody created. */
+  /** The owner, who can lock and delete it. Null for the default canvas, which nobody created. */
   createdBy: string | null;
+  /** Read-only for everyone but the owner. */
+  locked: boolean;
 }
 
 /** A canvas as listed on the index: with its thread counts and when anything last changed. */
@@ -140,6 +142,10 @@ export type ClientMessage =
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string }
+  /** Owner only. */
+  | { type: "canvas.lock"; canvasId: string; locked: boolean }
+  /** Owner only: deletes the canvas and all its threads. */
+  | { type: "canvas.delete"; canvasId: string }
   /**
    * `requestId` is optional and chosen by the client. The server echoes it, to the sender only,
    * on the resulting `thread.upsert` or `error`, so the client can tell which thread is its own.
@@ -165,6 +171,8 @@ export type ServerMessage =
   | { type: "canvases"; canvases: CanvasSummary[] }
   /** A canvas was created or renamed. To the canvas's own clients; the creator's copy carries `requestId`. */
   | { type: "canvas.upsert"; canvas: Canvas; requestId?: string }
+  /** To everyone on a canvas that was deleted; they're then on no canvas. */
+  | { type: "canvas.remove"; canvasId: string; by: string }
   /** `requestId`: only to the sender, when its message carried one (see thread.create). */
   | { type: "thread.upsert"; thread: Thread; requestId?: string }
   /** Several changed threads at once (threads.resolve). Empty only in the sender's reply. */

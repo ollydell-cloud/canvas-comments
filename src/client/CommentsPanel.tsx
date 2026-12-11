@@ -22,6 +22,8 @@ interface Props {
   onShow: (thread: Thread) => void;
   me: string;
   disabled: boolean;
+  /** On a canvas locked by someone else: its owner, who alone can comment. Null otherwise. */
+  lockedBy?: string | null;
   send: (msg: ClientMessage) => boolean;
   /** The comment playback is showing, if any. */
   highlightId?: string | null;
@@ -335,6 +337,7 @@ function ThreadView({
   onShow,
   me,
   disabled,
+  lockedBy = null,
   send,
   highlightId,
   notify,
@@ -411,6 +414,7 @@ function ThreadView({
         thread={thread}
         me={me}
         disabled={disabled}
+        lockedBy={lockedBy}
         send={send}
         highlightId={highlightId}
         notify={notify}

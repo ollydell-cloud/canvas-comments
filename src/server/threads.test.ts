@@ -18,7 +18,7 @@ import {
 } from "./threads.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 10, y: 20, zoom: 1 };
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false };
 
 /** A thread by Ann, with comments added in order. Returns the thread and its comment ids, starter first. */
 function threadWith(...replies: [author: string, parentIndex: number | null][]): { thread: Thread; ids: string[] } {
