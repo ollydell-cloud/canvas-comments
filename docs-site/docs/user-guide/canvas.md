@@ -42,6 +42,15 @@ The zoom controls also let you:
 Text and pictures stay sharp at any zoom. The 3D models stay sharp up to about 680% on a high-resolution screen, and soften a little beyond that.
 :::
 
+## See where others are pointing
+
+When other people have the same canvas open, you see their mouse pointers move around it, each with their name in their avatar colour. A pointer stays on the same spot of the canvas however you pan or zoom, so when someone says "this one here", you can see what they mean.
+
+- Your own pointer isn't shown to you, only to others.
+- A pointer disappears when its owner moves it off the canvas (for example onto the comments panel), switches to another tab, or leaves the canvas.
+- On a phone or tablet there's no pointer, so nobody sees one from you. You still see other people's.
+- Pointers show on locked canvases too: everyone who can open a canvas can point.
+
 ## Example items
 
 The items on the canvas are fixed examples for now: you can't move, add or delete them. You can tick the boxes on the checklist, but the ticks are only on your screen and aren't saved.

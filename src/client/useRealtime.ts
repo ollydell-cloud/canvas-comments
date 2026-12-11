@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
+import { CursorStore, cursorSender } from "./cursors.js";
 import {
   type Anchor,
   type Avatars,
@@ -9,6 +10,7 @@ import {
   type ClientMessage,
   type HistoryEntry,
   LIMITS,
+  type Point,
   type ServerMessage,
   type Thread,
   type Typing,
@@ -34,6 +36,10 @@ export interface Realtime {
   typing: Typing;
   /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
   removedBy: Readonly<Record<string, string>>;
+  /** Everyone else's cursors on this canvas. Changes don't re-render the board: subscribe to the store. */
+  cursors: CursorStore;
+  /** Shares the user's pointer position in world coordinates, throttled; null when it leaves the canvas. */
+  moveCursor: (at: Point | null) => void;
   error: string | null;
   clearError: () => void;
   send: (msg: ClientMessage) => boolean;
@@ -52,7 +58,7 @@ export interface Realtime {
    */
   resolveThreads: (threadIds: string[]) => Promise<Thread[]> | null;
   /** Sends canvas.create and resolves with the new canvas; null if not connected; rejects like createThread. */
-  createCanvas: (name: string, template: CanvasTemplate) => Promise<Canvas> | null;
+  createCanvas: (name: string, template: CanvasTemplate, robots?: number) => Promise<Canvas> | null;
   /** Renames a canvas; false if not connected. */
   renameCanvas: (canvasId: string, name: string) => boolean;
   /** Locks or unlocks a canvas (owner only); false if not connected. */
@@ -112,6 +118,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const socket = useRef<WebSocket | null>(null);
   const waiting = useRef<Waiting>(new Map());
   const nextRequest = useRef(0);
+  const [cursors] = useState(() => new CursorStore());
+  /** Sends this connection's cursor positions; one per connection, so a new one starts afresh. */
+  const cursorOut = useRef<ReturnType<typeof cursorSender> | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -127,6 +136,10 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       setStatus("connecting");
       const ws = new WebSocket(socketUrl());
       socket.current = ws;
+      cursorOut.current?.cancel();
+      cursorOut.current = cursorSender((at) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "cursor", at } satisfies ClientMessage));
+      }, LIMITS.cursorIntervalMs);
 
       ws.onopen = () => {
         attempt = 0;
@@ -189,6 +202,12 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "typing":
             setTyping((prev) => othersTyping(prev, msg.typing, author));
             break;
+          case "cursors":
+            cursors.reset(msg.cursors);
+            break;
+          case "cursor":
+            cursors.move(msg.id, msg.author, msg.at);
+            break;
           case "error":
             if (msg.code === "canvas-not-found") {
               setNotFound(true); // the page says so; no banner
@@ -209,6 +228,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         abandon(requests, "The connection was lost before the server answered.");
         if (stopped) return;
         setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
+        cursors.clear();
         setStatus("closed");
         const delay = Math.min(10_000, 500 * 2 ** attempt++);
         retry = setTimeout(connect, delay);
@@ -220,10 +240,13 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       stopped = true;
       clearTimeout(retry);
       abandon(requests, "Disconnected.");
+      cursors.clear();
+      cursorOut.current?.cancel();
+      cursorOut.current = null;
       socket.current?.close();
       socket.current = null;
     };
-  }, [author, color, canvasId]);
+  }, [author, color, canvasId, cursors]);
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = socket.current;
@@ -239,6 +262,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     const ws = socket.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }, []);
+
+  const moveCursor = useCallback((at: Point | null) => cursorOut.current?.move(at), []);
 
   /** Sends a message with a new request id, and returns a promise of the server's answer (null if not sent). */
   const request = useCallback(
@@ -269,7 +294,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   );
 
   const createCanvas = useCallback(
-    (name: string, template: CanvasTemplate) => request<Canvas>({ type: "canvas.create", name, template }),
+    (name: string, template: CanvasTemplate, robots = 0) => request<Canvas>({ type: "canvas.create", name, template, robots }),
     [request],
   );
 
@@ -295,6 +320,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     avatars,
     typing,
     removedBy,
+    cursors,
+    moveCursor,
     error,
     clearError: () => setError(null),
     send,

@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useState } from "react";
-import { ITEM_PLACEMENTS as at } from "../../shared/canvasItems.js";
+import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS } from "../../shared/canvasItems.js";
 import type { CanvasTemplate } from "../../shared/protocol.js";
 import type { Rect } from "./camera.js";
 import type { Finish, ModelKind } from "./Model3D.js";
@@ -14,18 +14,16 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "checklist"; title: string; tasks: { text: string; done: boolean }[] }
   );
 
-const model = (id: string, model: ModelKind, label: string, color: string, x: number, y: number, size: number, finish?: Finish): CanvasItem => ({
-  id,
-  kind: "model",
-  model,
-  color,
-  finish,
-  label: `3D model · ${label}`,
-  x,
-  y,
-  w: size,
-  h: size,
-});
+/**
+ * An item at a placement, with its fields between the id and the position: the order the items
+ * were first written in, which their thumbnail fingerprint (`itemsKey()`, a hash of their JSON) depends on.
+ */
+type ItemFields = DistributiveOmit<CanvasItem, "id" | "x" | "y" | "w" | "h">;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+const placed = ({ id, x, y, w, h }: ItemPlacement, fields: ItemFields): CanvasItem => ({ id, ...fields, x, y, w, h }) as CanvasItem;
+
+const model = (place: ItemPlacement, model: ModelKind, label: string, color: string, finish?: Finish): CanvasItem =>
+  placed(place, { kind: "model", model, color, finish, label: `3D model · ${label}` });
 
 /** The original demo: positions and sizes are in src/shared/canvasItems.ts, which the test content generator uses too. */
 const DEMO: CanvasItem[] = [
@@ -52,44 +50,38 @@ const DEMO: CanvasItem[] = [
   { ...at.crystal, kind: "model", model: "crystal", color: "#f0708a", label: "3D model · Crystal" },
 ];
 
+// Positions and sizes of the other kinds are in TEMPLATE_PLACEMENTS (src/shared/canvasItems.ts), which the server's robots use too.
+const sh = TEMPLATE_PLACEMENTS.shapes;
+const pl = TEMPLATE_PLACEMENTS.planets;
+const ce = TEMPLATE_PLACEMENTS.ceramics;
+
 /** Six primitives in a grid, in different colours and finishes. */
 const SHAPES: CanvasItem[] = [
-  {
-    id: "brief",
+  placed(sh.brief, {
     kind: "note",
     label: "Sticky note",
     text: "Shape study\n\nWhich colour and finish work best together? Pin a comment on a shape.",
-    x: -560,
-    y: -230,
-    w: 220,
-    h: 220,
-  },
-  model("sphere", "sphere", "Sphere", "#5b7cfa", -300, -240, 200, "glossy"),
-  model("cube", "cube", "Cube", "#f59f00", -60, -240, 200, "matte"),
-  model("torus", "torus", "Torus", "#12b886", 180, -240, 200, "glossy"),
-  model("cone", "cone", "Cone", "#f0708a", -300, 20, 200, "matte"),
-  model("cylinder", "cylinder", "Cylinder", "#845ef7", -60, 20, 200, "glossy"),
-  model("octahedron", "octahedron", "Octahedron", "#ff922b", 180, 20, 200, "faceted"),
+  }),
+  model(sh.sphere, "sphere", "Sphere", "#5b7cfa", "glossy"),
+  model(sh.cube, "cube", "Cube", "#f59f00", "matte"),
+  model(sh.torus, "torus", "Torus", "#12b886", "glossy"),
+  model(sh.cone, "cone", "Cone", "#f0708a", "matte"),
+  model(sh.cylinder, "cylinder", "Cylinder", "#845ef7", "glossy"),
+  model(sh.octahedron, "octahedron", "Octahedron", "#ff922b", "faceted"),
 ];
 
 /** A sun, two rocky planets and a ringed giant: not to scale. */
 const PLANETS: CanvasItem[] = [
-  model("sun", "sphere", "Sun", "#ffb02e", -640, -200, 340, "glow"),
-  model("earth", "sphere", "Earth", "#3b82f6", -240, -60, 160, "glossy"),
-  model("mars", "sphere", "Mars", "#d9603b", -40, -20, 120, "matte"),
-  model("saturn", "ringed", "Saturn", "#d8b47a", 130, -150, 300, "matte"),
-  {
-    id: "note",
+  model(pl.sun, "sphere", "Sun", "#ffb02e", "glow"),
+  model(pl.earth, "sphere", "Earth", "#3b82f6", "glossy"),
+  model(pl.mars, "sphere", "Mars", "#d9603b", "matte"),
+  model(pl.saturn, "ringed", "Saturn", "#d8b47a", "matte"),
+  placed(pl.note, {
     kind: "note",
     label: "Sticky note",
     text: "The solar system, not to scale.\n\nPin questions and facts to each planet.",
-    x: -240,
-    y: -340,
-    w: 320,
-    h: 190,
-  },
-  {
-    id: "facts",
+  }),
+  placed(pl.facts, {
     kind: "checklist",
     label: "Component · Checklist",
     title: "Facts to check",
@@ -99,30 +91,20 @@ const PLANETS: CanvasItem[] = [
       { text: "Length of a day", done: false },
       { text: "What the rings are made of", done: false },
     ],
-    x: 470,
-    y: -150,
-    w: 280,
-    h: 250,
-  },
+  }),
 ];
 
 /** A product review: three turned vases, with a brief and a sign-off list. */
 const CERAMICS: CanvasItem[] = [
-  model("tall-vase", "tall-vase", "Tall vase", "#c96f4a", -400, -230, 220, "glossy"),
-  model("round-vase", "round-vase", "Round vase", "#8fae8b", -140, -230, 220, "matte"),
-  model("bowl", "bowl", "Bowl", "#5c6f82", 120, -230, 220, "glossy"),
-  {
-    id: "brief",
+  model(ce["tall-vase"], "tall-vase", "Tall vase", "#c96f4a", "glossy"),
+  model(ce["round-vase"], "round-vase", "Round vase", "#8fae8b", "matte"),
+  model(ce.bowl, "bowl", "Bowl", "#5c6f82", "glossy"),
+  placed(ce.brief, {
     kind: "note",
     label: "Sticky note",
     text: "Spring ceramics range.\n\nThree shapes, three glazes. Which pairs should we make?",
-    x: -400,
-    y: 40,
-    w: 300,
-    h: 180,
-  },
-  {
-    id: "sign-off",
+  }),
+  placed(ce["sign-off"], {
     kind: "checklist",
     label: "Component · Checklist",
     title: "Before sign-off",
@@ -132,11 +114,7 @@ const CERAMICS: CanvasItem[] = [
       { text: "Stands steady", done: false },
       { text: "Fits the packaging", done: false },
     ],
-    x: -60,
-    y: 40,
-    w: 400,
-    h: 250,
-  },
+  }),
 ];
 
 /** The items each kind of canvas starts with. The arrays are fixed, so they can be compared and used as keys. */

@@ -16,8 +16,17 @@ export function cleanTemplate(value: unknown): CanvasTemplate {
   return value as CanvasTemplate;
 }
 
-export function createCanvas(author: string, name: string, template: CanvasTemplate): Canvas {
-  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null };
+/** How many robot users: none when not given, else a whole number from 0 to LIMITS.robotsMax. */
+export function cleanRobots(value: unknown): number {
+  if (value == null) return 0;
+  if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > LIMITS.robotsMax) {
+    throw new UserError(`Choose between 0 and ${LIMITS.robotsMax} robot users.`);
+  }
+  return value as number;
+}
+
+export function createCanvas(author: string, name: string, template: CanvasTemplate, robots = 0): Canvas {
+  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null, robots };
 }
 
 /** Only the owner can lock or delete a canvas. The default canvas has no owner. */

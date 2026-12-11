@@ -10,7 +10,7 @@ sidebar_label: Project structure
 ├── src/
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
-│   │   └── canvasItems.ts     Positions and sizes of the canvas items (used by items.tsx and seed.ts)
+│   │   └── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
@@ -24,6 +24,11 @@ sidebar_label: Project structure
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
+│   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
+│   │   ├── cursors.test.ts    Tests for the cursor positions
+│   │   ├── robots.ts          Robot users: pretend people moving pointers and replying, for demos
+│   │   ├── robots.test.ts     Tests for the robots' movement and replies
+│   │   ├── robotLines.ts      What robot users say when they reply, for each kind of canvas
 │   │   ├── history.test.ts    Tests for the history
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
@@ -58,6 +63,8 @@ sidebar_label: Project structure
 │       ├── timeline.ts        A thread's top-level comments and events in one list, by time
 │       ├── timeline.test.ts   Tests for the timeline order
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
+│       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
+│       ├── cursors.test.ts    Tests for the cursor store and throttling
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting
@@ -66,9 +73,11 @@ sidebar_label: Project structure
 │           ├── InfiniteCanvas.tsx  Camera, pointer/wheel/gesture/keyboard input, zoom controls
 │           ├── camera.ts           Pure pan and zoom maths
 │           ├── items.tsx           The item sets of each kind of canvas, and their rendering
+│           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
 │           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
+│           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           └── assets/             Images used by items
 ├── scripts/
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)

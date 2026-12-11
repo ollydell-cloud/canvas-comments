@@ -9,6 +9,7 @@ import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
+import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
@@ -429,6 +430,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             items={items}
             canComment={!readOnly}
             onCanvasClick={onCanvasClick}
+            onCursor={rt.moveCursor}
             anchor={popover?.anchor ?? null}
             anchored={
               popover && (
@@ -470,6 +472,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               readOnly={readOnly}
               onMove={moveThread}
             />
+            <RemoteCursors store={rt.cursors} />
           </InfiniteCanvas>
           ) : (
             // The canvas waits for the server, so it opens with the right content and view.

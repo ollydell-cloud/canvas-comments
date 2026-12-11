@@ -3,6 +3,7 @@ import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
 import {
   canvasSummaries,
   cleanCanvasName,
+  cleanRobots,
   cleanTemplate,
   cleanThumbnail,
   cleanThumbnailKey,
@@ -14,7 +15,7 @@ import {
 } from "./canvases.js";
 import { UserError, createThread } from "./threads.js";
 
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };
 
 describe("cleanCanvasName", () => {
@@ -36,12 +37,31 @@ describe("cleanTemplate", () => {
   });
 });
 
+describe("cleanRobots", () => {
+  it("is 0 when not given", () => {
+    expect(cleanRobots(undefined)).toBe(0);
+    expect(cleanRobots(null)).toBe(0);
+  });
+
+  it("accepts whole numbers from 0 to the limit", () => {
+    for (let n = 0; n <= LIMITS.robotsMax; n++) expect(cleanRobots(n)).toBe(n);
+  });
+
+  it.each([-1, LIMITS.robotsMax + 1, 1.5, "3", NaN, Infinity, true])("refuses %j", (value) => {
+    expect(() => cleanRobots(value)).toThrow(UserError);
+  });
+});
+
 describe("createCanvas and renameCanvas", () => {
   it("creates a canvas with a new id, recording who made it", () => {
     const a = createCanvas("Ann", "One", "blank");
     const b = createCanvas("Ann", "One", "blank");
-    expect(a).toMatchObject({ name: "One", template: "blank", createdBy: "Ann", locked: false });
+    expect(a).toMatchObject({ name: "One", template: "blank", createdBy: "Ann", locked: false, robots: 0 });
     expect(a.id).not.toBe(b.id);
+  });
+
+  it("records how many robot users it has", () => {
+    expect(createCanvas("Ann", "One", "demo", 3).robots).toBe(3);
   });
 
   it("renames, and reports whether the name changed", () => {

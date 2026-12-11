@@ -18,6 +18,7 @@ const CANVAS: CanvasSummary = {
   createdBy: "Ann",
   locked: false,
   thumbnail: { key: "v1-x", at: "2026-02-01T10:00:00.000Z", type: "webp" },
+  robots: 0,
   threads: 12,
   open: 3,
   updatedAt: "2026-02-01T10:00:00.000Z",

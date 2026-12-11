@@ -468,6 +468,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Sign-in is added, or people ask to move other people's pins.
 
+### 43. Live cursors are shared in world coordinates, at most 20 times a second, and never stored
+
+**Decision:** Each client sends its mouse pointer's position on the canvas (`cursor`), in world coordinates, at most every 50 ms; the server keeps the latest in memory and relays it to everyone else on the canvas, and sends the current ones to whoever joins. Clients draw them in the pins' layer and keep them outside React state.
+
+**Why:** World coordinates put a cursor on the same spot of the canvas for everyone, whatever their pan and zoom. 20 updates a second with a 100 ms glide looks smooth, and is a few hundred bytes a second per person. Positions are signals, like typing: saving them or recording them in the history would add noise and disk writes for nothing. A store outside React state means a moving cursor re-renders one small layer, not the board.
+
+**Cost:** Each person moving their mouse sends up to 20 messages a second to the server, and it relays them to everyone else on the canvas: with n people moving, about 20 × n × (n − 1) messages a second. Fine for the handful of people a canvas has; a busy canvas would need the server to batch them. Over the rate limit, positions are dropped without telling the sender.
+
+**Revisit when:** Canvases regularly have more than about 20 people at once, or a second server instance is added (cursors live in one process's memory).
+
+### 44. Robot users are run by the server, only while someone watches, and only move pointers and reply
+
+**Decision:** A canvas can be created with 1 to 8 robot users (`robots`). They're always listed as online, on the dashboard too; the server runs them only while at least one person has the canvas open, when they move their pointers like people (curved, accelerating and decelerating moves between items and pins, overshoots, pauses, fidgets, short absences), using the same `cursor` messages as people. About once a minute per canvas, one goes to an open thread's pin, types for a few seconds and replies with a canned line for that kind of canvas, through the same rules as a person's reply. They never start threads, like, edit, delete, resolve or change the canvas, and stay quiet on locked canvases. The number is fixed at creation.
+
+**Why:** Live cursors and typing are hard to show alone. Running robots on the server means every viewer sees the same robots doing the same things, with nothing to install, and clients need no special case. Running them only while watched costs nothing when nobody is looking. Canned lines, not generated ones, keep demos free, predictable and offline; at most one reply a minute, only in existing open threads, keeps a demo canvas from filling up.
+
+**Cost:** Robots look like people in the online list; their names start with "Robot" so nobody is misled. Their replies are saved and recorded in the history like anyone's, so a demo canvas left open for an hour gains up to 60 of them; resolving a thread stops them replying there. Each running robot sends up to 20 messages a second to everyone on the canvas. The item positions moved to `src/shared/canvasItems.ts` for every canvas type, so the server knows where items are; `items.test.ts` checks the client's items match them and the thumbnails' fingerprints.
+
+**Revisit when:** People want to add or remove robots on an existing canvas (a `canvas.robots` message for the owner), want replies that respond to what was said (generated, e.g. by Claude), want robot replies removed in one go, or a canvas has so many viewers that robot messages matter.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
