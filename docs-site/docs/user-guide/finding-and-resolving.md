@@ -39,6 +39,14 @@ Anyone can resolve a thread, and anyone can bring it back by selecting **Reopen*
 
 Replying to a resolved thread doesn't reopen it. If the discussion starts again, select **Reopen**.
 
+## Resolve all open threads
+
+To close every discussion at once, select **Resolve all** at the top of the comments list. The number next to it is how many threads are open. This includes all open threads, whichever filter you have chosen.
+
+You're asked to confirm first. Then every open thread is resolved at the same moment, for everyone, and the list says how many were resolved, for example "Resolved 12 threads." Each thread gets its own "✓ resolved this thread" line, so you can still reopen them one at a time with **Reopen**.
+
+If someone else resolves or deletes a thread while you do this, it's simply skipped.
+
 ## Go back to a comment's spot
 
 In an open thread, select **Show on canvas**. The canvas moves to the pin at the zoom the commenter used; the percentage is shown on the button. This is useful after you've moved away while reading.

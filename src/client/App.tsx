@@ -71,8 +71,6 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const [filter, setFilter] = useState<Filter>("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  /** Where my last new thread was dropped, so it can be opened once the server confirms it. */
-  const pending = useRef<Anchor | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -133,20 +131,6 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   /** Choosing something else to look at pauses playback. */
   const pausePlayback = useCallback(() => setPlayback((p) => p && { ...p, playing: false }), []);
 
-  // Open my new thread as soon as it arrives from the server.
-  useEffect(() => {
-    const p = pending.current;
-    if (!p) return;
-    const mine = rt.threads.find(
-      (t) => t.anchor.x === p.x && t.anchor.y === p.y && t.comments[0]?.author === author,
-    );
-    if (mine) {
-      pending.current = null;
-      setSelectedId(mine.id);
-      if (!pinnedView) setShowComments(true);
-    }
-  }, [rt.threads, author, pinnedView]);
-
   // Escape closes the new-comment box, then playback, then the open thread.
   // During playback, Space plays or pauses, and the arrow keys step through the comments.
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -206,12 +190,18 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
   const createThread = (body: string) => {
     if (!draft) return false;
     const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y, zoom: draft.zoom };
-    const ok = rt.send({ type: "thread.create", body, anchor });
-    if (ok) {
-      pending.current = anchor;
-      setDraft(null);
-    }
-    return ok;
+    const created = rt.createThread(body, anchor);
+    if (!created) return false;
+    setDraft(null);
+    // Open the new thread once the server has saved it. A refusal is already shown as an error.
+    created.then(
+      (thread) => {
+        setSelectedId(thread.id);
+        if (!pinnedView) setShowComments(true);
+      },
+      () => {},
+    );
+    return true;
   };
 
   /** Shows a thread's pin as its author saw it: centred, at the zoom they commented at. */
@@ -269,6 +259,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     notify: rt.notify,
     typing,
     focusOnOpen: !playback,
+    onResolveAll: rt.resolveThreads,
   };
 
   return (

@@ -7,9 +7,12 @@ import {
   cleanAuthor,
   cleanBody,
   cleanColor,
+  cleanRequestId,
+  cleanThreadIds,
   createThread,
   deleteComment,
   editComment,
+  resolveThreads,
   setResolved,
   toggleLike,
 } from "./threads.js";
@@ -53,6 +56,32 @@ describe("cleanColor", () => {
 
   it.each(["red", "#abc", "#abcdefg", 123])("rejects %j", (value) => {
     expect(() => cleanColor(value)).toThrow(UserError);
+  });
+});
+
+describe("cleanRequestId", () => {
+  it("keeps a string up to the maximum length", () => {
+    expect(cleanRequestId("r1")).toBe("r1");
+    expect(cleanRequestId("a".repeat(LIMITS.requestIdMax))).toHaveLength(LIMITS.requestIdMax);
+  });
+
+  it.each([undefined, null, 42, {}, "", "a".repeat(LIMITS.requestIdMax + 1)])("leaves out %j without throwing", (value) => {
+    expect(cleanRequestId(value)).toBeUndefined();
+  });
+});
+
+describe("cleanThreadIds", () => {
+  it("keeps the ids and removes duplicates", () => {
+    expect(cleanThreadIds(["a", "b", "a"])).toEqual(["a", "b"]);
+  });
+
+  it("allows the maximum and rejects one more", () => {
+    expect(cleanThreadIds(Array.from({ length: LIMITS.batchMax }, (_, i) => `t${i}`))).toHaveLength(LIMITS.batchMax);
+    expect(() => cleanThreadIds(Array.from({ length: LIMITS.batchMax + 1 }, (_, i) => `t${i}`))).toThrow(UserError);
+  });
+
+  it.each([undefined, "a", [], [1], ["a", null]])("rejects %j", (value) => {
+    expect(() => cleanThreadIds(value)).toThrow(UserError);
   });
 });
 
@@ -152,6 +181,23 @@ describe("editComment", () => {
   it("only lets the author edit", () => {
     const { thread, ids } = threadWith();
     expect(() => editComment(thread, "Bob", ids[0], "Mine now")).toThrow("You can only edit your own comments.");
+  });
+});
+
+describe("resolveThreads", () => {
+  it("resolves the open threads, skips resolved and missing ones, and returns those it changed", () => {
+    const open = threadWith().thread;
+    const done = threadWith().thread;
+    setResolved(done, "Bob", true);
+    const changed = resolveThreads([open, undefined, done], "Cat");
+    expect(changed).toEqual([open]);
+    expect(open).toMatchObject({ resolved: true, resolvedBy: "Cat" });
+    expect(done.resolvedBy).toBe("Bob");
+    expect(done.events).toHaveLength(1);
+  });
+
+  it("returns nothing when there's nothing to resolve", () => {
+    expect(resolveThreads([undefined], "Cat")).toEqual([]);
   });
 });
 

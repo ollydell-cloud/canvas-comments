@@ -354,6 +354,26 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Cost:** None measured: the canvas benchmark is unchanged (every frame within 16.7 ms at p95, no paints while panning).
 
+### 32. Request ids to wait for your own new thread
+
+**Decision:** `thread.create` can carry a `requestId` chosen by the client. The server echoes it to the sender only, on the `thread.upsert` or the `error`, and `useRealtime.createThread()` returns a promise of the saved thread.
+
+**Why:** Updates are broadcast without saying whose request they answer. The app used to open a new thread by looking for one with the same position and author to arrive, which could pick the wrong thread (two tabs with the same name clicking the same spot), and a refusal left nothing to wait on. Echoing an id on the existing messages needs no new message type, and other clients see exactly what they did before.
+
+**Cost:** The sender gets its own copy of the upsert, so the server serialises the thread twice. Promises waiting when the connection drops are rejected, even if the thread was saved; the reconnect snapshot still shows it.
+
+**Revisit when:** Other actions need to wait for the server (replies, edits): give their messages the same optional `requestId`. (Decision 33 did this for `threads.resolve`.)
+
+### 33. Resolve all as one batch message
+
+**Decision:** **Resolve all** sends one `threads.resolve` with every open thread's id, not one `thread.resolve` per thread. The server resolves those still open, skips the rest, and answers with one `threads.upsert`. It counts as one action for the rate limit.
+
+**Why:** One message per thread would reach the limit of 30 actions after 30 threads, so resolving 100 would take minutes or need a larger limit for everyone. It would also send 100 broadcasts, each re-rendering every client. As one request, the server applies every change before any other message, with one timestamp, and a thread resolved or deleted by someone else in the meantime doesn't fail the rest.
+
+**Cost:** One message can change up to 500 threads (`LIMITS.batchMax`), so the rate limit protects less against someone resolving everything over and over; anyone can already resolve any thread, and reopening is one click per thread. The writes are separate files, so a disk failure part-way could save some and not others, as with any server error.
+
+**Revisit when:** Other bulk actions are needed (reopen, delete): use the same message shape, or a general batch message, rather than one per action.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import { btnDanger, btnSecondary } from "./ui.js";
+import { btn, btnDanger, btnSecondary } from "./ui.js";
 
 interface Props {
   open: boolean;
@@ -9,6 +9,8 @@ interface Props {
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** The confirm button in red, for actions that can't be undone (default). */
+  danger?: boolean;
 }
 
 /**
@@ -16,7 +18,7 @@ interface Props {
  * dims the page, and closes it with Escape. Cancel has focus first, so Enter doesn't
  * delete by accident.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel, danger = true }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const bodyId = useId();
@@ -56,7 +58,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, 
             <button type="button" className={btnSecondary} onClick={onCancel} autoFocus>
               Cancel
             </button>
-            <button type="button" className={btnDanger} onClick={onConfirm}>
+            <button type="button" className={danger ? btnDanger : btn} onClick={onConfirm}>
               {confirmLabel}
             </button>
           </div>

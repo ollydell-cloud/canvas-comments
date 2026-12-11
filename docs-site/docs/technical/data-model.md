@@ -101,6 +101,8 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | `anchor.zoom` | 0.1–64 (the canvas zoom range) |
 | `anchor.x`, `anchor.y` | Finite numbers |
 | Avatar colour | `#rrggbb` (`AVATAR_COLOR_PATTERN`), stored in lower case |
+| `requestId` on `thread.create` and `threads.resolve` | 1–64 characters (`requestIdMax`). Not stored; an invalid one is left out, not refused |
+| `threadIds` in `threads.resolve` | 1–500 strings (`batchMax`), duplicates removed (`cleanThreadIds`) |
 | WebSocket message | 64 KB |
 | Threads on the canvas | 2000 (`threadsMax`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
