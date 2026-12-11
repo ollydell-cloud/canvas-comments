@@ -55,8 +55,10 @@ export function CommentsPanel(props: Props) {
       lastOpen.current = null;
     }
   }, [selectedId]);
+  // Keyed, so another thread (playback moving on) replaces the view instead of moving its
+  // composer and buttons to new heights, which counts as layout shift.
   return props.selected ? (
-    <ThreadView {...props} thread={props.selected} />
+    <ThreadView key={props.selected.id} {...props} thread={props.selected} />
   ) : (
     <ListView {...props} />
   );
@@ -220,10 +222,14 @@ const ThreadSummary = memo(function ThreadSummary({
       <p className={`line-clamp-2 text-sm wrap-anywhere ${first?.deleted ? "text-muted italic" : ""}`}>
         {first?.deleted ? "Comment deleted" : first?.body}
       </p>
-      <p className="text-xs text-muted">
-        {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
-      </p>
-      {typing.length > 0 && <TypingIndicator names={typing} />}
+      {/* Typing shows on the replies line, so the entry doesn't grow and push the list down. */}
+      {typing.length > 0 ? (
+        <TypingIndicator names={typing} className="w-full" />
+      ) : (
+        <p className="text-xs text-muted">
+          {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
+        </p>
+      )}
     </button>
   );
 });
