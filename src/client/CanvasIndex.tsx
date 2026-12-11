@@ -352,7 +352,7 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
           </label>
         </div>
         <p id={`${robotsId}-hint`} className={hint}>
-          For demos: pretend people who move their pointers around the canvas while anyone has it open. They don&apos;t comment.
+          For demos: pretend people who, while anyone has the canvas open, move their pointers around and now and then reply to open comments.
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3">
