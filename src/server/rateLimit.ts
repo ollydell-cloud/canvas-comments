@@ -44,9 +44,11 @@ export const RATE_LIMITS = {
   actions: { capacity: 30, perMinute: 30 },
   /** New threads (pins). */
   threads: { capacity: 5, perMinute: 5 },
+  /** New canvases. */
+  canvases: { capacity: 3, perMinute: 3 },
 } as const;
 
-export type Kind = "actions" | "threads";
+export type Kind = "actions" | "threads" | "canvases";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

@@ -4,9 +4,10 @@ import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
-import { type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import { type Canvas, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
-import { ThreadStore } from "./store.js";
+import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas } from "./canvases.js";
+import { CanvasStore, ThreadStore } from "./store.js";
 import {
   UserError,
   addComment,
@@ -28,12 +29,15 @@ const PORT = Number(process.env.PORT ?? 3001);
 // On Railway, attach a volume and its mount path is used automatically.
 const DATA_ROOT = process.env.DATA_DIR ?? process.env.RAILWAY_VOLUME_MOUNT_PATH ?? "data";
 const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
+const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 
 const store = new ThreadStore(THREADS_DIR);
 await store.load();
+const canvases = new CanvasStore(CANVASES_DIR);
+await canvases.load(store.list().at(-1)?.createdAt); // the default canvas began with the oldest thread
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 await avatars.load();
 
@@ -110,8 +114,9 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
 
-  if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size });
-  if (url.pathname === "/api/threads") return sendJson(res, 200, store.list());
+  if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size });
+  if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
+  if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
   let pathname: string;
@@ -153,42 +158,83 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "comment.delete": "actions",
   "thread.resolve": "actions",
   "threads.resolve": "actions", // one action for the whole batch
+  "canvas.create": "canvases",
+  "canvas.rename": "actions",
 };
 const authors = new Map<WebSocket, string>();
+/** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
+const rooms = new Map<WebSocket, string | null>();
 const alive = new WeakSet<WebSocket>();
 
 function send(ws: WebSocket, msg: ServerMessage): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-/** To every client, or every client but `except` (which gets its own copy, with its request id). */
-function broadcast(msg: ServerMessage, except?: WebSocket): void {
+/**
+ * To every client in `room` (a canvas id, null for the index, or "everyone"), except `except`
+ * (which gets its own copy, with its request id).
+ */
+function broadcast(msg: ServerMessage, room: string | null | "everyone", except?: WebSocket): void {
   const data = JSON.stringify(msg);
   for (const client of wss.clients) {
-    if (client !== except && client.readyState === WebSocket.OPEN) client.send(data);
+    if (client === except || client.readyState !== WebSocket.OPEN) continue;
+    if (room === "everyone" || (rooms.has(client) && rooms.get(client) === room)) client.send(data);
+  }
+}
+
+/** The list of canvases, to everyone on the index. Sent after anything that changes it. */
+function broadcastCanvases(): void {
+  if ([...rooms.values()].includes(null)) {
+    broadcast({ type: "canvases", canvases: summaries() }, null);
   }
 }
 
 /**
- * Broadcasts a change. With a request id, the sender gets its own copy carrying it, so it can
- * tell the change answers its request; everyone else gets the plain message.
+ * Broadcasts a change to the canvas it happened on, and the new counts to the index. With a
+ * request id, the sender gets its own copy carrying it, so it can tell the change answers its
+ * request; everyone else gets the plain message.
  */
-function publish(ws: WebSocket, msg: Extract<ServerMessage, { type: "thread.upsert" | "threads.upsert" }>, requestId: string | undefined): void {
-  broadcast(msg, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
+function publish(
+  ws: WebSocket,
+  canvasId: string,
+  msg: Extract<ServerMessage, { type: "thread.upsert" | "threads.upsert" | "thread.remove" | "canvas.upsert" }>,
+  requestId?: string,
+): void {
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId } as ServerMessage); // only the request-answering types are given one
+  broadcastCanvases();
 }
 
-function broadcastPresence(): void {
-  const names = [...new Set(authors.values())].sort((a, b) => a.localeCompare(b));
-  broadcast({ type: "presence", authors: names });
+/** Who has each canvas open: canvas id → names, each once, sorted. */
+function onlineByCanvas(): Map<string, string[]> {
+  const names = new Map<string, Set<string>>();
+  for (const [ws, author] of authors) {
+    const canvasId = rooms.get(ws);
+    if (!canvasId) continue;
+    if (!names.has(canvasId)) names.set(canvasId, new Set());
+    names.get(canvasId)!.add(author);
+  }
+  return new Map([...names].map(([id, set]) => [id, [...set].sort((a, b) => a.localeCompare(b))]));
+}
+
+function summaries() {
+  return canvasSummaries(canvases.list(), store.list(), onlineByCanvas());
+}
+
+/** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
+function broadcastPresence(canvasId: string): void {
+  broadcast({ type: "presence", authors: onlineByCanvas().get(canvasId) ?? [] }, canvasId);
+  broadcastCanvases();
 }
 
 // Who is writing a comment, and in which thread. Memory only: it's lost on restart, which is fine.
 const typing = new Map<WebSocket, { threadId: string; timer: ReturnType<typeof setTimeout> }>();
 
-function typingState(): Typing {
+/** Who is typing in which thread, on one canvas. */
+function typingState(canvasId: string): Typing {
   const state: Typing = {};
   for (const [ws, { threadId }] of typing) {
+    if (rooms.get(ws) !== canvasId) continue;
     const author = authors.get(ws);
     if (author && !state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
   }
@@ -204,18 +250,34 @@ function typingState(): Typing {
 function setTyping(ws: WebSocket, threadId: string | null): void {
   const current = typing.get(ws);
   if (current) clearTimeout(current.timer);
+  const canvasId = rooms.get(ws);
+  const announce = () => canvasId && broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
   if (threadId === null) {
-    if (typing.delete(ws)) broadcast({ type: "typing", typing: typingState() });
+    if (typing.delete(ws)) announce();
     return;
   }
   const timer = setTimeout(() => setTyping(ws, null), LIMITS.typingTtlMs);
   typing.set(ws, { threadId, timer });
-  if (current?.threadId !== threadId) broadcast({ type: "typing", typing: typingState() });
+  if (current?.threadId !== threadId) announce();
 }
 
-function requireThread(threadId: unknown): Thread {
+function requireCanvas(canvasId: unknown): Canvas {
+  const canvas = typeof canvasId === "string" ? canvases.get(canvasId) : undefined;
+  if (!canvas) throw new UserError("That canvas doesn't exist.");
+  return canvas;
+}
+
+/** The canvas the connection is on; thread messages need one. */
+function currentCanvas(ws: WebSocket): Canvas {
+  const canvasId = rooms.get(ws);
+  if (!canvasId) throw new UserError("Open a canvas first.");
+  return requireCanvas(canvasId);
+}
+
+/** A thread on the connection's canvas. Threads on other canvases count as missing. */
+function requireThread(ws: WebSocket, threadId: unknown): Thread {
   const thread = typeof threadId === "string" ? store.get(threadId) : undefined;
-  if (!thread) throw new UserError("That thread no longer exists.");
+  if (!thread || thread.canvasId !== rooms.get(ws)) throw new UserError("That thread no longer exists.");
   return thread;
 }
 
@@ -223,12 +285,20 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (msg.type === "hello") {
     const author = cleanAuthor(msg.author);
     const color = cleanColor(msg.color);
+    const canvas = msg.canvasId == null ? null : requireCanvas(msg.canvasId);
+    const previous = rooms.get(ws);
     authors.set(ws, author);
-    if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() });
+    rooms.set(ws, canvas?.id ?? null);
+    if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() }, "everyone");
     else send(ws, { type: "avatars", avatars: avatars.all() });
-    send(ws, { type: "snapshot", threads: store.list() });
-    send(ws, { type: "typing", typing: typingState() });
-    broadcastPresence();
+    if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
+    if (canvas) {
+      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id) });
+      send(ws, { type: "typing", typing: typingState(canvas.id) });
+      broadcastPresence(canvas.id);
+    } else {
+      send(ws, { type: "canvases", canvases: summaries() });
+    }
     return;
   }
 
@@ -236,66 +306,88 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (!author) throw new UserError("Say hello with a username first.");
 
   switch (msg.type) {
+    case "canvas.create": {
+      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
+      const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template));
+      await canvases.save(canvas);
+      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
+      return;
+    }
+    case "canvas.rename": {
+      const canvas = requireCanvas(msg.canvasId);
+      if (renameCanvas(canvas, cleanCanvasName(msg.name))) {
+        await canvases.save(canvas);
+        publish(ws, canvas.id, { type: "canvas.upsert", canvas });
+      }
+      return;
+    }
     case "thread.create": {
-      if (store.size >= LIMITS.threadsMax) throw new UserError("The canvas is full. Resolve or delete some threads first.");
-      const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor));
+      const canvas = currentCanvas(ws);
+      if (store.size >= LIMITS.threadsMax) throw new UserError("There are too many comments to add another. Resolve or delete some threads first.");
+      const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor), canvas);
       await store.save(thread);
-      publish(ws, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
+      publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       return;
     }
     case "comment.add": {
-      const thread = requireThread(msg.threadId);
+      const thread = requireThread(ws, msg.threadId);
       addComment(thread, author, cleanBody(msg.body), msg.parentId);
       await store.save(thread);
-      broadcast({ type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       setTyping(ws, null); // the comment has arrived, so stop showing "typing"
       return;
     }
     case "comment.edit": {
-      const thread = requireThread(msg.threadId);
+      const thread = requireThread(ws, msg.threadId);
       editComment(thread, author, msg.commentId, cleanBody(msg.body));
       await store.save(thread);
-      broadcast({ type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       return;
     }
     case "thread.resolve": {
-      const thread = requireThread(msg.threadId);
+      const thread = requireThread(ws, msg.threadId);
       setResolved(thread, author, msg.resolved);
       await store.save(thread);
-      broadcast({ type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       return;
     }
     case "threads.resolve": {
-      // All in memory first, in one go, so no other message lands between them; then saved.
-      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map((id) => store.get(id)), author);
+      // Only threads on this canvas; others are skipped like missing ones. All in memory
+      // first, in one go, so no other message lands between them; then saved.
+      const canvas = currentCanvas(ws);
+      const onCanvas = (id: string) => {
+        const thread = store.get(id);
+        return thread?.canvasId === canvas.id ? thread : undefined;
+      };
+      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map(onCanvas), author);
       await Promise.all(changed.map((thread) => store.save(thread)));
       const requestId = cleanRequestId(msg.requestId);
-      if (changed.length > 0) publish(ws, { type: "threads.upsert", threads: changed }, requestId);
+      if (changed.length > 0) publish(ws, canvas.id, { type: "threads.upsert", threads: changed }, requestId);
       else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
       return;
     }
     case "comment.like": {
-      const thread = requireThread(msg.threadId);
+      const thread = requireThread(ws, msg.threadId);
       toggleLike(thread, author, msg.commentId);
       await store.save(thread);
-      broadcast({ type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       return;
     }
     case "comment.delete": {
-      const thread = requireThread(msg.threadId);
+      const thread = requireThread(ws, msg.threadId);
       if (deleteComment(thread, author, msg.commentId)) {
         await store.save(thread);
-        broadcast({ type: "thread.upsert", thread });
+        publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       } else {
         await store.remove(thread.id);
-        broadcast({ type: "thread.remove", threadId: thread.id, by: author });
+        publish(ws, thread.canvasId, { type: "thread.remove", threadId: thread.id, by: author });
       }
       return;
     }
     case "typing": {
-      // Ignore threads that don't exist (e.g. deleted while someone was typing) rather than show an error.
-      const id = typeof msg.threadId === "string" && store.get(msg.threadId) ? msg.threadId : null;
-      setTyping(ws, id);
+      // Ignore threads that don't exist here (e.g. deleted while someone was typing) rather than show an error.
+      const thread = typeof msg.threadId === "string" ? store.get(msg.threadId) : undefined;
+      setTyping(ws, thread && thread.canvasId === rooms.get(ws) ? thread.id : null);
       return;
     }
     default:
@@ -327,7 +419,7 @@ wss.on("connection", (ws, req) => {
     const kind = LIMITED[msg.type];
     const allowed = kind ? limiter.take(visitor, kind) : { ok: true as const };
     if (!allowed.ok) {
-      const what = kind === "threads" ? "adding comments to new spots" : "doing that";
+      const what = kind === "threads" ? "adding comments to new spots" : kind === "canvases" ? "creating canvases" : "doing that";
       return fail(`You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`);
     }
     try {
@@ -342,7 +434,9 @@ wss.on("connection", (ws, req) => {
   ws.on("close", () => {
     visitors.delete(ws);
     setTyping(ws, null);
-    if (authors.delete(ws)) broadcastPresence();
+    const canvasId = rooms.get(ws);
+    rooms.delete(ws);
+    if (authors.delete(ws) && canvasId) broadcastPresence(canvasId);
   });
 });
 
@@ -360,7 +454,7 @@ const heartbeat = setInterval(() => {
 }, 30_000);
 
 server.listen(PORT, () => {
-  console.log(`canvas-comments listening on :${PORT} (${store.size} threads in ${THREADS_DIR})`);
+  console.log(`canvas-comments listening on :${PORT} (${store.size} threads on ${canvases.size} canvases in ${DATA_ROOT})`);
 });
 
 async function shutdown(signal: string): Promise<void> {
@@ -369,7 +463,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();
-  await Promise.all([store.flush(), avatars.flush()]);
+  await Promise.all([store.flush(), canvases.flush(), avatars.flush()]);
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

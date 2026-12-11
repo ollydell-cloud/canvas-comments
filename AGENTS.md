@@ -48,7 +48,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `store.ts` (memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
 - `src/client/`: `App.tsx` (board state), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
@@ -59,6 +59,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 - **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
+- **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases.
 - **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which batches them into one `render()` per animation frame that writes transforms directly. Don't move camera state into React state, and don't call `getBoundingClientRect()` in input handlers (use `viewRect`). After canvas changes, run `npm run bench:canvas` before and after and update the results in `technical/canvas.md`.
 - **Re-rendering:** pins (`PinAt`), list entries, `ThreadCard` and `CommentView` are memoised. Keep their props stable: pass `NOT_TYPING` instead of `[]`, pass stable `useCallback` handlers that take an id instead of inline closures, and don't put the typing list in `ThreadCard`'s context. Comment text stays in `Composer`'s own state. Check with `npm run profile:renders` and update the table in `technical/client.md`.
 - **Pins** live in the world's overlay element, which carries `--zoom`, and are placed with `translate(x, y) scale(calc(1 / var(--zoom)))` to keep a constant screen size. Never position anything at a fractional world point with `left`/`top`: Chrome snaps those to whole world pixels, which the zoom magnifies (up to 32 px off at 64×).
@@ -68,7 +69,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 - **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
 - **Comments in the UI:** Enter sends, Shift+Enter adds a new line (`Composer.tsx`).
 - **Showing a person:** use `<Avatar name=… />` next to their name. Colours come from `AvatarContext`; never hard-code text colour on a user colour, use `textColorFor()`.
-- **Tests:** rules in `threads.ts`, file handling in `store.ts` and logic in `playback.ts` have unit tests; change or add tests with any change to them. UI has no automated tests: verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway browser scripts out of the repository.
+- **Tests:** rules in `threads.ts` and `canvases.ts`, file handling in `store.ts` and logic in `playback.ts` have unit tests; change or add tests with any change to them. UI has no automated tests: verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway browser scripts out of the repository.
 - **React hooks:** don't leave dependencies out of an effect or assign `ref.current` during render. For "run when X changes, read the latest props", use `useEffectEvent` and pass X in (see `technical/local-development.md`, Lint).
 
 ## Deploying

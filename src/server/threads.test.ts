@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, type Anchor, type Thread } from "../shared/protocol.js";
+import { LIMITS, type Anchor, type Canvas, type Thread } from "../shared/protocol.js";
 import {
   UserError,
   addComment,
@@ -18,10 +18,11 @@ import {
 } from "./threads.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 10, y: 20, zoom: 1 };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null };
 
 /** A thread by Ann, with comments added in order. Returns the thread and its comment ids, starter first. */
 function threadWith(...replies: [author: string, parentIndex: number | null][]): { thread: Thread; ids: string[] } {
-  const thread = createThread("Ann", "First", ANCHOR);
+  const thread = createThread("Ann", "First", ANCHOR, DEMO);
   for (const [author, parentIndex] of replies) {
     const parentId = parentIndex === null ? null : thread.comments[parentIndex]!.id;
     addComment(thread, author, "Reply", parentId);
@@ -132,7 +133,7 @@ describe("cleanAnchor", () => {
 
 describe("createThread", () => {
   it("starts open, with one comment by the author", () => {
-    const thread = createThread("Ann", "Hello", ANCHOR);
+    const thread = createThread("Ann", "Hello", ANCHOR, DEMO);
     expect(thread).toMatchObject({ anchor: ANCHOR, resolved: false, resolvedBy: null, resolvedAt: null });
     expect(thread.comments).toHaveLength(1);
     expect(thread.comments[0]).toMatchObject({ author: "Ann", body: "Hello", parentId: null, deleted: false, likes: [] });

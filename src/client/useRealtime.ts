@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
-import { type Anchor, type Avatars, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import { type Anchor, type Avatars, type ClientMessage, DEFAULT_CANVAS_ID, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -79,7 +79,7 @@ export function useRealtime(author: string, color: string): Realtime {
       ws.onopen = () => {
         attempt = 0;
         setStatus("open");
-        ws.send(JSON.stringify({ type: "hello", author, color } satisfies ClientMessage));
+        ws.send(JSON.stringify({ type: "hello", author, color, canvasId: DEFAULT_CANVAS_ID } satisfies ClientMessage));
       };
 
       ws.onmessage = (event) => {

@@ -1,6 +1,6 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Anchor, Thread } from "../shared/protocol.js";
+import { type Anchor, type Canvas, DEFAULT_CANVAS_ID, type Thread } from "../shared/protocol.js";
 
 /**
  * Where threads saved before every thread needed a position are placed: just left of the
@@ -8,8 +8,13 @@ import type { Anchor, Thread } from "../shared/protocol.js";
  */
 const UNPINNED_START = { x: -520, y: -240, step: 48 };
 
+/** Ids are server-generated UUIDs; the default canvas is the one exception. */
+const UUID = /^[0-9a-f-]{36}$/;
+
 /** Fills in fields added after a thread file was written, so older files keep loading. */
 function upgrade(thread: Thread): Thread {
+  // Threads saved before there were several canvases belong to the one there was.
+  thread.canvasId ??= DEFAULT_CANVAS_ID;
   if (thread.anchor) thread.anchor.zoom ??= null;
   thread.resolved ??= false;
   thread.resolvedBy ??= null;
@@ -22,62 +27,53 @@ function upgrade(thread: Thread): Thread {
 }
 
 /**
- * Keeps every thread in memory and persists each one to `<dir>/<threadId>.json`.
- * Writes for the same thread are queued so they land in order, and each write
- * goes to a temp file first and is renamed into place, so a crash never leaves
- * a half-written file.
+ * Keeps every item in memory and persists each one to `<dir>/<id>.json`. Writes for the same
+ * item are queued so they land in order, and each write goes to a temp file first and is
+ * renamed into place, so a crash never leaves a half-written file.
  */
-export class ThreadStore {
-  private readonly threads = new Map<string, Thread>();
+class JsonStore<T extends { id: string }> {
+  protected readonly items = new Map<string, T>();
   private readonly queues = new Map<string, Promise<void>>();
 
-  constructor(private readonly dir: string) {}
+  constructor(
+    protected readonly dir: string,
+    /** For messages: "thread" or "canvas". */
+    private readonly kind: string,
+    /** Ids that may name a file; anything else is refused, so a name can never leave the folder. */
+    private readonly validId: (id: string) => boolean,
+  ) {}
 
-  async load(): Promise<void> {
+  /** Reads every `.json` file that `accept` takes; others are skipped with a warning. */
+  protected async readAll(accept: (value: unknown) => value is T): Promise<T[]> {
     await mkdir(this.dir, { recursive: true });
-    const unpinned: Thread[] = [];
+    const loaded: T[] = [];
     for (const name of await readdir(this.dir)) {
       if (!name.endsWith(".json")) continue;
       const file = path.join(this.dir, name);
       try {
-        const thread = JSON.parse(await readFile(file, "utf8")) as Thread;
-        if (typeof thread.id !== "string" || !Array.isArray(thread.comments)) {
-          throw new Error("not a thread");
-        }
-        this.threads.set(thread.id, upgrade(thread));
-        if (!thread.anchor) unpinned.push(thread);
+        const value: unknown = JSON.parse(await readFile(file, "utf8"));
+        if (!accept(value)) throw new Error(`not a ${this.kind}`);
+        loaded.push(value);
       } catch (err) {
-        console.warn(`Skipping unreadable thread file ${file}:`, err);
+        console.warn(`Skipping unreadable ${this.kind} file ${file}:`, err);
       }
     }
-
-    // Every thread needs a position. Give older ones without one a place, oldest first, and save it.
-    unpinned.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    for (const [i, thread] of unpinned.entries()) {
-      const anchor: Anchor = { objectId: null, x: UNPINNED_START.x, y: UNPINNED_START.y + i * UNPINNED_START.step, zoom: 1 };
-      thread.anchor = anchor;
-      console.log(`Thread ${thread.id} had no position; pinned at ${anchor.x}, ${anchor.y}`);
-      await this.save(thread);
-    }
+    return loaded;
   }
 
   get size(): number {
-    return this.threads.size;
+    return this.items.size;
   }
 
-  list(): Thread[] {
-    return [...this.threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  get(id: string): T | undefined {
+    return this.items.get(id);
   }
 
-  get(id: string): Thread | undefined {
-    return this.threads.get(id);
-  }
-
-  save(thread: Thread): Promise<void> {
-    this.threads.set(thread.id, thread);
-    const data = JSON.stringify(thread, null, 2);
-    const file = this.fileFor(thread.id);
-    return this.enqueue(thread.id, async () => {
+  save(item: T): Promise<void> {
+    this.items.set(item.id, item);
+    const data = JSON.stringify(item, null, 2);
+    const file = this.fileFor(item.id);
+    return this.enqueue(item.id, async () => {
       const tmp = `${file}.tmp`;
       await writeFile(tmp, data, "utf8");
       await rename(tmp, file);
@@ -85,7 +81,7 @@ export class ThreadStore {
   }
 
   remove(id: string): Promise<void> {
-    this.threads.delete(id);
+    this.items.delete(id);
     return this.enqueue(id, async () => {
       try {
         await unlink(this.fileFor(id));
@@ -101,20 +97,82 @@ export class ThreadStore {
   }
 
   private fileFor(id: string): string {
-    // Ids are server-generated UUIDs; refuse anything else so a name can never leave the folder.
-    if (!/^[0-9a-f-]{36}$/.test(id)) throw new Error(`Invalid thread id: ${id}`);
+    if (!this.validId(id)) throw new Error(`Invalid ${this.kind} id: ${id}`);
     return path.join(this.dir, `${id}.json`);
   }
 
   private enqueue(id: string, task: () => Promise<void>): Promise<void> {
     const previous = this.queues.get(id) ?? Promise.resolve();
     const next = previous.then(task).catch((err) => {
-      console.error(`Failed to persist thread ${id}:`, err);
+      console.error(`Failed to persist ${this.kind} ${id}:`, err);
     });
     this.queues.set(id, next);
     void next.then(() => {
       if (this.queues.get(id) === next) this.queues.delete(id);
     });
     return next;
+  }
+}
+
+const isThread = (value: unknown): value is Thread =>
+  typeof value === "object" && value !== null && typeof (value as Thread).id === "string" && Array.isArray((value as Thread).comments);
+
+/** Threads, one file each in `<dir>/<threadId>.json`. */
+export class ThreadStore extends JsonStore<Thread> {
+  constructor(dir: string) {
+    super(dir, "thread", (id) => UUID.test(id));
+  }
+
+  async load(): Promise<void> {
+    const unpinned: Thread[] = [];
+    for (const thread of await this.readAll(isThread)) {
+      this.items.set(thread.id, upgrade(thread));
+      if (!thread.anchor) unpinned.push(thread);
+    }
+
+    // Every thread needs a position. Give older ones without one a place, oldest first, and save it.
+    unpinned.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    for (const [i, thread] of unpinned.entries()) {
+      const anchor: Anchor = { objectId: null, x: UNPINNED_START.x, y: UNPINNED_START.y + i * UNPINNED_START.step, zoom: 1 };
+      thread.anchor = anchor;
+      console.log(`Thread ${thread.id} had no position; pinned at ${anchor.x}, ${anchor.y}`);
+      await this.save(thread);
+    }
+  }
+
+  /** All threads, or one canvas's, newest first. */
+  list(canvasId?: string): Thread[] {
+    const all = [...this.items.values()];
+    return (canvasId ? all.filter((t) => t.canvasId === canvasId) : all).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+}
+
+const isCanvas = (value: unknown): value is Canvas =>
+  typeof value === "object" && value !== null && typeof (value as Canvas).id === "string" && typeof (value as Canvas).name === "string";
+
+/** Canvases, one file each in `<dir>/<canvasId>.json`. */
+export class CanvasStore extends JsonStore<Canvas> {
+  constructor(dir: string) {
+    super(dir, "canvas", (id) => UUID.test(id) || id === DEFAULT_CANVAS_ID);
+  }
+
+  /**
+   * Loads the canvases, and creates the default one if it's missing (the first start after
+   * canvases were added): it holds every thread saved before then. `since` is when it began,
+   * the oldest thread's creation if there is one.
+   */
+  async load(since = new Date().toISOString()): Promise<void> {
+    for (const canvas of await this.readAll(isCanvas)) {
+      canvas.template ??= "demo";
+      canvas.createdBy ??= null;
+      this.items.set(canvas.id, canvas);
+    }
+    if (!this.items.has(DEFAULT_CANVAS_ID)) {
+      await this.save({ id: DEFAULT_CANVAS_ID, name: "Demo canvas", template: "demo", createdAt: since, createdBy: null });
+    }
+  }
+
+  list(): Canvas[] {
+    return [...this.items.values()];
   }
 }

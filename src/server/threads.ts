@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { AVATAR_COLOR_PATTERN, LIMITS, type Anchor, type Comment, type Thread } from "../shared/protocol.js";
+import { AVATAR_COLOR_PATTERN, LIMITS, type Anchor, type Canvas, type Comment, type Thread } from "../shared/protocol.js";
 
 /** Thrown for bad requests; the message is sent back to the client that sent it. */
 export class UserError extends Error {}
 
 // Control characters are what this strips, so the pattern has to contain them.
 // oxlint-disable-next-line no-control-regex
-const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
 export function cleanAuthor(value: unknown): string {
   if (typeof value !== "string") throw new UserError("Username is required.");
@@ -96,13 +96,15 @@ function touch(thread: Thread): void {
   thread.updatedAt = new Date().toISOString();
 }
 
-export function createThread(author: string, body: string, anchor: Anchor): Thread {
+/** A new thread on `canvas`. A blank canvas has no items, so its pins aren't on one. */
+export function createThread(author: string, body: string, anchor: Anchor, canvas: Canvas): Thread {
   const now = new Date().toISOString();
   return {
     id: randomUUID(),
+    canvasId: canvas.id,
     createdAt: now,
     updatedAt: now,
-    anchor,
+    anchor: canvas.template === "blank" ? { ...anchor, objectId: null } : anchor,
     resolved: false,
     resolvedBy: null,
     resolvedAt: null,

@@ -8,7 +8,7 @@ import { mkdir, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { ITEM_PLACEMENTS, type ItemId } from "../shared/canvasItems.js";
-import { AVATAR_COLORS, type Anchor, type Comment, LIMITS, type Thread } from "../shared/protocol.js";
+import { AVATAR_COLORS, type Anchor, type Comment, DEFAULT_CANVAS_ID, LIMITS, type Thread } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
 import { ThreadStore } from "./store.js";
 
@@ -203,6 +203,7 @@ export function generate(options: SeedOptions, now = Date.now()): Generated {
     const resolvedBy = resolved ? someone() : null;
     threads.push({
       id: randomUUID(),
+      canvasId: DEFAULT_CANVAS_ID,
       createdAt: iso(start),
       updatedAt: iso(resolvedAt ?? last),
       anchor,
