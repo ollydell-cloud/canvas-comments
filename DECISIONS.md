@@ -398,6 +398,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Canvases need deleting or owners (with sign-in), the thread limit should be per canvas, or recomputing the list shows up in profiles; then keep the counts up to date as threads change.
 
+### 36. A canvas's creator owns it, by name, and can lock or delete it
+
+**Decision:** The person who creates a canvas (`createdBy`) is its owner. Only they can lock it (read-only for everyone else, enforced by the server for every change) or delete it, with all its threads. The default canvas has no owner. A locked canvas stays open to everyone for reading and playback.
+
+**Why:** It matches how comments already work: only a comment's author can edit or delete it, matched by name. Locking lets a review be frozen without hiding it, and deleting needed someone in charge, since anyone deleting anyone's canvas would make losing comments too easy.
+
+**Cost:** Without sign-in, ownership is only as strong as names are: anyone who picks the owner's name can lock, unlock or delete. Deleting can't be undone, and there's no backup of the volume.
+
+**Revisit when:** Sign-in is added: then the owner is an account, and ownership could be shared or handed over. If deletions happen by mistake, keep deleted canvases for a while instead of removing their files.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

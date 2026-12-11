@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
-import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas } from "./canvases.js";
+import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas, requireOwner, requireUnlocked, setLocked } from "./canvases.js";
 import { UserError, createThread } from "./threads.js";
 
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false };
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };
 
 describe("cleanCanvasName", () => {
@@ -30,15 +30,44 @@ describe("createCanvas and renameCanvas", () => {
   it("creates a canvas with a new id, recording who made it", () => {
     const a = createCanvas("Ann", "One", "blank");
     const b = createCanvas("Ann", "One", "blank");
-    expect(a).toMatchObject({ name: "One", template: "blank", createdBy: "Ann" });
+    expect(a).toMatchObject({ name: "One", template: "blank", createdBy: "Ann", locked: false });
     expect(a.id).not.toBe(b.id);
   });
 
   it("renames, and reports whether the name changed", () => {
     const canvas = { ...DEMO };
-    expect(renameCanvas(canvas, "Demo canvas")).toBe(false);
-    expect(renameCanvas(canvas, "Launch review")).toBe(true);
+    expect(renameCanvas(canvas, "Bob", "Demo canvas")).toBe(false);
+    expect(renameCanvas(canvas, "Bob", "Launch review")).toBe(true);
     expect(canvas.name).toBe("Launch review");
+  });
+});
+
+describe("owners and locks", () => {
+  const owned = () => ({ ...createCanvas("Ann", "Mine", "blank") });
+
+  it("lets only the owner lock and unlock, and reports changes", () => {
+    const canvas = owned();
+    expect(() => setLocked(canvas, "Bob", true)).toThrow("Only Ann, who created this canvas, can do that.");
+    expect(setLocked(canvas, "Ann", true)).toBe(true);
+    expect(setLocked(canvas, "Ann", true)).toBe(false);
+    expect(canvas.locked).toBe(true);
+    expect(() => setLocked(canvas, "Ann", "yes")).toThrow(UserError);
+    expect(setLocked(canvas, "Ann", false)).toBe(true);
+  });
+
+  it("refuses owner actions on the default canvas, which has no owner", () => {
+    expect(() => requireOwner({ ...DEMO }, "Ann")).toThrow("no owner");
+    expect(() => setLocked({ ...DEMO }, "Ann", true)).toThrow(UserError);
+  });
+
+  it("on a locked canvas, lets only the owner change things, renaming included", () => {
+    const canvas = owned();
+    expect(() => requireUnlocked(canvas, "Bob")).not.toThrow();
+    setLocked(canvas, "Ann", true);
+    expect(() => requireUnlocked(canvas, "Bob")).toThrow("This canvas is locked. Only Ann can change it.");
+    expect(() => requireUnlocked(canvas, "Ann")).not.toThrow();
+    expect(() => renameCanvas(canvas, "Bob", "Theirs")).toThrow(UserError);
+    expect(renameCanvas(canvas, "Ann", "Still mine")).toBe(true);
   });
 });
 

@@ -11,7 +11,7 @@ import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { itemAt } from "./canvas/items.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
-import { Link, useRoute } from "./route.js";
+import { Link, navigate, useRoute } from "./route.js";
 import { useRealtime } from "./useRealtime.js";
 
 const STORAGE_KEY = "canvas-comments:author";
@@ -60,6 +60,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
   }, [canvasName]);
   const blank = rt.canvas?.template === "blank";
+  /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
+  const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
@@ -190,11 +192,12 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
+      if (readOnly) return popover && setSelectedId(null); // nothing to add here
       if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: blank ? null : (itemAt(x, y)?.id ?? null) });
     },
-    [draft, popover, pausePlayback, blank],
+    [draft, popover, pausePlayback, blank, readOnly],
   );
 
   const createThread = (body: string) => {
@@ -263,7 +266,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     onSelect: selectFromList,
     onShow: showOnCanvas,
     me: author,
-    disabled: !connected,
+    disabled: !connected || readOnly,
+    lockedBy: readOnly ? rt.canvas!.createdBy : null,
     send: rt.send,
     highlightId: current?.comment.id ?? null,
     notify: rt.notify,
@@ -274,6 +278,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   };
 
   if (rt.notFound) return <NotFound what="canvas" />;
+  if (rt.deletedBy) return <NotFound what="deleted" by={rt.deletedBy === author ? undefined : rt.deletedBy} />;
 
   return (
     <AvatarContext value={avatars}>
@@ -284,7 +289,15 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             Canvases
           </Link>
           <span aria-hidden="true" className="text-muted">/</span>
-          <CanvasName canvas={rt.canvas} disabled={!connected} onRename={rt.renameCanvas} />
+          <CanvasName
+            canvas={rt.canvas}
+            me={author}
+            disabled={!connected}
+            threadCount={rt.threads.length}
+            onRename={rt.renameCanvas}
+            onLock={rt.lockCanvas}
+            onDelete={(id) => rt.deleteCanvas(id) && navigate("/")}
+          />
         </nav>
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
           <StatusLabel status={rt.status} />
@@ -355,6 +368,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           <InfiniteCanvas
             ref={canvas}
             blank={blank}
+            canComment={!readOnly}
             onCanvasClick={onCanvasClick}
             anchor={popover?.anchor ?? null}
             anchored={
@@ -369,7 +383,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                   onSelect={selectFromList}
                   onShow={showOnCanvas}
                   me={author}
-                  disabled={!connected}
+                  disabled={!connected || readOnly}
+                  lockedBy={readOnly ? rt.canvas!.createdBy : null}
                   send={rt.send}
                   highlightId={current?.comment.id ?? null}
                   notify={rt.notify}
@@ -387,7 +402,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               draft={draft}
               onDraftSubmit={createThread}
               onDraftCancel={() => setDraft(null)}
-              disabled={!connected}
+              disabled={!connected || readOnly}
               onReveal={(rect) => canvas.current?.revealRect(rect)}
             />
           </InfiniteCanvas>

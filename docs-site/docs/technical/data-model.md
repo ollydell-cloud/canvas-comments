@@ -15,11 +15,17 @@ interface Canvas {
   name: string;
   template: "blank" | "demo"; // blank: only the grid; demo: the demo items
   createdAt: string;       // ISO 8601
-  createdBy: string | null; // null for the default canvas
+  createdBy: string | null; // the owner; null for the default canvas
+  locked: boolean;         // read-only for everyone but the owner
 }
 ```
 
-Canvases are created and renamed, not deleted. Anyone can rename one. On a blank canvas there are no items, so a new thread's `anchor.objectId` is always `null` there. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. Rules are in `src/server/canvases.ts`.
+Rules, in `src/server/canvases.ts`:
+
+- **Anyone** can create a canvas, and rename one that isn't locked.
+- **The owner** (`createdBy`, matched by name, like a comment's author) can lock, unlock and delete it, and change it while locked. The default canvas has no owner, so it can't be locked or deleted.
+- **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve or rename (`requireUnlocked()`).
+- **Deleting** removes the canvas's file and every thread on it. On a blank canvas there are no items, so a new thread's `anchor.objectId` is always `null` there. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. The rules are below.
 
 ## Thread
 
@@ -133,7 +139,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
 - **Loading:** at startup, every `.json` file in the folder is read. Unreadable files are skipped with a warning.
-- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
+- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, a canvas's `locked` defaults to `false`; a thread's `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
 - **Threads without a position:** files written before every thread needed an anchor are given one by `ThreadStore.load()`: a column just left of the placeholder items (`UNPINNED_START` in `store.ts`, x = -520 from y = -240, 48 apart, oldest first), at zoom 1. The new anchor is saved straight away and logged (`Thread … had no position; pinned at …`), so it happens once.
 - **Atomic writes:** each save writes `<id>.json.tmp`, then renames it over `<id>.json`. A crash never leaves a half-written file.
 - **Ordering:** writes for the same thread are queued, so they land in the order they were made.

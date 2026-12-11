@@ -1,9 +1,10 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Link, canvasPath, navigate } from "./route.js";
 import { timeAgo } from "./time.js";
-import { btn, btnLink, field, hint } from "./ui.js";
+import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
@@ -166,7 +167,10 @@ function CanvasEntry({ canvas, me }: { canvas: CanvasSummary; me: string }) {
     >
       <span className="flex items-baseline justify-between gap-3">
         <span className="truncate font-semibold">{canvas.name}</span>
-        <span className="shrink-0 text-xs text-muted">{template.label}</span>
+        <span className="shrink-0 text-xs text-muted">
+          {canvas.locked && <span title={`Read-only: only ${canvas.createdBy} can change it`}>Locked · </span>}
+          {template.label}
+        </span>
       </span>
       <span className="text-[13px] text-muted">
         {canvas.open} open · {canvas.threads} {canvas.threads === 1 ? "thread" : "threads"} · active {timeAgo(canvas.updatedAt)}
@@ -194,11 +198,28 @@ function CanvasEntry({ canvas, me }: { canvas: CanvasSummary; me: string }) {
   );
 }
 
-/** The canvas's name in the board's header, and renaming it in place. */
-export function CanvasName({ canvas, disabled, onRename }: { canvas: Canvas | null; disabled: boolean; onRename: (canvasId: string, name: string) => boolean }) {
-  const [editing, setEditing] = useState<string | null>(null);
+interface CanvasNameProps {
+  canvas: Canvas | null;
+  me: string;
+  /** Not connected: the controls are shown but disabled. */
+  disabled: boolean;
+  threadCount: number;
+  onRename: (canvasId: string, name: string) => boolean;
+  onLock: (canvasId: string, locked: boolean) => boolean;
+  onDelete: (canvasId: string) => void;
+}
 
-  if (canvas && editing !== null) {
+/**
+ * The canvas's name in the board's header, and what can be done to it: rename (anyone, unless
+ * it's locked), and lock or delete (its owner). On a locked canvas, others see "Locked".
+ */
+export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onDelete }: CanvasNameProps) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const owner = canvas !== null && canvas.createdBy === me;
+  const readOnly = canvas !== null && canvas.locked && !owner;
+
+  if (canvas && editing !== null && !readOnly) {
     const save = () => {
       const name = editing.trim();
       if (name && name !== canvas.name && !onRename(canvas.id, name)) return; // not sent: keep the box
@@ -236,27 +257,69 @@ export function CanvasName({ canvas, disabled, onRename }: { canvas: Canvas | nu
       <h1 className="m-0 truncate text-lg leading-7 font-bold" title={canvas?.name}>
         {canvas?.name ?? "…"}
       </h1>
-      {canvas && (
+      {canvas?.locked && (
+        <span
+          className="shrink-0 rounded-full border border-line px-2 text-xs text-muted"
+          title={owner ? "Only you can change this canvas" : `Read-only: only ${canvas.createdBy} can change this canvas`}
+        >
+          Locked<span className="sr-only">{owner ? ": only you can change this canvas" : `: read-only, only ${canvas.createdBy} can change it`}</span>
+        </span>
+      )}
+      {canvas && !readOnly && (
         <button className={`${btnLink} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setEditing(canvas.name)} aria-label={`Rename canvas ${canvas.name}`}>
           rename
         </button>
+      )}
+      {canvas && owner && (
+        <>
+          <button
+            className={`${btnLink} shrink-0 text-[13px]`}
+            disabled={disabled}
+            onClick={() => onLock(canvas.id, !canvas.locked)}
+            title={canvas.locked ? "Let everyone comment again" : "Make the canvas read-only for everyone but you"}
+          >
+            {canvas.locked ? "unlock" : "lock"}
+          </button>
+          <button className={`${btnLinkDanger} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setConfirming(true)} aria-haspopup="dialog">
+            delete
+          </button>
+          <ConfirmDialog
+            open={confirming}
+            title={`Delete “${canvas.name}”?`}
+            confirmLabel="Delete canvas"
+            onConfirm={() => {
+              setConfirming(false);
+              onDelete(canvas.id);
+            }}
+            onCancel={() => setConfirming(false)}
+          >
+            {threadCount === 0
+              ? "The canvas will be deleted for everyone. This can't be undone."
+              : `The canvas and its ${threadCount} ${threadCount === 1 ? "thread" : "threads"} will be deleted for everyone. This can't be undone.`}
+          </ConfirmDialog>
+        </>
       )}
     </span>
   );
 }
 
-/** A canvas or page that doesn't exist, with the way back. */
-export function NotFound({ what }: { what: "canvas" | "page" }) {
+const MISSING = {
+  canvas: ["Canvas not found", "This canvas doesn't exist. Check the link, or choose one from the list."],
+  page: ["Page not found", "There's nothing at this address."],
+  deleted: ["Canvas deleted", "This canvas was deleted, with its comments."],
+} as const;
+
+/** A canvas or page that doesn't exist (or was just deleted, by `by`), with the way back. */
+export function NotFound({ what, by }: { what: keyof typeof MISSING; by?: string }) {
+  const [title, text] = MISSING[what];
   useEffect(() => {
     document.title = "Not found · Canvas Comments";
   }, []);
   return (
     <main className="grid min-h-dvh place-items-center p-4">
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <h1 className="text-xl font-bold">{what === "canvas" ? "Canvas not found" : "Page not found"}</h1>
-        <p className="text-muted">
-          {what === "canvas" ? "This canvas doesn't exist. Check the link, or choose one from the list." : "There's nothing at this address."}
-        </p>
+        <h1 className="text-xl font-bold">{title}</h1>
+        <p className="text-muted">{by ? `${by} deleted this canvas, with its comments.` : text}</p>
         <Link href="/" className={btn}>
           See all canvases
         </Link>

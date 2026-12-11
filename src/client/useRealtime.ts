@@ -21,6 +21,8 @@ export interface Realtime {
   canvas: Canvas | null;
   /** True when the server says the canvas asked for doesn't exist. */
   notFound: boolean;
+  /** Who deleted the canvas, if it was deleted while open. */
+  deletedBy: string | null;
   /** The list of canvases, on the index (no canvas asked for). */
   canvases: CanvasSummary[] | null;
   threads: Thread[];
@@ -52,6 +54,10 @@ export interface Realtime {
   createCanvas: (name: string, template: CanvasTemplate) => Promise<Canvas> | null;
   /** Renames a canvas; false if not connected. */
   renameCanvas: (canvasId: string, name: string) => boolean;
+  /** Locks or unlocks a canvas (owner only); false if not connected. */
+  lockCanvas: (canvasId: string, locked: boolean) => boolean;
+  /** Deletes a canvas and its threads (owner only); false if not connected. */
+  deleteCanvas: (canvasId: string) => boolean;
 }
 
 /** What a request's answer carries. */
@@ -81,6 +87,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [canvas, setCanvas] = useState<Canvas | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const [deletedBy, setDeletedBy] = useState<string | null>(null);
   const [canvases, setCanvases] = useState<CanvasSummary[] | null>(null);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [online, setOnline] = useState<string[]>([]);
@@ -122,6 +129,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             break;
           case "canvases":
             setCanvases(msg.canvases);
+            break;
+          case "canvas.remove":
+            if (msg.canvasId === canvasId) setDeletedBy(msg.by);
             break;
           case "canvas.upsert":
             if (msg.canvas.id === canvasId) setCanvas(msg.canvas);
@@ -243,12 +253,15 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   );
 
   const renameCanvas = useCallback((id: string, name: string) => send({ type: "canvas.rename", canvasId: id, name }), [send]);
+  const lockCanvas = useCallback((id: string, locked: boolean) => send({ type: "canvas.lock", canvasId: id, locked }), [send]);
+  const deleteCanvas = useCallback((id: string) => send({ type: "canvas.delete", canvasId: id }), [send]);
 
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return {
     status,
     canvas,
     notFound,
+    deletedBy,
     canvases,
     threads: sorted,
     online,
@@ -263,5 +276,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     resolveThreads,
     createCanvas,
     renameCanvas,
+    lockCanvas,
+    deleteCanvas,
   };
 }

@@ -78,9 +78,11 @@ interface Props {
   anchor?: Point | null;
   /** A blank canvas: no items, only the grid and the children. Fixed for the component's life. */
   blank?: boolean;
+  /** False on a read-only canvas: no Add comment button or C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
+  canComment?: boolean;
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, blank = false }: Props) {
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, blank = false, canComment = true }: Props) {
   const bounds = blank ? BLANK_BOUNDS : BOUNDS;
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -370,7 +372,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
-      if ((e.key === "c" || e.key === "C") && onCanvasClick) commentAtCentre();
+      if ((e.key === "c" || e.key === "C") && onCanvasClick && canComment) commentAtCentre();
       else if (e.key === "+" || e.key === "=") zoomBy(BUTTON_ZOOM_STEP);
       else if (e.key === "-" || e.key === "_") zoomBy(1 / BUTTON_ZOOM_STEP);
       else if (e.key === "0") resetZoom();
@@ -380,7 +382,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, resetZoom, fit, commentAtCentre, onCanvasClick]);
+  }, [zoomBy, resetZoom, fit, commentAtCentre, onCanvasClick, canComment]);
 
   // ---------- Pointer: drag to pan (mouse, pen, one finger), two-finger pinch to zoom ----------
 
@@ -451,7 +453,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none data-dragging:cursor-grabbing ${onCanvasClick ? "cursor-crosshair" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none data-dragging:cursor-grabbing ${onCanvasClick && canComment ? "cursor-crosshair" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
@@ -490,7 +492,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         {anchor && anchored}
       </div>
 
-      {onCanvasClick && (
+      {onCanvasClick && canComment && (
         <button
           className="absolute top-4 left-4 grid size-9 cursor-pointer place-items-center rounded-lg border border-line bg-card text-xl leading-none shadow-sm hover:bg-bg"
           onClick={commentAtCentre}
