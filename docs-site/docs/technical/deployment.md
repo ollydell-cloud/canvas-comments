@@ -58,6 +58,21 @@ In Railway, open the service's **Deployments**, choose an earlier deployment and
 
 Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there.
 
+## Dependency updates
+
+Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies. CI runs on them like on any other pull request.
+
+| What | When | Pull requests |
+|---|---|---|
+| The app (`package.json`) | Weekly, Monday | One for all minor and patch updates; one per major update |
+| The docs site (`docs-site/package.json`) | Weekly, Monday | One for all `@docusaurus/*` packages together, since they must share a version; one for the other minor and patch updates; one per other major update |
+| GitHub Actions in `.github/workflows` | Monthly | One for all |
+
+- **Cooldown:** npm updates wait 3 days after a release, so a broken or compromised version has usually been pulled by then.
+- **Nothing merges automatically.** A merge to `main` deploys to Railway, and CI doesn't test the UI. Before merging, read the release notes for major updates, and check the app in a browser for anything that touches the client (React, Vite, Tailwind, three.js).
+- **Security alerts** are a repository setting, not part of this file: turn on Dependabot alerts and security updates under **Settings → Code security**. Security updates are opened as soon as a fix is released, outside the weekly schedule.
+- **Docs-only advisories:** most `npm audit` findings are in `docs-site`, in packages Docusaurus uses to build the site or run its live preview (`npm run docs:dev`). Production serves the built docs as static files, so that code never runs on Railway. They still matter on developer machines and in CI, so take the Docusaurus updates when they come.
+
 ## Why not deploy from GitHub Actions?
 
 An earlier version ran `railway up` from Actions. That needs a Railway project token, which requires a verified Railway account. Railway's own GitHub integration with Wait for CI gives the same guarantee without storing a token. See decision 11 in `DECISIONS.md`.

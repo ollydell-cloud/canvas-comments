@@ -1,0 +1,43 @@
+# Dependency update PRs. See docs-site/docs/technical/deployment.md, "Dependency updates".
+# Nothing merges automatically: a merge to main deploys to Railway, and CI doesn't test the UI.
+version: 2
+updates:
+  # The app: client, server and tooling.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # Wait a few days after a release, so a bad or compromised version is usually pulled first.
+    cooldown:
+      default-days: 3
+    groups:
+      # One PR for every minor and patch update; each major update gets its own PR.
+      app-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  # The documentation site (Docusaurus), which has its own package.json.
+  - package-ecosystem: npm
+    directory: /docs-site
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      # Docusaurus packages must stay on the same version, majors included.
+      docusaurus:
+        patterns: ["@docusaurus/*"]
+      docs-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  # Versions of the actions in .github/workflows.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

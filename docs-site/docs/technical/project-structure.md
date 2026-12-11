@@ -56,6 +56,7 @@ sidebar_label: Project structure
 │   └── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
+├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts, in Node (npm test)
 ├── railway.json               Railway build, start and health check
