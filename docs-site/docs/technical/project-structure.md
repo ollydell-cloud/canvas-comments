@@ -19,6 +19,8 @@ sidebar_label: Project structure
 │   │   ├── canvases.test.ts   Tests for the canvas rules
 │   │   ├── store.ts           ThreadStore and CanvasStore: in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread and canvas files
+│   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
+│   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
@@ -56,6 +58,7 @@ sidebar_label: Project structure
 │           ├── camera.ts           Pure pan and zoom maths
 │           ├── items.tsx           The placeholder items and their rendering
 │           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
+│           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           └── assets/             Images used by items
 ├── scripts/
@@ -95,7 +98,7 @@ docs-site/build/  Docusaurus build, served at /docs
 | A new message or field | `src/shared/protocol.ts`, then `src/server/threads.ts` and `src/server/index.ts`, then the client |
 | A new rule for comments | `src/server/threads.ts` |
 | A new stored field | `src/shared/protocol.ts`, plus a default in `upgrade()` in `src/server/store.ts` so old files still load |
-| A canvas item | `src/client/canvas/items.tsx` |
+| A canvas item | `src/client/canvas/items.tsx`. Changing items changes `ITEMS_KEY`, so thumbnails are recaptured |
 | Canvas input or camera behaviour | `src/client/canvas/InfiniteCanvas.tsx`, `src/client/canvas/camera.ts` |
 | Pins | `src/client/canvas/CommentPins.tsx` |
 | Colours | `src/client/styles.css` |

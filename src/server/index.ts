@@ -6,8 +6,20 @@ import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { AvatarStore } from "./avatars.js";
-import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas, requireOwner, requireUnlocked, setLocked } from "./canvases.js";
+import {
+  canvasSummaries,
+  cleanCanvasName,
+  cleanTemplate,
+  cleanThumbnail,
+  cleanThumbnailKey,
+  createCanvas,
+  renameCanvas,
+  requireOwner,
+  requireUnlocked,
+  setLocked,
+} from "./canvases.js";
 import { CanvasStore, ThreadStore } from "./store.js";
+import { ThumbnailStore } from "./thumbnails.js";
 import {
   UserError,
   addComment,
@@ -30,6 +42,7 @@ const PORT = Number(process.env.PORT ?? 3001);
 const DATA_ROOT = process.env.DATA_DIR ?? process.env.RAILWAY_VOLUME_MOUNT_PATH ?? "data";
 const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
 const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
+const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
@@ -38,6 +51,8 @@ const store = new ThreadStore(THREADS_DIR);
 await store.load();
 const canvases = new CanvasStore(CANVASES_DIR);
 await canvases.load(store.list().at(-1)?.createdAt); // the default canvas began with the oldest thread
+const thumbnails = new ThumbnailStore(THUMBNAILS_DIR);
+await thumbnails.init();
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 await avatars.load();
 
@@ -119,6 +134,25 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
+  // A canvas's thumbnail. Its address carries ?v=<when it was saved>, so it can be cached for good.
+  const thumbnail = /^\/thumbnails\/([\w-]+)$/.exec(url.pathname);
+  if (thumbnail) {
+    const canvas = canvases.get(thumbnail[1]!);
+    if (!canvas?.thumbnail) return sendJson(res, 404, { error: "No thumbnail" });
+    try {
+      const data = await thumbnails.read(canvas.id, canvas.thumbnail.type);
+      res.writeHead(200, {
+        "content-type": `image/${canvas.thumbnail.type}`,
+        "content-length": data.length,
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      });
+      return void res.end(req.method === "HEAD" ? undefined : data);
+    } catch {
+      return sendJson(res, 404, { error: "No thumbnail" });
+    }
+  }
+
   let pathname: string;
   try {
     pathname = decodeURIComponent(url.pathname);
@@ -162,6 +196,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "canvas.rename": "actions",
   "canvas.lock": "actions",
   "canvas.delete": "actions",
+  "canvas.thumbnail": "actions", // sent once the items have stayed the same for a while, and only when they've changed
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -357,6 +392,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       requireOwner(canvas, author);
       const threads = store.list(canvas.id);
       await Promise.all(threads.map((t) => store.remove(t.id)));
+      if (canvas.thumbnail) await thumbnails.remove(canvas.id, canvas.thumbnail.type);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -366,6 +402,20 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         rooms.delete(client);
       }
       broadcastCanvases();
+      return;
+    }
+    case "canvas.thumbnail": {
+      // From someone on the canvas, who can change it: a picture of its items, not its comments.
+      const canvas = requireCanvas(msg.canvasId);
+      if (rooms.get(ws) !== canvas.id) throw new UserError("Open the canvas first.");
+      requireUnlocked(canvas, author);
+      const key = cleanThumbnailKey(msg.key);
+      if (canvas.thumbnail?.key === key) return; // someone else sent this one first
+      const { type, data } = cleanThumbnail(msg.image);
+      await thumbnails.save(canvas.id, type, data, canvas.thumbnail?.type);
+      canvas.thumbnail = { key, at: new Date().toISOString(), type };
+      await canvases.save(canvas);
+      publish(ws, canvas.id, { type: "canvas.upsert", canvas });
       return;
     }
     case "thread.create": {

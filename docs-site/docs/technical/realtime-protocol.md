@@ -35,7 +35,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `canvas.create` | `name`, `template`, `requestId?` | New canvas. `template` is `"blank"` (only the grid) or `"demo"` (the demo items). Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
-| `canvas.delete` | `canvasId` | Owner only. Deletes the canvas and all its threads. Answered with `canvas.remove` |
+| `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
+| `canvas.thumbnail` | `canvasId`, `key`, `image` | A picture of the canvas's items (see [Canvas internals](canvas.md#thumbnails)). From someone on that canvas; on a locked canvas, its owner. Ignored if the stored thumbnail already has this `key`. Answered with `canvas.upsert` |
 | `thread.create` | `body`, `anchor`, `requestId?` | New thread whose first comment is `body`, pinned at `anchor`. Required: a thread without a position is refused. `requestId` is optional (see [Request ids](#request-ids)) |
 | `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
 | `comment.edit` | `threadId`, `commentId`, `body` | Author only |
@@ -51,7 +52,7 @@ The server sends updates only after it has applied and saved a change. The clien
 |---|---|---|
 | `snapshot` | `canvas`, `threads` | After a `hello` with a canvas, to that client only: the canvas and its threads |
 | `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
-| `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.rename` or `canvas.lock`, to clients on that canvas; the creator's copy carries its `requestId` |
+| `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.rename`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
@@ -123,7 +124,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
-| `hello` and every other change (`comment.*`, `thread.resolve`, `threads.resolve`, `canvas.rename`, `canvas.lock`, `canvas.delete`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*`, `thread.resolve`, `threads.resolve`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
@@ -141,6 +142,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count> }`. Railway uses it as the health check |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
+| `GET /thumbnails/<canvasId>` | The canvas's thumbnail image, cached for a year (its address has `?v=`); 404 if it has none |
 | `GET /docs/…` | This documentation |
 | Anything else | The built client; unknown paths get `index.html` |
 

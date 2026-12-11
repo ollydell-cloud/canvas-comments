@@ -31,7 +31,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 The server and Vite's dev server both answer unknown paths with `index.html`, so a canvas address can be opened directly or reloaded.
 
-**`CanvasIndex`** (`CanvasIndex.tsx`) shows the `canvases` list in the server's order: oldest first, so a new canvas only adds to the end and nothing moves under the pointer. Each entry's "who's here" line has a fixed height, so people arriving and leaving don't change it, and the form's error line is reserved for the same reason. `CanvasName`, in the board's header, shows the name and renames it in place (Enter or leaving the box saves, Escape cancels). It shows **Locked** on a locked canvas, and **lock**/**unlock** and **delete** (with a `ConfirmDialog`) to the owner.
+**`CanvasIndex`** (`CanvasIndex.tsx`) shows the `canvases` list in the server's order: oldest first, so a new canvas only adds to the end and nothing moves under the pointer. Each entry's "who's here" line has a fixed height, so people arriving and leaving don't change it, and the form's error line is reserved for the same reason. Each entry shows the canvas's thumbnail in a fixed-size box (`Thumbnail`): the dotted grid for blank canvases, or "No preview yet" until one is captured. `Board` captures and sends thumbnails (an effect on the items' fingerprint and the stored one; see [Canvas internals](canvas.md#thumbnails)). `CanvasName`, in the board's header, shows the name and renames it in place (Enter or leaving the box saves, Escape cancels). It shows **Locked** on a locked canvas, and **lock**/**unlock** and **delete** (with a `ConfirmDialog`) to the owner.
 
 ## Board state
 

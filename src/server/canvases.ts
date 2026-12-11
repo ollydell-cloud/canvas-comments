@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CANVAS_TEMPLATES, type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, type Thread } from "../shared/protocol.js";
+import { CANVAS_TEMPLATES, type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, type Thread, type ThumbnailType } from "../shared/protocol.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A canvas name: control characters removed, whitespace collapsed, 1 to LIMITS.canvasNameMax characters. */
@@ -17,7 +17,7 @@ export function cleanTemplate(value: unknown): CanvasTemplate {
 }
 
 export function createCanvas(author: string, name: string, template: CanvasTemplate): Canvas {
-  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false };
+  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null };
 }
 
 /** Only the owner can lock or delete a canvas. The default canvas has no owner. */
@@ -65,4 +65,28 @@ export function canvasSummaries(canvases: Canvas[], threads: Thread[], online: R
     if (t.updatedAt > s.updatedAt) s.updatedAt = t.updatedAt;
   }
   return [...summaries.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
+}
+
+/** The first bytes of each image type a thumbnail may be, so the data is what it claims. */
+const MAGIC: Record<ThumbnailType, (b: Buffer) => boolean> = {
+  webp: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP",
+  png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  jpeg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+};
+
+/** A thumbnail sent as a data URL: its type and bytes, checked to be that kind of image and small enough. */
+export function cleanThumbnail(value: unknown): { type: ThumbnailType; data: Buffer } {
+  const match = typeof value === "string" ? /^data:image\/(webp|png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value) : null;
+  if (!match) throw new UserError("A thumbnail must be a WebP, PNG or JPEG image.");
+  const type = match[1] as ThumbnailType;
+  const data = Buffer.from(match[2]!, "base64");
+  if (data.length > LIMITS.thumbnailBytesMax) throw new UserError("The thumbnail is too large.");
+  if (!MAGIC[type](data)) throw new UserError("A thumbnail must be a WebP, PNG or JPEG image.");
+  return { type, data };
+}
+
+/** The fingerprint of the items a thumbnail shows: 1 to LIMITS.thumbnailKeyMax letters, digits, dots and dashes. */
+export function cleanThumbnailKey(value: unknown): string {
+  if (typeof value !== "string" || !/^[\w.-]+$/.test(value) || value.length > LIMITS.thumbnailKeyMax) throw new UserError("Invalid thumbnail.");
+  return value;
 }

@@ -1,0 +1,97 @@
+import { LIMITS } from "../../shared/protocol.js";
+import { type Rect, boundsOf } from "./camera.js";
+import { ITEMS } from "./items.js";
+
+/**
+ * Bump when the thumbnail's look changes (size, framing, how items are drawn), so every canvas
+ * gets a new one on its next visit.
+ */
+const THUMBNAIL_VERSION = 1;
+/** Width of the image, in pixels. The list shows it at about a third of this, so it stays sharp on high-density screens. */
+const WIDTH = 480;
+/** Room around the items, in world pixels, above for their labels. */
+const PADDING = { top: 32, side: 24 };
+
+/** A short hash of a string (FNV-1a, 32 bits), in base 36. */
+function hash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Fingerprint of the items a thumbnail would show. When it differs from the one the stored
+ * thumbnail was made from, a new one is captured. Items are fixed for now; when they can be
+ * changed, this changes with them.
+ */
+export const ITEMS_KEY = `v${THUMBNAIL_VERSION}-${hash(JSON.stringify(ITEMS))}`;
+
+const ITEMS_BOUNDS: Rect = (() => {
+  const b = boundsOf(ITEMS);
+  return { x: b.x - PADDING.side, y: b.y - PADDING.top, w: b.w + PADDING.side * 2, h: b.h + PADDING.top + PADDING.side };
+})();
+
+// ---------- Snapshots of WebGL canvases ----------
+
+/**
+ * A WebGL canvas keeps its picture only until the frame is shown, and the capture reads canvases
+ * later, so each 3D model registers a function that draws a frame and reads it straight away.
+ */
+const snapshots = new WeakMap<HTMLCanvasElement, () => string>();
+
+export function registerSnapshot(canvas: HTMLCanvasElement, snapshot: () => string): () => void {
+  snapshots.set(canvas, snapshot);
+  return () => snapshots.delete(canvas);
+}
+
+// ---------- Capture ----------
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** True once every image has loaded and every 3D model has started (no loading placeholders). */
+function ready(layer: HTMLElement): boolean {
+  if (layer.querySelector("[data-loading]")) return false;
+  if ([...layer.querySelectorAll("img")].some((img) => !img.complete)) return false;
+  return [...layer.querySelectorAll("canvas")].every((c) => snapshots.has(c));
+}
+
+const bytesOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4);
+
+/**
+ * A picture of the items in `layer` (the items only, in world space), as a data URL: WebP, or
+ * JPEG on browsers that can't make WebP. Null if it isn't ready in time or is too large to send.
+ */
+export async function captureItems(layer: HTMLElement): Promise<string | null> {
+  for (let waited = 0; !ready(layer); waited += 250) {
+    if (waited > 10_000) return null;
+    await sleep(250);
+  }
+  const { domToJpeg, domToWebp } = await import("modern-screenshot");
+  const b = ITEMS_BOUNDS;
+  const options = {
+    width: b.w,
+    height: b.h,
+    scale: WIDTH / b.w,
+    // The layer sits at the world's origin; move the items' corner to the image's.
+    style: { transform: `translate(${-b.x}px, ${-b.y}px)`, position: "static" } as Partial<CSSStyleDeclaration>,
+    quality: 0.8,
+  };
+
+  // Point each 3D model's toDataURL at a fresh frame while the copy is made.
+  const canvases = [...layer.querySelectorAll("canvas")];
+  for (const canvas of canvases) {
+    const url = snapshots.get(canvas)?.();
+    if (url) Object.defineProperty(canvas, "toDataURL", { value: () => url, configurable: true });
+  }
+  try {
+    let image = await domToWebp(layer, { ...options, backgroundColor: null });
+    if (!image.startsWith("data:image/webp") || bytesOf(image) > LIMITS.thumbnailBytesMax) {
+      // Safari makes PNG when asked for WebP, which is too large with the photo; JPEG needs a background.
+      const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#ffffff";
+      image = await domToJpeg(layer, { ...options, backgroundColor: background, quality: 0.75 });
+    }
+    return bytesOf(image) <= LIMITS.thumbnailBytesMax ? image : null;
+  } finally {
+    for (const canvas of canvases) delete (canvas as { toDataURL?: unknown }).toDataURL;
+  }
+}

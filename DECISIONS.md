@@ -408,6 +408,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Sign-in is added: then the owner is an account, and ownership could be shared or handed over. If deletions happen by mistake, keep deleted canvases for a while instead of removing their files.
 
+### 37. Thumbnails are captured in the browser, when the items change and then stay still
+
+**Decision:** A canvas's thumbnail is a real picture of its items (no comments), captured in the browser of someone who has the canvas open, with `modern-screenshot`, and sent to the server, which keeps one image per canvas. It's tagged with a fingerprint of the items; a browser captures only when the stored fingerprint differs, and only after the items have stayed the same for 5 seconds.
+
+**Why:** Only a browser can draw the items as they really look, 3D models included; drawing them on the server would need a headless browser on Railway. The fingerprint and the wait answer "only when the items change, but not continuously": continuous moving restarts the wait, so there's one capture when it stops, and once a canvas has a thumbnail for its current items nobody captures it again. A schematic drawn from item data would need nothing stored, but wouldn't look like the canvas.
+
+**Cost:** A thumbnail can lag: items changed while nobody waits 5 seconds on the canvas keep the old picture until someone does. It shows the items as the capturing browser drew them, in its theme. Anyone who can change a canvas could send any picture as its thumbnail, as they could write any comment. A 24 kB library, loaded only when capturing.
+
+**Revisit when:** Items become editable and saved on the server: capture when an edit is saved (the fingerprint can then come from the saved items), and consider capturing when someone leaves the canvas. If thumbnails are misused, check them on the server or make them the owner's only.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

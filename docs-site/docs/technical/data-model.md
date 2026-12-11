@@ -17,6 +17,13 @@ interface Canvas {
   createdAt: string;       // ISO 8601
   createdBy: string | null; // the owner; null for the default canvas
   locked: boolean;         // read-only for everyone but the owner
+  thumbnail: CanvasThumbnail | null; // a picture of its items; null until captured
+}
+
+interface CanvasThumbnail {
+  key: string;             // fingerprint of the items it shows (the client's ITEMS_KEY)
+  at: string;              // when it was saved; part of its address, so browsers never show an old one
+  type: "webp" | "png" | "jpeg";
 }
 ```
 
@@ -128,6 +135,8 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Threads, on all canvases | 2000 (`threadsMax`) |
 | Canvases | 100 (`canvasesMax`) |
 | Canvas name | 1–60 characters after cleaning (`canvasNameMax`); whitespace collapsed |
+| Thumbnail | A `data:image/(webp|png|jpeg);base64,` URL of at most 45,000 bytes (`thumbnailBytesMax`), whose first bytes match its type (`cleanThumbnail`) |
+| Thumbnail key | 1–64 letters, digits, `_`, `.` or `-` (`thumbnailKeyMax`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
@@ -139,7 +148,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
 - **Loading:** at startup, every `.json` file in the folder is read. Unreadable files are skipped with a warning.
-- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, a canvas's `locked` defaults to `false`; a thread's `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
+- **Upgrading old files:** `upgrade()` fills in fields added after a file was written. For example, a canvas's `locked` defaults to `false` and `thumbnail` to `null`; a thread's `canvasId` defaults to `"demo"`, `resolved` to `false`, `anchor.zoom` to `null`, and `events` to `[]` (or, for a thread already resolved, one `resolved` event from `resolvedBy` and `resolvedAt`), so older data keeps working. **When you add a field, add its default here.**
 - **Threads without a position:** files written before every thread needed an anchor are given one by `ThreadStore.load()`: a column just left of the placeholder items (`UNPINNED_START` in `store.ts`, x = -520 from y = -240, 48 apart, oldest first), at zoom 1. The new anchor is saved straight away and logged (`Thread … had no position; pinned at …`), so it happens once.
 - **Atomic writes:** each save writes `<id>.json.tmp`, then renames it over `<id>.json`. A crash never leaves a half-written file.
 - **Ordering:** writes for the same thread are queued, so they land in the order they were made.
@@ -149,3 +158,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 **Avatars** are kept by `AvatarStore` in `src/server/avatars.ts`, in one file: `<DATA_DIR>/avatars.json`. It uses the same queued, temp-file-and-rename writes, and invalid entries are skipped on load. There are no accounts, so a name's colour is whatever was most recently chosen with it.
 
 Because state is in memory and on one disk, the app must run as **a single instance**.
+
+## Thumbnails
+
+`ThumbnailStore` in `src/server/thumbnails.ts` keeps each canvas's thumbnail as `<DATA_DIR>/thumbnails/<canvasId>.<type>` (written to a `.tmp` file, then renamed). What it is (`key`, `at`, `type`) is in the canvas's own file. A new thumbnail replaces the old one, and deleting a canvas deletes its thumbnail. `GET /thumbnails/<canvasId>` serves it, with a year's caching: its address carries `?v=<at>`, so a new one has a new address (`thumbnailUrl()` in `protocol.ts`). How the client makes them is in [Canvas internals](canvas.md#thumbnails).
