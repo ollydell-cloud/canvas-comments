@@ -96,19 +96,28 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
 }
 
 function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me }: Props) {
-  const matching = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
-  // Threads other people add, or reopen or resolve into this filter, wait behind a button, so
-  // they don't move the list under you.
-  const { held, reveal } = useNewArrivals(threads, me, filter);
-  const shown = matching.filter((t) => !held.has(t.id));
-  const waiting = matching.filter((t) => held.has(t.id));
+  // Changes other people make to which threads are in this list wait for a button, so they
+  // don't move the list under you: joining threads stay out, leaving ones stay in their place.
+  const { pending, reveal } = useNewArrivals(threads, me, filter);
+  const shown = threads.filter((t) =>
+    pending.has(t.id) ? pending.get(t.id)!.leaving : filter === "all" || t.resolved === (filter === "resolved"),
+  );
+  const waiting = threads.filter((t) => pending.has(t.id));
+  const joining = waiting.filter((t) => !pending.get(t.id)!.leaving);
 
-  /** Adds the waiting threads to the list, and brings the newest into view with focus on it. */
+  /**
+   * Applies the waiting changes. Focus goes to the newest joining thread, brought into view;
+   * with only leaving ones, to the entry after the first that leaves (or before it, at the end).
+   */
   const showNew = () => {
-    flushSync(reveal); // render them now, so the entry exists to focus
-    const first = document.querySelector<HTMLElement>(`[data-thread-entry="${waiting[0]?.id}"]`);
-    first?.focus({ preventScroll: true });
-    first?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const firstLeaving = shown.findIndex((t) => pending.get(t.id)?.leaving);
+    const staying = shown.filter((t) => !pending.get(t.id)?.leaving);
+    const target =
+      joining[0]?.id ?? (firstLeaving >= 0 ? (shown.slice(firstLeaving).find((t) => !pending.has(t.id)) ?? staying.at(-1))?.id : undefined);
+    flushSync(reveal); // render the change now, so the entry exists to focus
+    const entry = target ? document.querySelector<HTMLElement>(`[data-thread-entry="${target}"]`) : null;
+    entry?.focus({ preventScroll: true });
+    entry?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
   return (
@@ -132,9 +141,9 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
             className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg enabled:hover:brightness-110"
             onClick={showNew}
           >
-            {/* New threads go to the top; reopened and resolved ones return to their place by date. */}
-            {waiting.every((t) => held.get(t.id) === "new") && <span aria-hidden="true">↑</span>}
-            {waitingLabel(waiting.map((t) => held.get(t.id)!))}
+            {/* New threads go to the top; the others join or leave in their place by date. */}
+            {waiting.every((t) => pending.get(t.id)!.change === "new") && <span aria-hidden="true">↑</span>}
+            {waitingLabel(waiting.map((t) => pending.get(t.id)!.change))}
           </button>
         )}
       </div>
@@ -147,7 +156,13 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
         <ul className="flex flex-col gap-2">
           {shown.map((t) => (
             <li key={t.id}>
-              <ThreadSummary thread={t} typing={typing[t.id] ?? NOT_TYPING} active={t.id === activeId} onSelect={onSelect} />
+              <ThreadSummary
+                thread={t}
+                typing={typing[t.id] ?? NOT_TYPING}
+                active={t.id === activeId}
+                leaving={!!pending.get(t.id)?.leaving}
+                onSelect={onSelect}
+              />
             </li>
           ))}
         </ul>
@@ -222,11 +237,14 @@ const ThreadSummary = memo(function ThreadSummary({
   thread,
   typing,
   active,
+  leaving,
   onSelect,
 }: {
   thread: Thread;
   typing: string[];
   active: boolean;
+  /** Someone else moved it out of this filter: dimmed, until the list applies the change. */
+  leaving: boolean;
   onSelect: (id: string) => void;
 }) {
   const first = thread.comments[0];
@@ -237,7 +255,7 @@ const ThreadSummary = memo(function ThreadSummary({
       onClick={() => onSelect(thread.id)}
       data-thread-entry={thread.id}
       aria-current={active || undefined}
-      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"}`}
+      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"} ${leaving ? "opacity-60" : ""}`}
     >
       <div className="flex w-full items-center gap-2 text-[13px]">
         {first && !first.deleted && <Avatar name={first.author} size="xs" />}
