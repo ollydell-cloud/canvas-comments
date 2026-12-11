@@ -21,7 +21,7 @@ Press **Enter** to send, or **Shift + Enter** for a new line. Press **Escape** o
 While someone is writing a reply, everyone else sees it, for example **Ann Lee is typing…**:
 
 - in the open thread, just above the **Add to thread…** box
-- on the thread in the comments list
+- on the thread in the comments list, in place of its number of replies
 - as a small bubble with three dots on the thread's pin
 
 It goes away as soon as they send, cancel, clear the box or click elsewhere, and a few seconds after they stop typing. Nobody sees your text until you send it, only that you're typing. Editing a comment doesn't show as typing.

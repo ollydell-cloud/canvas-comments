@@ -417,7 +417,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
                 <span className="ml-auto" />
                 <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
                 <button
-                  className="grid size-8 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
+                  className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
                   onClick={() => setListOpen((open) => !open)}
                   aria-expanded={listOpen}
                   aria-controls="comments-list"

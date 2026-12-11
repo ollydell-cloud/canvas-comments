@@ -81,9 +81,10 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
         <Icon d="M15.5 6H18v12h-2.5zM5 6l9 6-9 6z" />
       </button>
 
-      <div className="mx-2 flex min-w-0 items-center gap-2 text-[13px]" aria-live="polite">
+      {/* A fixed width: the bar is centred, so a width that followed the text would move its buttons at every step. */}
+      <div className="mx-2 flex w-64 max-w-[calc(100vw-14rem)] items-center gap-2 text-[13px]" aria-live="polite">
         {step && <Avatar name={step.comment.author} size="xs" />}
-        <span className="max-w-40 truncate font-semibold">{step?.comment.author ?? "—"}</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{step?.comment.author ?? "—"}</span>
         {/* The comment itself is on the canvas; read it out here too, as the playback moves on. */}
         {step && <span className="sr-only">: {step.comment.body}.</span>}
         {step && (

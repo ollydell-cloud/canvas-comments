@@ -75,7 +75,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. `danger` (default true) makes the confirm button red. Used for deleting a comment and for **Resolve all**; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
 | `ShortcutsDialog` | The keyboard shortcuts in a modal on the native `<dialog>`, opened by **Shortcuts** in the header or the `?` key (handled in `App`'s key listener). The list is `GROUPS` in the file: keep it in step with `user-guide/shortcuts.md` and the key handlers in `App.tsx`, `InfiniteCanvas.tsx` and `Composer.tsx`. Like `ConfirmDialog`, it stops `keydown` from reaching the window listeners |
 | `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop. The author, visually hidden comment text and position are in an `aria-live` region |
-| `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |
+| `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`), keyed by thread id (see [Layout shift](#layout-shift)) |
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
 | `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
@@ -104,6 +104,26 @@ Fast-changing state stays out of React, and components re-render only when their
 | Someone else types, then stops | `Board` 2, `Pin` 166, `CommentView` 26 | `Board` 2, **`Pin` 2** |
 
 `Board`, `InfiniteCanvas` and the panel still re-render for another user's change, but they are thin: the work is in the pins and comments, which now skip. To see why something re-rendered, use the React DevTools Profiler with "Record why each component rendered" in a development build (`npm run dev`).
+
+## Layout shift
+
+Content that changes without a click or key press, such as playback moving on or another user typing, must not move what is already on screen. Chrome counts that movement as Cumulative Layout Shift (CLS), and DevTools keeps counting for the whole visit, not only during loading. New elements and `transform` changes don't count, so the canvas camera and pins are never a problem.
+
+- **Playback in the panel:** `CommentsPanel` keys `ThreadView` by thread id. Moving to another thread replaces the view, rather than moving its composer and buttons to new heights.
+- **Playback bar:** the author and position area has a fixed width. The bar is centred, so a width that followed the text would move every button at each step.
+- **Someone typing:** in a list entry (`ThreadSummary`), "is typing…" replaces the replies line instead of adding a line. In `ThreadCard`, `TypingIndicator` keeps its height (`min-h-4`) when empty.
+
+Measured in Chrome on a production build, 1440 × 900, Panel view, with 104 threads, before → after:
+
+| Scenario | Before | After |
+|---|---|---|
+| Load | 0.001 | 0.001 |
+| Playback, 20 s | 0.089 | 0.000 |
+| Someone types in a listed thread | grows the entry | 0.000 |
+| Someone adds a thread (newest first, so the list moves down) | 0.013 | 0.013 |
+| Zoom and scroll with the wheel | 0.000 | 0.000 |
+
+To find a shift, open the DevTools **Performance** panel. Its live CLS value lists the shifted elements in **Layout shifts**.
 
 ## Accessibility
 
