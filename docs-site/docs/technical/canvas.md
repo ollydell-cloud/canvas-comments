@@ -130,15 +130,18 @@ The component exposes `CanvasHandle` through `ref`:
 
 ## Items
 
-`items.tsx` defines `ITEMS`: each has an `id`, a world rectangle (`x`, `y`, `w`, `h`), a label, and a kind (`model`, `note`, `image` or `checklist`). The ids and rectangles come from `ITEM_PLACEMENTS` in `src/shared/canvasItems.ts`, so the server can use them too: the test content generator places pins on the items. `ItemsLayer` renders them and is memoised, so it re-renders only when the settled zoom changes. `itemAt(x, y)` returns the topmost item at a world point; it's used to record `anchor.objectId`.
+`items.tsx` defines `TEMPLATE_ITEMS`: the items each kind of canvas starts with (`blank` has none; `demo`, `shapes`, `planets` and `ceramics` have a set each). Each item has an `id`, a world rectangle (`x`, `y`, `w`, `h`), a label, and a kind: `model` (a 3D `ModelKind`, a colour and an optional `finish`), `note`, `image` or `checklist` (with its own `title` and `tasks`). The `demo` set's ids and rectangles come from `ITEM_PLACEMENTS` in `src/shared/canvasItems.ts`, so the test content generator can place pins on them. `Board` passes the canvas's set to `InfiniteCanvas` as `items`; `ItemsLayer` renders it and is memoised, so it re-renders only when the settled zoom changes. `itemAt(items, x, y)` returns the topmost item at a world point; it's used to record `anchor.objectId`.
 
-To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_PLACEMENTS` and the item to `ITEMS`, and render it in `ItemBody`. The initial "fit" view uses the bounds of all items.
+The sets are fixed arrays, so they're stable props, and the canvas works out each set's bounds once (`boundsFor()`). To add a kind of canvas, add its name to `CANVAS_TEMPLATES` in `protocol.ts`, its items to `TEMPLATE_ITEMS`, and its label to `TEMPLATES` in `CanvasIndex.tsx`. To add an item kind, extend the `CanvasItem` union and render it in `ItemBody`. The initial "fit" view uses the bounds of the canvas's items.
 
-**Blank canvases:** with `blank`, `InfiniteCanvas` renders no `ItemsLayer`, and "fit" (on opening, **Fit** and the `1` key) uses `BLANK_BOUNDS`, 400 × 300 around the origin, instead of the items' bounds. `App` passes `blank` from the canvas's `template`, and records no `anchor.objectId` there; the server drops it too. The prop is fixed for the component's life: `Board` mounts the canvas only once the server has sent the canvas, and is keyed by its id.
+**Blank canvases:** with no items, `InfiniteCanvas` renders no `ItemsLayer`, and "fit" (on opening, **Fit** and the `1` key) uses `BLANK_BOUNDS`, 400 × 300 around the origin. The server drops `anchor.objectId` there too. `items` is fixed for the component's life: `Board` mounts the canvas only once the server has sent the canvas, and is keyed by its id.
 
 ## 3D models
 
 `Model3D.tsx` is loaded with `React.lazy`, so three.js (about 535 kB) is a separate chunk that doesn't delay the rest of the app.
+
+- **Kinds** (`ModelKind`): `knot` and `crystal` (the demo), the primitives `sphere`, `cube`, `torus`, `cone`, `cylinder` and `octahedron`, `ringed` (a sphere with a ring band, for Saturn), and turned shapes `tall-vase`, `round-vase` and `bowl`, made with `LatheGeometry` from a spline through a few profile points. Turned shapes and `ringed` only spin about their upright axis.
+- **Finishes** (`Finish`): `glossy`, `matte`, `faceted` (flat shading) and `glow` (emissive, for the sun). Without one, the demo models keep their original look.
 
 - Each model has its own WebGL renderer, scene, two lights, and a rotating mesh.
 - **Resolution:** the drawing buffer matches the on-screen size, `devicePixelRatio × zoom`, rounded up to the next power of √2. Small zoom changes then reuse the existing buffer instead of reallocating it. The size is capped at 4096 pixels per side (`MAX_BUFFER_SIDE`) and at the GPU's maximum viewport size. Above that, a model softens instead of using more GPU memory.
@@ -150,12 +153,13 @@ To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_P
 
 The list of canvases shows a picture of each canvas's items, without its comments. `src/client/canvas/thumbnail.ts` makes it; the server stores it (see [Data model](data-model.md#thumbnails)).
 
-- **What's captured:** `ItemsLayer` sits in its own element (`itemsRef`), apart from the pins' overlay, so `captureItems()` copies only the items. It frames the items' bounds plus room for their labels (`ITEMS_BOUNDS`), at 480 pixels wide, whatever the camera shows.
+- **What's captured:** `ItemsLayer` sits in its own element (`itemsRef`), apart from the pins' overlay, so `captureItems()` copies only the items. It frames the items' bounds plus room for their labels (`frameOf()`), at 480 pixels wide, whatever the camera shows.
 - **How:** `modern-screenshot` copies the element into an image (SVG `foreignObject`, then a canvas). It's imported only when a capture happens, so its 24 kB stay out of the main bundle. During the copy, each 3D model's `toDataURL` is pointed at a fresh snapshot (above), then restored. The capture waits until images have loaded and models have started (no `[data-loading]` placeholder), for up to 10 s.
 - **Format:** WebP with transparency. Browsers that can't make WebP (Safari makes PNG, too large with the photo) get JPEG on the page background. Anything over 45 KB isn't sent.
-- **When:** `ITEMS_KEY` fingerprints the items (a hash of `ITEMS` and `THUMBNAIL_VERSION`). `Board` captures only when it differs from the stored thumbnail's `key`, and only once it has stayed the same for 5 s (`THUMBNAIL_DELAY_MS`): every change restarts the wait, so items being moved continuously cause one capture when they stop, not one per change. Today the items never change, so each demo canvas is captured once, by the first person to open it. Bump `THUMBNAIL_VERSION` when the look of thumbnails changes, to recapture them all.
+- **When:** `itemsKey(items)` fingerprints the canvas's items (a hash of the set and `THUMBNAIL_VERSION`; null for none). `Board` captures only when it differs from the stored thumbnail's `key`, and only once it has stayed the same for 5 s (`THUMBNAIL_DELAY_MS`): every change restarts the wait, so items being moved continuously cause one capture when they stop, not one per change. Today the item sets never change, so each canvas with items is captured once, by the first person to open it. Blank canvases have nothing to capture. Bump `THUMBNAIL_VERSION` when the look of thumbnails changes, to recapture them all.
 - **Who:** anyone with the canvas open and connected; on a locked canvas, only its owner. If two people capture at once, the server keeps the first and ignores the second (same key).
 - **Limits:** a thumbnail shows the items as the capturing browser drew them: in its theme (light or dark), and with its own checklist ticks.
+- **Link previews:** the same image is the canvas page's `og:image` (see [Realtime protocol](realtime-protocol.md#http-endpoints)). It's WebP, which Slack shows; some apps only show PNG or JPEG.
 
 ## Comment pins
 

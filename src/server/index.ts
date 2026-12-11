@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
@@ -20,6 +20,7 @@ import {
 } from "./canvases.js";
 import { CanvasStore, ThreadStore } from "./store.js";
 import { ThumbnailStore } from "./thumbnails.js";
+import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import {
   UserError,
   addComment,
@@ -164,6 +165,19 @@ const server = http.createServer(async (req, res) => {
   const file = path.join(CLIENT_DIR, path.normalize(pathname));
   if (file.startsWith(CLIENT_DIR + path.sep) && (await serveFile(res, file, pathname.startsWith("/assets/")))) {
     return;
+  }
+  // A canvas's page: index.html with its link preview (title, description, thumbnail).
+  const canvasPage = /^\/c\/([\w-]+)\/?$/.exec(pathname);
+  const summary = canvasPage && summaries().find((c) => c.id === canvasPage[1]);
+  const origin = originOf(req.headers);
+  if (summary && origin) {
+    try {
+      const html = withPageMeta(await readFile(path.join(CLIENT_DIR, "index.html"), "utf8"), canvasMeta(summary, origin));
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+      return void res.end(req.method === "HEAD" ? undefined : html);
+    } catch {
+      // Not built: fall through to the message below.
+    }
   }
   // Single-page app: unknown paths get index.html.
   if (await serveFile(res, path.join(CLIENT_DIR, "index.html"), false)) return;

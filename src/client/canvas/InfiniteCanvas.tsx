@@ -1,11 +1,18 @@
 import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
-import { ITEMS, ItemsLayer } from "./items.js";
+import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
+import { type CanvasItem, ItemsLayer } from "./items.js";
 import { captureItems } from "./thumbnail.js";
 
-const BOUNDS = boundsOf(ITEMS);
 /** What "fit" shows on a blank canvas, which has no items: 400 × 300 around the origin (100% on most screens). */
 const BLANK_BOUNDS = { x: -200, y: -150, w: 400, h: 300 };
+/** The bounds of each item set, worked out once: the sets are fixed arrays. */
+const boundsCache = new WeakMap<CanvasItem[], Rect>();
+function boundsFor(items: CanvasItem[]): Rect {
+  if (items.length === 0) return BLANK_BOUNDS;
+  let bounds = boundsCache.get(items);
+  if (!bounds) boundsCache.set(items, (bounds = boundsOf(items)));
+  return bounds;
+}
 /** Grid spacing in world pixels. */
 const GRID = 24;
 /**
@@ -79,14 +86,14 @@ interface Props {
    */
   anchored?: ReactNode;
   anchor?: Point | null;
-  /** A blank canvas: no items, only the grid and the children. Fixed for the component's life. */
-  blank?: boolean;
+  /** The canvas's items (none on a blank canvas): one of the fixed sets in TEMPLATE_ITEMS. Fixed for the component's life. */
+  items: CanvasItem[];
   /** False on a read-only canvas: no Add comment button or C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
   canComment?: boolean;
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, blank = false, canComment = true }: Props) {
-  const bounds = blank ? BLANK_BOUNDS : BOUNDS;
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true }: Props) {
+  const bounds = boundsFor(items);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -247,10 +254,10 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
       },
       async captureItems() {
-        return itemsRef.current ? captureItems(itemsRef.current) : null;
+        return itemsRef.current ? captureItems(itemsRef.current, items) : null;
       },
     }),
-    [animateTo],
+    [animateTo, items],
   );
 
   // Track the viewport's position and size, and size the grid layer to cover it.
@@ -483,9 +490,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
           style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
         />
         <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
-          {!blank && (
+          {items.length > 0 && (
             <div ref={itemsRef} className="absolute top-0 left-0">
-              <ItemsLayer zoom={settledZoom} />
+              <ItemsLayer items={items} zoom={settledZoom} />
             </div>
           )}
           <div ref={overlayRef} className="absolute top-0 left-0">

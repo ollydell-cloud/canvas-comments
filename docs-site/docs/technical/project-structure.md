@@ -21,6 +21,8 @@ sidebar_label: Project structure
 │   │   ├── store.test.ts      Tests for saving and loading thread and canvas files
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
+│   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
+│   │   ├── pageMeta.test.ts   Tests for the link-preview tags
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
@@ -56,7 +58,7 @@ sidebar_label: Project structure
 │       └── canvas/
 │           ├── InfiniteCanvas.tsx  Camera, pointer/wheel/gesture/keyboard input, zoom controls
 │           ├── camera.ts           Pure pan and zoom maths
-│           ├── items.tsx           The placeholder items and their rendering
+│           ├── items.tsx           The item sets of each kind of canvas, and their rendering
 │           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space

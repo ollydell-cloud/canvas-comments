@@ -8,8 +8,8 @@ import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
-import { itemAt } from "./canvas/items.js";
-import { ITEMS_KEY } from "./canvas/thumbnail.js";
+import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
+import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { Link, navigate, useRoute } from "./route.js";
@@ -28,6 +28,7 @@ const MAX_ONLINE_AVATARS = 4;
  * time restart the wait, so there's one capture when they stop, not one per change.
  */
 const THUMBNAIL_DELAY_MS = 5000;
+const NO_ITEMS: CanvasItem[] = [];
 
 export function App() {
   const route = useRoute();
@@ -65,13 +66,14 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   useEffect(() => {
     document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
   }, [canvasName]);
-  const blank = rt.canvas?.template === "blank";
+  /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
+  const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
 
   // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
   // has none), capture them once they've stayed the same for a while, and send the picture.
-  const itemsKey = rt.canvas && !blank ? ITEMS_KEY : null;
+  const itemsKey = fingerprint(items);
   const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
   const canSendThumbnail = rt.status === "open" && !readOnly;
   const { notify } = rt;
@@ -220,9 +222,9 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       if (readOnly) return popover && setSelectedId(null); // nothing to add here
       if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
-      setDraft({ x, y, zoom, objectId: blank ? null : (itemAt(x, y)?.id ?? null) });
+      setDraft({ x, y, zoom, objectId: itemAt(items, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, blank, readOnly],
+    [draft, popover, pausePlayback, items, readOnly],
   );
 
   const createThread = (body: string) => {
@@ -392,7 +394,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           {rt.canvas ? (
           <InfiniteCanvas
             ref={canvas}
-            blank={blank}
+            items={items}
             canComment={!readOnly}
             onCanvasClick={onCanvasClick}
             anchor={popover?.anchor ?? null}
