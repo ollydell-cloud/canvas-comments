@@ -32,7 +32,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `type` | Fields | Effect |
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
-| `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`). `robots`: how many [robot users](#robot-users), 0 to 8, default 0. Answered with `canvas.upsert` |
+| `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
@@ -66,6 +66,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
 | `cursors` | `cursors` | Everyone else's cursors on the canvas (`{ id, author, x, y }`), to the new client after `hello` |
 | `cursor` | `id`, `author`, `at` | One cursor moved, or left (`at: null`), to everyone else on the canvas. `id` is per connection, so two tabs with the same name are two cursors |
+| `cursors.move` | `cursors` | Several cursors moved or left (each `{ id, author, at }`), to everyone on the canvas: all of its [robot users](#robot-users)' moves in one 50 ms tick, so 50 robots are one message |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |
 
@@ -110,7 +111,7 @@ Everyone's mouse pointer is shared with the others on the same canvas. Like typi
 
 ## Robot users
 
-A canvas created with `robots: n` has n pretend people, for demos, run by the server (`Robots` in `src/server/robots.ts`). To clients they are ordinary people: their names (`ROBOT_NAMES`: "Robot Ada", "Robot Bo"…) are always in `presence` and in the index's `online` (`onlineByCanvas()` adds them for every canvas with `robots`, watched or not, so the dashboard shows them), their pointers arrive as `cursor` messages (ids `r1`, `r2`…, unlike connections' `c…`) and in the `cursors` list after `hello`, their typing is in `typing`, and their replies arrive as `thread.upsert` and `history.add`, like anyone's.
+A canvas created with `robots: n` has n pretend people, for demos, run by the server (`Robots` in `src/server/robots.ts`). To clients they are ordinary people: their names (`ROBOT_NAMES`: "Robot Ada", "Robot Bo"…) are always in `presence` and in the index's `online` (`onlineByCanvas()` adds them for every canvas with `robots`, watched or not, so the dashboard shows them), their pointers arrive as `cursors.move` messages, one per 50 ms tick with every robot that moved (ids `r1`, `r2`…, unlike connections' `c…`), and in the `cursors` list after `hello`, their typing is in `typing`, and their replies arrive as `thread.upsert` and `history.add`, like anyone's.
 
 - **Moving only while watched:** `broadcastPresence()` calls `syncRobots()`, which starts a canvas's robots when its first person arrives and stops them (hiding their pointers) when its last one leaves or it's deleted. One timer runs every `LIMITS.cursorIntervalMs` (50 ms) for all canvases, only while any robots run, and robots send only positions that changed, so a resting robot costs nothing.
 - **Where they go:** the canvas's items (`TEMPLATE_PLACEMENTS` in `src/shared/canvasItems.ts`, the same positions the client draws) and its open threads' pins, read each time a robot picks a new target, plus open space within the items' bounds (or a screen-sized box on a blank canvas).

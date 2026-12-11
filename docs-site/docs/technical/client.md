@@ -98,7 +98,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 - `send()` returns `false`, and shows "Not connected. Reconnecting…", if the socket isn't open. Callers use the return value to keep the user's text when sending fails.
 - `createThread(body, anchor)` sends `thread.create` with a `requestId` and returns a promise of the saved thread, or `null` if not connected. `resolveThreads(threadIds)` does the same with `threads.resolve`, in batches of `LIMITS.batchMax`, and returns a promise of the threads the server changed. Both go through `request()`. Waiting requests are in a ref, by id, and are rejected when the connection closes. See [Request ids](realtime-protocol.md#request-ids).
 - `threads.upsert` replaces all its threads in one state update, so resolving 100 threads re-renders once.
-- `cursors` is a `CursorStore` filled by the `cursors` and `cursor` messages; `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
+- `cursors` is a `CursorStore` filled by the `cursors`, `cursor` and `cursors.move` messages (`moveAll()` applies a batch as one change, so 50 robots re-render the cursor layer once per tick); `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
 
 ## Components
 

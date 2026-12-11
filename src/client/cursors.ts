@@ -24,11 +24,19 @@ export class CursorStore {
 
   /** One cursor moved, or left (null). */
   move(id: string, author: string, at: Point | null): void {
-    if (!at && !this.cursors.has(id)) return;
-    const next = new Map(this.cursors);
-    if (at) next.set(id, { id, author, x: at.x, y: at.y });
-    else next.delete(id);
-    this.update(next);
+    this.moveAll([{ id, author, at }]);
+  }
+
+  /** Several cursors moved or left: one change, so subscribers re-render once. */
+  moveAll(moves: readonly { id: string; author: string; at: Point | null }[]): void {
+    let next: Map<string, RemoteCursor> | null = null;
+    for (const { id, author, at } of moves) {
+      if (!at && !(next ?? this.cursors).has(id)) continue;
+      next ??= new Map(this.cursors);
+      if (at) next.set(id, { id, author, x: at.x, y: at.y });
+      else next.delete(id);
+    }
+    if (next) this.update(next);
   }
 
   clear(): void {

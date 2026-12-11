@@ -340,7 +340,7 @@ function broadcastPresence(canvasId: string): void {
 
 // Robot users: pretend people moving their pointers, on canvases created with them, while someone watches.
 const robots = new Robots({
-  emit: (canvasId, cursor) => broadcast({ type: "cursor", ...cursor }, canvasId),
+  emit: (canvasId, moved) => broadcast({ type: "cursors.move", cursors: moved }, canvasId),
   area: (canvasId) => {
     const canvas = canvases.get(canvasId);
     return {

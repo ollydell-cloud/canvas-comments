@@ -264,11 +264,16 @@ function CreateDialog({ template, rt, onClose }: { template: CanvasTemplate | nu
   );
 }
 
+/** A whole number of robot users from 1 to LIMITS.robotsMax; an empty field counts as 1. */
+function clampRobots(value: number | ""): number {
+  return Math.min(LIMITS.robotsMax, Math.max(1, Math.round(Number(value) || 1)));
+}
+
 function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [template, setTemplate] = useState<CanvasTemplate>(initial);
   const [withRobots, setWithRobots] = useState(false);
-  const [robots, setRobots] = useState(3);
+  const [robots, setRobots] = useState<number | "">(3);
   const [creating, setCreating] = useState(false);
   const nameId = useId();
   const robotsId = useId();
@@ -276,7 +281,7 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
 
   const create = () => {
     if (!trimmed || creating) return;
-    const created = rt.createCanvas(trimmed, template, withRobots ? robots : 0);
+    const created = rt.createCanvas(trimmed, template, withRobots ? clampRobots(robots) : 0);
     if (!created) return; // not connected: the line below says so, and the name is kept
     setCreating(true);
     rt.clearError();
@@ -342,13 +347,21 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
           </label>
           <label className="flex items-center gap-2 has-disabled:opacity-50">
             <span className="sr-only">Number of robot users</span>
-            <select id={robotsId} className={`${field} w-auto py-1`} value={robots} disabled={!withRobots} onChange={(e) => setRobots(Number(e.target.value))}>
-              {Array.from({ length: LIMITS.robotsMax }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+            <input
+              id={robotsId}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={LIMITS.robotsMax}
+              step={1}
+              className={`${field} w-20 py-1 tabular-nums`}
+              value={robots}
+              disabled={!withRobots}
+              onChange={(e) => setRobots(e.target.value === "" ? "" : Number(e.target.value))}
+              // Kept within 1 to the maximum, so what's sent is always valid.
+              onBlur={() => setRobots(clampRobots(robots))}
+            />
+            <span className="text-[13px] whitespace-nowrap text-muted">up to {LIMITS.robotsMax}</span>
           </label>
         </div>
         <p id={`${robotsId}-hint`} className={hint}>

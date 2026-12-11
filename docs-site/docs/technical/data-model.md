@@ -18,7 +18,7 @@ interface Canvas {
   createdBy: string | null; // the owner; null for the default canvas
   locked: boolean;         // read-only for everyone but the owner
   thumbnail: CanvasThumbnail | null; // a picture of its items; null until captured
-  robots: number;          // robot users, 0–8, chosen at creation (see Realtime protocol, Robot users)
+  robots: number;          // robot users, 0–50, chosen at creation (see Realtime protocol, Robot users)
 }
 
 interface CanvasThumbnail {
@@ -139,7 +139,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Canvas name | 1–60 characters after cleaning (`canvasNameMax`); whitespace collapsed |
 | Thumbnail | A `data:image/(webp|png|jpeg);base64,` URL of at most 45,000 bytes (`thumbnailBytesMax`), whose first bytes match its type (`cleanThumbnail`) |
 | Thumbnail key | 1–64 letters, digits, `_`, `.` or `-` (`thumbnailKeyMax`) |
-| Robot users | A whole number from 0 to 8 (`robotsMax`); missing means 0 (`cleanRobots`) |
+| Robot users | A whole number from 0 to 50 (`robotsMax`); missing means 0 (`cleanRobots`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
