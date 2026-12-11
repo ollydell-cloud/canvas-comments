@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Thread, ThreadEvent } from "../shared/protocol.js";
-import { type Known, heldBack, knownFrom, syncKnown, waitingLabel } from "./newArrivals.js";
+import { type Known, type Pending, knownFrom, pendingChanges, syncKnown, waitingLabel } from "./newArrivals.js";
 
 /** A thread started by `author`; `resolvedBy` resolves it; `events` is its history. */
 function thread(id: string, author: string, opts: { resolvedBy?: string; events?: ThreadEvent[] } = {}): Thread {
@@ -21,55 +21,67 @@ const reopenedBy = (by: string): ThreadEvent[] => [
   { type: "reopened", by, at: "2" },
 ];
 const known = (entries: [string, boolean][]): Known => new Map(entries);
+const joins = (change: Pending["change"]): Pending => ({ change, leaving: false });
+const leaves = (change: Pending["change"]): Pending => ({ change, leaving: true });
 
-describe("heldBack: new threads", () => {
+describe("pendingChanges: new threads", () => {
   it("holds other people's threads the list doesn't know", () => {
     const threads = [thread("new", "Bob"), thread("old", "Bob")];
-    expect(heldBack(threads, known([["old", false]]), "Ann", "open")).toEqual(new Map([["new", "new"]]));
+    expect(pendingChanges(threads, known([["old", false]]), "Ann", "open")).toEqual(new Map([["new", joins("new")]]));
   });
 
   it("never holds my own", () => {
-    expect(heldBack([thread("mine", "Ann")], known([]), "Ann", "open")).toEqual(new Map());
+    expect(pendingChanges([thread("mine", "Ann")], known([]), "Ann", "open")).toEqual(new Map());
   });
 
   it("holds nothing before the first threads have arrived", () => {
-    expect(heldBack([thread("a", "Bob")], null, "Ann", "open")).toEqual(new Map());
+    expect(pendingChanges([thread("a", "Bob")], null, "Ann", "open")).toEqual(new Map());
   });
 
   it("doesn't hold a new thread the filter doesn't show", () => {
-    expect(heldBack([thread("new", "Bob")], known([]), "Ann", "resolved")).toEqual(new Map());
+    expect(pendingChanges([thread("new", "Bob")], known([]), "Ann", "resolved")).toEqual(new Map());
   });
 });
 
-describe("heldBack: status changes", () => {
+describe("pendingChanges: status changes", () => {
   it("holds a thread someone else reopened, under Open", () => {
     const t = thread("t", "Bob", { events: reopenedBy("Cat") });
-    expect(heldBack([t], known([["t", true]]), "Ann", "open")).toEqual(new Map([["t", "reopened"]]));
+    expect(pendingChanges([t], known([["t", true]]), "Ann", "open")).toEqual(new Map([["t", joins("reopened")]]));
   });
 
   it("doesn't hold a thread I reopened", () => {
     const t = thread("t", "Bob", { events: reopenedBy("Ann") });
-    expect(heldBack([t], known([["t", true]]), "Ann", "open")).toEqual(new Map());
+    expect(pendingChanges([t], known([["t", true]]), "Ann", "open")).toEqual(new Map());
   });
 
   it("holds a thread someone else resolved, under Resolved", () => {
     const t = thread("t", "Bob", { resolvedBy: "Cat" });
-    expect(heldBack([t], known([["t", false]]), "Ann", "resolved")).toEqual(new Map([["t", "resolved"]]));
+    expect(pendingChanges([t], known([["t", false]]), "Ann", "resolved")).toEqual(new Map([["t", joins("resolved")]]));
   });
 
   it("doesn't hold a thread I resolved", () => {
     const t = thread("t", "Bob", { resolvedBy: "Ann" });
-    expect(heldBack([t], known([["t", false]]), "Ann", "resolved")).toEqual(new Map());
+    expect(pendingChanges([t], known([["t", false]]), "Ann", "resolved")).toEqual(new Map());
   });
 
   it("doesn't hold a status change under All, where the thread stays in the list", () => {
     const t = thread("t", "Bob", { events: reopenedBy("Cat") });
-    expect(heldBack([t], known([["t", true]]), "Ann", "all")).toEqual(new Map());
+    expect(pendingChanges([t], known([["t", true]]), "Ann", "all")).toEqual(new Map());
   });
 
-  it("doesn't hold a thread leaving the list", () => {
+  it("keeps a thread someone else resolved in place, under Open", () => {
     const t = thread("t", "Bob", { resolvedBy: "Cat" });
-    expect(heldBack([t], known([["t", false]]), "Ann", "open")).toEqual(new Map());
+    expect(pendingChanges([t], known([["t", false]]), "Ann", "open")).toEqual(new Map([["t", leaves("resolved")]]));
+  });
+
+  it("keeps a thread someone else reopened in place, under Resolved", () => {
+    const t = thread("t", "Bob", { events: reopenedBy("Cat") });
+    expect(pendingChanges([t], known([["t", true]]), "Ann", "resolved")).toEqual(new Map([["t", leaves("reopened")]]));
+  });
+
+  it("lets a thread I resolved leave straight away", () => {
+    const t = thread("t", "Bob", { resolvedBy: "Ann" });
+    expect(pendingChanges([t], known([["t", false]]), "Ann", "open")).toEqual(new Map());
   });
 });
 
@@ -78,7 +90,7 @@ describe("syncKnown", () => {
     const shown = thread("shown", "Bob", { resolvedBy: "Ann" });
     const held = thread("held", "Bob", { events: reopenedBy("Cat") });
     const fresh = thread("fresh", "Ann");
-    const next = syncKnown(known([["shown", false], ["held", true]]), [shown, held, fresh], new Map([["held", "reopened"]]));
+    const next = syncKnown(known([["shown", false], ["held", true]]), [shown, held, fresh], new Map([["held", joins("reopened")]]));
     expect(next).toEqual(known([["shown", true], ["held", true], ["fresh", false]]));
   });
 
