@@ -4,6 +4,7 @@ import type { SidebarsConfig } from "@docusaurus/plugin-content-docs";
 const sidebars: SidebarsConfig = {
   userGuide: [
     "user-guide/index",
+    "user-guide/canvases",
     "user-guide/canvas",
     "user-guide/adding-comments",
     "user-guide/conversations",

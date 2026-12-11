@@ -136,7 +136,7 @@ const results = {};
 
 for (let run = 0; run < RUNS; run++) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 860 }, deviceScaleFactor: 2 });
-  await page.goto(URL);
+  await page.goto(`${URL}c/demo`); // the default canvas, which holds the seeded threads
   await page.evaluate(() => localStorage.setItem("canvas-comments:author", "Bench"));
   await page.reload();
   await page.waitForSelector("text=Live");

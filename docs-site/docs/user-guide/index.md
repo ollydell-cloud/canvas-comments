@@ -14,7 +14,9 @@ Canvas Comments lets a group of people look at the same canvas and leave comment
 3. Under **Avatar colour**, pick a colour, or select **+** to choose any colour. The circle at the top previews your avatar.
 4. Select **Continue**.
 
-That's it. There's no password. Your browser remembers your name and colour, so you won't be asked again on this device.
+You then see the list of canvases. Select one to open it, or create your own (see [Canvases](canvases.md)).
+
+There's no password. Your browser remembers your name and colour, so you won't be asked again on this device.
 
 ## Your avatar
 
@@ -32,10 +34,11 @@ To change your name or avatar colour later, select **change** next to your name 
 
 ## What's on the screen
 
-- **The canvas** fills most of the window. It holds a few example items, such as two 3D models, a sticky note, a picture and a checklist. Comments appear on it as small pins.
+- **The canvas** fills most of the window. A canvas with demo items holds two 3D models, a sticky note, a picture and a checklist; a blank one is an empty grid. Comments appear on it as small pins.
 - **The header** along the top shows:
+  - **Canvases**, which goes back to the list of canvases, and the canvas's name, with **rename** to change it.
   - **Live**, **Connecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**.
-  - **Who's online**: avatars of the people who have the app open (up to four, then a count), and how many there are. Hover over it to see their names.
+  - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names.
   - Your avatar and name, and **change** to change them.
   - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
   - **Shortcuts**, which lists the keyboard shortcuts, and **Help** (this guide).
@@ -47,6 +50,7 @@ To change your name or avatar colour later, select **change** next to your name 
 
 ## Next steps
 
+- [Create and open canvases](canvases.md).
 - [Move around the canvas](canvas.md): pan and zoom.
 - [Add a comment](adding-comments.md) to a spot on the canvas.
 - [Reply, edit, like and delete](conversations.md) comments.

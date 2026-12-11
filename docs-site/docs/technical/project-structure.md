@@ -26,8 +26,11 @@ sidebar_label: Project structure
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json and includes the tests
 │   └── client/
 │       ├── main.tsx           Entry point
-│       ├── App.tsx            Username gate, then the board: header, canvas, comments panel, state
-│       ├── useRealtime.ts     WebSocket connection, reconnection, thread state
+│       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
+│       ├── route.tsx          Addresses (/ and /c/<id>): useRoute, navigate, Link
+│       ├── route.test.ts      Tests for reading addresses
+│       ├── CanvasIndex.tsx    The list of canvases and New canvas form; the canvas name and rename; not found
+│       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits

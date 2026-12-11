@@ -60,7 +60,7 @@ describe("canvasSummaries", () => {
     resolved,
   });
 
-  it("counts threads and open threads, and sorts by last activity, then name", () => {
+  it("counts threads and open threads, and sorts by creation, then name", () => {
     const quiet = { ...DEMO, id: "q", name: "Quiet", createdAt: "2026-02-01T00:00:00.000Z" };
     const also = { ...DEMO, id: "a", name: "Also quiet", createdAt: "2026-02-01T00:00:00.000Z" };
     const threads = [at(DEMO, "2026-03-01T00:00:00.000Z"), at(DEMO, "2026-01-05T00:00:00.000Z", true), at({ ...DEMO, id: "gone" }, "2027-01-01T00:00:00.000Z")];
