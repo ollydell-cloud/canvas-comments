@@ -10,9 +10,18 @@ Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON 
 ## Connection lifecycle
 
 1. The client opens `ws(s)://<host>/ws`.
-2. It sends `hello` with its username.
-3. The server replies with `avatars` (everyone's avatar colours), a `snapshot` of all threads and the current `typing` state, and broadcasts `presence` to everyone. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
+2. It sends `hello` with its username and the canvas it shows (`canvasId`), or no canvas for the list of canvases.
+3. On a canvas, the server replies with `avatars` (everyone's avatar colours), a `snapshot` of the canvas and its threads, and the current `typing` state, and broadcasts `presence` to everyone on that canvas. Without a canvas, it replies with `avatars` and `canvases`. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
 4. From then on, the client sends intents and receives updates.
+
+## Canvases
+
+Every thread belongs to one canvas (`thread.canvasId`). Each connection is in one place, set by its latest `hello`: a canvas, or the **index** (the list of canvases). The server keeps this in `rooms` in `src/server/index.ts`.
+
+- **On a canvas:** the connection gets only that canvas's threads, `presence` and `typing`, and thread messages act only on that canvas. A thread on another canvas counts as missing ("That thread no longer exists."), and `threads.resolve` skips it. `thread.create` needs a canvas ("Open a canvas first.").
+- **On the index:** the connection gets `canvases`, the list with counts and who's on each canvas, again after every change to a thread or canvas and whenever someone opens or leaves a canvas.
+- **Unknown canvas:** a `hello` naming a canvas that doesn't exist gets the error "That canvas doesn't exist.".
+- **The default canvas:** `demo` ("Demo canvas"), created on first start; threads saved before canvases existed belong to it. The app currently always opens it.
 
 The server sends updates only after it has applied and saved a change. The client never updates its own state ahead of the server, so a change appears for its author at the same moment as for everyone else.
 
@@ -20,7 +29,9 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Effect |
 |---|---|---|
-| `hello` | `author`, `color?` | Sets the connection's username, and optionally its avatar colour (`#rrggbb`). Must come first. |
+| `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
+| `canvas.create` | `name`, `template`, `requestId?` | New canvas. `template` is `"blank"` (only the grid) or `"demo"` (the demo items). Answered with `canvas.upsert` |
+| `canvas.rename` | `canvasId`, `name` | Anyone can rename a canvas |
 | `thread.create` | `body`, `anchor`, `requestId?` | New thread whose first comment is `body`, pinned at `anchor`. Required: a thread without a position is refused. `requestId` is optional (see [Request ids](#request-ids)) |
 | `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
 | `comment.edit` | `threadId`, `commentId`, `body` | Author only |
@@ -34,12 +45,14 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `snapshot` | `threads` | After `hello`, to that client only |
+| `snapshot` | `canvas`, `threads` | After a `hello` with a canvas, to that client only: the canvas and its threads |
+| `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), most recently active first |
+| `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create` or `canvas.rename`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
 | `thread.remove` | `threadId`, `by` | To everyone, when a thread's last comment is deleted. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
-| `presence` | `authors` | To everyone, when someone says hello or disconnects. Sorted, unique names |
-| `typing` | `typing` | Thread ID → sorted names of people writing in it. To the new client after `hello`, and to everyone when it changes |
+| `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
+| `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `error` | `message`, `requestId?` | Only to the client whose message failed, with the message's `requestId` if it had one |
 
@@ -104,7 +117,8 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 |---|---|---|
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
-| `hello` and every other change (`comment.*`, `thread.resolve`, `threads.resolve`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
+| `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*`, `thread.resolve`, `threads.resolve`, `canvas.rename`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
@@ -119,8 +133,9 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 
 | Path | Returns |
 |---|---|
-| `GET /healthz` | `{ "ok": true, "threads": <count> }`. Railway uses it as the health check |
-| `GET /api/threads` | All threads, newest first (read-only) |
+| `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count> }`. Railway uses it as the health check |
+| `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
+| `GET /api/canvases` | The same list as the `canvases` message (read-only) |
 | `GET /docs/…` | This documentation |
 | Anything else | The built client; unknown paths get `index.html` |
 

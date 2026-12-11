@@ -2,11 +2,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ThreadStore } from "./store.js";
+import type { Canvas } from "../shared/protocol.js";
+import { CanvasStore, ThreadStore } from "./store.js";
 import { createThread } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null };
 
 let dir: string;
 beforeEach(async () => {
@@ -27,7 +29,7 @@ describe("ThreadStore", () => {
   it("saves a thread to a file, and loads it back", async () => {
     const store = new ThreadStore(dir);
     await store.load();
-    const thread = createThread("Ann", "Hello", { objectId: null, x: 1, y: 2, zoom: 1 });
+    const thread = createThread("Ann", "Hello", { objectId: null, x: 1, y: 2, zoom: 1 }, DEMO);
     await store.save(thread);
 
     const reloaded = new ThreadStore(dir);
@@ -53,6 +55,7 @@ describe("ThreadStore", () => {
       resolvedAt: null,
       comments: [{ editedAt: null }],
       events: [],
+      canvasId: "demo",
     });
   });
 
@@ -100,8 +103,8 @@ describe("ThreadStore", () => {
   it("lists threads newest first", async () => {
     const store = new ThreadStore(dir);
     await store.load();
-    const older = createThread("Ann", "One", { objectId: null, x: 0, y: 0, zoom: 1 });
-    const newer = createThread("Ann", "Two", { objectId: null, x: 0, y: 0, zoom: 1 });
+    const older = createThread("Ann", "One", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
+    const newer = createThread("Ann", "Two", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
     older.createdAt = "2026-01-01T00:00:00.000Z";
     newer.createdAt = "2026-01-02T00:00:00.000Z";
     await store.save(older);
@@ -112,7 +115,7 @@ describe("ThreadStore", () => {
   it("removes a thread and its file", async () => {
     const store = new ThreadStore(dir);
     await store.load();
-    const thread = createThread("Ann", "Bye", { objectId: null, x: 0, y: 0, zoom: 1 });
+    const thread = createThread("Ann", "Bye", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
     await store.save(thread);
     await store.remove(thread.id);
     expect(store.get(thread.id)).toBeUndefined();
@@ -121,8 +124,58 @@ describe("ThreadStore", () => {
 
   it("refuses ids that could name a file outside the folder", () => {
     const store = new ThreadStore(dir);
-    const thread = createThread("Ann", "x", { objectId: null, x: 0, y: 0, zoom: 1 });
+    const thread = createThread("Ann", "x", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
     thread.id = "../escape";
     expect(() => store.save(thread)).toThrow("Invalid thread id");
+  });
+});
+
+describe("CanvasStore", () => {
+  it("creates the default canvas on first load, starting when the oldest thread did", async () => {
+    const store = new CanvasStore(dir);
+    await store.load("2025-06-01T00:00:00.000Z");
+    expect(store.list()).toEqual([
+      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null },
+    ]);
+    expect(await readJson("demo")).toMatchObject({ id: "demo", name: "Demo canvas" });
+  });
+
+  it("keeps a renamed default canvas, and loads other canvases", async () => {
+    await writeJson("demo.json", { ...DEMO, name: "Launch review" });
+    await writeJson(`${ID_A}.json`, { id: ID_A, name: "Sketches", template: "blank", createdAt: DEMO.createdAt, createdBy: "Ann" });
+    const store = new CanvasStore(dir);
+    await store.load();
+    expect(store.get("demo")?.name).toBe("Launch review");
+    expect(store.get(ID_A)).toMatchObject({ name: "Sketches", template: "blank", createdBy: "Ann" });
+    expect(store.size).toBe(2);
+  });
+
+  it("skips files that aren't canvases", async () => {
+    await writeJson(`${ID_A}.json`, { id: ID_A, comments: [] });
+    const store = new CanvasStore(dir);
+    await store.load();
+    expect(store.list().map((c) => c.id)).toEqual(["demo"]);
+  });
+
+  it("allows the default canvas's id, and refuses other ids that aren't UUIDs", async () => {
+    const store = new CanvasStore(dir);
+    expect(() => store.save({ ...DEMO, id: "../evil" })).toThrow("Invalid canvas id");
+    expect(() => store.save({ ...DEMO, id: "other" })).toThrow("Invalid canvas id");
+    await store.save(DEMO);
+    expect(store.get("demo")).toEqual(DEMO);
+  });
+});
+
+describe("ThreadStore with canvases", () => {
+  it("lists one canvas's threads", async () => {
+    const store = new ThreadStore(dir);
+    await store.load();
+    const here = createThread("Ann", "Here", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
+    const there = createThread("Ann", "There", { objectId: null, x: 0, y: 0, zoom: 1 }, { ...DEMO, id: ID_B, template: "blank" });
+    await store.save(here);
+    await store.save(there);
+    expect(store.list("demo").map((t) => t.id)).toEqual([here.id]);
+    expect(store.list(ID_B).map((t) => t.id)).toEqual([there.id]);
+    expect(store.list()).toHaveLength(2);
   });
 });

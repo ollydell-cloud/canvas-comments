@@ -4,8 +4,11 @@ export const LIMITS = {
   authorMax: 40,
   bodyMax: 4000,
   objectIdMax: 128,
-  /** Threads on the canvas, and comments in one thread: stops a public demo filling its disk. */
+  /** Threads on all canvases, and comments in one thread: stops a public demo filling its disk. */
   threadsMax: 2000,
+  /** Canvases, and the length of a canvas name. */
+  canvasesMax: 100,
+  canvasNameMax: 60,
   commentsPerThreadMax: 500,
   /** Canvas zoom range (0.1 = 10%). */
   zoomMin: 0.1,
@@ -57,8 +60,40 @@ export interface ThreadEvent {
   at: string;
 }
 
+/**
+ * What a canvas starts with: "demo" shows the placeholder items (src/shared/canvasItems.ts),
+ * "blank" only the grid, for comments.
+ */
+export type CanvasTemplate = "blank" | "demo";
+
+export const CANVAS_TEMPLATES: readonly CanvasTemplate[] = ["blank", "demo"];
+
+/** The canvas that existed before there could be several. Threads saved before then belong to it. */
+export const DEFAULT_CANVAS_ID = "demo";
+
+export interface Canvas {
+  id: string;
+  name: string;
+  template: CanvasTemplate;
+  createdAt: string;
+  /** Null for the default canvas, which nobody created. */
+  createdBy: string | null;
+}
+
+/** A canvas as listed on the index: with its thread counts and when anything last changed. */
+export interface CanvasSummary extends Canvas {
+  threads: number;
+  open: number;
+  /** The latest of the canvas's creation and its threads' updates. */
+  updatedAt: string;
+  /** Who has the canvas open now, by name, sorted. */
+  online: string[];
+}
+
 export interface Thread {
   id: string;
+  /** The canvas it's pinned on. */
+  canvasId: string;
   createdAt: string;
   updatedAt: string;
   /** Where the thread is pinned. Every thread has one. */
@@ -97,7 +132,14 @@ export type Avatars = Record<string, string>;
 export type Typing = Record<string, string[]>;
 
 export type ClientMessage =
-  | { type: "hello"; author: string; color?: string }
+  /**
+   * `canvasId`: the canvas to join, for its threads, presence and typing. Without it the
+   * connection is on the index, and gets the list of canvases instead.
+   */
+  | { type: "hello"; author: string; color?: string; canvasId?: string }
+  /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
+  | { type: "canvas.create"; name: string; template: CanvasTemplate; requestId?: string }
+  | { type: "canvas.rename"; canvasId: string; name: string }
   /**
    * `requestId` is optional and chosen by the client. The server echoes it, to the sender only,
    * on the resulting `thread.upsert` or `error`, so the client can tell which thread is its own.
@@ -117,7 +159,12 @@ export type ClientMessage =
   | { type: "typing"; threadId: string | null };
 
 export type ServerMessage =
-  | { type: "snapshot"; threads: Thread[] }
+  /** After a hello with a canvas: that canvas and its threads. */
+  | { type: "snapshot"; canvas: Canvas; threads: Thread[] }
+  /** After a hello without a canvas, and whenever the list changes: every canvas, most recently active first. */
+  | { type: "canvases"; canvases: CanvasSummary[] }
+  /** A canvas was created or renamed. To the canvas's own clients; the creator's copy carries `requestId`. */
+  | { type: "canvas.upsert"; canvas: Canvas; requestId?: string }
   /** `requestId`: only to the sender, when its message carried one (see thread.create). */
   | { type: "thread.upsert"; thread: Thread; requestId?: string }
   /** Several changed threads at once (threads.resolve). Empty only in the sender's reply. */

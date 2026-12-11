@@ -15,8 +15,10 @@ sidebar_label: Project structure
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
 │   │   ├── threads.test.ts    Tests for the comment rules
-│   │   ├── store.ts           ThreadStore: in-memory map, JSON file persistence, upgrades on load
-│   │   ├── store.test.ts      Tests for saving and loading thread files
+│   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
+│   │   ├── canvases.test.ts   Tests for the canvas rules
+│   │   ├── store.ts           ThreadStore and CanvasStore: in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.test.ts      Tests for saving and loading thread and canvas files
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json

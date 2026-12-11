@@ -6,6 +6,7 @@ import { type Known, type Pending, knownFrom, pendingChanges, syncKnown, waiting
 function thread(id: string, author: string, opts: { resolvedBy?: string; events?: ThreadEvent[] } = {}): Thread {
   return {
     id,
+    canvasId: "demo",
     createdAt: "",
     updatedAt: "",
     anchor: { objectId: null, x: 0, y: 0, zoom: 1 },

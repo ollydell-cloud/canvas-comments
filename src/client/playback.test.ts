@@ -10,6 +10,7 @@ function thread(id: string, comments: Comment[]): Thread {
   const createdAt = comments[0]?.createdAt ?? "2026-01-01T00:00:00.000Z";
   return {
     id,
+    canvasId: "demo",
     createdAt,
     updatedAt: createdAt,
     anchor: { objectId: null, x: 0, y: 0, zoom: 1 },

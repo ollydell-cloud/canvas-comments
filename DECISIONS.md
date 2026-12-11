@@ -384,6 +384,16 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Revisit when:** The list grows long enough that keeping a copy of every thread it showed costs noticeable memory; then keep only what deleted threads need to be drawn.
 
+### 35. Canvases are rooms on one connection, with one folder of files each
+
+**Decision:** Every thread belongs to a canvas (`canvasId`). A WebSocket connection says which canvas it shows in `hello`, or none for the list of canvases, and the server sends it only that canvas's threads, presence and typing. Canvases are saved like threads, one JSON file each in `data/canvases/`. Threads saved before canvases existed belong to a default canvas, `demo`, created on first start. A canvas is either blank or has the demo items (`template`), and can be created and renamed but not deleted. The list of canvases shows thread counts, last activity and who has each one open, and updates live.
+
+**Why:** Sending every thread to everyone would leak other canvases' comments into each client and grow with every canvas. A room per connection keeps the existing messages unchanged: a canvas client sees exactly what the whole app saw before. Defaulting `canvasId` in `upgrade()` needs no migration of the files on the volume. No delete means no comments can be lost while there are no accounts to decide who may delete.
+
+**Cost:** Moving between canvases sends a new `hello` and a full `snapshot`. The thread limit (2000) is shared by all canvases. Anyone can rename any canvas. The list of canvases is recomputed from every thread on each change, which is fine at these limits.
+
+**Revisit when:** Canvases need deleting or owners (with sign-in), the thread limit should be per canvas, or recomputing the list shows up in profiles; then keep the counts up to date as threads change.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

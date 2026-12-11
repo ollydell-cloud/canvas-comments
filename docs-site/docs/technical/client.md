@@ -57,6 +57,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 `src/client/useRealtime.ts` owns the WebSocket. It returns the connection status, the sorted threads, who's online, the last error, `send()`, `notify()`, `createThread()` and `resolveThreads()`.
 
+- `hello` asks for the default canvas (`DEFAULT_CANVAS_ID`); the server sends only its threads. Choosing a canvas comes with the list of canvases.
 - Threads are kept in a `Map` keyed by id. `snapshot` replaces it, `thread.upsert` replaces one entry, and `thread.remove` deletes one and records who deleted it in `removedBy` (thread id → name), which the comments list uses to tell your deletions from other people's.
 - `send()` returns `false`, and shows "Not connected. Reconnecting…", if the socket isn't open. Callers use the return value to keep the user's text when sending fails.
 - `createThread(body, anchor)` sends `thread.create` with a `requestId` and returns a promise of the saved thread, or `null` if not connected. `resolveThreads(threadIds)` does the same with `threads.resolve`, in batches of `LIMITS.batchMax`, and returns a promise of the threads the server changed. Both go through `request()`. Waiting requests are in a ref, by id, and are rejected when the connection closes. See [Request ids](realtime-protocol.md#request-ids).
