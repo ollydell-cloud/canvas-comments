@@ -428,6 +428,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Previews matter in apps without WebP: capture a JPEG as well, at 1200 × 630. Items become editable: store them per canvas, starting from the type's set.
 
+### 39. The dashboard keeps its order while open; type previews double as thumbnails
+
+**Decision:** The list of canvases is a dashboard at `/dashboard` (`/` redirects there): a strip of canvas types with pictures, filter by owner, sort by last activity (the default), name or date, and a list or grid. The order is sorted when the page loads or the sort or filter changes, and then kept: canvases don't move as they get busier, and new ones go at the end. Each canvas type's picture is made in advance from a real canvas (`npm run template-previews`) and committed; the server gives it to any canvas without a thumbnail, at startup and when a canvas is created.
+
+**Why:** "Most recently active first" is what people want to find, but sorting live would move rows under the pointer every time anyone commented, which the app avoids everywhere else (decision 34). A canvas's items are its type's, so the type's picture is the canvas's picture: it gives every existing canvas a thumbnail and link preview on the next deploy without anyone opening them, including locked canvases, which only their owner could capture. Doing it at startup needs no access to production and runs once, since afterwards each canvas has one.
+
+**Cost:** The order can be out of date until the person re-sorts or reloads. The pictures must be regenerated when a type's items change; if they aren't, browsers notice the fingerprints differ and capture the canvas, so it corrects itself, but new canvases and the form show the old picture until then.
+
+**Revisit when:** Items become editable: a canvas's thumbnail can then no longer come from its type, except as the starting picture.
+
+### 40. Share uses the system share sheet on touch devices, and any site may embed a canvas
+
+**Decision:** **Share** on a canvas opens the system share sheet (`navigator.share`) on touch-first devices, and a dialog with the link and `<iframe>` embed code elsewhere, which also offers the share sheet where the browser has one. The server doesn't restrict framing, so any site can embed a canvas; the embedded app is the full app.
+
+**Why:** On phones, people expect the share sheet and its apps; a dialog with a copy button is the wrong tool there, and embed code is rarely wanted. On computers, copying is the common case, and the share sheet is less consistent across browsers. The full app in a frame needed no separate embed view.
+
+**Cost:** Other sites can frame the app, so a page could overlay it to trick clicks (clickjacking); the app has no accounts or destructive actions beyond deleting one's own comments and canvases, which ask to confirm. Embedded viewers choose a name, and browsers that partition third-party storage ask them again per site.
+
+**Revisit when:** Sign-in is added, or embeds need a lighter, read-only view: add `frame-ancestors` for allowed sites and an embed mode without the header.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

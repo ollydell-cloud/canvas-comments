@@ -36,7 +36,7 @@ To change your name or avatar colour later, select **change** next to your name 
 
 - **The canvas** fills most of the window. A canvas with demo items holds two 3D models, a sticky note, a picture and a checklist; a blank one is an empty grid. Comments appear on it as small pins.
 - **The header** along the top shows:
-  - **Canvases**, which goes back to the list of canvases, and the canvas's name, with **rename** to change it.
+  - **Dashboard**, which goes back to the list of canvases, and the canvas's name, with **rename** to change it.
   - **Live**, **Connecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**.
   - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names.
   - Your avatar and name, and **change** to change them.

@@ -31,14 +31,18 @@ sidebar_label: Project structure
 │   └── client/
 │       ├── main.tsx           Entry point
 │       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
-│       ├── route.tsx          Addresses (/ and /c/<id>): useRoute, navigate, Link
+│       ├── route.tsx          Addresses (/dashboard, / redirecting there, and /c/<id>): useRoute, navigate, Link
 │       ├── route.test.ts      Tests for reading addresses
-│       ├── CanvasIndex.tsx    The list of canvases and New canvas form; the canvas name and rename; not found
+│       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
+│       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
+│       ├── dashboard.test.ts  Tests for the dashboard's order
 │       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
+│       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code
+│       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
@@ -65,7 +69,9 @@ sidebar_label: Project structure
 │           └── assets/             Images used by items
 ├── scripts/
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
+│   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
 │   └── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
+├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
 ├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)

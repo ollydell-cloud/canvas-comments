@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { canvasPath, parseRoute } from "./route.js";
 
 describe("parseRoute", () => {
-  it("reads the index and canvas pages", () => {
-    expect(parseRoute("/")).toEqual({ page: "index" });
+  it("reads the dashboard, home and canvas pages", () => {
+    expect(parseRoute("/")).toEqual({ page: "home" });
+    expect(parseRoute("/dashboard")).toEqual({ page: "index" });
+    expect(parseRoute("/dashboard/")).toEqual({ page: "index" });
     expect(parseRoute("/c/demo")).toEqual({ page: "canvas", canvasId: "demo" });
     expect(parseRoute("/c/demo/")).toEqual({ page: "canvas", canvasId: "demo" });
   });
