@@ -285,9 +285,16 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (msg.type === "hello") {
     const author = cleanAuthor(msg.author);
     const color = cleanColor(msg.color);
-    const canvas = msg.canvasId == null ? null : requireCanvas(msg.canvasId);
+    const canvas = msg.canvasId == null ? null : (canvases.get(String(msg.canvasId)) ?? "missing");
     const previous = rooms.get(ws);
     authors.set(ws, author);
+    if (canvas === "missing") {
+      // Nowhere: no threads, no list of canvases, until a hello names a canvas that exists.
+      rooms.delete(ws);
+      if (previous) broadcastPresence(previous);
+      send(ws, { type: "error", message: "That canvas doesn't exist.", code: "canvas-not-found" });
+      return;
+    }
     rooms.set(ws, canvas?.id ?? null);
     if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() }, "everyone");
     else send(ws, { type: "avatars", avatars: avatars.all() });

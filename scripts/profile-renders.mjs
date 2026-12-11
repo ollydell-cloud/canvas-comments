@@ -83,7 +83,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 async function user(name) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
   await page.addInitScript(installHook);
-  await page.goto(URL);
+  await page.goto(`${URL}c/demo`); // the default canvas, which holds the seeded threads
   await page.evaluate((n) => {
     localStorage.setItem("canvas-comments:author", n);
     localStorage.setItem("canvas-comments:view", "panel");

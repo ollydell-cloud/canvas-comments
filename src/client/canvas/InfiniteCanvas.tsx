@@ -3,6 +3,8 @@ import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interp
 import { ITEMS, ItemsLayer } from "./items.js";
 
 const BOUNDS = boundsOf(ITEMS);
+/** What "fit" shows on a blank canvas, which has no items: 400 × 300 around the origin (100% on most screens). */
+const BLANK_BOUNDS = { x: -200, y: -150, w: 400, h: 300 };
 /** Grid spacing in world pixels. */
 const GRID = 24;
 /**
@@ -74,9 +76,12 @@ interface Props {
    */
   anchored?: ReactNode;
   anchor?: Point | null;
+  /** A blank canvas: no items, only the grid and the children. Fixed for the component's life. */
+  blank?: boolean;
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null }: Props) {
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, blank = false }: Props) {
+  const bounds = blank ? BLANK_BOUNDS : BOUNDS;
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -218,8 +223,8 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
   const fit = useCallback(() => {
     const { w, h } = sizeOf(viewRect.current);
-    animateTo(fitBounds(BOUNDS, w, h));
-  }, [animateTo]);
+    animateTo(fitBounds(bounds, w, h));
+  }, [animateTo, bounds]);
 
   useImperativeHandle(
     ref,
@@ -256,14 +261,14 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     observer.observe(view);
     window.addEventListener("resize", measure);
     const { w, h } = sizeOf(viewRect.current);
-    if (w && h) apply(fitBounds(BOUNDS, w, h), true);
+    if (w && h) apply(fitBounds(bounds, w, h), true);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
       clearTimeout(settleTimer.current);
       cancelAnimationFrame(frame.current);
     };
-  }, [apply]);
+  }, [apply, bounds]);
 
   // When content opens beside a pin: position it, choose its side, and pan just enough to show
   // it. If the camera is already moving (e.g. to the pin from the list), adjust where it lands.
@@ -469,7 +474,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
           style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
         />
         <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
-          <ItemsLayer zoom={settledZoom} />
+          {!blank && <ItemsLayer zoom={settledZoom} />}
           <div ref={overlayRef} className="absolute top-0 left-0">
             {children}
           </div>

@@ -161,7 +161,7 @@ export type ClientMessage =
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
   | { type: "snapshot"; canvas: Canvas; threads: Thread[] }
-  /** After a hello without a canvas, and whenever the list changes: every canvas, most recently active first. */
+  /** After a hello without a canvas, and whenever the list changes: every canvas, oldest first. */
   | { type: "canvases"; canvases: CanvasSummary[] }
   /** A canvas was created or renamed. To the canvas's own clients; the creator's copy carries `requestId`. */
   | { type: "canvas.upsert"; canvas: Canvas; requestId?: string }
@@ -174,4 +174,5 @@ export type ServerMessage =
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }
-  | { type: "error"; message: string; requestId?: string };
+  /** `code` marks errors the client acts on, beyond showing the message. */
+  | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" };

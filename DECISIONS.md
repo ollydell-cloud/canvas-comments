@@ -390,7 +390,11 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 **Why:** Sending every thread to everyone would leak other canvases' comments into each client and grow with every canvas. A room per connection keeps the existing messages unchanged: a canvas client sees exactly what the whole app saw before. Defaulting `canvasId` in `upgrade()` needs no migration of the files on the volume. No delete means no comments can be lost while there are no accounts to decide who may delete.
 
-**Cost:** Moving between canvases sends a new `hello` and a full `snapshot`. The thread limit (2000) is shared by all canvases. Anyone can rename any canvas. The list of canvases is recomputed from every thread on each change, which is fine at these limits.
+**Cost:** Moving between canvases opens a new connection and receives a full `snapshot`. The thread limit (2000) is shared by all canvases. Anyone can rename any canvas. The list of canvases is recomputed from every thread on each change, which is fine at these limits.
+
+In the client, each page has its own connection: the index at `/`, or one canvas at `/c/<id>`, with a small router of our own (`route.tsx`). The list of canvases is in creation order, oldest first.
+
+**Also:** a new connection per page is simpler than moving one connection between canvases: no state from the last canvas can leak into the next, at the cost of a reconnect (a few milliseconds) on each move. The list isn't sorted by activity because every comment anywhere would reorder it under people's pointers; new canvases only add to the end. A router library wasn't needed for two kinds of page.
 
 **Revisit when:** Canvases need deleting or owners (with sign-in), the thread limit should be per canvas, or recomputing the list shows up in profiles; then keep the counts up to date as threads change.
 

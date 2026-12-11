@@ -20,8 +20,9 @@ Every thread belongs to one canvas (`thread.canvasId`). Each connection is in on
 
 - **On a canvas:** the connection gets only that canvas's threads, `presence` and `typing`, and thread messages act only on that canvas. A thread on another canvas counts as missing ("That thread no longer exists."), and `threads.resolve` skips it. `thread.create` needs a canvas ("Open a canvas first.").
 - **On the index:** the connection gets `canvases`, the list with counts and who's on each canvas, again after every change to a thread or canvas and whenever someone opens or leaves a canvas.
-- **Unknown canvas:** a `hello` naming a canvas that doesn't exist gets the error "That canvas doesn't exist.".
-- **The default canvas:** `demo` ("Demo canvas"), created on first start; threads saved before canvases existed belong to it. The app currently always opens it.
+- **Unknown canvas:** a `hello` naming a canvas that doesn't exist gets an `error` with `code: "canvas-not-found"` ("That canvas doesn't exist."), and the connection is on no canvas and not on the index until its next `hello`. The client shows "Canvas not found".
+- **The default canvas:** `demo` ("Demo canvas"), created on first start; threads saved before canvases existed belong to it. Its address is `/c/demo`.
+- **The client** opens one connection per page: the index, or one canvas. See [Client application](client.md#pages-and-addresses).
 
 The server sends updates only after it has applied and saved a change. The client never updates its own state ahead of the server, so a change appears for its author at the same moment as for everyone else.
 
@@ -46,7 +47,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `type` | Fields | Sent |
 |---|---|---|
 | `snapshot` | `canvas`, `threads` | After a `hello` with a canvas, to that client only: the canvas and its threads |
-| `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), most recently active first |
+| `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
 | `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create` or `canvas.rename`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
@@ -54,7 +55,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
 | `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
-| `error` | `message`, `requestId?` | Only to the client whose message failed, with the message's `requestId` if it had one |
+| `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |
 
 Sending whole threads rather than diffs keeps clients from drifting out of sync. Thread sizes are small, so the extra bytes don't matter. See `DECISIONS.md` for when to revisit this.
 

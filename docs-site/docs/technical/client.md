@@ -10,11 +10,28 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 ## App flow
 
 1. `App` reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
-2. Once a username is set, it renders `Board`, which:
-   - opens the realtime connection with `useRealtime(author, color)`
+2. Once a username is set, it renders the page for the address (`useRoute()` in `route.tsx`):
+   - `/`: `CanvasIndex`, the list of canvases and the **New canvas** form.
+   - `/c/<id>`: `Board` for that canvas, keyed by the id.
+   - Anything else: `NotFound` ("Page not found").
+3. `Board`:
+   - opens the realtime connection with `useRealtime(author, color, canvasId)`, and shows `NotFound` ("Canvas not found") if the server says the canvas doesn't exist
    - provides everyone's avatar colours through `AvatarContext`, with the user's own colour applied straight away
    - lays out the header, the canvas (`InfiniteCanvas` with `CommentPins` inside) and the comments panel (`CommentsPanel`)
    - holds the UI state shared between them
+
+## Pages and addresses
+
+`src/client/route.tsx` is a small router, with no library:
+
+- `parseRoute(pathname)` reads the address into `{ page: "index" }`, `{ page: "canvas", canvasId }` or `{ page: "missing" }`. `canvasPath(id)` builds `/c/<id>`.
+- `useRoute()` reads `location.pathname` with `useSyncExternalStore`, re-rendering on `navigate()` and on the browser's back and forward buttons (`popstate`).
+- `navigate(path)` calls `history.pushState`, which doesn't fire `popstate`, so it tells the subscribers itself.
+- `Link` is an `<a>` with a real `href`: a plain click navigates in place, and Ctrl, Cmd, Shift or middle click keep the browser's own behaviour.
+
+The server and Vite's dev server both answer unknown paths with `index.html`, so a canvas address can be opened directly or reloaded.
+
+**`CanvasIndex`** (`CanvasIndex.tsx`) shows the `canvases` list in the server's order: oldest first, so a new canvas only adds to the end and nothing moves under the pointer. Each entry's "who's here" line has a fixed height, so people arriving and leaving don't change it, and the form's error line is reserved for the same reason. `CanvasName`, in the board's header, shows the name and renames it in place: Enter or leaving the box saves, Escape cancels.
 
 ## Board state
 
@@ -57,7 +74,9 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 `src/client/useRealtime.ts` owns the WebSocket. It returns the connection status, the sorted threads, who's online, the last error, `send()`, `notify()`, `createThread()` and `resolveThreads()`.
 
-- `hello` asks for the default canvas (`DEFAULT_CANVAS_ID`); the server sends only its threads. Choosing a canvas comes with the list of canvases.
+- `hello` names the canvas (`canvasId`), or none on the index. The canvas is fixed for the hook's life: each page has its own connection, and `Board` is keyed by the canvas id, so moving to another canvas closes the connection and opens a new one with fresh state (no open thread, draft or playback carried over).
+- `canvas` is set by `snapshot` and kept up to date by `canvas.upsert` (renames). `canvases` is the index's list, replaced by each `canvases` message. `notFound` is set by an `error` with `code: "canvas-not-found"`, which shows no banner.
+- `createCanvas(name, template)` works like `createThread`: a request answered by `canvas.upsert`. `CanvasIndex` navigates to the new canvas once it resolves. `renameCanvas(canvasId, name)` is a plain `send`.
 - Threads are kept in a `Map` keyed by id. `snapshot` replaces it, `thread.upsert` replaces one entry, and `thread.remove` deletes one and records who deleted it in `removedBy` (thread id → name), which the comments list uses to tell your deletions from other people's.
 - `send()` returns `false`, and shows "Not connected. Reconnecting…", if the socket isn't open. Callers use the return value to keep the user's text when sending fails.
 - `createThread(body, anchor)` sends `thread.create` with a `requestId` and returns a promise of the saved thread, or `null` if not connected. `resolveThreads(threadIds)` does the same with `threads.resolve`, in batches of `LIMITS.batchMax`, and returns a promise of the threads the server changed. Both go through `request()`. Waiting requests are in a ref, by id, and are rejected when the connection closes. See [Request ids](realtime-protocol.md#request-ids).

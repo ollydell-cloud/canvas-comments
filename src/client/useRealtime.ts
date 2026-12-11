@@ -1,11 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
-import { type Anchor, type Avatars, type ClientMessage, DEFAULT_CANVAS_ID, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import {
+  type Anchor,
+  type Avatars,
+  type Canvas,
+  type CanvasSummary,
+  type CanvasTemplate,
+  type ClientMessage,
+  LIMITS,
+  type ServerMessage,
+  type Thread,
+  type Typing,
+} from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
 export interface Realtime {
   status: ConnectionStatus;
+  /** The canvas shown, once the server has sent it; stays set while reconnecting. */
+  canvas: Canvas | null;
+  /** True when the server says the canvas asked for doesn't exist. */
+  notFound: boolean;
+  /** The list of canvases, on the index (no canvas asked for). */
+  canvases: CanvasSummary[] | null;
   threads: Thread[];
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
@@ -31,13 +48,20 @@ export interface Realtime {
    * connected; rejects like createThread.
    */
   resolveThreads: (threadIds: string[]) => Promise<Thread[]> | null;
+  /** Sends canvas.create and resolves with the new canvas; null if not connected; rejects like createThread. */
+  createCanvas: (name: string, template: CanvasTemplate) => Promise<Canvas> | null;
+  /** Renames a canvas; false if not connected. */
+  renameCanvas: (canvasId: string, name: string) => boolean;
 }
 
+/** What a request's answer carries. */
+type Answer = Thread | Thread[] | Canvas;
+
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
-type Waiting = Map<string, { resolve: (answer: Thread | Thread[]) => void; reject: (error: Error) => void }>;
+type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
 
 /** Messages that can carry a request id, without it (request() adds it). */
-type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" }>;
+type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" | "canvas.create" }>;
 type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 
 /** Rejects every waiting request: their answers can't arrive any more. */
@@ -48,9 +72,16 @@ function abandon(waiting: Waiting, message: string) {
 
 const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
-/** One WebSocket per signed-in user, reconnecting with backoff. */
-export function useRealtime(author: string, color: string): Realtime {
+/**
+ * One WebSocket per signed-in user and page, reconnecting with backoff. `canvasId` is the canvas
+ * to show, or null for the index (the list of canvases). Fixed for the hook's life: key the
+ * component by it, so another canvas gets a new connection and fresh state.
+ */
+export function useRealtime(author: string, color: string, canvasId: string | null): Realtime {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
+  const [canvas, setCanvas] = useState<Canvas | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [canvases, setCanvases] = useState<CanvasSummary[] | null>(null);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
@@ -66,7 +97,7 @@ export function useRealtime(author: string, color: string): Realtime {
     let attempt = 0;
     const requests = waiting.current; // the same Map for the hook's lifetime
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const settle = (requestId: string, answer: Thread | Thread[]) => {
+    const settle = (requestId: string, answer: Answer) => {
       requests.get(requestId)?.resolve(answer);
       requests.delete(requestId);
     };
@@ -79,14 +110,22 @@ export function useRealtime(author: string, color: string): Realtime {
       ws.onopen = () => {
         attempt = 0;
         setStatus("open");
-        ws.send(JSON.stringify({ type: "hello", author, color, canvasId: DEFAULT_CANVAS_ID } satisfies ClientMessage));
+        ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
       };
 
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data as string) as ServerMessage;
         switch (msg.type) {
           case "snapshot":
+            setCanvas(msg.canvas);
             setThreads(new Map(msg.threads.map((t) => [t.id, t])));
+            break;
+          case "canvases":
+            setCanvases(msg.canvases);
+            break;
+          case "canvas.upsert":
+            if (msg.canvas.id === canvasId) setCanvas(msg.canvas);
+            if (msg.requestId) settle(msg.requestId, msg.canvas);
             break;
           case "thread.upsert":
             setThreads((prev) => new Map(prev).set(msg.thread.id, msg.thread));
@@ -120,6 +159,10 @@ export function useRealtime(author: string, color: string): Realtime {
             setTyping((prev) => othersTyping(prev, msg.typing, author));
             break;
           case "error":
+            if (msg.code === "canvas-not-found") {
+              setNotFound(true); // the page says so; no banner
+              break;
+            }
             setError(msg.message);
             if (msg.requestId) {
               requests.get(msg.requestId)?.reject(new Error(msg.message));
@@ -149,7 +192,7 @@ export function useRealtime(author: string, color: string): Realtime {
       socket.current?.close();
       socket.current = null;
     };
-  }, [author, color]);
+  }, [author, color, canvasId]);
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = socket.current;
@@ -168,12 +211,10 @@ export function useRealtime(author: string, color: string): Realtime {
 
   /** Sends a message with a new request id, and returns a promise of the server's answer (null if not sent). */
   const request = useCallback(
-    <Answer extends Thread | Thread[]>(msg: WithoutId<Request>) => {
+    <A extends Answer>(msg: WithoutId<Request>) => {
       const requestId = `t${++nextRequest.current}`;
       if (!send({ ...msg, requestId })) return null;
-      return new Promise<Answer>((resolve, reject) =>
-        waiting.current.set(requestId, { resolve: resolve as (answer: Thread | Thread[]) => void, reject }),
-      );
+      return new Promise<A>((resolve, reject) => waiting.current.set(requestId, { resolve: resolve as (answer: Answer) => void, reject }));
     },
     [send],
   );
@@ -196,6 +237,31 @@ export function useRealtime(author: string, color: string): Realtime {
     [request],
   );
 
+  const createCanvas = useCallback(
+    (name: string, template: CanvasTemplate) => request<Canvas>({ type: "canvas.create", name, template }),
+    [request],
+  );
+
+  const renameCanvas = useCallback((id: string, name: string) => send({ type: "canvas.rename", canvasId: id, name }), [send]);
+
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { status, threads: sorted, online, avatars, typing, removedBy, error, clearError: () => setError(null), send, notify, createThread, resolveThreads };
+  return {
+    status,
+    canvas,
+    notFound,
+    canvases,
+    threads: sorted,
+    online,
+    avatars,
+    typing,
+    removedBy,
+    error,
+    clearError: () => setError(null),
+    send,
+    notify,
+    createThread,
+    resolveThreads,
+    createCanvas,
+    renameCanvas,
+  };
 }

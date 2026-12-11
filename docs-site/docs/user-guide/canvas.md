@@ -7,7 +7,7 @@ sidebar_label: Moving around the canvas
 
 The canvas has no edges: you can move in any direction and zoom from **10%** (far out) to **6400%** (very close up).
 
-When the app opens, it zooms to fit all the items in view.
+When a canvas opens, it zooms to fit all its items in view. A blank canvas opens at **100%** (less on a small screen), centred.
 
 ## Pan (move the view)
 

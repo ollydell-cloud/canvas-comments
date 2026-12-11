@@ -133,6 +133,8 @@ The component exposes `CanvasHandle` through `ref`:
 
 To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_PLACEMENTS` and the item to `ITEMS`, and render it in `ItemBody`. The initial "fit" view uses the bounds of all items.
 
+**Blank canvases:** with `blank`, `InfiniteCanvas` renders no `ItemsLayer`, and "fit" (on opening, **Fit** and the `1` key) uses `BLANK_BOUNDS`, 400 × 300 around the origin, instead of the items' bounds. `App` passes `blank` from the canvas's `template`, and records no `anchor.objectId` there; the server drops it too. The prop is fixed for the component's life: `Board` mounts the canvas only once the server has sent the canvas, and is keyed by its id.
+
 ## 3D models
 
 `Model3D.tsx` is loaded with `React.lazy`, so three.js (about 535 kB) is a separate chunk that doesn't delay the rest of the app.

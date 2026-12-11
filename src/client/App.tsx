@@ -3,6 +3,7 @@ import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
+import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
@@ -10,9 +11,8 @@ import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { itemAt } from "./canvas/items.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
+import { Link, useRoute } from "./route.js";
 import { useRealtime } from "./useRealtime.js";
-
-const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
@@ -24,6 +24,7 @@ const WIDE = "(min-width: 768px)";
 const MAX_ONLINE_AVATARS = 4;
 
 export function App() {
+  const route = useRoute();
   const [author, setAuthor] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
   const [color, setColor] = useState<string | null>(() => localStorage.getItem(COLOR_KEY));
   const [changing, setChanging] = useState(false);
@@ -45,11 +46,20 @@ export function App() {
     );
   }
 
-  return <Board author={author} color={color ?? fallbackColor(author)} onChange={() => setChanging(true)} />;
+  const user = { author, color: color ?? fallbackColor(author), onChange: () => setChanging(true) };
+  if (route.page === "index") return <CanvasIndex {...user} />;
+  if (route.page === "missing") return <NotFound what="page" />;
+  // Keyed, so another canvas starts afresh: a new connection, no open thread, no draft.
+  return <Board key={route.canvasId} canvasId={route.canvasId} {...user} />;
 }
 
-function Board({ author, color, onChange }: { author: string; color: string; onChange: () => void }) {
-  const rt = useRealtime(author, color);
+function Board({ author, color, onChange, canvasId }: { author: string; color: string; onChange: () => void; canvasId: string }) {
+  const rt = useRealtime(author, color, canvasId);
+  const canvasName = rt.canvas?.name;
+  useEffect(() => {
+    document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
+  }, [canvasName]);
+  const blank = rt.canvas?.template === "blank";
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
@@ -182,9 +192,9 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
       pausePlayback();
       if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
-      setDraft({ x, y, zoom, objectId: itemAt(x, y)?.id ?? null });
+      setDraft({ x, y, zoom, objectId: blank ? null : (itemAt(x, y)?.id ?? null) });
     },
-    [draft, popover, pausePlayback],
+    [draft, popover, pausePlayback, blank],
   );
 
   const createThread = (body: string) => {
@@ -263,17 +273,22 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     removedBy: rt.removedBy,
   };
 
+  if (rt.notFound) return <NotFound what="canvas" />;
+
   return (
     <AvatarContext value={avatars}>
     <div className="flex h-dvh flex-col">
       <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
-        <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
-        <div className="flex items-center gap-3.5 text-[13px] text-muted">
-          <span role="status" aria-label="Connection" title={`Connection: ${rt.status}`}>
-            <span className={`mr-1 ${STATUS_DOT[rt.status]}`} aria-hidden="true">●</span>
-            {rt.status === "open" ? "Live" : rt.status === "connecting" ? "Connecting…" : "Offline"}
-          </span>
-          <span className="flex items-center gap-1.5" title={rt.online.join(", ")}>
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
+          <Link href="/" className="shrink-0 text-muted hover:text-accent">
+            Canvases
+          </Link>
+          <span aria-hidden="true" className="text-muted">/</span>
+          <CanvasName canvas={rt.canvas} disabled={!connected} onRename={rt.renameCanvas} />
+        </nav>
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
+          <StatusLabel status={rt.status} />
+          <span className="flex items-center gap-1.5 whitespace-nowrap" title={rt.online.join(", ")}>
             <span className="flex -space-x-1" aria-hidden="true">
               {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
                 <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
@@ -283,7 +298,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
             {rt.online.length} online
             <span className="sr-only">: {rt.online.join(", ")}</span>
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5 whitespace-nowrap">
             <Avatar name={author} size="sm" />
             {author} · <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>change</button>
           </span>
@@ -336,8 +351,10 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
 
       <div className="relative flex min-h-0 flex-1">
         <main className="relative min-w-0 flex-1">
+          {rt.canvas ? (
           <InfiniteCanvas
             ref={canvas}
+            blank={blank}
             onCanvasClick={onCanvasClick}
             anchor={popover?.anchor ?? null}
             anchored={
@@ -374,6 +391,10 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
               onReveal={(rect) => canvas.current?.revealRect(rect)}
             />
           </InfiniteCanvas>
+          ) : (
+            // The canvas waits for the server, so it opens with the right content and view.
+            <p className="grid h-full place-items-center text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading canvas…"}</p>
+          )}
 
           {steps.length > 0 && (
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">

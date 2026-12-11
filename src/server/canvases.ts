@@ -29,7 +29,8 @@ export function renameCanvas(canvas: Canvas, name: string): boolean {
 
 /**
  * Every canvas with its thread counts, last activity and who has it open (`online`, canvas id →
- * names), most recently active first.
+ * names), oldest first. Creation order never changes, so a new canvas only adds to the end of
+ * the list, and activity doesn't reorder it under people's pointers.
  */
 export function canvasSummaries(canvases: Canvas[], threads: Thread[], online: ReadonlyMap<string, string[]> = new Map()): CanvasSummary[] {
   const summaries = new Map<string, CanvasSummary>(
@@ -42,5 +43,5 @@ export function canvasSummaries(canvases: Canvas[], threads: Thread[], online: R
     if (!t.resolved) s.open++;
     if (t.updatedAt > s.updatedAt) s.updatedAt = t.updatedAt;
   }
-  return [...summaries.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+  return [...summaries.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name));
 }
