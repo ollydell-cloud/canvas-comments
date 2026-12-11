@@ -112,6 +112,7 @@ Content that changes without a click or key press, such as playback moving on or
 - **Playback in the panel:** `CommentsPanel` keys `ThreadView` by thread id. Moving to another thread replaces the view, rather than moving its composer and buttons to new heights.
 - **Playback bar:** the author and position area has a fixed width. The bar is centred, so a width that followed the text would move every button at each step.
 - **Someone typing:** in a list entry (`ThreadSummary`), "is typing…" replaces the replies line instead of adding a line. In `ThreadCard`, `TypingIndicator` keeps its height (`min-h-4`) when empty.
+- **Someone else's new thread:** the list is newest first, so a new thread would push every entry down. `useNewArrivals()` (`newArrivals.ts`) keeps the ids the list knows: those there when it appeared, or the first threads to arrive (the snapshot), set during render rather than in an effect. `heldBack()` returns other people's threads that aren't known; `ListView` leaves them out and shows "↑ N new comments". The button is in a sticky, zero-height row (`h-0 -mb-3`, cancelling the list's gap) over the entries, so it appearing moves nothing. Selecting it calls `reveal()` inside `flushSync`, then focuses and scrolls to the newest entry. Your own threads are never held; pins aren't held either, since they're placed with transforms.
 
 Measured in Chrome on a production build, 1440 × 900, Panel view, with 104 threads, before → after:
 
@@ -120,7 +121,7 @@ Measured in Chrome on a production build, 1440 × 900, Panel view, with 104 thre
 | Load | 0.001 | 0.001 |
 | Playback, 20 s | 0.089 | 0.000 |
 | Someone types in a listed thread | grows the entry | 0.000 |
-| Someone adds a thread (newest first, so the list moves down) | 0.013 | 0.013 |
+| Someone adds a thread (held behind "N new comments") | 0.013 | 0.000 |
 | Zoom and scroll with the wheel | 0.000 | 0.000 |
 
 To find a shift, open the DevTools **Performance** panel. Its live CLS value lists the shifted elements in **Layout shifts**.
