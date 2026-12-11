@@ -260,6 +260,7 @@ function Board({ author, color, onChange }: { author: string; color: string; onC
     typing,
     focusOnOpen: !playback,
     onResolveAll: rt.resolveThreads,
+    removedBy: rt.removedBy,
   };
 
   return (

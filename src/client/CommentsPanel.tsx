@@ -5,7 +5,7 @@ import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
-import { useNewArrivals, waitingLabel } from "./newArrivals.js";
+import { type RemovedBy, useNewArrivals, waitingLabel } from "./newArrivals.js";
 import { timeAgo } from "./time.js";
 import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
@@ -36,6 +36,8 @@ interface Props {
   focusOnOpen?: boolean;
   /** Resolves these threads in one request; null if not sent. Shows **Resolve all** in the list. */
   onResolveAll?: (threadIds: string[]) => Promise<Thread[]> | null;
+  /** Thread id → who deleted it, so the list can tell my deletions from other people's. */
+  removedBy?: RemovedBy;
 }
 
 /** If focus was lost (its element went away), put it on `selector` instead. */
@@ -95,14 +97,17 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy }: Props) {
   // Changes other people make to which threads are in this list wait for a button, so they
   // don't move the list under you: joining threads stay out, leaving ones stay in their place.
-  const { pending, reveal } = useNewArrivals(threads, me, filter);
-  const shown = threads.filter((t) =>
+  const { pending, reveal } = useNewArrivals(threads, me, filter, removedBy);
+  // Deleted threads are gone from `threads`: put their last known version back, in date order.
+  const deleted = [...pending.values()].filter((p) => p.change === "deleted").map((p) => p.thread);
+  const rows = deleted.length ? [...threads, ...deleted].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : threads;
+  const shown = rows.filter((t) =>
     pending.has(t.id) ? pending.get(t.id)!.leaving : filter === "all" || t.resolved === (filter === "resolved"),
   );
-  const waiting = threads.filter((t) => pending.has(t.id));
+  const waiting = rows.filter((t) => pending.has(t.id));
   const joining = waiting.filter((t) => !pending.get(t.id)!.leaving);
 
   /**
@@ -161,6 +166,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
                 typing={typing[t.id] ?? NOT_TYPING}
                 active={t.id === activeId}
                 leaving={!!pending.get(t.id)?.leaving}
+                deleted={pending.get(t.id)?.change === "deleted"}
                 onSelect={onSelect}
               />
             </li>
@@ -238,6 +244,7 @@ const ThreadSummary = memo(function ThreadSummary({
   typing,
   active,
   leaving,
+  deleted,
   onSelect,
 }: {
   thread: Thread;
@@ -245,6 +252,8 @@ const ThreadSummary = memo(function ThreadSummary({
   active: boolean;
   /** Someone else moved it out of this filter: dimmed, until the list applies the change. */
   leaving: boolean;
+  /** Someone else deleted it: shown as it was, marked Deleted, and can't be opened. */
+  deleted: boolean;
   onSelect: (id: string) => void;
 }) {
   const first = thread.comments[0];
@@ -253,9 +262,10 @@ const ThreadSummary = memo(function ThreadSummary({
   return (
     <button
       onClick={() => onSelect(thread.id)}
+      disabled={deleted}
       data-thread-entry={thread.id}
       aria-current={active || undefined}
-      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"} ${leaving ? "opacity-60" : ""}`}
+      className={`flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border bg-card px-3.5 py-3 text-left hover:border-accent ${active ? "border-accent ring-2 ring-accent/25" : "border-line"} ${leaving ? "opacity-60" : ""} disabled:cursor-default disabled:hover:border-line`}
     >
       <div className="flex w-full items-center gap-2 text-[13px]">
         {first && !first.deleted && <Avatar name={first.author} size="xs" />}
@@ -264,7 +274,7 @@ const ThreadSummary = memo(function ThreadSummary({
           {timeAgo(thread.updatedAt)}
         </time>
         <span className="ml-auto">
-          <StatusPill resolved={thread.resolved} />
+          {deleted ? <StatusPill deleted /> : <StatusPill resolved={thread.resolved} />}
         </span>
       </div>
       <p className={`line-clamp-2 text-sm wrap-anywhere ${first?.deleted ? "text-muted italic" : ""}`}>
@@ -282,7 +292,10 @@ const ThreadSummary = memo(function ThreadSummary({
   );
 });
 
-function StatusPill({ resolved }: { resolved: boolean }) {
+function StatusPill({ resolved = false, deleted = false }: { resolved?: boolean; deleted?: boolean }) {
+  if (deleted) {
+    return <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-medium text-muted">Deleted</span>;
+  }
   return resolved ? (
     <span className="rounded-full bg-line px-2 py-0.5 text-[11px] font-medium text-muted">Resolved</span>
   ) : (
