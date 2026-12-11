@@ -19,6 +19,12 @@ The comments panel lists every thread. Each entry shows:
 
 To come back to the list, select **← All comments**.
 
+### New comments from other people
+
+When someone else adds a comment while you're looking at the list, it isn't slipped in at the top, which would push everything down under your pointer. Instead, a blue button appears at the top of the list, for example **↑ 1 new comment** or **↑ 3 new comments**.
+
+Select it to add the new threads to the list. The list scrolls to the newest one. Their pins appear on the canvas straight away, and your own new comments are never held back.
+
 ## Filter: Open, Resolved, All
 
 The tabs at the top of the list show how many threads are in each group:

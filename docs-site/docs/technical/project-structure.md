@@ -34,6 +34,8 @@ sidebar_label: Project structure
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
+│       ├── newArrivals.ts     Holds other people's new threads back from the list (the "N new comments" button)
+│       ├── newArrivals.test.ts  Tests for which threads are held back
 │       ├── playback.test.ts   Tests for playback order and position
 │       ├── typingState.ts     Other people's typing, without your own; keeps unchanged state
 │       ├── typingState.test.ts  Tests for the typing state

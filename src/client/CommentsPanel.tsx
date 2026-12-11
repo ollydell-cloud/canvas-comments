@@ -1,9 +1,11 @@
 import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { NOT_TYPING } from "./typingState.js";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
+import { useNewArrivals } from "./newArrivals.js";
 import { timeAgo } from "./time.js";
 import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
@@ -93,8 +95,20 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll }: Props) {
-  const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me }: Props) {
+  const matching = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
+  // Other people's new threads wait behind a button, so they don't push the list down under you.
+  const { held, reveal } = useNewArrivals(threads, me);
+  const shown = matching.filter((t) => !held.has(t.id));
+  const waiting = matching.filter((t) => held.has(t.id));
+
+  /** Adds the waiting threads to the list, and brings the newest into view with focus on it. */
+  const showNew = () => {
+    flushSync(reveal); // render them now, so the entry exists to focus
+    const first = document.querySelector<HTMLElement>(`[data-thread-entry="${waiting[0]?.id}"]`);
+    first?.focus({ preventScroll: true });
+    first?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
 
   return (
     <>
@@ -107,6 +121,20 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
       <div className="flex items-center justify-between gap-3">
         <p className={hint}>Click anywhere on the canvas to add a comment.</p>
         {onResolveAll && <ResolveAll threads={threads} disabled={disabled} onResolveAll={onResolveAll} />}
+      </div>
+
+      {/* Sticky over the list, with no height of its own (the negative margin cancels the gap), so
+          appearing doesn't move anything. Always rendered, so the live region announces new threads. */}
+      <div className="sticky top-0 z-10 -mb-3 flex h-0 items-start justify-center" aria-live="polite">
+        {waiting.length > 0 && (
+          <button
+            className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-lg enabled:hover:brightness-110"
+            onClick={showNew}
+          >
+            <span aria-hidden="true">↑</span>
+            {waiting.length} new {waiting.length === 1 ? "comment" : "comments"}
+          </button>
+        )}
       </div>
 
       {shown.length === 0 ? (
