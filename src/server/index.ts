@@ -4,7 +4,8 @@ import http from "node:http";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
-import { type Canvas, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import { HistoryStore, excerpt, historyOf, newEntry, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
 import {
   canvasSummaries,
@@ -33,6 +34,7 @@ import {
   createThread,
   deleteComment,
   editComment,
+  moveThread,
   resolveThreads,
   setResolved,
   toggleLike,
@@ -44,6 +46,7 @@ const DATA_ROOT = process.env.DATA_DIR ?? process.env.RAILWAY_VOLUME_MOUNT_PATH 
 const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
 const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
 const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
+const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
@@ -55,6 +58,8 @@ await canvases.load(store.list().at(-1)?.createdAt); // the default canvas began
 const thumbnails = new ThumbnailStore(THUMBNAILS_DIR);
 await thumbnails.init();
 const previews = new TemplatePreviews(path.join(CLIENT_DIR, "templates"));
+const history = new HistoryStore(HISTORY_DIR);
+await history.init();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -232,6 +237,8 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "comment.delete": "actions",
   "thread.resolve": "actions",
   "threads.resolve": "actions", // one action for the whole batch
+  "thread.move": "actions",
+  "history.get": "actions",
   "canvas.create": "canvases",
   "canvas.rename": "actions",
   "canvas.lock": "actions",
@@ -299,6 +306,19 @@ function summaries() {
 }
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
+/**
+ * Records a change in the canvas's history and tells everyone on the canvas. `at` is the change's
+ * own time where it has one (a comment's or event's), so the rebuilt history stops just before it.
+ */
+async function record(canvasId: string, type: HistoryType, by: string | null, fields: Partial<HistoryEntry> = {}, at?: string): Promise<void> {
+  const entry = newEntry(type, by, fields, at);
+  await history.add(canvasId, entry);
+  broadcast({ type: "history.add", entry }, canvasId);
+}
+
+/** History fields for a thread: its id and first words. */
+const about = (thread: Thread) => ({ threadId: thread.id, subject: subjectOf(thread) });
+
 function broadcastPresence(canvasId: string): void {
   broadcast({ type: "presence", authors: onlineByCanvas().get(canvasId) ?? [] }, canvasId);
   broadcastCanvases();
@@ -409,13 +429,16 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "canvas.created", author, {}, canvas.createdAt);
       return;
     }
     case "canvas.rename": {
       const canvas = requireCanvas(msg.canvasId);
+      const from = canvas.name;
       if (renameCanvas(canvas, author, cleanCanvasName(msg.name))) {
         await canvases.save(canvas);
         publish(ws, canvas.id, { type: "canvas.upsert", canvas });
+        await record(canvas.id, "canvas.renamed", author, { from, to: canvas.name });
       }
       return;
     }
@@ -425,6 +448,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         await canvases.save(canvas);
         publish(ws, canvas.id, { type: "canvas.upsert", canvas });
         if (canvas.locked) clearTyping(canvas.id, canvas.createdBy); // others can't comment now
+        await record(canvas.id, canvas.locked ? "canvas.locked" : "canvas.unlocked", author);
       }
       return;
     }
@@ -434,6 +458,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const threads = store.list(canvas.id);
       await Promise.all(threads.map((t) => store.remove(t.id)));
       if (canvas.thumbnail) await thumbnails.remove(canvas.id, canvas.thumbnail.type);
+      await history.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -465,6 +490,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor), canvas);
       await store.save(thread);
       publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
       return;
     }
     case "comment.add": {
@@ -473,20 +499,51 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await store.save(thread);
       publish(ws, thread.canvasId, { type: "thread.upsert", thread });
       setTyping(ws, null); // the comment has arrived, so stop showing "typing"
+      const comment = thread.comments.at(-1)!;
+      await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
       return;
     }
     case "comment.edit": {
       const thread = requireThread(ws, msg.threadId);
-      editComment(thread, author, msg.commentId, cleanBody(msg.body));
+      const body = cleanBody(msg.body);
+      const comment = thread.comments.find((c) => c.id === msg.commentId);
+      const before = comment?.editedAt;
+      editComment(thread, author, msg.commentId, body);
+      if (!comment || comment.editedAt === before) return; // unchanged
       await store.save(thread);
       publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      await record(thread.canvasId, "comment.edited", author, { ...about(thread), to: excerpt(body) }, comment.editedAt ?? undefined);
       return;
     }
     case "thread.resolve": {
       const thread = requireThread(ws, msg.threadId);
+      const was = thread.resolved;
       setResolved(thread, author, msg.resolved);
       await store.save(thread);
       publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      if (thread.resolved !== was) await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+      return;
+    }
+    case "thread.move": {
+      const thread = requireThread(ws, msg.threadId);
+      const canvas = requireCanvas(thread.canvasId);
+      const moved = moveThread(thread, canvas, author, cleanAnchor(msg.anchor));
+      const requestId = cleanRequestId(msg.requestId);
+      if (moved) {
+        await store.save(thread);
+        publish(ws, thread.canvasId, { type: "thread.upsert", thread }, requestId);
+        await record(thread.canvasId, "thread.moved", author, about(thread), thread.events.at(-1)!.at);
+      } else if (requestId) {
+        send(ws, { type: "thread.upsert", thread, requestId }); // nothing changed for the others
+      }
+      return;
+    }
+    case "history.get": {
+      const canvasId = rooms.get(ws);
+      if (!canvasId) throw new UserError("Open a canvas first.");
+      const canvas = requireCanvas(canvasId);
+      const { entries, since } = historyOf(canvas, store.list(canvas.id), await history.read(canvas.id));
+      send(ws, { type: "history", entries, since, requestId: cleanRequestId(msg.requestId) });
       return;
     }
     case "threads.resolve": {
@@ -500,7 +557,11 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const changed = resolveThreads(cleanThreadIds(msg.threadIds).map(onCanvas), author);
       await Promise.all(changed.map((thread) => store.save(thread)));
       const requestId = cleanRequestId(msg.requestId);
-      if (changed.length > 0) publish(ws, canvas.id, { type: "threads.upsert", threads: changed }, requestId);
+      if (changed.length > 0) {
+        publish(ws, canvas.id, { type: "threads.upsert", threads: changed }, requestId);
+        if (changed.length === 1) await record(canvas.id, "thread.resolved", author, about(changed[0]!), changed[0]!.resolvedAt!);
+        else await record(canvas.id, "threads.resolved", author, { count: changed.length }, changed[0]!.resolvedAt!);
+      }
       else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
       return;
     }
@@ -513,12 +574,17 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     }
     case "comment.delete": {
       const thread = requireThread(ws, msg.threadId);
+      const fields = about(thread); // before the comment goes
+      const wasDeleted = thread.comments.find((c) => c.id === msg.commentId)?.deleted;
       if (deleteComment(thread, author, msg.commentId)) {
+        if (wasDeleted) return; // already deleted: nothing changed
         await store.save(thread);
         publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+        await record(thread.canvasId, "comment.deleted", author, fields);
       } else {
         await store.remove(thread.id);
         publish(ws, thread.canvasId, { type: "thread.remove", threadId: thread.id, by: author });
+        await record(thread.canvasId, "thread.deleted", author, fields);
       }
       return;
     }
@@ -604,7 +670,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();
-  await Promise.all([store.flush(), canvases.flush(), avatars.flush()]);
+  await Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush()]);
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

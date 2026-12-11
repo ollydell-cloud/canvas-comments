@@ -12,6 +12,7 @@ import {
   createThread,
   deleteComment,
   editComment,
+  moveThread,
   resolveThreads,
   setResolved,
   toggleLike,
@@ -310,5 +311,49 @@ describe("deleteComment", () => {
     const before = structuredClone(thread);
     expect(deleteComment(thread, "Ann", ids[0])).toBe(true);
     expect(thread).toEqual(before);
+  });
+});
+
+describe("moveThread", () => {
+  const OWNED: Canvas = { ...DEMO, id: "00000000-0000-4000-8000-000000000001", createdBy: "Olu" };
+  const TO: Anchor = { objectId: "sticky", x: 300, y: -40, zoom: 2.5 };
+
+  it("lets the thread's starter move it, and records who and when", () => {
+    const { thread } = threadWith(["Bob", 0]);
+    expect(moveThread(thread, OWNED, "Ann", TO)).toBe(true);
+    expect(thread.anchor).toEqual(TO);
+    expect(thread.events).toEqual([{ type: "moved", by: "Ann", at: thread.updatedAt }]);
+  });
+
+  it("lets the canvas's owner move anyone's thread", () => {
+    const { thread } = threadWith();
+    expect(moveThread(thread, OWNED, "Olu", TO)).toBe(true);
+    expect(thread.events[0]?.by).toBe("Olu");
+  });
+
+  it("refuses anyone else, including repliers, and anyone on the default canvas, which has no owner", () => {
+    const { thread } = threadWith(["Bob", 0]);
+    expect(() => moveThread(thread, OWNED, "Bob", TO)).toThrow(UserError);
+    expect(() => moveThread(thread, DEMO, "Bob", TO)).toThrow(UserError);
+    expect(thread.anchor).toEqual(ANCHOR);
+    expect(thread.events).toEqual([]);
+  });
+
+  it("keeps a deleted starter's right to move it", () => {
+    const { thread, ids } = threadWith(["Bob", 0]);
+    deleteComment(thread, "Ann", ids[0]);
+    expect(moveThread(thread, OWNED, "Ann", TO)).toBe(true);
+  });
+
+  it("doesn't put pins on items on a blank canvas", () => {
+    const { thread } = threadWith();
+    moveThread(thread, { ...OWNED, template: "blank" }, "Ann", TO);
+    expect(thread.anchor.objectId).toBeNull();
+  });
+
+  it("does nothing when the anchor is the same", () => {
+    const { thread } = threadWith();
+    expect(moveThread(thread, OWNED, "Ann", { ...ANCHOR })).toBe(false);
+    expect(thread.events).toEqual([]);
   });
 });

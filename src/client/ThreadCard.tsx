@@ -73,19 +73,22 @@ export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send,
   );
 });
 
+const EVENT_LOOK = {
+  resolved: { icon: "✓", verb: "resolved", tone: "bg-line text-muted" },
+  reopened: { icon: "↺", verb: "reopened", tone: "bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-accent" },
+  moved: { icon: "↔", verb: "moved", tone: "bg-line text-muted" },
+} as const;
+
 /** "Ann resolved this thread · 2h ago": a line in the conversation, not a comment. */
 function EventView({ event }: { event: ThreadEvent }) {
-  const resolved = event.type === "resolved";
+  const look = EVENT_LOOK[event.type];
   return (
     <p className="my-1.5 flex items-center gap-2 text-[13px] text-muted">
-      <span
-        aria-hidden="true"
-        className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] leading-none ${resolved ? "bg-line text-muted" : "bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-accent"}`}
-      >
-        {resolved ? "✓" : "↺"}
+      <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] leading-none ${look.tone}`}>
+        {look.icon}
       </span>
       <span>
-        <span className="font-semibold text-fg">{event.by}</span> {resolved ? "resolved" : "reopened"} this thread{" "}
+        <span className="font-semibold text-fg">{event.by}</span> {look.verb} this thread{" "}
         <time className="text-xs" dateTime={event.at} title={new Date(event.at).toLocaleString()}>
           · {timeAgo(event.at)}
         </time>

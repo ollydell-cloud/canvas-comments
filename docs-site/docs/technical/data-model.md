@@ -47,7 +47,7 @@ interface Thread {
   resolvedBy: string | null;
   resolvedAt: string | null;
   comments: Comment[];     // flat list in creation order; nesting comes from parentId
-  events: ThreadEvent[];   // resolved and reopened, oldest first
+  events: ThreadEvent[];   // resolved, reopened and moved, oldest first
 }
 ```
 
@@ -55,13 +55,13 @@ interface Thread {
 
 ```ts
 interface ThreadEvent {
-  type: "resolved" | "reopened";
+  type: "resolved" | "reopened" | "moved";
   by: string;              // who did it
   at: string;              // ISO 8601
 }
 ```
 
-Events are shown in the conversation ("Ann resolved this thread") but are not comments: they can't be replied to, liked, edited or deleted, they don't count as replies, and playback skips them. `setResolved()` adds one on every actual change, and none when the state is already what was asked. `timeline()` in `src/client/timeline.ts` places them among the top-level comments by time.
+Events are shown in the conversation ("Ann resolved this thread") but are not comments: they can't be replied to, liked, edited or deleted, they don't count as replies, and playback skips them. `setResolved()` adds one on every actual change, and none when the state is already what was asked; `moveThread()` adds a `moved` event when the anchor changes. `timeline()` in `src/client/timeline.ts` places them among the top-level comments by time.
 
 ## Comment
 
@@ -116,6 +116,7 @@ The rules are enforced on the server in `src/server/threads.ts`, never only in t
 | Like | Toggles; not on deleted comments |
 | Delete | Author only. With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed |
 | Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen, and adds a `resolved` or `reopened` event. No change, no event |
+| Move | The thread's starter (its first comment's author, kept on a deleted placeholder) or the canvas's owner (`moveThread()`); on a locked canvas, the owner only. The anchor is validated like a new one; on a blank canvas `objectId` is cleared. Adds a `moved` event; the same anchor changes nothing |
 
 ## Validation and limits
 
@@ -158,6 +159,32 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 **Avatars** are kept by `AvatarStore` in `src/server/avatars.ts`, in one file: `<DATA_DIR>/avatars.json`. It uses the same queued, temp-file-and-rename writes, and invalid entries are skipped on load. There are no accounts, so a name's colour is whatever was most recently chosen with it.
 
 Because state is in memory and on one disk, the app must run as **a single instance**.
+
+## History
+
+Every change to a canvas is recorded, for its **History** panel:
+
+```ts
+interface HistoryEntry {
+  id: string;
+  type: HistoryType;   // canvas.created, canvas.renamed, canvas.locked, canvas.unlocked, thread.created,
+                       // thread.moved, thread.resolved, thread.reopened, threads.resolved, thread.deleted,
+                       // comment.added, comment.edited, comment.deleted
+  at: string;
+  by: string | null;   // null: the default canvas's creation
+  threadId?: string;   // the thread it's about (it may since be deleted)
+  subject?: string;    // the thread's first words at the time
+  from?: string;       // canvas.renamed: the old name
+  to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words
+  count?: number;      // threads.resolved
+  recorded: boolean;   // false: rebuilt from the threads (below)
+}
+```
+
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
+- **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
+- **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).
 
 ## Thumbnails
 

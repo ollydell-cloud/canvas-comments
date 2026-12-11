@@ -1,0 +1,201 @@
+import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import type { HistoryEntry } from "../shared/protocol.js";
+import { Avatar } from "./avatar.js";
+import { timeAgo } from "./time.js";
+import { btnLink, btnSecondary } from "./ui.js";
+import type { History } from "./useRealtime.js";
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  /** Asks the server for the history; null if not connected. */
+  getHistory: () => Promise<History> | null;
+  /** Entries recorded since the page connected, oldest first. */
+  added: HistoryEntry[];
+  /** Threads still on the canvas, which an entry can show. */
+  threadIds: ReadonlySet<string>;
+  onShowThread: (threadId: string) => void;
+}
+
+type Loaded = { state: "loading" } | { state: "failed" } | ({ state: "loaded" } & History);
+
+/**
+ * The canvas's history, latest first, in a panel on the right: every recorded change, and before
+ * recording began, what the threads still show. Entries recorded while it's open are added live.
+ */
+export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onShowThread }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
+
+  const load = () => {
+    setLoaded({ state: "loading" });
+    const request = getHistory();
+    if (!request) return setLoaded({ state: "failed" });
+    request.then(
+      (history) => setLoaded({ state: "loaded", ...history }),
+      () => setLoaded({ state: "failed" }),
+    );
+  };
+  // Fetch afresh each time it opens (open is the trigger, not getHistory's identity).
+  const loadOnOpen = useEffectEvent(load);
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (open && !el.open) {
+      el.showModal();
+      loadOnOpen();
+    } else if (!open && el.open) el.close();
+  }, [open]);
+
+  // Fetched entries plus any recorded since, latest first, each once.
+  const entries = useMemo(() => {
+    if (loaded.state !== "loaded") return [];
+    const seen = new Set<string>();
+    return [...added, ...loaded.entries]
+      .filter((e) => !seen.has(e.id) && seen.add(e.id))
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }, [loaded, added]);
+  const since = loaded.state === "loaded" ? (loaded.since ?? added[0]?.at ?? null) : null;
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="m-0 ml-auto h-dvh max-h-dvh w-[min(26rem,100vw)] max-w-none border-l border-line bg-card p-0 text-fg shadow-2xl backdrop:bg-black/25"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      {open && (
+        <div className="flex h-full flex-col">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+            <h2 id={titleId} className="text-base font-semibold">
+              History
+            </h2>
+            <button className={btnSecondary} onClick={onClose} autoFocus>
+              Close
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+            {loaded.state === "loading" ? (
+              <p className="text-muted">Loading…</p>
+            ) : loaded.state === "failed" ? (
+              <p className="text-muted">
+                Couldn't load the history. <button className={btnLink} onClick={load}>Try again</button>
+              </p>
+            ) : (
+              <HistoryList entries={entries} since={since} threadIds={threadIds} onShowThread={onShowThread} />
+            )}
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+function HistoryList({ entries, since, threadIds, onShowThread }: { entries: HistoryEntry[]; since: string | null; threadIds: ReadonlySet<string>; onShowThread: (id: string) => void }) {
+  const items: ReactNode[] = [];
+  let day = "";
+  let markedSince = false;
+  for (const entry of entries) {
+    // Where recorded history ends, going back: what follows is rebuilt from the threads.
+    if (!markedSince && !entry.recorded) {
+      markedSince = true;
+      items.push(
+        <li key="since" className="my-3 rounded-md bg-bg px-3 py-2 text-xs text-muted">
+          {since ? `Changes have been recorded since ${new Date(since).toLocaleString()}. ` : "Changes are recorded from now on. "}
+          Before that, this shows what the comments show: renames, locks, likes and deleted comments or threads from then aren't here.
+        </li>,
+      );
+    }
+    const d = dayLabel(entry.at);
+    if (d !== day) {
+      day = d;
+      items.push(
+        <li key={`day:${d}`} className="sticky top-0 z-10 -mx-4 bg-card px-4 pt-3 pb-1 text-xs font-semibold text-muted">
+          {d}
+        </li>,
+      );
+    }
+    items.push(<HistoryItem key={entry.id} entry={entry} canShow={!!entry.threadId && threadIds.has(entry.threadId)} onShowThread={onShowThread} />);
+  }
+  if (items.length === 0) return <p className="text-muted">Nothing has happened here yet.</p>;
+  return <ol className="flex flex-col">{items}</ol>;
+}
+
+function HistoryItem({ entry, canShow, onShowThread }: { entry: HistoryEntry; canShow: boolean; onShowThread: (id: string) => void }) {
+  const subject = entry.subject && (
+    <>
+      {" "}
+      {canShow ? (
+        <button className="inline cursor-pointer text-left text-accent hover:underline" onClick={() => onShowThread(entry.threadId!)} title="Show this thread">
+          “{entry.subject}”
+        </button>
+      ) : (
+        <span className="text-fg">“{entry.subject}”</span>
+      )}
+    </>
+  );
+  return (
+    <li className="flex gap-2.5 py-2 text-[13px]">
+      {entry.by ? <Avatar name={entry.by} size="sm" /> : <span className="size-6 shrink-0" aria-hidden="true" />}
+      <div className="min-w-0 flex-1">
+        <p className="break-words text-muted">
+          {entry.by && <span className="font-semibold text-fg">{entry.by} </span>}
+          {describe(entry, subject)}
+        </p>
+        <time className="text-xs text-muted" dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
+          {timeAgo(entry.at)}
+        </time>
+      </div>
+    </li>
+  );
+}
+
+/** What happened, after the person's name. */
+function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
+  const quote = (text: string | undefined) => text && <span className="text-fg">“{text}”</span>;
+  switch (entry.type) {
+    case "canvas.created":
+      return entry.by ? "created the canvas" : "The canvas was created";
+    case "canvas.renamed":
+      return <>renamed the canvas from {quote(entry.from)} to {quote(entry.to)}</>;
+    case "canvas.locked":
+      return "locked the canvas";
+    case "canvas.unlocked":
+      return "unlocked the canvas";
+    case "thread.created":
+      return <>started a thread:{subject}</>;
+    case "thread.moved":
+      return <>moved the thread{subject}</>;
+    case "thread.resolved":
+      return <>resolved{subject}</>;
+    case "thread.reopened":
+      return <>reopened{subject}</>;
+    case "threads.resolved":
+      return `resolved ${entry.count} threads at once`;
+    case "thread.deleted":
+      return <>deleted the thread{subject}</>;
+    case "comment.added":
+      return <>replied to{subject}: {quote(entry.to)}</>;
+    case "comment.edited":
+      return <>edited a comment in{subject}{entry.to && <>, now {quote(entry.to)}</>}</>;
+    case "comment.deleted":
+      return <>deleted a comment in{subject}</>;
+  }
+}
+
+/** "Today", "Yesterday", or the date. */
+function dayLabel(at: string): string {
+  const date = new Date(at);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}

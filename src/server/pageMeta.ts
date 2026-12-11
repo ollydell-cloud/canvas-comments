@@ -22,11 +22,16 @@ export interface PageMeta {
   description: string;
   /** Absolute. */
   url: string;
-  /** Absolute; leave out when there's no picture. */
-  image?: string;
+  /** Absolute. */
+  image: string;
+  /** A wide picture (shown large), rather than an icon (shown small). */
+  large: boolean;
 }
 
-/** The link preview of a canvas: its name, its comments, and its thumbnail if it has one. */
+/** The app's icon (public/icon-512.png): the preview's picture when a canvas has no thumbnail. */
+export const ICON_PATH = "/icon-512.png";
+
+/** The link preview of a canvas: its name, its comments, and its thumbnail, or the app's icon without one. */
 export function canvasMeta(canvas: CanvasSummary, origin: string): PageMeta {
   const comments =
     canvas.threads === 0
@@ -36,7 +41,8 @@ export function canvasMeta(canvas: CanvasSummary, origin: string): PageMeta {
     title: `${canvas.name} · Canvas Comments`,
     description: `A canvas on Canvas Comments. ${comments}${canvas.locked ? " Locked." : ""}`,
     url: `${origin}/c/${encodeURIComponent(canvas.id)}`,
-    image: canvas.thumbnail ? origin + thumbnailUrl(canvas.id, canvas.thumbnail) : undefined,
+    image: origin + (canvas.thumbnail ? thumbnailUrl(canvas.id, canvas.thumbnail) : ICON_PATH),
+    large: canvas.thumbnail !== null,
   };
 }
 
@@ -53,9 +59,9 @@ export function withPageMeta(html: string, meta: PageMeta): string {
     tag("property", "og:description", meta.description),
     tag("property", "og:url", meta.url),
     tag("name", "description", meta.description),
-    ...(meta.image
-      ? [tag("property", "og:image", meta.image), tag("name", "twitter:card", "summary_large_image"), tag("name", "twitter:image", meta.image)]
-      : [tag("name", "twitter:card", "summary")]),
+    tag("property", "og:image", meta.image),
+    tag("name", "twitter:card", meta.large ? "summary_large_image" : "summary"),
+    tag("name", "twitter:image", meta.image),
   ];
   return html
     .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`)

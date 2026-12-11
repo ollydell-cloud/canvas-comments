@@ -1,5 +1,5 @@
-import { type ReactNode, memo, useEffectEvent, useLayoutEffect, useRef } from "react";
-import type { Thread, Typing } from "../../shared/protocol.js";
+import { type PointerEvent, type ReactNode, memo, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import type { Anchor, Thread, Typing } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
 import { TypingDots, typingText } from "../typing.js";
@@ -25,13 +25,28 @@ interface Props {
   disabled: boolean;
   /** Called with the screen rectangle of a new comment (pin and box), so the canvas can bring it into view. */
   onReveal: (rect: DOMRect) => void;
+  /** Who's looking, and the canvas's owner: a thread's starter and the owner can drag its pin. */
+  me: string;
+  owner: string | null;
+  /** A locked canvas, for someone other than its owner: nothing moves. */
+  readOnly: boolean;
+  /** A pin was dropped at a world point, at the current zoom. Settles when the server has answered; null if not sent. */
+  onMove: (threadId: string, to: { x: number; y: number; zoom: number }) => Promise<unknown> | null;
+}
+
+/** Pixels a pointer must travel before a press on a pin becomes a drag, rather than a click. */
+const DRAG_THRESHOLD = 4;
+
+/** Can `me` move this thread's pin? Its starter or the canvas's owner, unless the canvas is read-only for them. */
+export function canMoveThread(thread: Thread, me: string, owner: string | null, readOnly: boolean): boolean {
+  return !readOnly && (thread.comments[0]?.author === me || owner === me);
 }
 
 /**
  * Pins in world space. Each pin's tip sits on its anchor point, and the pin is
  * scaled by 1 / zoom so it stays the same size on screen at every zoom level.
  */
-export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal }: Props) {
+export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal, me, owner, readOnly, onMove }: Props) {
   const newComment = useRef<HTMLDivElement>(null);
   // Only when a new box opens or moves (its position is the trigger), not on every re-render.
   const revealDraft = useEffectEvent((_x?: number, _y?: number) => {
@@ -53,7 +68,15 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
   return (
     <>
       {threads.map((t) => (
-        <PinAt key={t.id} thread={t} selected={t.id === selectedId} typing={typing[t.id] ?? NOT_TYPING} onSelect={onSelect} />
+        <PinAt
+          key={t.id}
+          thread={t}
+          selected={t.id === selectedId}
+          typing={typing[t.id] ?? NOT_TYPING}
+          onSelect={onSelect}
+          movable={!disabled && canMoveThread(t, me, owner, readOnly)}
+          onMove={onMove}
+        />
       ))}
 
       {draft && (
@@ -93,18 +116,100 @@ const PinAt = memo(function PinAt({
   selected,
   typing,
   onSelect,
+  movable,
+  onMove,
 }: {
   thread: Thread;
   selected: boolean;
   typing: string[];
   onSelect: (id: string) => void;
+  movable: boolean;
+  onMove: Props["onMove"];
 }) {
+  const drag = useDrag(thread, movable, onMove);
   return (
-    <Pinned x={thread.anchor.x} y={thread.anchor.y} z={selected ? 20 : thread.resolved ? 1 : 10}>
-      <Pin thread={thread} selected={selected} typing={typing} onClick={() => onSelect(thread.id)} />
+    <Pinned x={thread.anchor.x} y={thread.anchor.y} z={drag.active ? 40 : selected ? 20 : thread.resolved ? 1 : 10}>
+      <Pin thread={thread} selected={selected} typing={typing} onClick={() => drag.endedClick() || onSelect(thread.id)} drag={drag} />
     </Pinned>
   );
 });
+
+interface Drag {
+  /** Being dragged, or dropped and waiting for the server. */
+  active: boolean;
+  movable: boolean;
+  /** The pin's offset from its anchor, in screen pixels. */
+  offset: { dx: number; dy: number } | null;
+  handlers: {
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerCancel: () => void;
+  };
+  /** True (once) if the click that follows ended a drag, so it shouldn't open the thread. */
+  endedClick: () => boolean;
+}
+
+/**
+ * Dragging a pin. The pin is scaled by 1 / zoom, so an offset inside it is in screen pixels; the
+ * drop point in the world is the anchor plus the offset divided by the zoom. After the drop the
+ * pin stays where it was dropped until the thread arrives with its new anchor (or the move fails).
+ */
+function useDrag(thread: Thread, movable: boolean, onMove: Props["onMove"]): Drag {
+  const start = useRef<{ pointerId: number; x: number; y: number; dragging: boolean } | null>(null);
+  const dragged = useRef(false);
+  const [offset, setOffset] = useState<{ dx: number; dy: number; from: Anchor; dropped: boolean } | null>(null);
+  // The thread arrived moved: its new anchor replaces the offset. (Adjusted during render, so the
+  // pin never shows the new anchor and the offset together.)
+  if (offset?.dropped && thread.anchor !== offset.from) setOffset(null);
+
+  const cancel = () => {
+    start.current = null;
+    setOffset(null);
+  };
+  return {
+    active: offset !== null,
+    movable,
+    offset,
+    endedClick: () => {
+      const was = dragged.current;
+      dragged.current = false;
+      return was;
+    },
+    handlers: {
+      onPointerDown: (e) => {
+        if (!movable || e.button !== 0 || offset?.dropped) return;
+        start.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      },
+      onPointerMove: (e) => {
+        const s = start.current;
+        if (!s || s.pointerId !== e.pointerId) return;
+        const dx = e.clientX - s.x;
+        const dy = e.clientY - s.y;
+        if (!s.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        s.dragging = true;
+        setOffset({ dx, dy, from: thread.anchor, dropped: false });
+      },
+      onPointerUp: (e) => {
+        const s = start.current;
+        start.current = null;
+        if (!s?.dragging || !offset) return;
+        dragged.current = true; // the click that follows isn't a click on the pin
+        const zoom = Number.parseFloat(getComputedStyle(e.currentTarget).getPropertyValue("--zoom")) || 1;
+        const moved = onMove(thread.id, { x: thread.anchor.x + offset.dx / zoom, y: thread.anchor.y + offset.dy / zoom, zoom });
+        if (!moved) return setOffset(null);
+        setOffset({ ...offset, dropped: true });
+        // Refused, or answered unchanged: back to the anchor. (A move is cleared above, in render.)
+        moved.then(
+          () => setOffset((o) => (o?.from === thread.anchor ? null : o)),
+          () => setOffset(null),
+        );
+      },
+      onPointerCancel: cancel,
+    },
+  };
+}
 
 /**
  * Places its children with their bottom-left corner on the world point (x, y), at a constant
@@ -123,7 +228,7 @@ function Pinned({ x, y, z, children }: { x: number; y: number; z: number; childr
   );
 }
 
-function Pin({ thread, selected, typing, onClick }: { thread: Thread; selected: boolean; typing: string[]; onClick: () => void }) {
+function Pin({ thread, selected, typing, onClick, drag }: { thread: Thread; selected: boolean; typing: string[]; onClick: () => void; drag: Drag }) {
   const first = thread.comments[0];
   const author = first?.deleted ? "" : (first?.author ?? "");
   const replies = thread.comments.length - 1;
@@ -140,12 +245,18 @@ function Pin({ thread, selected, typing, onClick }: { thread: Thread; selected: 
       title={`${preview}${thread.resolved ? " (resolved)" : ""}${typing.length ? `\n${typingText(typing)}` : ""}`}
       aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
       aria-pressed={selected}
+      {...drag.handlers}
       className={[
-        "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold tracking-tight text-white shadow-md transition-transform hover:scale-110",
+        "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold tracking-tight text-white shadow-md transition-[scale] hover:scale-110",
         thread.resolved ? "bg-muted opacity-75" : background ? "" : "bg-muted",
         selected ? "scale-115 ring-4 ring-accent/35" : "",
+        drag.movable ? "touch-none" : "",
+        drag.offset ? "cursor-grabbing shadow-xl transition-none" : "",
       ].join(" ")}
-      style={background ? { backgroundColor: background, color: textColorFor(background) } : undefined}
+      style={{
+        ...(background && { backgroundColor: background, color: textColorFor(background) }),
+        ...(drag.offset && { translate: `${drag.offset.dx}px ${drag.offset.dy}px` }),
+      }}
     >
       {thread.resolved ? "✓" : author ? initials(author) : "•"}
       {replies > 0 && (

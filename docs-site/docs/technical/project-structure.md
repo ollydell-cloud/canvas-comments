@@ -23,6 +23,8 @@ sidebar_label: Project structure
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
+│   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
+│   │   ├── history.test.ts    Tests for the history
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
@@ -41,6 +43,7 @@ sidebar_label: Project structure
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
+│       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
@@ -69,8 +72,10 @@ sidebar_label: Project structure
 │           └── assets/             Images used by items
 ├── scripts/
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
+│   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
 │   └── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
+├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)

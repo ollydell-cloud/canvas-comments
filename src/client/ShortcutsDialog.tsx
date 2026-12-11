@@ -12,7 +12,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["0"], "Zoom to 100%"],
       [["1"], "Zoom to fit everything"],
       [["C"], "Add a comment in the centre of the view"],
-      [["Esc"], "Close the new comment box, stop playback, close the thread, then roll up the list"],
+      [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
       [["?"], "Show these shortcuts"],
     ],
   },

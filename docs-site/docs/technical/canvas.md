@@ -91,6 +91,8 @@ The app uses this for [pinned threads](../user-guide/thread-views.md) (`ThreadPo
 
 Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: transform`, so it's its own small layer. When the zoom changes, the browser recalculates the pins' styles but doesn't repaint them.
 
+**Dragging a pin** (`useDrag()` in `CommentPins.tsx`): pins the person may move (`canMoveThread()`: the thread's starter or the canvas's owner, not on a canvas locked by someone else) take pointer events themselves, with pointer capture, and `touch-action: none`. The canvas ignores presses on buttons, so it doesn't pan. A press becomes a drag after 4 px (`DRAG_THRESHOLD`); a shorter one is a click and opens the thread. During the drag the pin gets a CSS `translate` in screen pixels: inside the 1/zoom-scaled wrapper, local pixels are screen pixels, so the camera isn't involved and nothing re-renders but the pin. On release, the drop point is the anchor plus the offset divided by `--zoom`; `Board` adds the item there and the current zoom and sends `thread.move`. The pin keeps its offset until the thread arrives with its new anchor, cleared during render so it never shows both, or until the move is refused.
+
 ## Input
 
 All input handling is in `InfiniteCanvas.tsx`.
@@ -240,3 +242,17 @@ The items moved into their own element (`itemsRef`), and 3D models register a sn
 | Animated zoom | Main thread | 37.0 ms | 35.8 ms |
 
 The same paints, layouts (61 in pinch zoom) and raster work, 60 frames per second and no long frames in both; the main-thread differences go both ways and are within run-to-run variation.
+
+### Results of the draggable pins change
+
+Pins gained drag handling (`useDrag()`: a ref and a state each, and pointer handlers). Measured on the same machine, median of 3 runs, before (the dashboard change) and after:
+
+| Scenario | Measure | Before | After |
+|---|---|---:|---:|
+| Drag pan | Main thread | 294 ms | 307 ms |
+| Pinch zoom | Main thread | 327 ms | 326 ms |
+| | Paints | 143 | 143 (27.1 ms) |
+| Wheel pan | Main thread | 141 ms | 143 ms |
+| Animated zoom | Main thread | 21 ms | 26 ms |
+
+The same layouts and paints, 60 frames per second and no long frames. `npm run profile:renders` is unchanged: panning re-renders nothing and zooming no pins. A dropped pin doesn't move between the drop and the server's answer (sampled every frame): pins animate only `scale` (hover), not `translate`, which the drag uses.
