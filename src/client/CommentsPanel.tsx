@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { NOT_TYPING } from "./typingState.js";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
+import { canMoveThread } from "./canvas/CommentPins.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
 import { type RemovedBy, useNewArrivals, waitingLabel } from "./newArrivals.js";
@@ -40,6 +41,10 @@ interface Props {
   onResolveAll?: (threadIds: string[]) => Promise<Thread[]> | null;
   /** Thread id → who deleted it, so the list can tell my deletions from other people's. */
   removedBy?: RemovedBy;
+  /** The canvas's owner, who can move any thread. */
+  owner?: string | null;
+  /** Starts moving a thread's pin: the next click on the canvas places it. Shows **Move** to those allowed. */
+  onStartMove?: (threadId: string) => void;
 }
 
 /** If focus was lost (its element went away), put it on `selector` instead. */
@@ -344,6 +349,8 @@ function ThreadView({
   typing,
   variant = "panel",
   focusOnOpen = true,
+  owner = null,
+  onStartMove,
 }: Props & { thread: Thread; variant?: "panel" | "card" }) {
   const card = variant === "card";
   // Opening a thread replaces what was clicked (a list entry) or appears elsewhere (a card),
@@ -370,6 +377,16 @@ function ThreadView({
       )}
     </button>
   );
+  const move = onStartMove && canMoveThread(thread, me, owner, lockedBy !== null) && (
+    <button
+      className={`${btnLink} ${card ? "text-[13px]" : "text-sm"}`}
+      disabled={disabled}
+      onClick={() => onStartMove(thread.id)}
+      title="Move this thread's pin: choose a new spot on the canvas, or drag the pin"
+    >
+      Move
+    </button>
+  );
   const name = `Thread by ${starter && !starter.deleted ? starter.author : "a deleted comment"}${thread.resolved ? ", resolved" : ""}`;
   return (
     <div ref={container} tabIndex={-1} role="group" aria-label={name} className={`flex flex-col outline-none ${card ? "gap-2" : "gap-3"}`}>
@@ -377,6 +394,7 @@ function ThreadView({
         <div className="flex items-center gap-2">
           <StatusPill resolved={thread.resolved} />
           <span className="ml-auto" />
+          {move}
           {resolve}
           <button
             className="grid size-7 cursor-pointer place-items-center rounded-md text-lg leading-none text-muted hover:bg-bg hover:text-fg"
@@ -392,7 +410,10 @@ function ThreadView({
           <button className={`${btnLink} text-sm`} onClick={() => onSelect(null)}>
             ← All comments
           </button>
-          {resolve}
+          <span className="flex items-center gap-3">
+            {move}
+            {resolve}
+          </span>
         </div>
       )}
       <div className="flex items-center gap-2 text-xs text-muted empty:hidden">

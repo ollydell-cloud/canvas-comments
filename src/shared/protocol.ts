@@ -19,6 +19,10 @@ export const LIMITS = {
   zoomMax: 64,
   /** A "typing" signal lasts this long unless the client repeats it. */
   typingTtlMs: 5000,
+  /** The most history entries sent for a canvas: the latest. */
+  historyMax: 500,
+  /** How much of a comment a history entry quotes. */
+  historyExcerptMax: 80,
   /** A client's request id, echoed back to it (see thread.create). */
   requestIdMax: 64,
   /** Thread ids in one threads.resolve. Keeps the message well under the 64 KB limit. */
@@ -58,7 +62,8 @@ export interface Comment {
 
 /** Something that happened to a thread, shown in its conversation. Not a comment: it can't be replied to, liked or deleted. */
 export interface ThreadEvent {
-  type: "resolved" | "reopened";
+  /** "moved": its pin was moved (a new anchor). */
+  type: "resolved" | "reopened" | "moved";
   /** Who did it. */
   by: string;
   at: string;
@@ -152,6 +157,46 @@ export type Avatars = Record<string, string>;
 /** Thread id → names of the people writing a comment in it now. Not stored. */
 export type Typing = Record<string, string[]>;
 
+/** What a history entry records. */
+export type HistoryType =
+  | "canvas.created"
+  | "canvas.renamed"
+  | "canvas.locked"
+  | "canvas.unlocked"
+  | "thread.created"
+  | "thread.moved"
+  | "thread.resolved"
+  | "thread.reopened"
+  | "threads.resolved"
+  | "thread.deleted"
+  | "comment.added"
+  | "comment.edited"
+  | "comment.deleted";
+
+/** One change to a canvas, for its history. */
+export interface HistoryEntry {
+  id: string;
+  type: HistoryType;
+  at: string;
+  /** Who did it; null for the default canvas's creation, which nobody did. */
+  by: string | null;
+  /** The thread it's about, if any (it may since have been deleted). */
+  threadId?: string;
+  /** The thread's first words when it happened, to recognise it. */
+  subject?: string;
+  /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
+  from?: string;
+  to?: string;
+  /** threads.resolved: how many. */
+  count?: number;
+  /**
+   * False for entries rebuilt from the threads, for the time before the canvas's changes were
+   * recorded: what threads keep (comments, replies, edits, resolves, moves), without renames,
+   * locks or deleted threads.
+   */
+  recorded: boolean;
+}
+
 export type ClientMessage =
   /**
    * `canvasId`: the canvas to join, for its threads, presence and typing. Without it the
@@ -185,6 +230,13 @@ export type ClientMessage =
    * resolved ones are skipped. Answered with one threads.upsert (the sender's carries `requestId`).
    */
   | { type: "threads.resolve"; threadIds: string[]; requestId?: string }
+  /**
+   * Moves a thread's pin: a new anchor (position, item and zoom). Its starter or the canvas's
+   * owner only. Answered with thread.upsert, which carries `requestId` to the sender.
+   */
+  | { type: "thread.move"; threadId: string; anchor: Anchor; requestId?: string }
+  /** The canvas's history, latest first; answered with `history`. */
+  | { type: "history.get"; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null };
 
@@ -203,6 +255,10 @@ export type ServerMessage =
   | { type: "threads.upsert"; threads: Thread[]; requestId?: string }
   /** `by`: who deleted its last comment, so their own client can tell it was them. */
   | { type: "thread.remove"; threadId: string; by: string }
+  /** The canvas's history, latest first, at most LIMITS.historyMax entries. `since`: when recording began (null: nothing recorded yet). */
+  | { type: "history"; entries: HistoryEntry[]; since: string | null; requestId?: string }
+  /** A change was just recorded, to everyone on the canvas. */
+  | { type: "history.add"; entry: HistoryEntry }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }

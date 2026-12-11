@@ -23,6 +23,7 @@
     "bench:canvas": "node scripts/bench-canvas.mjs",
     "profile:renders": "node scripts/profile-renders.mjs",
     "template-previews": "node scripts/template-previews.mjs",
+    "icons": "node scripts/icons.mjs",
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {

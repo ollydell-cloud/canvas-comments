@@ -100,6 +100,16 @@ npm run profile:renders     # which components re-render while panning, zooming 
 
 It needs Google Chrome. See [Canvas internals](canvas.md#performance) for what it measures.
 
+## Update the app icon
+
+The icon is `public/favicon.svg`: the comment pin, on the accent blue with the canvas's dot grid. After editing it, make the other sizes, and commit them:
+
+```bash
+npm run icons   # favicon-32.png, apple-touch-icon.png (180 px), icon-512.png and favicon.ico
+```
+
+`index.html` links them; `icon-512.png` is also the link-preview image of a canvas without a thumbnail. The docs site uses copies in `docs-site/static/img/` (`favicon.ico`, and `logo.svg` from `favicon.svg`).
+
 ## Update the canvas type pictures
 
 The pictures of each canvas type, in the dashboard and the **New canvas** form, are made from real canvases. After changing a type's items (`TEMPLATE_ITEMS` in `items.tsx`):

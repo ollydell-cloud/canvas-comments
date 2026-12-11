@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
+import { HistoryPanel } from "./HistoryPanel.js";
 import { ShareButton } from "./Share.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js";
@@ -115,6 +116,9 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const canvas = useRef<CanvasHandle>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  /** The thread being moved with Move: the next click on the canvas places its pin. */
+  const [moving, setMoving] = useState<string | null>(null);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -123,6 +127,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   // Other people typing, by thread (useRealtime leaves out my own typing).
   const typing = rt.typing;
   const openCount = rt.threads.filter((t) => !t.resolved).length;
+  const threadIds = useMemo(() => new Set(rt.threads.map((t) => t.id)), [rt.threads]);
   // The canvas shows the pins that match the filter, plus the open thread.
   const pinned = rt.threads.filter(
     (t) => t.id === selectedId || filter === "all" || t.resolved === (filter === "resolved"),
@@ -195,7 +200,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       return;
     }
     if (e.key === "Escape") {
-      if (draft) setDraft(null);
+      if (moving) setMoving(null);
+      else if (draft) setDraft(null);
       else if (playback) setPlayback(null);
       else if (selectedId) setSelectedId(null);
       else setListOpen(false);
@@ -216,8 +222,26 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  /** Moves a thread's pin to a world point, onto the item there, at `zoom`. */
+  const sendMove = rt.moveThread;
+  const moveThread = useCallback(
+    (threadId: string, { x, y, zoom }: { x: number; y: number; zoom: number }) =>
+      sendMove(threadId, { objectId: itemAt(items, x, y)?.id ?? null, x, y, zoom }),
+    [sendMove, items],
+  );
+  const startMove = useCallback((threadId: string) => {
+    setDraft(null);
+    setMoving(threadId);
+  }, []);
+
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
+      // Moving a thread: this click is its new place.
+      if (moving) {
+        setMoving(null);
+        void moveThread(moving, { x, y, zoom })?.catch(() => {});
+        return;
+      }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
@@ -226,7 +250,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(items, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, items, readOnly],
+    [draft, popover, pausePlayback, items, readOnly, moving, moveThread],
   );
 
   const createThread = (body: string) => {
@@ -297,6 +321,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     me: author,
     disabled: !connected || readOnly,
     lockedBy: readOnly ? rt.canvas!.createdBy : null,
+    owner: rt.canvas?.createdBy ?? null,
+    onStartMove: startMove,
     send: rt.send,
     highlightId: current?.comment.id ?? null,
     notify: rt.notify,
@@ -367,6 +393,9 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               </div>
             </div>
           )}
+          <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog" title="Everything that has changed on this canvas">
+            History
+          </button>
           <button
             className="cursor-pointer text-muted hover:text-accent"
             onClick={() => setShowShortcuts(true)}
@@ -415,6 +444,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                   me={author}
                   disabled={!connected || readOnly}
                   lockedBy={readOnly ? rt.canvas!.createdBy : null}
+                  owner={rt.canvas!.createdBy}
+                  onStartMove={startMove}
                   send={rt.send}
                   highlightId={current?.comment.id ?? null}
                   notify={rt.notify}
@@ -432,8 +463,12 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               draft={draft}
               onDraftSubmit={createThread}
               onDraftCancel={() => setDraft(null)}
-              disabled={!connected || readOnly}
+              disabled={!connected}
               onReveal={(rect) => canvas.current?.revealRect(rect)}
+              me={author}
+              owner={rt.canvas.createdBy}
+              readOnly={readOnly}
+              onMove={moveThread}
             />
           </InfiniteCanvas>
           ) : (
@@ -441,6 +476,17 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             <p className="grid h-full place-items-center text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading canvas…"}</p>
           )}
 
+          {moving && (
+            // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
+              <div role="status" className="pointer-events-auto flex w-[min(28rem,100%)] items-center justify-between gap-3 rounded-full border border-accent bg-card py-1.5 pr-2 pl-4 text-sm shadow-lg">
+                <span>Click where the thread should go.</span>
+                <button className={btnSecondary} onClick={() => setMoving(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           {steps.length > 0 && (
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">
               <div className="pointer-events-auto">
@@ -518,6 +564,19 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         )}
       </div>
       <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+      <HistoryPanel
+        open={showHistory}
+        onClose={() => setShowHistory(false)}
+        getHistory={rt.getHistory}
+        added={rt.historyAdded}
+        threadIds={threadIds}
+        onShowThread={(id) => {
+          setShowHistory(false);
+          const thread = rt.threads.find((t) => t.id === id);
+          if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all"); // so it's in the list
+          selectFromList(id);
+        }}
+      />
     </div>
     </AvatarContext>
   );

@@ -161,6 +161,30 @@ export function resolveThreads(threads: (Thread | undefined)[], author: string):
   return changed;
 }
 
+/** Who started the thread: its first comment's author (kept on a deleted placeholder). */
+export function starterOf(thread: Thread): string | undefined {
+  return thread.comments[0]?.author;
+}
+
+/**
+ * Moves a thread's pin to a new anchor: its starter or the canvas's owner only (on a locked
+ * canvas, the caller has already refused anyone but the owner). On a blank canvas, pins aren't on
+ * items. Records a "moved" event. False if the anchor is unchanged.
+ */
+export function moveThread(thread: Thread, canvas: Canvas, author: string, anchor: Anchor): boolean {
+  if (author !== starterOf(thread) && author !== canvas.createdBy) {
+    throw new UserError("Only the person who started this thread, or the canvas's owner, can move it.");
+  }
+  const next = canvas.template === "blank" ? { ...anchor, objectId: null } : anchor;
+  const now = thread.anchor;
+  if (now.x === next.x && now.y === next.y && now.objectId === next.objectId && now.zoom === next.zoom) return false;
+  const at = new Date().toISOString();
+  thread.anchor = next;
+  thread.events.push({ type: "moved", by: author, at });
+  thread.updatedAt = at;
+  return true;
+}
+
 export function toggleLike(thread: Thread, author: string, commentId: unknown): void {
   const comment = findComment(thread, commentId);
   if (comment.deleted) throw new UserError("You can't like a deleted comment.");

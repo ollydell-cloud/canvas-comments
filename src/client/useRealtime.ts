@@ -7,6 +7,7 @@ import {
   type CanvasSummary,
   type CanvasTemplate,
   type ClientMessage,
+  type HistoryEntry,
   LIMITS,
   type ServerMessage,
   type Thread,
@@ -58,16 +59,28 @@ export interface Realtime {
   lockCanvas: (canvasId: string, locked: boolean) => boolean;
   /** Deletes a canvas and its threads (owner only); false if not connected. */
   deleteCanvas: (canvasId: string) => boolean;
+  /** Moves a thread's pin (its starter or the canvas's owner); resolves with the thread; null if not connected; rejects like createThread. */
+  moveThread: (threadId: string, anchor: Anchor) => Promise<Thread> | null;
+  /** The canvas's history, latest first; null if not connected; rejects like createThread. */
+  getHistory: () => Promise<History> | null;
+  /** History entries recorded since this page connected, oldest first (see HistoryPanel). */
+  historyAdded: HistoryEntry[];
+}
+
+export interface History {
+  entries: HistoryEntry[];
+  /** When recording began; null if nothing has been recorded yet. */
+  since: string | null;
 }
 
 /** What a request's answer carries. */
-type Answer = Thread | Thread[] | Canvas;
+type Answer = Thread | Thread[] | Canvas | History;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
 
 /** Messages that can carry a request id, without it (request() adds it). */
-type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" | "canvas.create" }>;
+type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" | "canvas.create" | "thread.move" | "history.get" }>;
 type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 
 /** Rejects every waiting request: their answers can't arrive any more. */
@@ -94,6 +107,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [avatars, setAvatars] = useState<Avatars>({});
   const [typing, setTyping] = useState<Typing>({});
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
+  const [historyAdded, setHistoryAdded] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const waiting = useRef<Waiting>(new Map());
@@ -158,6 +172,13 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               return next;
             });
             setRemovedBy((prev) => ({ ...prev, [msg.threadId]: msg.by }));
+            break;
+          case "history":
+            if (msg.requestId) settle(msg.requestId, { entries: msg.entries, since: msg.since });
+            break;
+          case "history.add":
+            // Kept to the latest LIMITS.historyMax: the panel shows no more than that.
+            setHistoryAdded((prev) => [...prev, msg.entry].slice(-LIMITS.historyMax));
             break;
           case "presence":
             setOnline(msg.authors);
@@ -252,6 +273,12 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [request],
   );
 
+  const moveThread = useCallback(
+    (threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }),
+    [request],
+  );
+  const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
+
   const renameCanvas = useCallback((id: string, name: string) => send({ type: "canvas.rename", canvasId: id, name }), [send]);
   const lockCanvas = useCallback((id: string, locked: boolean) => send({ type: "canvas.lock", canvasId: id, locked }), [send]);
   const deleteCanvas = useCallback((id: string) => send({ type: "canvas.delete", canvasId: id }), [send]);
@@ -278,5 +305,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     renameCanvas,
     lockCanvas,
     deleteCanvas,
+    moveThread,
+    getHistory,
+    historyAdded,
   };
 }

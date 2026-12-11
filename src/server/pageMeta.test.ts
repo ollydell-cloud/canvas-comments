@@ -41,13 +41,14 @@ describe("canvasMeta", () => {
       description: "A canvas on Canvas Comments. 3 open threads, 12 in all.",
       url: "https://app.example/c/00000000-0000-4000-8000-00000000000a",
       image: "https://app.example/thumbnails/00000000-0000-4000-8000-00000000000a?v=2026-02-01T10%3A00%3A00.000Z",
+      large: true,
     });
   });
 
-  it("says when there are no comments or it's locked, and has no image without a thumbnail", () => {
+  it("says when there are no comments or it's locked, and shows the app's icon without a thumbnail", () => {
     const meta = canvasMeta({ ...CANVAS, threads: 0, open: 0, locked: true, thumbnail: null }, "http://localhost");
     expect(meta.description).toBe("A canvas on Canvas Comments. No comments yet. Locked.");
-    expect(meta.image).toBeUndefined();
+    expect(meta).toMatchObject({ image: "http://localhost/icon-512.png", large: false });
   });
 });
 
@@ -62,10 +63,10 @@ describe("withPageMeta", () => {
     expect(html).not.toContain("<review>");
   });
 
-  it("uses a small card without a picture", () => {
-    const html = withPageMeta(HTML, { title: "T", description: "D", url: "http://x/c/demo" });
+  it("uses a small card for an icon", () => {
+    const html = withPageMeta(HTML, { title: "T", description: "D", url: "http://x/c/demo", image: "http://x/icon-512.png", large: false });
     expect(html).toContain('<meta name="twitter:card" content="summary" />');
-    expect(html).not.toContain("og:image");
+    expect(html).toContain('<meta property="og:image" content="http://x/icon-512.png" />');
   });
 });
 

@@ -39,6 +39,15 @@ Pins stay the same size on screen whatever the zoom, so they're always easy to c
 
 Hover over a pin to see who started the thread and the first comment. Click a pin to open the whole thread in the comments panel.
 
+## Move a thread
+
+If a pin ends up in the wrong place, you can move it, if you started the thread or own the canvas. On a locked canvas, only its owner can.
+
+- **Drag the pin** to its new place and let go. A plain click still opens the thread.
+- Or open the thread and select **Move**, next to **Resolve**. A bar says **Click where the thread should go**. Click or tap the new spot. Select **Cancel**, or press **Escape**, to leave it where it was.
+
+The thread takes the item under its new place, and the zoom you're using, so people opening it see what you see. Everyone sees the pin move straight away, and the conversation says who moved it, for example "Ann moved this thread".
+
 ## Limits
 
 - A comment can be up to 4,000 characters.

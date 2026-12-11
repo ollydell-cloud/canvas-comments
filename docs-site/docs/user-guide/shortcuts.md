@@ -19,7 +19,7 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **C** | Add a comment in the centre of the view |
 | **?** | Show the keyboard shortcuts |
-| **Escape** | Close the new comment box, then stop playback, then close the open thread. In a [pinned](thread-views.md) thread card, Escape also closes the card when the comment box is empty. With nothing open, Escape rolls up the comments list |
+| **Escape** | Stop moving a thread, then close the new comment box, then stop playback, then close the open thread. In a [pinned](thread-views.md) thread card, Escape also closes the card when the comment box is empty. With nothing open, Escape rolls up the comments list |
 
 During [playback](playback.md):
 
@@ -50,6 +50,7 @@ Everything can be done with the keyboard, and screen readers announce each contr
 | Action | Result |
 |---|---|
 | Click (without dragging) | Add a comment at that spot |
+| Drag a pin | Move its thread, if you started it or own the canvas |
 | Drag | Move the view |
 | Scroll | Move the view up and down |
 | Shift + scroll | Move the view sideways |
@@ -70,4 +71,5 @@ Everything can be done with the keyboard, and screen readers announce each contr
 |---|---|
 | Tap | Add a comment |
 | Drag with one finger | Move the view |
+| Drag a pin | Move its thread, if you started it or own the canvas |
 | Pinch with two fingers | Zoom |

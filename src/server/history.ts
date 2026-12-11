@@ -1,0 +1,155 @@
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { type Canvas, type HistoryEntry, type HistoryType, LIMITS, type Thread } from "../shared/protocol.js";
+
+/** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
+const VALID_ID = /^(?:[0-9a-f-]{36}|demo)$/;
+/** When a log passes this many entries, it's cut back to the latest LIMITS.historyMax. */
+const COMPACT_AT = LIMITS.historyMax * 4;
+
+/** The first words of a comment, on one line, for a history entry. */
+export function excerpt(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > LIMITS.historyExcerptMax ? `${line.slice(0, LIMITS.historyExcerptMax - 1).trimEnd()}…` : line;
+}
+
+/** The thread's first words, to recognise it in the history. */
+export function subjectOf(thread: Thread): string {
+  const first = thread.comments[0];
+  return !first || first.deleted ? "a thread" : excerpt(first.body);
+}
+
+export function newEntry(type: HistoryType, by: string | null, fields: Partial<HistoryEntry> = {}, at = new Date().toISOString()): HistoryEntry {
+  return { id: randomUUID(), type, at, by, ...fields, recorded: true };
+}
+
+const isEntry = (value: unknown): value is HistoryEntry =>
+  typeof value === "object" && value !== null && typeof (value as HistoryEntry).type === "string" && typeof (value as HistoryEntry).at === "string";
+
+/**
+ * Each canvas's history: an append-only log of its changes, one JSON line per entry, in
+ * `<dir>/<canvasId>.jsonl`. Read into memory the first time it's asked for. Writes for a canvas
+ * are queued, so they land in order; a long log is cut back to its latest entries.
+ */
+export class HistoryStore {
+  private readonly logs = new Map<string, Promise<HistoryEntry[]>>();
+  private readonly queues = new Map<string, Promise<void>>();
+
+  constructor(private readonly dir: string) {}
+
+  async init(): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+  }
+
+  private file(canvasId: string): string {
+    if (!VALID_ID.test(canvasId)) throw new Error(`Invalid canvas id: ${canvasId}`);
+    return path.join(this.dir, `${canvasId}.jsonl`);
+  }
+
+  /** The canvas's recorded entries, oldest first. Unreadable lines are skipped. */
+  read(canvasId: string): Promise<HistoryEntry[]> {
+    let log = this.logs.get(canvasId);
+    if (!log) {
+      log = readFile(this.file(canvasId), "utf8").then(
+        (text) =>
+          text
+            .split("\n")
+            .filter(Boolean)
+            .flatMap((line) => {
+              try {
+                const entry: unknown = JSON.parse(line);
+                return isEntry(entry) ? [entry] : [];
+              } catch {
+                return [];
+              }
+            }),
+        (err: NodeJS.ErrnoException) => {
+          if (err.code === "ENOENT") return [];
+          throw err;
+        },
+      );
+      this.logs.set(canvasId, log);
+    }
+    return log;
+  }
+
+  /** Adds an entry to the canvas's log. */
+  async add(canvasId: string, entry: HistoryEntry): Promise<void> {
+    const entries = await this.read(canvasId);
+    entries.push(entry);
+    const file = this.file(canvasId);
+    const compact = entries.length > COMPACT_AT;
+    if (compact) entries.splice(0, entries.length - LIMITS.historyMax);
+    await this.enqueue(canvasId, async () => {
+      if (!compact) return appendFile(file, `${JSON.stringify(entry)}\n`);
+      await writeFile(`${file}.tmp`, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
+      await rename(`${file}.tmp`, file);
+    });
+  }
+
+  /** Deletes the canvas's history (the canvas was deleted). */
+  async remove(canvasId: string): Promise<void> {
+    this.logs.delete(canvasId);
+    await this.enqueue(canvasId, async () => {
+      try {
+        await unlink(this.file(canvasId));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+    });
+  }
+
+  /** Waits for queued writes (at shutdown). */
+  async flush(): Promise<void> {
+    await Promise.all(this.queues.values());
+  }
+
+  private enqueue(canvasId: string, task: () => Promise<void>): Promise<void> {
+    const next = (this.queues.get(canvasId) ?? Promise.resolve()).then(task).catch((err) => {
+      console.error(`Failed to save the history of canvas ${canvasId}:`, err);
+    });
+    this.queues.set(canvasId, next);
+    void next.then(() => {
+      if (this.queues.get(canvasId) === next) this.queues.delete(canvasId);
+    });
+    return next;
+  }
+}
+
+/**
+ * What the canvas and its threads still show of their past, as history entries: the canvas's
+ * creation, each thread's start, replies, edits (the time only), and resolves, reopens and moves.
+ * Only entries before `before` (when recording began), so they don't repeat recorded ones.
+ * Renames, locks, likes and deleted comments and threads leave no trace, so they aren't here.
+ */
+export function rebuiltHistory(canvas: Canvas, threads: Thread[], before: string | null): HistoryEntry[] {
+  const entries: HistoryEntry[] = [];
+  const add = (type: HistoryType, at: string, by: string | null, fields: Partial<HistoryEntry> = {}) => {
+    if (before === null || at < before) entries.push({ id: `rebuilt:${type}:${fields.threadId ?? canvas.id}:${at}:${entries.length}`, type, at, by, ...fields, recorded: false });
+  };
+  add("canvas.created", canvas.createdAt, canvas.createdBy);
+  for (const thread of threads) {
+    const subject = subjectOf(thread);
+    const threadId = thread.id;
+    const first = thread.comments[0];
+    if (first) add("thread.created", thread.createdAt, first.author, { threadId, subject });
+    for (const comment of thread.comments) {
+      if (comment !== first && !comment.deleted) add("comment.added", comment.createdAt, comment.author, { threadId, subject, to: excerpt(comment.body) });
+      if (comment.editedAt && !comment.deleted) add("comment.edited", comment.editedAt, comment.author, { threadId, subject, to: excerpt(comment.body) });
+    }
+    for (const event of thread.events) {
+      const type = event.type === "resolved" ? "thread.resolved" : event.type === "reopened" ? "thread.reopened" : "thread.moved";
+      add(type, event.at, event.by, { threadId, subject });
+    }
+  }
+  return entries;
+}
+
+/** Recorded and rebuilt entries together, latest first, at most LIMITS.historyMax. */
+export function historyOf(canvas: Canvas, threads: Thread[], recorded: HistoryEntry[]): { entries: HistoryEntry[]; since: string | null } {
+  const since = recorded[0]?.at ?? null;
+  const entries = [...rebuiltHistory(canvas, threads, since), ...recorded];
+  entries.sort((a, b) => b.at.localeCompare(a.at));
+  return { entries: entries.slice(0, LIMITS.historyMax), since };
+}

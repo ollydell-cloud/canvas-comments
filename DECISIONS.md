@@ -448,6 +448,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Sign-in is added, or embeds need a lighter, read-only view: add `frame-ancestors` for allowed sites and an embed mode without the header.
 
+### 41. History is an append-only log per canvas, with the time before rebuilt from threads
+
+**Decision:** The server records every change to a canvas and its threads (except likes and thumbnails) in an append-only JSON-lines file per canvas, and sends it on request; the **History** panel adds new entries live. For the time before recording began, it rebuilds what threads keep: starts, replies, edits, resolves, reopens and moves.
+
+**Why:** Most changes leave no trace in the current state: a rename overwrites the name, a deleted thread is gone. Only a log can show them. One file per canvas, appended to, is cheap to write, keeps deleting a canvas simple, and matches the one-file-per-thing storage. Rebuilding the past means existing canvases don't start with an empty history.
+
+**Cost:** The log grows with activity: it's cut back to the latest 500 entries when it reaches 2,000, so very old changes go. Entries quote a comment's first words, so a deleted comment's start stays in the history; edits keep the new words, not the old. Rebuilt history misses what left no trace.
+
+**Revisit when:** History must be complete or kept (an audit trail): keep the full log, with paging. Deleted text must really disappear: drop quotes from entries when their comment is deleted.
+
+### 42. A thread's starter or the canvas's owner can move it, by dragging its pin
+
+**Decision:** `thread.move` changes a thread's anchor (position, item and zoom), allowed for its starter and the canvas's owner, and records a `moved` event shown in the conversation. On the canvas, those people can drag the pin; **Move** in the thread does the same by choosing a new spot, for keyboard and touch.
+
+**Why:** Like editing a comment, a pin is its author's, and the owner can tidy up their canvas. Dragging is the direct way; a 4 px threshold keeps clicks working. Taking the zoom at the drop keeps "open at the zoom it was made at" meaningful.
+
+**Cost:** Anyone using the starter's or owner's name can move pins, as with everything tied to names. Moves made before the event existed can't be told apart.
+
+**Revisit when:** Sign-in is added, or people ask to move other people's pins.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -43,6 +43,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `comment.like` | `threadId`, `commentId` | Toggles the sender's like |
 | `comment.delete` | `threadId`, `commentId` | Author only; see the deletion rules in [Data model](data-model.md#rules) |
 | `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens. The server adds the event to `thread.events` |
+| `thread.move` | `threadId`, `anchor`, `requestId?` | Moves a thread's pin: a new anchor (position, item, zoom). Its starter or the canvas's owner (see [Data model](data-model.md#rules)). Answered with `thread.upsert`, carrying the `requestId` to the sender; an unchanged anchor is answered to the sender only |
+| `history.get` | `requestId?` | The canvas's history; answered with `history` |
 | `threads.resolve` | `threadIds`, `requestId?` | Resolves many threads in one request (**Resolve all**). Threads still open are resolved; missing or already resolved ones are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
 | `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
 
@@ -57,6 +59,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
 | `thread.remove` | `threadId`, `by` | To everyone, when a thread's last comment is deleted. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
+| `history` | `entries`, `since`, `requestId?` | To the sender of `history.get`: up to 500 entries, latest first, recorded and rebuilt (see [Data model](data-model.md#history)). `since` is when recording began, or null |
+| `history.add` | `entry` | To everyone on a canvas, after a change is recorded |
 | `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
 | `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
@@ -66,7 +70,7 @@ Sending whole threads rather than diffs keeps clients from drifting out of sync.
 
 ## Request ids
 
-Updates are broadcast, so a client can't otherwise tell which change answers its own request. A `thread.create` or `threads.resolve` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
+Updates are broadcast, so a client can't otherwise tell which change answers its own request. A `thread.create`, `thread.move`, `threads.resolve`, `history.get` or `canvas.create` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
 
 - **Server:** `cleanRequestId()` in `src/server/threads.ts` reads it, and leaves out anything invalid rather than refusing the message. When the change is saved, `publish()` in `src/server/index.ts` sends everyone else the plain `thread.upsert` or `threads.upsert`, and the sender the same message with its `requestId`. If the message fails, including at the rate limit, the `error` carries it.
 - **Client:** `request()` in `useRealtime` numbers its requests (`t1`, `t2`, …) and returns a promise of the answer, or rejects with the error message. `createThread(body, anchor)` resolves with the saved thread; `resolveThreads(threadIds)` sends `threads.resolve` in batches of `LIMITS.batchMax` and resolves with the threads the server changed. It returns `null` if the socket isn't open (nothing was sent). If the connection drops first, the promise rejects: ids belong to one connection, and the reconnect `snapshot` will include the thread if it was saved.
@@ -124,7 +128,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
-| `hello` and every other change (`comment.*`, `thread.resolve`, `threads.resolve`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
@@ -140,12 +144,13 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 | Path | Returns |
 |---|---|
 | `GET /` | A redirect (302) to `/dashboard` |
+| `GET /favicon.svg`, `/favicon.ico`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-512.png` | The app's icon (from `public/`) |
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count> }`. Railway uses it as the health check |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
 | `GET /thumbnails/<canvasId>` | The canvas's thumbnail image, cached for a year (its address has `?v=`); 404 if it has none |
 | `GET /docs/…` | This documentation |
-| `GET /c/<canvasId>` | The built client's `index.html`, with the canvas's title and link-preview tags (Open Graph and Twitter: name, comment counts, thumbnail as `og:image`) added by `withPageMeta()` in `src/server/pageMeta.ts`, so apps such as Slack can preview the link without running the app. Unknown canvases get the plain page |
+| `GET /c/<canvasId>` | The built client's `index.html`, with the canvas's title and link-preview tags (Open Graph and Twitter: name, comment counts, thumbnail as `og:image`, or the app's icon, `/icon-512.png`, as a small card without one) added by `withPageMeta()` in `src/server/pageMeta.ts`, so apps such as Slack can preview the link without running the app. Unknown canvases get the plain page |
 | Anything else | The built client; unknown paths get `index.html` |
 
 All writes go through the WebSocket. There are no write endpoints over HTTP.

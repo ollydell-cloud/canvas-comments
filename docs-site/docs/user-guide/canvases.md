@@ -77,6 +77,20 @@ Select **unlock** to let everyone comment again.
 
 The canvas and all its comments are deleted for everyone. If you were on the canvas, you go back to the dashboard. Anyone who had it open sees **Canvas deleted**. This can't be undone.
 
+## See a canvas's history
+
+Select **History** at the top of a canvas. A panel opens on the right with everything that has happened on the canvas, newest first, grouped by day:
+
+- the canvas being created, renamed, locked and unlocked;
+- threads being started, moved, resolved, reopened and deleted, including **Resolve all**;
+- replies, edits and deleted comments.
+
+Each line says who did it and when, and quotes the thread's first words. Select those words to open the thread, if it's still there. Changes made while the panel is open appear at the top straight away. Likes aren't included.
+
+History is recorded from when this feature was added. For the time before, it shows what the comments themselves show: when each thread was started, replied to, edited, resolved and reopened. Renames, locks and deleted comments or threads from before then can't be shown; a note marks where recording began. The panel shows the latest 500 changes.
+
+Select **Close** or press **Escape** to close it.
+
 ## Go back to the dashboard
 
 Select **Dashboard** at the top left, or use your browser's back button.

@@ -40,6 +40,7 @@ npm start            # production server on $PORT (default 3001), serves /docs t
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
 npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
 npm run profile:renders # which components re-render per interaction (after npm run build)
+npm run icons        # the app icon's sizes from public/favicon.svg
 npm run template-previews # pictures of each canvas type into public/templates/ (after npm run build; rerun after changing TEMPLATE_ITEMS)
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
@@ -49,7 +50,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `thumbnails.ts` (canvas thumbnail images), `pageMeta.ts` (link previews for canvas pages), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `history.ts` (each canvas's history log), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `thumbnails.ts` (canvas thumbnail images), `pageMeta.ts` (link previews for canvas pages), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
 - `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the dashboard) and `dashboard.ts` (its order), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`, `thumbnail.ts` (capturing the items for the list's thumbnails).
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
@@ -58,6 +59,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Conventions and gotchas
 
 - **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
+- **Record history:** every change to a canvas or its threads calls `record()` in `index.ts` after it's saved, with a `HistoryType` (see `technical/data-model.md`, History). A new kind of change needs both, and a line in `HistoryPanel.tsx`.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
 - **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases. The client has one connection per page: `/dashboard` is the index (`/` redirects there), `/c/<id>` a canvas (`Board`, keyed by the id). Link between pages with `Link` from `route.tsx`.
