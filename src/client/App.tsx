@@ -9,6 +9,7 @@ import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { itemAt } from "./canvas/items.js";
+import { ITEMS_KEY } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { Link, navigate, useRoute } from "./route.js";
@@ -22,6 +23,11 @@ type View = "panel" | "pinned";
 /** Narrower screens always use the panel: a card beside a pin would cover most of a phone. */
 const WIDE = "(min-width: 768px)";
 const MAX_ONLINE_AVATARS = 4;
+/**
+ * How long the items must stay the same before a thumbnail is captured. Items moving all the
+ * time restart the wait, so there's one capture when they stop, not one per change.
+ */
+const THUMBNAIL_DELAY_MS = 5000;
 
 export function App() {
   const route = useRoute();
@@ -62,6 +68,25 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const blank = rt.canvas?.template === "blank";
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
+
+  // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
+  // has none), capture them once they've stayed the same for a while, and send the picture.
+  const itemsKey = rt.canvas && !blank ? ITEMS_KEY : null;
+  const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
+  const canSendThumbnail = rt.status === "open" && !readOnly;
+  const { notify } = rt;
+  useEffect(() => {
+    if (!itemsKey || itemsKey === thumbnailKey || !canSendThumbnail) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const image = await canvas.current?.captureItems().catch(() => null);
+      if (image && !cancelled) notify({ type: "canvas.thumbnail", canvasId, key: itemsKey, image });
+    }, THUMBNAIL_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [itemsKey, thumbnailKey, canSendThumbnail, canvasId, notify]);
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import * as THREE from "three";
+import { registerSnapshot } from "./thumbnail.js";
 
 export type ModelKind = "knot" | "crystal";
 
@@ -58,6 +59,11 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
 
     const render = () => renderer.render(scene, camera);
     renderRef.current = render;
+    // For thumbnails: draw a frame and read it at once, while the drawing buffer still holds it.
+    const unregister = registerSnapshot(canvas, () => {
+      render();
+      return canvas.toDataURL("image/png");
+    });
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let frame = 0;
@@ -84,6 +90,7 @@ export default function Model3D({ kind, color, size, zoom }: Props) {
     visibility.observe(canvas);
 
     return () => {
+      unregister();
       visibility.disconnect();
       cancelAnimationFrame(frame);
       geometry.dispose();

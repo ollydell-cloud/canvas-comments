@@ -48,9 +48,9 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Layout
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
-- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
+- `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `thumbnails.ts` (canvas thumbnail images), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
 - `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the list of canvases), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast).
-- `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`.
+- `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`, `thumbnail.ts` (capturing the items for the list's thumbnails).
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
 

@@ -126,6 +126,7 @@ The component exposes `CanvasHandle` through `ref`:
 |---|---|
 | `focus(x, y, zoom?)` | Centre a world point, at `zoom` if given. Used when opening a thread from the list, at the commenter's saved zoom |
 | `revealRect(rect)` | Pan just enough to bring a screen rectangle fully into view, within `REVEAL_MARGIN`; no movement if it's already in view. Used for the new comment box |
+| `captureItems()` | A picture of the items, without comments, as a data URL; null on a blank canvas or if it fails. Used for thumbnails |
 
 ## Items
 
@@ -143,6 +144,18 @@ To add an item kind, extend the `CanvasItem` union, add its placement to `ITEM_P
 - **Resolution:** the drawing buffer matches the on-screen size, `devicePixelRatio × zoom`, rounded up to the next power of √2. Small zoom changes then reuse the existing buffer instead of reallocating it. The size is capped at 4096 pixels per side (`MAX_BUFFER_SIDE`) and at the GPU's maximum viewport size. Above that, a model softens instead of using more GPU memory.
 - **Animation** runs only while the model is visible (an `IntersectionObserver`), and not at all with reduced motion.
 - Browsers allow about 16 WebGL contexts per page, so many more models would need one shared renderer.
+- **Snapshots:** each model registers a function with `registerSnapshot()` (`thumbnail.ts`) that draws a frame and reads it with `toDataURL()` at once. A WebGL canvas only keeps its picture until the frame is shown, and keeping it (`preserveDrawingBuffer`) would cost memory and bandwidth on every frame, up to 4096² pixels when zoomed in.
+
+## Thumbnails
+
+The list of canvases shows a picture of each canvas's items, without its comments. `src/client/canvas/thumbnail.ts` makes it; the server stores it (see [Data model](data-model.md#thumbnails)).
+
+- **What's captured:** `ItemsLayer` sits in its own element (`itemsRef`), apart from the pins' overlay, so `captureItems()` copies only the items. It frames the items' bounds plus room for their labels (`ITEMS_BOUNDS`), at 480 pixels wide, whatever the camera shows.
+- **How:** `modern-screenshot` copies the element into an image (SVG `foreignObject`, then a canvas). It's imported only when a capture happens, so its 24 kB stay out of the main bundle. During the copy, each 3D model's `toDataURL` is pointed at a fresh snapshot (above), then restored. The capture waits until images have loaded and models have started (no `[data-loading]` placeholder), for up to 10 s.
+- **Format:** WebP with transparency. Browsers that can't make WebP (Safari makes PNG, too large with the photo) get JPEG on the page background. Anything over 45 KB isn't sent.
+- **When:** `ITEMS_KEY` fingerprints the items (a hash of `ITEMS` and `THUMBNAIL_VERSION`). `Board` captures only when it differs from the stored thumbnail's `key`, and only once it has stayed the same for 5 s (`THUMBNAIL_DELAY_MS`): every change restarts the wait, so items being moved continuously cause one capture when they stop, not one per change. Today the items never change, so each demo canvas is captured once, by the first person to open it. Bump `THUMBNAIL_VERSION` when the look of thumbnails changes, to recapture them all.
+- **Who:** anyone with the canvas open and connected; on a locked canvas, only its owner. If two people capture at once, the server keeps the first and ignores the second (same key).
+- **Limits:** a thumbnail shows the items as the capturing browser drew them: in its theme (light or dark), and with its own checklist ticks.
 
 ## Comment pins
 
@@ -207,3 +220,19 @@ Before: the previous version, with the grid as a viewport background resized on 
 All scenarios held 60 frames per second before and after (95th-percentile interval 16.7 ms, no long frames). The gain is headroom: panning and animations no longer repaint at all, and zooming does a quarter of the raster work, which matters on slower devices and with more content.
 
 Pinch zoom still has about 60 layouts (about 0.3 ms each), as before the change. Their cost is small, and they aren't caused by the zoom indicator's text.
+
+### Results of the thumbnails change
+
+The items moved into their own element (`itemsRef`), and 3D models register a snapshot function; nothing runs per frame. Same machine, same session, median of 3 runs:
+
+| Scenario | Measure | Before (`main`) | After |
+|---|---|---:|---:|
+| Drag pan | Main thread | 359 ms | 321 ms |
+| | Paints | 0 | 0 |
+| Pinch zoom | Main thread | 373 ms | 393 ms |
+| | Paints | 143 (23.9 ms) | 143 (25.9 ms) |
+| | Raster | 18.6 ms | 19.8 ms |
+| Wheel pan | Main thread | 187 ms | 164 ms |
+| Animated zoom | Main thread | 37.0 ms | 35.8 ms |
+
+The same paints, layouts (61 in pinch zoom) and raster work, 60 frames per second and no long frames in both; the main-thread differences go both ways and are within run-to-run variation.

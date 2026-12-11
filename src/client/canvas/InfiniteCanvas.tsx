@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { ITEMS, ItemsLayer } from "./items.js";
+import { captureItems } from "./thumbnail.js";
 
 const BOUNDS = boundsOf(ITEMS);
 /** What "fit" shows on a blank canvas, which has no items: 400 × 300 around the origin (100% on most screens). */
@@ -61,6 +62,8 @@ export interface CanvasHandle {
   focus(x: number, y: number, zoom?: number | null): void;
   /** Pans just enough to bring a screen rectangle fully into view; doesn't move if it already is. */
   revealRect(rect: DOMRect): void;
+  /** A picture of the items, without comments, as a data URL (see thumbnail.ts). Null on a blank canvas, or if it fails. */
+  captureItems(): Promise<string | null>;
 }
 
 interface Props {
@@ -87,6 +90,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const itemsRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const anchoredRef = useRef<HTMLDivElement>(null);
@@ -241,6 +245,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         const { dx, dy } = revealShift(rect.left - v.left, rect.top - v.top, rect.width, rect.height, v);
         const c = camera.current;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
+      },
+      async captureItems() {
+        return itemsRef.current ? captureItems(itemsRef.current) : null;
       },
     }),
     [animateTo],
@@ -476,7 +483,11 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
           style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
         />
         <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
-          {!blank && <ItemsLayer zoom={settledZoom} />}
+          {!blank && (
+            <div ref={itemsRef} className="absolute top-0 left-0">
+              <ItemsLayer zoom={settledZoom} />
+            </div>
+          )}
           <div ref={overlayRef} className="absolute top-0 left-0">
             {children}
           </div>

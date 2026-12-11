@@ -11,6 +11,7 @@ You can have several canvases, each with its own comments. For example, one per 
 
 When you open the app, you see **Canvases**: every canvas, oldest first, so new ones are added at the end. Each one shows:
 
+- **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid. A new canvas with demo items says **No preview yet** until someone has had it open for a few seconds.
 - **Its name**, and what it started with: **Blank** or **Demo items**. A locked canvas also says **Locked**.
 - **How many comments** it has: open threads, all threads, and when someone last added or changed a comment there ("active 5 minutes ago").
 - **Who's there now**: the avatars and names of the people who have that canvas open, or **No one here now**. This updates live as people open and leave canvases. You're shown as "(you)".

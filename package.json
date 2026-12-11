@@ -25,6 +25,7 @@
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {
+    "modern-screenshot": "4.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",

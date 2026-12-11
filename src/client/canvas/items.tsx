@@ -58,7 +58,7 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
     case "model":
       return (
         <div className={`${frame} bg-card`}>
-          <Suspense fallback={<div className="grid size-full place-items-center text-sm text-muted">Loading 3D…</div>}>
+          <Suspense fallback={<div data-loading className="grid size-full place-items-center text-sm text-muted">Loading 3D…</div>}>
             <Model3D kind={item.model} color={item.color} size={item.w} zoom={zoom} />
           </Suspense>
         </div>

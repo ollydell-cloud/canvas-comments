@@ -8,7 +8,7 @@ import { createThread } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null };
 
 let dir: string;
 beforeEach(async () => {
@@ -135,7 +135,7 @@ describe("CanvasStore", () => {
     const store = new CanvasStore(dir);
     await store.load("2025-06-01T00:00:00.000Z");
     expect(store.list()).toEqual([
-      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null, locked: false },
+      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null },
     ]);
     expect(await readJson("demo")).toMatchObject({ id: "demo", name: "Demo canvas" });
   });

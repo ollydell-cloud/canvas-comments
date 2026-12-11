@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS } from "../shared/protocol.js";
+import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Link, canvasPath, navigate } from "./route.js";
@@ -163,8 +163,10 @@ function CanvasEntry({ canvas, me }: { canvas: CanvasSummary; me: string }) {
   return (
     <Link
       href={canvasPath(canvas.id)}
-      className="flex flex-col gap-1.5 rounded-[10px] border border-line bg-card p-4 text-fg no-underline hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
+      className="flex items-center gap-4 rounded-[10px] border border-line bg-card p-3 text-fg no-underline hover:border-accent focus-visible:outline-2 focus-visible:outline-accent sm:p-4"
     >
+      <Thumbnail canvas={canvas} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
       <span className="flex items-baseline justify-between gap-3">
         <span className="truncate font-semibold">{canvas.name}</span>
         <span className="shrink-0 text-xs text-muted">
@@ -194,7 +196,27 @@ function CanvasEntry({ canvas, me }: { canvas: CanvasSummary; me: string }) {
           </>
         )}
       </span>
+      </span>
     </Link>
+  );
+}
+
+/**
+ * A picture of the canvas's items, without comments. A fixed size, so the picture arriving
+ * doesn't move anything; until then, and for blank canvases, the canvas's dotted grid.
+ */
+function Thumbnail({ canvas }: { canvas: CanvasSummary }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid h-[60px] w-[112px] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px] sm:h-[80px] sm:w-[160px]"
+    >
+      {canvas.thumbnail ? (
+        <img src={thumbnailUrl(canvas.id, canvas.thumbnail)} alt="" loading="lazy" className="size-full object-contain" />
+      ) : (
+        canvas.template === "demo" && <span className="text-[11px] text-muted">No preview yet</span>
+      )}
+    </span>
   );
 }
 

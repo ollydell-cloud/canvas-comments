@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
-import { canvasSummaries, cleanCanvasName, cleanTemplate, createCanvas, renameCanvas, requireOwner, requireUnlocked, setLocked } from "./canvases.js";
+import {
+  canvasSummaries,
+  cleanCanvasName,
+  cleanTemplate,
+  cleanThumbnail,
+  cleanThumbnailKey,
+  createCanvas,
+  renameCanvas,
+  requireOwner,
+  requireUnlocked,
+  setLocked,
+} from "./canvases.js";
 import { UserError, createThread } from "./threads.js";
 
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false };
+const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null };
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };
 
 describe("cleanCanvasName", () => {
@@ -104,5 +115,38 @@ describe("canvasSummaries", () => {
     const other = { ...DEMO, id: "o", name: "Other" };
     const summaries = canvasSummaries([DEMO, other], [], new Map([["demo", ["Ann", "Bob"]]]));
     expect(Object.fromEntries(summaries.map((s) => [s.id, s.online]))).toEqual({ demo: ["Ann", "Bob"], o: [] });
+  });
+});
+
+describe("thumbnails", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBPVP8 ")]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
+  const url = (type: string, data: Buffer) => `data:image/${type};base64,${data.toString("base64")}`;
+
+  it("accepts WebP, PNG and JPEG data URLs whose bytes match their type", () => {
+    expect(cleanThumbnail(url("png", PNG))).toEqual({ type: "png", data: PNG });
+    expect(cleanThumbnail(url("webp", WEBP)).type).toBe("webp");
+    expect(cleanThumbnail(url("jpeg", JPEG)).type).toBe("jpeg");
+  });
+
+  it("refuses other types, bytes that don't match, bad base64 and images over the limit", () => {
+    for (const value of [
+      url("svg+xml", Buffer.from("<svg/>")),
+      url("png", JPEG),
+      url("webp", PNG),
+      "data:image/png;base64,not base64!",
+      `data:image/png;base64,${Buffer.concat([PNG, Buffer.alloc(LIMITS.thumbnailBytesMax)]).toString("base64")}`,
+      PNG.toString("base64"),
+      42,
+      null,
+    ]) {
+      expect(() => cleanThumbnail(value)).toThrow(UserError);
+    }
+  });
+
+  it("accepts short fingerprints of letters, digits, dots and dashes", () => {
+    expect(cleanThumbnailKey("demo-v1.3f9a")).toBe("demo-v1.3f9a");
+    for (const value of ["", "a/b", "x".repeat(LIMITS.thumbnailKeyMax + 1), 1, null]) expect(() => cleanThumbnailKey(value)).toThrow(UserError);
   });
 });

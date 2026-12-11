@@ -8,6 +8,10 @@ export const LIMITS = {
   threadsMax: 2000,
   /** Canvases, and the length of a canvas name. */
   canvasesMax: 100,
+  /** A thumbnail image, in bytes (before base64): small enough for one 64 KB WebSocket message. */
+  thumbnailBytesMax: 45_000,
+  /** The fingerprint of the items a thumbnail shows. */
+  thumbnailKeyMax: 64,
   canvasNameMax: 60,
   commentsPerThreadMax: 500,
   /** Canvas zoom range (0.1 = 10%). */
@@ -80,7 +84,23 @@ export interface Canvas {
   createdBy: string | null;
   /** Read-only for everyone but the owner. */
   locked: boolean;
+  /** A picture of the canvas's items, without comments, served at /thumbnails/<id>. Null until captured. */
+  thumbnail: CanvasThumbnail | null;
 }
+
+export const THUMBNAIL_TYPES = ["webp", "png", "jpeg"] as const;
+export type ThumbnailType = (typeof THUMBNAIL_TYPES)[number];
+
+export interface CanvasThumbnail {
+  /** Fingerprint of the items it shows: a client captures a new one when its items' fingerprint differs. */
+  key: string;
+  /** When it was saved; also makes its address change, so browsers don't show an old one. */
+  at: string;
+  type: ThumbnailType;
+}
+
+/** Where a canvas's thumbnail is served. */
+export const thumbnailUrl = (canvasId: string, t: CanvasThumbnail) => `/thumbnails/${encodeURIComponent(canvasId)}?v=${encodeURIComponent(t.at)}`;
 
 /** A canvas as listed on the index: with its thread counts and when anything last changed. */
 export interface CanvasSummary extends Canvas {
@@ -146,6 +166,11 @@ export type ClientMessage =
   | { type: "canvas.lock"; canvasId: string; locked: boolean }
   /** Owner only: deletes the canvas and all its threads. */
   | { type: "canvas.delete"; canvasId: string }
+  /**
+   * A picture of the canvas's items: a `data:image/(webp|png|jpeg);base64,` URL, at most
+   * LIMITS.thumbnailBytesMax bytes. `key` fingerprints the items it shows. On a locked canvas, owner only.
+   */
+  | { type: "canvas.thumbnail"; canvasId: string; key: string; image: string }
   /**
    * `requestId` is optional and chosen by the client. The server echoes it, to the sender only,
    * on the resulting `thread.upsert` or `error`, so the client can tell which thread is its own.
