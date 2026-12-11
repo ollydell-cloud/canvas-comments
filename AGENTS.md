@@ -74,3 +74,5 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Deploying
 
 Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railway deploys only after CI passes (Wait for CI). Railway starts `node dist/node/server/index.js` directly, not `npm start`, so the server receives `SIGTERM` and saves pending writes before exiting. Verify with `curl https://canvas-comments-production.up.railway.app/healthz`. Commit or push only when asked.
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for the app and the docs site, and monthly ones for GitHub Actions. Nothing merges automatically: review each like any other change, and check client updates in a browser (see `technical/deployment.md`, Dependency updates).
