@@ -25,6 +25,23 @@ export function cleanColor(value: unknown): string | null {
   return value.toLowerCase();
 }
 
+/**
+ * A client's request id, to echo back. Never throws: it is also read for error replies,
+ * so anything invalid is just left out.
+ */
+export function cleanRequestId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= LIMITS.requestIdMax ? value : undefined;
+}
+
+/** The ids in a threads.resolve: 1 to LIMITS.batchMax strings, duplicates removed. */
+export function cleanThreadIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || !value.every((id) => typeof id === "string")) {
+    throw new UserError("Invalid list of threads.");
+  }
+  if (value.length > LIMITS.batchMax) throw new UserError(`Choose at most ${LIMITS.batchMax} threads at once.`);
+  return [...new Set(value as string[])];
+}
+
 export function cleanBody(value: unknown): string {
   if (typeof value !== "string") throw new UserError("Message is required.");
   const body = value.replace(CONTROL_CHARS, "").trim();
@@ -126,6 +143,20 @@ export function setResolved(thread: Thread, author: string, resolved: unknown): 
   thread.resolvedAt = resolved ? at : null;
   thread.events.push({ type: resolved ? "resolved" : "reopened", by: author, at });
   touch(thread);
+}
+
+/**
+ * Resolves the threads that are still open, all at the same moment. Missing threads (deleted)
+ * and resolved ones are skipped rather than failing the rest. Returns the threads it changed.
+ */
+export function resolveThreads(threads: (Thread | undefined)[], author: string): Thread[] {
+  const changed: Thread[] = [];
+  for (const thread of threads) {
+    if (!thread || thread.resolved) continue;
+    setResolved(thread, author, true);
+    changed.push(thread);
+  }
+  return changed;
 }
 
 export function toggleLike(thread: Thread, author: string, commentId: unknown): void {

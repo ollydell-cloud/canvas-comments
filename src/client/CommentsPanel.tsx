@@ -1,6 +1,7 @@
-import { memo, useEffect, useEffectEvent, useRef } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { NOT_TYPING } from "./typingState.js";
 import type { ClientMessage, Thread, Typing } from "../shared/protocol.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ThreadCard } from "./ThreadCard.js";
 import { Avatar } from "./avatar.js";
 import { timeAgo } from "./time.js";
@@ -31,6 +32,8 @@ interface Props {
   headerless?: boolean;
   /** Move keyboard focus into a thread when it opens (not during playback, which keeps focus on its controls). */
   focusOnOpen?: boolean;
+  /** Resolves these threads in one request; null if not sent. Shows **Resolve all** in the list. */
+  onResolveAll?: (threadIds: string[]) => Promise<Thread[]> | null;
 }
 
 /** If focus was lost (its element went away), put it on `selector` instead. */
@@ -88,7 +91,7 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll }: Props) {
   const shown = threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved"));
 
   return (
@@ -99,7 +102,10 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
           <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
         </div>
       )}
-      <p className={hint}>Click anywhere on the canvas to add a comment.</p>
+      <div className="flex items-center justify-between gap-3">
+        <p className={hint}>Click anywhere on the canvas to add a comment.</p>
+        {onResolveAll && <ResolveAll threads={threads} disabled={disabled} onResolveAll={onResolveAll} />}
+      </div>
 
       {shown.length === 0 ? (
         <p className="mt-8 text-center text-muted">
@@ -114,6 +120,67 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+/**
+ * **Resolve all**: after asking, resolves every open thread, whatever the filter, in one
+ * threads.resolve request. The server skips any resolved or deleted in the meantime.
+ */
+function ResolveAll({
+  threads,
+  disabled,
+  onResolveAll,
+}: {
+  threads: Thread[];
+  disabled: boolean;
+  onResolveAll: NonNullable<Props["onResolveAll"]>;
+}) {
+  const open = threads.filter((t) => !t.resolved);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  const resolveAll = () => {
+    setConfirming(false);
+    const request = onResolveAll(open.map((t) => t.id));
+    if (!request) return; // not connected; the error banner says so
+    setBusy(true);
+    setResult(null);
+    request
+      .then(
+        (changed) => setResult(`Resolved ${changed.length} ${changed.length === 1 ? "thread" : "threads"}.`),
+        () => {}, // refused or disconnected: the error banner says why
+      )
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <>
+      <span role="status" className={`${hint} shrink-0`}>
+        {result}
+      </span>
+      {(open.length > 0 || busy) && (
+        <button
+          className={`${btnLink} shrink-0 text-xs`}
+          disabled={disabled || busy}
+          onClick={() => setConfirming(true)}
+          aria-haspopup="dialog"
+        >
+          {busy ? "Resolving…" : `Resolve all (${open.length})`}
+        </button>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={`Resolve ${open.length === 1 ? "the open thread" : `all ${open.length} open threads`}?`}
+        confirmLabel="Resolve all"
+        danger={false}
+        onCancel={() => setConfirming(false)}
+        onConfirm={resolveAll}
+      >
+        <p>They move to Resolved, for everyone. Anyone can reopen a thread later.</p>
+      </ConfirmDialog>
     </>
   );
 }

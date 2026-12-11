@@ -14,9 +14,12 @@ import {
   cleanAuthor,
   cleanBody,
   cleanColor,
+  cleanRequestId,
+  cleanThreadIds,
   createThread,
   deleteComment,
   editComment,
+  resolveThreads,
   setResolved,
   toggleLike,
 } from "./threads.js";
@@ -149,6 +152,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "comment.like": "actions",
   "comment.delete": "actions",
   "thread.resolve": "actions",
+  "threads.resolve": "actions", // one action for the whole batch
 };
 const authors = new Map<WebSocket, string>();
 const alive = new WeakSet<WebSocket>();
@@ -157,11 +161,21 @@ function send(ws: WebSocket, msg: ServerMessage): void {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-function broadcast(msg: ServerMessage): void {
+/** To every client, or every client but `except` (which gets its own copy, with its request id). */
+function broadcast(msg: ServerMessage, except?: WebSocket): void {
   const data = JSON.stringify(msg);
   for (const client of wss.clients) {
-    if (client.readyState === WebSocket.OPEN) client.send(data);
+    if (client !== except && client.readyState === WebSocket.OPEN) client.send(data);
   }
+}
+
+/**
+ * Broadcasts a change. With a request id, the sender gets its own copy carrying it, so it can
+ * tell the change answers its request; everyone else gets the plain message.
+ */
+function publish(ws: WebSocket, msg: Extract<ServerMessage, { type: "thread.upsert" | "threads.upsert" }>, requestId: string | undefined): void {
+  broadcast(msg, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
 }
 
 function broadcastPresence(): void {
@@ -226,7 +240,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       if (store.size >= LIMITS.threadsMax) throw new UserError("The canvas is full. Resolve or delete some threads first.");
       const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor));
       await store.save(thread);
-      broadcast({ type: "thread.upsert", thread });
+      publish(ws, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       return;
     }
     case "comment.add": {
@@ -249,6 +263,15 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       setResolved(thread, author, msg.resolved);
       await store.save(thread);
       broadcast({ type: "thread.upsert", thread });
+      return;
+    }
+    case "threads.resolve": {
+      // All in memory first, in one go, so no other message lands between them; then saved.
+      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map((id) => store.get(id)), author);
+      await Promise.all(changed.map((thread) => store.save(thread)));
+      const requestId = cleanRequestId(msg.requestId);
+      if (changed.length > 0) publish(ws, { type: "threads.upsert", threads: changed }, requestId);
+      else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
       return;
     }
     case "comment.like": {
@@ -298,18 +321,21 @@ wss.on("connection", (ws, req) => {
     } catch {
       return send(ws, { type: "error", message: "Messages must be JSON objects." });
     }
+    // Errors carry the message's request id, if it had one, so the client can tell what failed.
+    const requestId = cleanRequestId((msg as { requestId?: unknown }).requestId);
+    const fail = (message: string) => send(ws, { type: "error", message, ...(requestId && { requestId }) });
     const kind = LIMITED[msg.type];
     const allowed = kind ? limiter.take(visitor, kind) : { ok: true as const };
     if (!allowed.ok) {
       const what = kind === "threads" ? "adding comments to new spots" : "doing that";
-      return send(ws, { type: "error", message: `You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.` });
+      return fail(`You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`);
     }
     try {
       await handle(ws, msg);
     } catch (err) {
-      if (err instanceof UserError) return send(ws, { type: "error", message: err.message });
+      if (err instanceof UserError) return fail(err.message);
       console.error("Error handling message:", err);
-      send(ws, { type: "error", message: "Something went wrong on the server." });
+      fail("Something went wrong on the server.");
     }
   });
 

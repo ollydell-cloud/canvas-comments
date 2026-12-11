@@ -12,6 +12,10 @@ export const LIMITS = {
   zoomMax: 64,
   /** A "typing" signal lasts this long unless the client repeats it. */
   typingTtlMs: 5000,
+  /** A client's request id, echoed back to it (see thread.create). */
+  requestIdMax: 64,
+  /** Thread ids in one threads.resolve. Keeps the message well under the 64 KB limit. */
+  batchMax: 500,
 } as const;
 
 /**
@@ -94,20 +98,32 @@ export type Typing = Record<string, string[]>;
 
 export type ClientMessage =
   | { type: "hello"; author: string; color?: string }
-  | { type: "thread.create"; body: string; anchor: Anchor }
+  /**
+   * `requestId` is optional and chosen by the client. The server echoes it, to the sender only,
+   * on the resulting `thread.upsert` or `error`, so the client can tell which thread is its own.
+   */
+  | { type: "thread.create"; body: string; anchor: Anchor; requestId?: string }
   | { type: "comment.add"; threadId: string; parentId: string | null; body: string }
   | { type: "comment.edit"; threadId: string; commentId: string; body: string }
   | { type: "comment.like"; threadId: string; commentId: string }
   | { type: "comment.delete"; threadId: string; commentId: string }
   | { type: "thread.resolve"; threadId: string; resolved: boolean }
+  /**
+   * Resolves many threads in one request: those still open are resolved, missing or already
+   * resolved ones are skipped. Answered with one threads.upsert (the sender's carries `requestId`).
+   */
+  | { type: "threads.resolve"; threadIds: string[]; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null };
 
 export type ServerMessage =
   | { type: "snapshot"; threads: Thread[] }
-  | { type: "thread.upsert"; thread: Thread }
+  /** `requestId`: only to the sender, when its message carried one (see thread.create). */
+  | { type: "thread.upsert"; thread: Thread; requestId?: string }
+  /** Several changed threads at once (threads.resolve). Empty only in the sender's reply. */
+  | { type: "threads.upsert"; threads: Thread[]; requestId?: string }
   | { type: "thread.remove"; threadId: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; requestId?: string };

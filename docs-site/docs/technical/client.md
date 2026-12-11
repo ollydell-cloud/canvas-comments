@@ -24,7 +24,6 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `draft` | The new comment box: world point, item under it, and zoom at the time of the click |
 | `filter` | `open`, `resolved` or `all`. Applies to the list and to which pins are shown |
 | `showComments` | Panel visible. Defaults to open on screens at least 768 px wide |
-| `pending` (ref) | Anchor of the thread just created. When a thread with that anchor and author arrives from the server, it's selected automatically |
 | `view` | `panel` or `pinned`: where the open thread is shown. Saved in `localStorage` (`canvas-comments:view`). Pinned applies only on screens at least 768 px wide (`wide`), and only to threads with an anchor; then `popover` is the open thread. In Pinned view the side panel isn't rendered: a floating `section` at the top right of the canvas holds the title and `FilterTabs`, and `listOpen` unrolls `CommentsPanel` (with `headerless`) under it. Selecting a thread with a pin rolls it up; the list marks the open thread (`activeId`). The header's **Hide comments** button is hidden |
 | `playback` | Comment playback, or null when stopped: the comment shown (`commentId`, `createdAt`), `playing`, `ended`, and `run`, a counter that restarts the countdown |
 
@@ -34,7 +33,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 |---|---|
 | Clicks the canvas with no box open | `draft` is set and the thread selection cleared. The box opens; the canvas moves only if needed to show all of it (`revealRect`) |
 | Clicks the canvas with a box open | The box closes |
-| Presses Enter in the box | Sends `thread.create` with the anchor; the box closes; `pending` opens the thread when it arrives |
+| Presses Enter in the box | `createThread()` sends `thread.create` with the anchor and the box closes. When the server has saved it, the promise resolves with the thread, which is selected (and, in Panel view, the panel opens). If it's refused, the error banner shows why |
 | Clicks a pin | Panel view: selects the thread and opens the panel. Pinned view: opens the card, or closes it if it's already open. The canvas doesn't move, unless needed to show the card |
 | Clicks the canvas with a thread card open | The card closes; the next click adds a comment |
 | Clicks a thread in the list | Selects it, and `canvas.focus(x, y, zoom)` moves to its pin at the saved zoom |
@@ -56,10 +55,12 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 ## `useRealtime`
 
-`src/client/useRealtime.ts` owns the WebSocket. It returns the connection status, the sorted threads, who's online, the last error, and `send()`.
+`src/client/useRealtime.ts` owns the WebSocket. It returns the connection status, the sorted threads, who's online, the last error, `send()`, `notify()`, `createThread()` and `resolveThreads()`.
 
 - Threads are kept in a `Map` keyed by id. `snapshot` replaces it, `thread.upsert` replaces one entry, and `thread.remove` deletes one.
 - `send()` returns `false`, and shows "Not connected. Reconnecting…", if the socket isn't open. Callers use the return value to keep the user's text when sending fails.
+- `createThread(body, anchor)` sends `thread.create` with a `requestId` and returns a promise of the saved thread, or `null` if not connected. `resolveThreads(threadIds)` does the same with `threads.resolve`, in batches of `LIMITS.batchMax`, and returns a promise of the threads the server changed. Both go through `request()`. Waiting requests are in a ref, by id, and are rejected when the connection closes. See [Request ids](realtime-protocol.md#request-ids).
+- `threads.upsert` replaces all its threads in one state update, so resolving 100 threads re-renders once.
 
 ## Components
 
@@ -70,7 +71,8 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 | `TypingIndicator`, `TypingDots` (`typing.tsx`) | "Ann is typing…" with pulsing dots, and `useTypingSignal()`, which throttles the `typing` messages. See [Realtime protocol](realtime-protocol.md#typing-indicators) |
 | `ThreadPopover` (`CommentsPanel.tsx`) | The open thread as a card beside its pin, passed to `InfiniteCanvas` as `anchored`. It renders `ThreadView` with `variant="card"`: a close button instead of the back link, and `ThreadCard` with `plain` (no border of its own). `data-thread-card` lets Escape in its empty comment box close it |
 | `FilterTabs` (`CommentsPanel.tsx`) | Open / Resolved / All tabs with counts. Used by the list header and by the rolled-up panel |
-| `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. Used for deleting a comment; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
+| `ResolveAll` (`CommentsPanel.tsx`) | **Resolve all (N)** beside the list hint, shown while threads are open, whatever the filter. Asks with `ConfirmDialog` (`danger={false}`), calls `onResolveAll` (`resolveThreads` from `App`) with every open thread's id, shows "Resolving…", then "Resolved N threads." in a `status` region. A refusal shows in the error banner |
+| `ConfirmDialog` | Modal confirmation on the native `<dialog>` (`showModal()`), so the browser traps focus, dims the page and handles Escape. Cancel is focused first. It stops `keydown` from reaching the window listeners (Escape closing the thread, canvas and playback keys). A click on the backdrop cancels. `danger` (default true) makes the confirm button red. Used for deleting a comment and for **Resolve all**; `deleteOutcome()` in `ThreadCard.tsx` words what will happen, mirroring `deleteComment()` in `threads.ts` |
 | `ShortcutsDialog` | The keyboard shortcuts in a modal on the native `<dialog>`, opened by **Shortcuts** in the header or the `?` key (handled in `App`'s key listener). The list is `GROUPS` in the file: keep it in step with `user-guide/shortcuts.md` and the key handlers in `App.tsx`, `InfiniteCanvas.tsx` and `Composer.tsx`. Like `ConfirmDialog`, it stops `keydown` from reaching the window listeners |
 | `PlaybackBar` | Previous, play/pause with the countdown ring, next, the author and position, and stop. The author, visually hidden comment text and position are in an `aria-live` region |
 | `CommentsPanel` | `ListView` (filter tabs with counts, summaries) or `ThreadView` (back link, Resolve/Reopen, status, **Show on canvas**, `ThreadCard`) |

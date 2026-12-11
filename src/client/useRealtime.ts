@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
-import type { Avatars, ClientMessage, ServerMessage, Thread, Typing } from "../shared/protocol.js";
+import { type Anchor, type Avatars, type ClientMessage, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
@@ -17,6 +17,31 @@ export interface Realtime {
   send: (msg: ClientMessage) => boolean;
   /** Like send, for signals such as "typing": dropped silently when not connected. */
   notify: (msg: ClientMessage) => void;
+  /**
+   * Sends thread.create and resolves with the thread once the server has saved it. Null if not
+   * connected (nothing was sent). Rejects if the server refuses it or the connection drops first;
+   * the error is shown as usual too.
+   */
+  createThread: (body: string, anchor: Anchor) => Promise<Thread> | null;
+  /**
+   * Resolves the given threads with threads.resolve, LIMITS.batchMax at a time, and resolves with
+   * the threads the server changed (ones already resolved or deleted are skipped). Null if not
+   * connected; rejects like createThread.
+   */
+  resolveThreads: (threadIds: string[]) => Promise<Thread[]> | null;
+}
+
+/** Requests waiting for the server's answer, by request id, with what the answer carries. */
+type Waiting = Map<string, { resolve: (answer: Thread | Thread[]) => void; reject: (error: Error) => void }>;
+
+/** Messages that can carry a request id, without it (request() adds it). */
+type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" }>;
+type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
+
+/** Rejects every waiting request: their answers can't arrive any more. */
+function abandon(waiting: Waiting, message: string) {
+  for (const { reject } of waiting.values()) reject(new Error(message));
+  waiting.clear();
 }
 
 const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -30,11 +55,18 @@ export function useRealtime(author: string, color: string): Realtime {
   const [typing, setTyping] = useState<Typing>({});
   const [error, setError] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
+  const waiting = useRef<Waiting>(new Map());
+  const nextRequest = useRef(0);
 
   useEffect(() => {
     let stopped = false;
     let attempt = 0;
+    const requests = waiting.current; // the same Map for the hook's lifetime
     let retry: ReturnType<typeof setTimeout> | undefined;
+    const settle = (requestId: string, answer: Thread | Thread[]) => {
+      requests.get(requestId)?.resolve(answer);
+      requests.delete(requestId);
+    };
 
     const connect = () => {
       setStatus("connecting");
@@ -55,6 +87,17 @@ export function useRealtime(author: string, color: string): Realtime {
             break;
           case "thread.upsert":
             setThreads((prev) => new Map(prev).set(msg.thread.id, msg.thread));
+            if (msg.requestId) settle(msg.requestId, msg.thread);
+            break;
+          case "threads.upsert":
+            if (msg.threads.length > 0) {
+              setThreads((prev) => {
+                const next = new Map(prev);
+                for (const thread of msg.threads) next.set(thread.id, thread);
+                return next;
+              });
+            }
+            if (msg.requestId) settle(msg.requestId, msg.threads);
             break;
           case "thread.remove":
             setThreads((prev) => {
@@ -74,12 +117,18 @@ export function useRealtime(author: string, color: string): Realtime {
             break;
           case "error":
             setError(msg.message);
+            if (msg.requestId) {
+              requests.get(msg.requestId)?.reject(new Error(msg.message));
+              requests.delete(msg.requestId);
+            }
             break;
         }
       };
 
       ws.onclose = () => {
         if (socket.current === ws) socket.current = null;
+        // Request ids belong to one connection: answers to this one's requests won't come.
+        abandon(requests, "The connection was lost before the server answered.");
         if (stopped) return;
         setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
         setStatus("closed");
@@ -92,6 +141,7 @@ export function useRealtime(author: string, color: string): Realtime {
     return () => {
       stopped = true;
       clearTimeout(retry);
+      abandon(requests, "Disconnected.");
       socket.current?.close();
       socket.current = null;
     };
@@ -112,6 +162,36 @@ export function useRealtime(author: string, color: string): Realtime {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }, []);
 
+  /** Sends a message with a new request id, and returns a promise of the server's answer (null if not sent). */
+  const request = useCallback(
+    <Answer extends Thread | Thread[]>(msg: WithoutId<Request>) => {
+      const requestId = `t${++nextRequest.current}`;
+      if (!send({ ...msg, requestId })) return null;
+      return new Promise<Answer>((resolve, reject) =>
+        waiting.current.set(requestId, { resolve: resolve as (answer: Thread | Thread[]) => void, reject }),
+      );
+    },
+    [send],
+  );
+
+  const createThread = useCallback(
+    (body: string, anchor: Anchor) => request<Thread>({ type: "thread.create", body, anchor }),
+    [request],
+  );
+
+  const resolveThreads = useCallback(
+    (threadIds: string[]) => {
+      const batches: Promise<Thread[]>[] = [];
+      for (let i = 0; i < threadIds.length; i += LIMITS.batchMax) {
+        const batch = request<Thread[]>({ type: "threads.resolve", threadIds: threadIds.slice(i, i + LIMITS.batchMax) });
+        if (!batch) return null; // not connected: nothing was sent
+        batches.push(batch);
+      }
+      return Promise.all(batches).then((changed) => changed.flat());
+    },
+    [request],
+  );
+
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { status, threads: sorted, online, avatars, typing, error, clearError: () => setError(null), send, notify };
+  return { status, threads: sorted, online, avatars, typing, error, clearError: () => setError(null), send, notify, createThread, resolveThreads };
 }
