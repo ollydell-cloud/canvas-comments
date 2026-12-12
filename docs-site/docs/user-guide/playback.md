@@ -27,6 +27,8 @@ Replies are played in the order they were written, so playback may go back and f
 | Name, time and position | Who wrote the comment shown, when, and how far through you are, for example **3 of 12** |
 | **×** | Stops playback |
 
+![Playback: the canvas moved to a comment, which is open in the panel, with the playback controls at the bottom](img/playback.jpg)
+
 After the last comment, the button changes to **Replay**, which starts again from the first.
 
 ## What gets played

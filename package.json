@@ -25,6 +25,7 @@
     "template-previews": "node scripts/template-previews.mjs",
     "readme-images": "node scripts/readme-images.mjs",
     "readme-demo": "node scripts/readme-demo.mjs",
+    "docs-images": "node scripts/docs-images.mjs",
     "icons": "node scripts/icons.mjs",
     "seed": "tsx src/server/seed.ts"
   },

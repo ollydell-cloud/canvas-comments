@@ -21,6 +21,8 @@ Switch with **Threads in: Panel / Pinned** at the top of the page. Your choice i
 - Everything works as in the panel: replying, editing, liking, deleting, **Resolve**, **Show on canvas**, and seeing who is typing.
 - To close the card, select **×**, press **Escape**, or click an empty part of the canvas. Clicking the canvas again then adds a comment as usual.
 
+![Pinned view: a thread's conversation shown beside its pin on the canvas](img/pinned-view.jpg)
+
 ## The rolled-up panel
 
 With **Pinned**, the comments panel rolls up into a small bar at the top right of the canvas, so the canvas uses the full width. The bar keeps the filters:

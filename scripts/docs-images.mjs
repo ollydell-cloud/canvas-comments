@@ -1,0 +1,184 @@
+// Screenshots for the user guide, from the same made-up review as the README's pictures.
+//
+//   npm run build && npm run docs-images
+//
+// Uses readmeStage.mjs (its own server and data, four pretend people) and the system Chrome.
+// Writes JPEGs to docs-site/docs/user-guide/img/, next to the user guide pages that show them. Never touches
+// real data. Rerun after visible changes to the screens they show.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { priyaPage, stage, wait } from "./readmeStage.mjs";
+
+const OUT = "docs-site/docs/user-guide/img";
+const VIEWPORT = { width: 1280, height: 800 };
+const QUALITY = 82;
+
+const { base, review, people, threads, close } = await stage(3194);
+const { Jonas: jonas, Leo: leo } = people;
+const browser = await chromium.launch({ channel: "chrome" });
+mkdirSync(OUT, { recursive: true });
+const written = [];
+
+async function save(name, target, options = {}) {
+  writeFileSync(join(OUT, `${name}.jpg`), await target.screenshot({ type: "jpeg", quality: QUALITY, ...options }));
+  written.push(name);
+}
+
+/** Priya on the review canvas, every 3D model drawn, others' pointers on screen. */
+async function onCanvas(view = "panel", viewport = VIEWPORT) {
+  const page = await priyaPage(browser, "light", { viewport, deviceScaleFactor: 2 });
+  if (view === "pinned") await page.addInitScript(() => localStorage.setItem("canvas-comments:view", "pinned"));
+  await page.goto(`${base}/c/${review.id}`);
+  await page.locator(`[data-pin="${threads.glaze.id}"]`).waitFor();
+  await wait(4000);
+  jonas.send({ type: "cursor", at: { x: -70, y: -60 } });
+  leo.send({ type: "cursor", at: { x: 60, y: 230 } });
+  await wait(300);
+  return page;
+}
+const done = (page) => page.context().close(); // its pointer would show in the next shot
+const openGlaze = (page) => page.locator(`[data-pin="${threads.glaze.id}"]`).click();
+const dialog = (page) => page.locator("dialog[open]");
+
+// Getting started: choosing a name.
+{
+  const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 2, colorScheme: "light" });
+  const page = await ctx.newPage();
+  await page.goto(`${base}/c/${review.id}`);
+  const name = page.getByRole("textbox").first();
+  await name.waitFor();
+  await name.fill("Priya");
+  await page.getByRole("radio", { name: "Green" }).check().catch(() => {});
+  await wait(500);
+  await save("pick-a-name", page.locator("form").first(), { omitBackground: false });
+  await ctx.close();
+}
+
+// Getting started: the whole screen, a thread open.
+{
+  const page = await onCanvas();
+  await openGlaze(page);
+  await wait(500);
+  await save("canvas-page", page);
+  await done(page);
+}
+
+// Canvases: the dashboard, and the New canvas form.
+{
+  const page = await priyaPage(browser, "light", { viewport: VIEWPORT, deviceScaleFactor: 2 });
+  await page.goto(`${base}/dashboard`);
+  await page.getByText("Spring ceramics review").first().waitFor();
+  await wait(1000);
+  await save("dashboard", page);
+  await page.getByRole("button", { name: "Create new" }).click();
+  await dialog(page).waitFor();
+  await wait(500);
+  await save("new-canvas", dialog(page));
+  await page.context().close();
+}
+
+// Canvases: history, someone's activity, and sharing.
+{
+  const page = await onCanvas();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await dialog(page).getByText("Maya").first().waitFor();
+  await wait(500);
+  await save("history", page);
+  await page.keyboard.press("Escape");
+  await openGlaze(page);
+  await page.getByRole("button", { name: "Jonas", exact: true }).first().click();
+  await dialog(page).getByText("Jonas").first().waitFor();
+  await wait(800);
+  await save("person", page);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await dialog(page).waitFor();
+  // Show the address people will see, not this temporary server's.
+  await page.evaluate(([from, to]) => {
+    for (const field of document.querySelectorAll("dialog[open] input, dialog[open] textarea")) field.value = field.value.replaceAll(from, to);
+  }, [base, "https://canvas-comments-production.up.railway.app"]);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await wait(400);
+  await save("share", dialog(page));
+  await done(page);
+}
+
+// Moving around: zoomed in, with the map and others' pointers.
+{
+  const page = await onCanvas();
+  await page.getByRole("button", { name: "Hide comments" }).click().catch(() => {});
+  for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom in" }).click();
+  await wait(1500);
+  jonas.send({ type: "cursor", at: { x: -40, y: -140 } });
+  leo.send({ type: "cursor", at: { x: 130, y: -120 } });
+  await wait(1200);
+  await save("zoomed-in", page);
+  await done(page);
+}
+
+// Adding comments: the new comment box on an item.
+{
+  const page = await onCanvas();
+  const vase = await page.locator(`[data-pin="${threads.shape.id}"]`).boundingBox();
+  await page.mouse.click(vase.x + 70, vase.y + 60);
+  const box = page.getByPlaceholder("Add a comment…");
+  await box.waitFor();
+  await box.pressSequentially("Could the bowl's glaze work on this one too?", { delay: 10 });
+  await wait(400);
+  await save("add-comment", page);
+  await done(page);
+}
+
+// Conversations: replies, likes and someone typing, in the comments panel.
+{
+  const page = await onCanvas();
+  await openGlaze(page);
+  jonas.send({ type: "typing", threadId: threads.glaze.id });
+  await page.getByText("is typing").first().waitFor();
+  await wait(400);
+  await save("conversation", page.getByRole("region", { name: "Comments" }).or(page.locator('[aria-label="Comments"]')).first());
+  await done(page);
+}
+
+// Finding and resolving: the list of threads.
+{
+  const page = await onCanvas();
+  await wait(400);
+  await save("comments-list", page.locator('[aria-label="Comments"]').first());
+  await done(page);
+}
+
+// Thread views: Pinned, a thread beside its pin.
+{
+  const page = await onCanvas("pinned");
+  await openGlaze(page);
+  await wait(800);
+  await save("pinned-view", page);
+  await done(page);
+}
+
+// Playback.
+{
+  const page = await onCanvas();
+  await page.getByRole("button", { name: "Play comments" }).click();
+  await page.getByRole("button", { name: "Stop playback" }).waitFor();
+  await wait(2500);
+  await save("playback", page);
+  await done(page);
+}
+
+// Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
+{
+  const page = await onCanvas("panel", { width: 1280, height: 1500 });
+  await page.getByRole("button", { name: /Shortcuts/ }).click();
+  await dialog(page).waitFor();
+  await wait(400);
+  await save("shortcuts", dialog(page));
+  await done(page);
+}
+
+await browser.close();
+close();
+console.log(`Wrote ${written.length} pictures to ${OUT}/: ${written.join(", ")}`);
+process.exit(0);

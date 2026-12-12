@@ -106,6 +106,7 @@ sidebar_label: Project structure
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
 │   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif (npm run readme-demo; needs ffmpeg)
+│   ├── docs-images.mjs        The user guide's screenshots, into docs-site/docs/user-guide/img/ (npm run docs-images)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)

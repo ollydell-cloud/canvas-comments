@@ -46,6 +46,8 @@ Text and pictures stay sharp at any zoom. The 3D models stay sharp up to about 6
 
 The map at the bottom left, above the zoom controls, shows the whole canvas small: its items in their colours, and every comment pin as a dot in the colour of the person who started it (grey when resolved). The blue rectangle is the part of the canvas on your screen, so you can see where you are when you've zoomed in or moved away.
 
+![The canvas zoomed in to 195%, with the map at the bottom left showing which part is in view, and two people's pointers](img/zoomed-in.jpg)
+
 - **Go somewhere:** click a spot on the map and the view glides there, at the same zoom.
 - **Move around:** drag on the map to pan the view.
 - **Show or hide it:** select **Map** in the zoom controls, or press **M**. The app remembers your choice. On a phone, it starts hidden to leave room for the canvas.

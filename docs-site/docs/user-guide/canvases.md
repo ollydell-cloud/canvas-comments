@@ -11,6 +11,8 @@ You can have several canvases, each with its own comments. For example, one per 
 
 When you open the app, you see the dashboard (its address ends in `/dashboard`). At the top, **Start a new canvas** shows each kind of canvas with a picture of what's on it. Below it, **Canvases** lists every canvas. Each one shows:
 
+![The dashboard: canvas types to start from, and a list of canvases with who's online, when each was last active and its owner](img/dashboard.jpg)
+
 - **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid.
 - **Its name**, and what it started with, such as **Shape study** or **Solar system**. A locked canvas also says **Locked**.
 - **How many comments** it has: open threads and all threads.
@@ -49,6 +51,8 @@ Each canvas has a **⋯** button with:
    - **Ideas workshop**: a large wall of over 300 items: eight themes, each with a heading, 36 sticky notes of ideas and a checklist of top picks, plus a picture and six 3D prototypes. Use it to try a big canvas: zoom out, or use the [map](canvas.md#the-map), to see it all.
 3. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
 4. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
+
+![The New canvas form: six canvas types to start with, and Add robot users](img/new-canvas.jpg)
 
 The new canvas is called **Untitled** and opens straight away. To give it a name, select **rename** next to its name at the top left (see [Rename a canvas](#rename-a-canvas)).
 
@@ -99,6 +103,8 @@ The canvas and all its comments are deleted for everyone. If you were on the can
 
 Select **History** at the top of a canvas. A panel opens on the right with everything that has happened on the canvas, newest first, grouped by day:
 
+![The History panel beside the canvas, listing who started and replied to each thread](img/history.jpg)
+
 - the canvas being created, renamed, locked and unlocked;
 - threads being started, moved, resolved, reopened and deleted, including **Resolve all**;
 - replies, edits and deleted comments.
@@ -112,6 +118,8 @@ Select **Close** or press **Escape** to close it.
 ## See what someone has done
 
 Select a person's name or avatar to open a panel about them on the right. You can do this:
+
+![Jonas's panel: online now on this canvas, and the threads Jonas started and replied to](img/person.jpg)
 
 - on a canvas: on a comment's author, a name in **History**, or an avatar in the online list at the top;
 - on the dashboard: on a canvas's owner, or an avatar under **Online users**.
@@ -130,6 +138,8 @@ Select **Dashboard** at the top left, or use your browser's back button.
 ## Share a canvas
 
 Each canvas has its own web address, which opens that canvas for anyone you send it to. If the canvas doesn't exist, they'll see **Canvas not found** and a link to the dashboard.
+
+![The Share dialog: the canvas's link with Copy link and Share via…, and embed code with Copy code](img/share.jpg)
 
 On a canvas, select **Share** at the top right:
 

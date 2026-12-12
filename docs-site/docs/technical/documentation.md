@@ -31,6 +31,7 @@ docs-site/
 ├── docs/
 │   ├── index.md          Landing page (/docs/)
 │   ├── user-guide/       For people using the app
+│   │   └── img/          Its screenshots (npm run docs-images)
 │   └── technical/        For developers
 ├── sidebars.ts           Page order: one sidebar per audience
 ├── docusaurus.config.ts  Site settings (baseUrl /docs/, broken links fail the build)
@@ -44,6 +45,7 @@ docs-site/
 - **Technical:** for developers new to the codebase. Name files and functions so readers can find them. Explain why as well as what, and link to `DECISIONS.md` for the longer reasoning.
 - **New pages** need an entry in `sidebars.ts`.
 - **Links between pages** use relative file paths, such as `../user-guide/canvas.md`, so the build can check them.
+- **Screenshots** in the user guide come from `npm run docs-images` (after `npm run build`), which photographs a made-up review in Chrome and writes `docs/user-guide/img/*.jpg`. Show one with a relative path and a description of what it shows, such as `![The Share dialog: …](img/share.jpg)`, so it works on GitHub too. Rerun the script after a visible change to a screen the guide shows, and commit the pictures; to add one, add a step to `scripts/docs-images.mjs`.
 
 ## Commands
 
