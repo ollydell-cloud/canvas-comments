@@ -34,6 +34,7 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
+│   │   ├── asyncapi.test.ts   Checks public/asyncapi.yaml describes every message in protocol.ts
 │   │   ├── release.ts         Which GitHub release this server is, looked up from its commit
 │   │   ├── backup.ts          Backups: the export bundle for GET /api/export, its token check, and restoring
 │   │   ├── backup.test.ts     Tests for exporting, restoring and the token check
@@ -109,6 +110,7 @@ sidebar_label: Project structure
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
 │   └── releaseVersion.test.mjs Tests for the versions and notes
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
+├── public/asyncapi.yaml       The WebSocket API as an AsyncAPI 3.0 document, served at /asyncapi.yaml
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── docs-site/                 Docusaurus documentation (this site)

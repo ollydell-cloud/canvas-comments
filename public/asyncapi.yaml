@@ -1,0 +1,1000 @@
+asyncapi: 3.0.0
+id: urn:canvas-comments:realtime
+info:
+  title: Canvas Comments realtime API
+  version: 1.0.0
+  description: |
+    The WebSocket API of [Canvas Comments](https://github.com/ollydell-cloud/canvas-comments):
+    realtime threaded comments pinned to an infinite canvas. This document describes the
+    **server**: `receive` operations are messages a client sends, `send` operations are
+    messages the server sends.
+
+    The source of truth is `src/shared/protocol.ts` (the `ClientMessage` and `ServerMessage`
+    types and `LIMITS`); a unit test checks that every message type there is described here.
+    The full explanation is in the
+    [realtime protocol docs](https://canvas-comments-production.up.railway.app/docs/technical/realtime-protocol).
+
+    ## Connection lifecycle
+
+    1. Open `wss://<host>/ws`. The server's first message is `version`.
+    2. Send `hello` with a username and the canvas to join (`canvasId`), or no canvas for the
+       index (the list of canvases).
+    3. On a canvas the server answers with `avatars`, a `snapshot`, `typing` and `cursors`, and
+       broadcasts `presence`. On the index it answers with `avatars` and `canvases`.
+    4. From then on, send intents and receive updates. The server is the source of truth: it
+       checks every change, saves it, and only then broadcasts the result. Clients never apply
+       a change ahead of the server.
+
+    Every message is one JSON object (text frame) with a `type` field. Frames are at most 64 KB.
+
+    ## Requests and answers
+
+    Any change message may carry a `requestId` (1–64 characters, chosen by the client). It gets
+    exactly one answer, to the sender only, carrying the same `requestId`: the resulting message
+    (for example `thread.upsert`), `ok` when nothing changed that has its own answer, or `error`.
+    Everyone else receives the same broadcast without the `requestId`.
+
+    ## Rate limits
+
+    Per visitor (IP address): 10 open connections; `thread.create` bursts of 5 then 5 a minute;
+    `canvas.create` bursts of 3 then 3 a minute; `hello` and other changes bursts of 30 then 30 a
+    minute (a `threads.resolve` counts once); `cursor` 60 a second, dropped silently beyond that;
+    `typing` unlimited. Exceeding a limit returns `error` ("… Try again in N s."), except too many
+    connections, which closes the socket with code 1008.
+
+    ## Connections
+
+    The server pings every 30 seconds and terminates connections that didn't answer the previous
+    ping. On shutdown it closes sockets with code 1012 ("Server restarting"); reconnect with
+    backoff and send `hello` again to receive a fresh `snapshot`.
+
+    There are no accounts: `author` is whatever name the client chooses.
+  license:
+    name: FSL-1.1-MIT
+    url: https://github.com/ollydell-cloud/canvas-comments/blob/main/LICENSE.md
+  contact:
+    name: Oliver Dell
+    url: https://github.com/ollydell-cloud/canvas-comments
+  externalDocs:
+    description: Realtime protocol
+    url: https://canvas-comments-production.up.railway.app/docs/technical/realtime-protocol
+
+defaultContentType: application/json
+
+servers:
+  production:
+    host: canvas-comments-production.up.railway.app
+    pathname: /ws
+    protocol: wss
+    description: The public demo on Railway.
+  local:
+    host: localhost:3001
+    pathname: /ws
+    protocol: ws
+    description: "`npm run dev` (or `npm start`)."
+
+channels:
+  socket:
+    address: /ws
+    title: Realtime connection
+    description: One WebSocket per page. Each connection is either on one canvas or on the index, set by its latest `hello`.
+    servers:
+      - $ref: "#/servers/production"
+      - $ref: "#/servers/local"
+    messages:
+      # Client → server
+      hello: { $ref: "#/components/messages/hello" }
+      canvasCreate: { $ref: "#/components/messages/canvasCreate" }
+      canvasRename: { $ref: "#/components/messages/canvasRename" }
+      canvasLock: { $ref: "#/components/messages/canvasLock" }
+      canvasDelete: { $ref: "#/components/messages/canvasDelete" }
+      canvasThumbnail: { $ref: "#/components/messages/canvasThumbnail" }
+      threadCreate: { $ref: "#/components/messages/threadCreate" }
+      commentAdd: { $ref: "#/components/messages/commentAdd" }
+      commentEdit: { $ref: "#/components/messages/commentEdit" }
+      commentLike: { $ref: "#/components/messages/commentLike" }
+      commentDelete: { $ref: "#/components/messages/commentDelete" }
+      commentRestore: { $ref: "#/components/messages/commentRestore" }
+      threadResolve: { $ref: "#/components/messages/threadResolve" }
+      threadsResolve: { $ref: "#/components/messages/threadsResolve" }
+      threadMove: { $ref: "#/components/messages/threadMove" }
+      historyGet: { $ref: "#/components/messages/historyGet" }
+      personGet: { $ref: "#/components/messages/personGet" }
+      typingSet: { $ref: "#/components/messages/typingSet" }
+      cursorSet: { $ref: "#/components/messages/cursorSet" }
+      # Server → client
+      version: { $ref: "#/components/messages/version" }
+      snapshot: { $ref: "#/components/messages/snapshot" }
+      canvases: { $ref: "#/components/messages/canvases" }
+      canvasUpsert: { $ref: "#/components/messages/canvasUpsert" }
+      canvasRemove: { $ref: "#/components/messages/canvasRemove" }
+      threadUpsert: { $ref: "#/components/messages/threadUpsert" }
+      threadsUpsert: { $ref: "#/components/messages/threadsUpsert" }
+      threadRemove: { $ref: "#/components/messages/threadRemove" }
+      history: { $ref: "#/components/messages/history" }
+      historyAdd: { $ref: "#/components/messages/historyAdd" }
+      person: { $ref: "#/components/messages/person" }
+      presence: { $ref: "#/components/messages/presence" }
+      avatars: { $ref: "#/components/messages/avatars" }
+      typing: { $ref: "#/components/messages/typing" }
+      cursors: { $ref: "#/components/messages/cursors" }
+      cursor: { $ref: "#/components/messages/cursor" }
+      cursorsMove: { $ref: "#/components/messages/cursorsMove" }
+      ok: { $ref: "#/components/messages/ok" }
+      error: { $ref: "#/components/messages/error" }
+
+operations:
+  # ── Received from clients ────────────────────────────────────────────────
+  receiveHello:
+    action: receive
+    title: Join a canvas or the index
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/hello" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/avatars"
+        - $ref: "#/channels/socket/messages/snapshot"
+        - $ref: "#/channels/socket/messages/canvases"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCanvasCreate:
+    action: receive
+    title: Create a canvas
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/canvasUpsert"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCanvasRename:
+    action: receive
+    title: Rename a canvas
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasRename" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &changeCanvasAnswers
+        - $ref: "#/channels/socket/messages/canvasUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCanvasLock:
+    action: receive
+    title: Lock or unlock a canvas (owner only)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasLock" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: *changeCanvasAnswers
+  receiveCanvasDelete:
+    action: receive
+    title: Delete a canvas and its threads (owner only)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasDelete" }]
+  receiveCanvasThumbnail:
+    action: receive
+    title: Save a picture of a canvas's items
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasThumbnail" }]
+  receiveThreadCreate:
+    action: receive
+    title: Start a thread pinned to a spot
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &threadAnswers
+        - $ref: "#/channels/socket/messages/threadUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCommentAdd:
+    action: receive
+    title: Reply in a thread
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/commentAdd" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveCommentEdit:
+    action: receive
+    title: Edit your own comment
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/commentEdit" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveCommentLike:
+    action: receive
+    title: Like or unlike a comment
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/commentLike" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveCommentDelete:
+    action: receive
+    title: Delete your own comment
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/commentDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/threadUpsert"
+        - $ref: "#/channels/socket/messages/threadRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCommentRestore:
+    action: receive
+    title: Bring back a comment you deleted (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/commentRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveThreadResolve:
+    action: receive
+    title: Resolve or reopen a thread
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadResolve" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveThreadsResolve:
+    action: receive
+    title: Resolve or reopen many threads at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadsResolve" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/threadsUpsert"
+        - $ref: "#/channels/socket/messages/error"
+  receiveThreadMove:
+    action: receive
+    title: Move a thread's pin (its starter or the canvas owner)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadMove" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveHistoryGet:
+    action: receive
+    title: Get the canvas's history
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/historyGet" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/history"
+        - $ref: "#/channels/socket/messages/error"
+  receivePersonGet:
+    action: receive
+    title: Get one person's presence and activity
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/personGet" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/person"
+        - $ref: "#/channels/socket/messages/error"
+  receiveTyping:
+    action: receive
+    title: Say you're writing in a thread, or have stopped
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/typingSet" }]
+  receiveCursor:
+    action: receive
+    title: Share your pointer's position
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/cursorSet" }]
+
+  # ── Sent by the server ───────────────────────────────────────────────────
+  sendVersion:
+    action: send
+    title: The client version and release, first on every connection
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/version" }]
+  sendSnapshot:
+    action: send
+    title: A canvas and all its threads, after hello
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/snapshot" }]
+  sendCanvases:
+    action: send
+    title: Every canvas, to the index, whenever the list changes
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvases" }]
+  sendCanvasUpsert:
+    action: send
+    title: A canvas was created or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasUpsert" }]
+  sendCanvasRemove:
+    action: send
+    title: A canvas was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasRemove" }]
+  sendThreadUpsert:
+    action: send
+    title: A thread was created or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadUpsert" }]
+  sendThreadsUpsert:
+    action: send
+    title: Several threads changed at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadsUpsert" }]
+  sendThreadRemove:
+    action: send
+    title: A thread was removed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/threadRemove" }]
+  sendHistory:
+    action: send
+    title: The canvas's history
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/history" }]
+  sendHistoryAdd:
+    action: send
+    title: A change was just recorded
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/historyAdd" }]
+  sendPerson:
+    action: send
+    title: One person's presence and activity
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/person" }]
+  sendPresence:
+    action: send
+    title: Who's on the canvas
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/presence" }]
+  sendAvatars:
+    action: send
+    title: Everyone's avatar colours
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/avatars" }]
+  sendTyping:
+    action: send
+    title: Who's writing in which thread
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/typing" }]
+  sendCursors:
+    action: send
+    title: Everyone else's pointers, after hello
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/cursors" }]
+  sendCursor:
+    action: send
+    title: One pointer moved or left
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/cursor" }]
+  sendCursorsMove:
+    action: send
+    title: Several pointers moved (robot users)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/cursorsMove" }]
+  sendOk:
+    action: send
+    title: A request changed nothing with its own answer
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/ok" }]
+  sendError:
+    action: send
+    title: A request was refused
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/error" }]
+
+components:
+  messages:
+    # ── Client → server ──────────────────────────────────────────────────
+    hello:
+      name: hello
+      title: hello
+      summary: Join a canvas (with `canvasId`) or the index (without). Also sets your avatar colour.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, author]
+        properties:
+          type: { const: hello }
+          author: { $ref: "#/components/schemas/Author" }
+          color: { $ref: "#/components/schemas/Color" }
+          canvasId: { $ref: "#/components/schemas/Id" }
+      examples:
+        - name: joinCanvas
+          payload: { type: hello, author: Ann, color: "#3a5bd9", canvasId: demo }
+        - name: joinIndex
+          payload: { type: hello, author: Ann }
+    canvasCreate:
+      name: canvas.create
+      title: canvas.create
+      summary: Create a canvas. The sender becomes its owner.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, name, template]
+        properties:
+          type: { const: canvas.create }
+          name: { $ref: "#/components/schemas/CanvasName" }
+          template: { $ref: "#/components/schemas/CanvasTemplate" }
+          robots: { type: integer, minimum: 0, maximum: 50, description: "Robot users (LIMITS.robotsMax)." }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+      examples:
+        - payload: { type: canvas.create, name: Untitled, template: ceramics, robots: 3, requestId: r1 }
+    canvasRename:
+      name: canvas.rename
+      title: canvas.rename
+      summary: Rename a canvas. Anyone, unless it's locked.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId, name]
+        properties:
+          type: { const: canvas.rename }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          name: { $ref: "#/components/schemas/CanvasName" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    canvasLock:
+      name: canvas.lock
+      title: canvas.lock
+      summary: Lock (read-only for everyone else) or unlock a canvas. Owner only.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId, locked]
+        properties:
+          type: { const: canvas.lock }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          locked: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    canvasDelete:
+      name: canvas.delete
+      title: canvas.delete
+      summary: Delete a canvas and all its threads. Owner only. Everyone on it receives canvas.remove.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId]
+        properties:
+          type: { const: canvas.delete }
+          canvasId: { $ref: "#/components/schemas/Id" }
+    canvasThumbnail:
+      name: canvas.thumbnail
+      title: canvas.thumbnail
+      summary: A picture of the canvas's items, without comments. On a locked canvas, owner only.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId, key, image]
+        properties:
+          type: { const: canvas.thumbnail }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          key: { type: string, minLength: 1, maxLength: 64, description: "Fingerprint of the items shown." }
+          image:
+            type: string
+            pattern: "^data:image/(webp|png|jpeg);base64,"
+            description: A data URL of at most 45,000 bytes before base64 (LIMITS.thumbnailBytesMax).
+    threadCreate:
+      name: thread.create
+      title: thread.create
+      summary: Start a thread with its first comment, pinned to a spot. Needs a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, body, anchor]
+        properties:
+          type: { const: thread.create }
+          body: { $ref: "#/components/schemas/Body" }
+          anchor: { $ref: "#/components/schemas/Anchor" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+      examples:
+        - payload: { type: thread.create, body: Can we try the glaze a shade warmer?, anchor: { objectId: bowl, x: 300, y: -195, zoom: 1 }, requestId: r2 }
+    commentAdd:
+      name: comment.add
+      title: comment.add
+      summary: Add a comment to a thread, or a reply to one of its comments.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId, parentId, body]
+        properties:
+          type: { const: comment.add }
+          threadId: { $ref: "#/components/schemas/Id" }
+          parentId: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }], description: The comment replied to, or null. }
+          body: { $ref: "#/components/schemas/Body" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    commentEdit:
+      name: comment.edit
+      title: comment.edit
+      summary: Change your own comment's text. The same text is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId, commentId, body]
+        properties:
+          type: { const: comment.edit }
+          threadId: { $ref: "#/components/schemas/Id" }
+          commentId: { $ref: "#/components/schemas/Id" }
+          body: { $ref: "#/components/schemas/Body" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    commentLike:
+      name: comment.like
+      title: comment.like
+      summary: Toggle your like on a comment.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CommentAction"
+          - properties: { type: { const: comment.like } }
+    commentDelete:
+      name: comment.delete
+      title: comment.delete
+      summary: >-
+        Delete your own comment. With replies it stays as a placeholder; a thread left without
+        comments is removed (thread.remove). The server keeps a copy for a day for comment.restore.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CommentAction"
+          - properties: { type: { const: comment.delete } }
+    commentRestore:
+      name: comment.restore
+      title: comment.restore
+      summary: Bring back a comment the sender deleted, within a day (undo), with its thread if that was removed.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CommentAction"
+          - properties: { type: { const: comment.restore } }
+    threadResolve:
+      name: thread.resolve
+      title: thread.resolve
+      summary: Resolve (`resolved` true) or reopen a thread.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId, resolved]
+        properties:
+          type: { const: thread.resolve }
+          threadId: { $ref: "#/components/schemas/Id" }
+          resolved: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    threadsResolve:
+      name: threads.resolve
+      title: threads.resolve
+      summary: >-
+        Resolve many threads in one request (or reopen them with `resolved` false). Missing threads
+        and ones already that way are skipped. Answered with one threads.upsert.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadIds]
+        properties:
+          type: { const: threads.resolve }
+          threadIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          resolved: { type: boolean, default: true }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    threadMove:
+      name: thread.move
+      title: thread.move
+      summary: Move a thread's pin. Its starter or the canvas's owner only.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId, anchor]
+        properties:
+          type: { const: thread.move }
+          threadId: { $ref: "#/components/schemas/Id" }
+          anchor: { $ref: "#/components/schemas/Anchor" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    historyGet:
+      name: history.get
+      title: history.get
+      summary: The current canvas's history, latest first.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type]
+        properties:
+          type: { const: history.get }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    personGet:
+      name: person.get
+      title: person.get
+      summary: Where someone is online, and what they did (on a canvas, there; on the index, everywhere).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, name]
+        properties:
+          type: { const: person.get }
+          name: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    typingSet:
+      name: typing
+      title: typing (client)
+      summary: Writing in a thread (repeat every few seconds; it expires after 5 s), or null when stopped.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId]
+        properties:
+          type: { const: typing }
+          threadId: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }] }
+    cursorSet:
+      name: cursor
+      title: cursor (client)
+      summary: Your pointer's position in world coordinates, at most every 50 ms; null when it leaves the canvas. Not saved.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, at]
+        properties:
+          type: { const: cursor }
+          at: { oneOf: [{ $ref: "#/components/schemas/Point" }, { type: "null" }] }
+
+    # ── Server → client ──────────────────────────────────────────────────
+    version:
+      name: version
+      title: version
+      summary: >-
+        The client version the server serves (a hash of the built index.html, or "dev") and its
+        release. First on every connection; again to everyone when the release becomes known. A
+        client that started on a different version should offer to reload.
+      payload:
+        type: object
+        required: [type, version, release]
+        properties:
+          type: { const: version }
+          version: { type: string, examples: [71b5ebfcc492] }
+          release: { $ref: "#/components/schemas/Release" }
+    snapshot:
+      name: snapshot
+      title: snapshot
+      summary: After a hello with a canvas, that canvas and all its threads.
+      payload:
+        type: object
+        required: [type, canvas, threads]
+        properties:
+          type: { const: snapshot }
+          canvas: { $ref: "#/components/schemas/Canvas" }
+          threads: { type: array, items: { $ref: "#/components/schemas/Thread" } }
+    canvases:
+      name: canvases
+      title: canvases
+      summary: To the index, after hello and whenever the list changes. Every canvas, oldest first.
+      payload:
+        type: object
+        required: [type, canvases]
+        properties:
+          type: { const: canvases }
+          canvases: { type: array, items: { $ref: "#/components/schemas/CanvasSummary" } }
+    canvasUpsert:
+      name: canvas.upsert
+      title: canvas.upsert
+      summary: A canvas was created or changed. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, canvas]
+        properties:
+          type: { const: canvas.upsert }
+          canvas: { $ref: "#/components/schemas/Canvas" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    canvasRemove:
+      name: canvas.remove
+      title: canvas.remove
+      summary: To everyone on a canvas that was deleted; they're then on no canvas.
+      payload:
+        type: object
+        required: [type, canvasId, by]
+        properties:
+          type: { const: canvas.remove }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+    threadUpsert:
+      name: thread.upsert
+      title: thread.upsert
+      summary: The whole thread after a change, to everyone on its canvas. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, thread]
+        properties:
+          type: { const: thread.upsert }
+          thread: { $ref: "#/components/schemas/Thread" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    threadsUpsert:
+      name: threads.upsert
+      title: threads.upsert
+      summary: Several changed threads (threads.resolve). Empty only in the sender's reply when nothing changed.
+      payload:
+        type: object
+        required: [type, threads]
+        properties:
+          type: { const: threads.upsert }
+          threads: { type: array, items: { $ref: "#/components/schemas/Thread" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    threadRemove:
+      name: thread.remove
+      title: thread.remove
+      summary: A thread was removed (its last comment was deleted).
+      payload:
+        type: object
+        required: [type, threadId, by]
+        properties:
+          type: { const: thread.remove }
+          threadId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    history:
+      name: history
+      title: history
+      summary: The canvas's history, latest first, at most 500 entries.
+      payload:
+        type: object
+        required: [type, entries, since]
+        properties:
+          type: { const: history }
+          entries: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/HistoryEntry" } }
+          since: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }], description: When recording began; null if nothing is recorded yet. }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    historyAdd:
+      name: history.add
+      title: history.add
+      summary: A change was just recorded, to everyone on the canvas.
+      payload:
+        type: object
+        required: [type, entry]
+        properties:
+          type: { const: history.add }
+          entry: { $ref: "#/components/schemas/HistoryEntry" }
+    person:
+      name: person
+      title: person
+      summary: One person's canvases open now (robots included) and their activity, latest first.
+      payload:
+        type: object
+        required: [type, name, online, entries]
+        properties:
+          type: { const: person }
+          name: { $ref: "#/components/schemas/Author" }
+          online: { type: array, items: { $ref: "#/components/schemas/CanvasRef" } }
+          entries: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/PersonEntry" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    presence:
+      name: presence
+      title: presence
+      summary: Who's on the canvas, robot users included.
+      payload:
+        type: object
+        required: [type, authors]
+        properties:
+          type: { const: presence }
+          authors: { type: array, items: { $ref: "#/components/schemas/Author" } }
+    avatars:
+      name: avatars
+      title: avatars
+      summary: Every chosen avatar colour, by username.
+      payload:
+        type: object
+        required: [type, avatars]
+        properties:
+          type: { const: avatars }
+          avatars: { type: object, additionalProperties: { $ref: "#/components/schemas/Color" } }
+    typing:
+      name: typing
+      title: typing (server)
+      summary: Who's writing in which thread, on this canvas.
+      payload:
+        type: object
+        required: [type, typing]
+        properties:
+          type: { const: typing }
+          typing:
+            type: object
+            description: Thread id → names of the people writing in it.
+            additionalProperties: { type: array, items: { $ref: "#/components/schemas/Author" } }
+    cursors:
+      name: cursors
+      title: cursors
+      summary: Everyone else's pointers on the canvas, after hello.
+      payload:
+        type: object
+        required: [type, cursors]
+        properties:
+          type: { const: cursors }
+          cursors: { type: array, items: { $ref: "#/components/schemas/RemoteCursor" } }
+    cursor:
+      name: cursor
+      title: cursor (server)
+      summary: One pointer moved, or left (`at` null), to everyone else on the canvas.
+      payload:
+        allOf:
+          - $ref: "#/components/schemas/CursorMove"
+          - { required: [type], properties: { type: { const: cursor } } }
+    cursorsMove:
+      name: cursors.move
+      title: cursors.move
+      summary: Several pointers moved or left at once (robot users, every 50 ms).
+      payload:
+        type: object
+        required: [type, cursors]
+        properties:
+          type: { const: cursors.move }
+          cursors: { type: array, items: { $ref: "#/components/schemas/CursorMove" } }
+    ok:
+      name: ok
+      title: ok
+      summary: The request was handled and changed nothing that has its own answer.
+      payload:
+        type: object
+        required: [type, requestId]
+        properties:
+          type: { const: ok }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    error:
+      name: error
+      title: error
+      summary: A request was refused, with a message to show.
+      payload:
+        type: object
+        required: [type, message]
+        properties:
+          type: { const: error }
+          message: { type: string, examples: ["You're doing that too quickly. Try again in 4 s."] }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+          code: { type: string, enum: [canvas-not-found], description: Errors the client acts on beyond showing the message. }
+
+  schemas:
+    Id: { type: string, minLength: 1, maxLength: 128, description: A thread, comment or canvas id (a UUID; the default canvas is "demo"). }
+    RequestId: { type: string, minLength: 1, maxLength: 64, description: Chosen by the client; echoed on its answer, to the sender only. }
+    Timestamp: { type: string, format: date-time }
+    Author: { type: string, minLength: 1, maxLength: 40, description: A username. There are no accounts. }
+    Color: { type: string, pattern: "^#[0-9a-fA-F]{6}$", examples: ["#3a5bd9"] }
+    Body: { type: string, minLength: 1, maxLength: 4000, description: Comment text; trimmed by the server. }
+    CanvasName: { type: string, minLength: 1, maxLength: 60 }
+    CanvasTemplate:
+      type: string
+      enum: [blank, demo, shapes, planets, ceramics, workshop]
+      description: The items a canvas starts with.
+    Point:
+      type: object
+      description: World coordinates (the canvas at 100%), the same for everyone whatever their pan and zoom.
+      required: [x, y]
+      properties:
+        x: { type: number, minimum: -1000000, maximum: 1000000 }
+        y: { type: number, minimum: -1000000, maximum: 1000000 }
+    Anchor:
+      type: object
+      description: Where a thread is pinned.
+      required: [objectId, x, y, zoom]
+      properties:
+        objectId: { oneOf: [{ type: string, maxLength: 128 }, { type: "null" }], description: The canvas item under the pin, or null. }
+        x: { type: number }
+        y: { type: number }
+        zoom: { oneOf: [{ type: number, minimum: 0.1, maximum: 64 }, { type: "null" }], description: The commenter's zoom when placing it. }
+    Comment:
+      type: object
+      required: [id, parentId, author, body, createdAt, editedAt, likes, deleted]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        parentId: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }] }
+        author: { $ref: "#/components/schemas/Author" }
+        body: { type: string, maxLength: 4000, description: Empty for a deleted placeholder. }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        editedAt: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        likes: { type: array, items: { $ref: "#/components/schemas/Author" } }
+        deleted: { type: boolean, description: Kept as a placeholder because it has replies. }
+    ThreadEvent:
+      type: object
+      required: [type, by, at]
+      properties:
+        type: { type: string, enum: [resolved, reopened, moved] }
+        by: { $ref: "#/components/schemas/Author" }
+        at: { $ref: "#/components/schemas/Timestamp" }
+    Thread:
+      type: object
+      required: [id, canvasId, createdAt, updatedAt, anchor, resolved, resolvedBy, resolvedAt, comments, events]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+        anchor: { $ref: "#/components/schemas/Anchor" }
+        resolved: { type: boolean }
+        resolvedBy: { oneOf: [{ $ref: "#/components/schemas/Author" }, { type: "null" }] }
+        resolvedAt: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
+        comments: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Comment" } }
+        events: { type: array, items: { $ref: "#/components/schemas/ThreadEvent" } }
+    CanvasThumbnail:
+      type: object
+      required: [key, at, type]
+      properties:
+        key: { type: string, maxLength: 64 }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        type: { type: string, enum: [webp, png, jpeg] }
+      description: Served at `/thumbnails/<canvasId>?v=<at>`.
+    Canvas:
+      type: object
+      required: [id, name, template, createdAt, createdBy, locked, thumbnail, robots]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { $ref: "#/components/schemas/CanvasName" }
+        template: { $ref: "#/components/schemas/CanvasTemplate" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        createdBy: { oneOf: [{ $ref: "#/components/schemas/Author" }, { type: "null" }], description: The owner; null for the default canvas. }
+        locked: { type: boolean, description: Read-only for everyone but the owner. }
+        thumbnail: { oneOf: [{ $ref: "#/components/schemas/CanvasThumbnail" }, { type: "null" }] }
+        robots: { type: integer, minimum: 0, maximum: 50 }
+    CanvasSummary:
+      allOf:
+        - $ref: "#/components/schemas/Canvas"
+        - type: object
+          required: [threads, open, updatedAt, online]
+          properties:
+            threads: { type: integer, minimum: 0 }
+            open: { type: integer, minimum: 0 }
+            updatedAt: { $ref: "#/components/schemas/Timestamp" }
+            online: { type: array, items: { $ref: "#/components/schemas/Author" }, description: Who has it open now, sorted. }
+    CanvasRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { $ref: "#/components/schemas/CanvasName" }
+    RemoteCursor:
+      type: object
+      required: [id, author, x, y]
+      properties:
+        id: { type: string, description: Per connection, so two tabs are two cursors. }
+        author: { $ref: "#/components/schemas/Author" }
+        x: { type: number }
+        y: { type: number }
+    CursorMove:
+      type: object
+      required: [id, author, at]
+      properties:
+        id: { type: string }
+        author: { $ref: "#/components/schemas/Author" }
+        at: { oneOf: [{ $ref: "#/components/schemas/Point" }, { type: "null" }] }
+    CommentAction:
+      type: object
+      required: [type, threadId, commentId]
+      properties:
+        type: { type: string }
+        threadId: { $ref: "#/components/schemas/Id" }
+        commentId: { $ref: "#/components/schemas/Id" }
+        requestId: { $ref: "#/components/schemas/RequestId" }
+    HistoryType:
+      type: string
+      enum:
+        - canvas.created
+        - canvas.renamed
+        - canvas.locked
+        - canvas.unlocked
+        - thread.created
+        - thread.moved
+        - thread.resolved
+        - thread.reopened
+        - threads.resolved
+        - threads.reopened
+        - thread.deleted
+        - thread.restored
+        - comment.added
+        - comment.edited
+        - comment.deleted
+        - comment.restored
+    HistoryEntry:
+      type: object
+      required: [id, type, at, by, recorded]
+      properties:
+        id: { type: string }
+        type: { $ref: "#/components/schemas/HistoryType" }
+        at: { $ref: "#/components/schemas/Timestamp" }
+        by: { oneOf: [{ $ref: "#/components/schemas/Author" }, { type: "null" }] }
+        threadId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: The thread's first words when it happened. }
+        from: { type: string, description: "canvas.renamed: the old name." }
+        to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words." }
+        count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
+        recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
+    PersonEntry:
+      allOf:
+        - $ref: "#/components/schemas/HistoryEntry"
+        - type: object
+          required: [canvasId, canvasName]
+          properties:
+            canvasId: { $ref: "#/components/schemas/Id" }
+            canvasName: { $ref: "#/components/schemas/CanvasName" }
+    Release:
+      type: object
+      required: [version, url, commit]
+      properties:
+        version: { oneOf: [{ type: string, pattern: "^v\\d+\\.\\d+\\.\\d+$" }, { type: "null" }] }
+        url: { oneOf: [{ type: string, format: uri }, { type: "null" }] }
+        commit: { oneOf: [{ type: string }, { type: "null" }] }

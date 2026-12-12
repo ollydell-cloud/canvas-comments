@@ -579,6 +579,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Two secrets to keep (the token, in Railway and GitHub, and the passphrase), and a lost passphrase makes the copies useless. The export reads files while the server runs, after flushing pending writes, so a change in the same instant may be missed. Artifacts are kept 30 days, and the whole bundle is built in memory, which is fine at demo size but not for a large product.
 
+### 55. An AsyncAPI 3.0 document for the WebSocket API, kept by hand and checked by a test
+
+**Decision:** `public/asyncapi.yaml` describes the WebSocket API in AsyncAPI 3.0, from the server's side: one channel (`/ws`), an operation per message, replies for requests, and schemas with the limits. It's served at `/asyncapi.yaml` with `Access-Control-Allow-Origin: *`, and the docs link to it in AsyncAPI Studio. `src/server/asyncapi.test.ts` fails when its message list and `protocol.ts` differ.
+
+**Why:** It lets people and tools read and try the API without the source: AsyncAPI Studio renders it, and code generators and mock servers can use it. Writing it by hand keeps the descriptions readable; generating it from TypeScript types would need a build step and a dependency, and would lose the explanations of requests, replies and limits.
+
+**Cost:** Two descriptions of one API. The test catches a missing or extra message, not a changed field, so field changes rely on the rule in `AGENTS.md`. Anyone can now read the full API easily; it was already public in the repository.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
