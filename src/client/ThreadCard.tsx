@@ -3,6 +3,7 @@ import type { ClientMessage, Comment, Thread, ThreadEvent } from "../shared/prot
 import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
+import { PersonButton } from "./PersonPanel.js";
 import { timeAgo } from "./time.js";
 import { timeline } from "./timeline.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
@@ -130,7 +131,7 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
         <>
           <div className="flex items-center gap-2 text-[13px]">
             <Avatar name={comment.author} size="xs" />
-            <span className="font-semibold">{comment.author}</span>
+            <PersonButton name={comment.author} className="font-semibold" />
             <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
               {timeAgo(comment.createdAt)}
             </time>

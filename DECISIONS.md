@@ -534,6 +534,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to undo after reloading (keep the lists in `sessionStorage`), or deletes need to be undoable for longer or by others (moderation), or a step should merge with others (typing several edits as one).
 
+### 50. A person's panel: this canvas's activity on a canvas, every canvas's on the dashboard
+
+**Decision:** Selecting a name or avatar (a comment's author, a History entry, the online lists, a canvas's owner) opens a panel with whether that person is online and where, and what they did, built from the same history as **History** (`person.get`, `personHistory()`). On a canvas it shows only that canvas's activity; on the dashboard, every canvas's, each entry naming its canvas. Online state always covers every canvas. People are matched by name, exactly. Pointer labels on the canvas don't open it.
+
+**Why:** On a canvas, the question is what this person did here; on the dashboard, what they've been doing anywhere. Reusing the history means no new storage, and the panel's lines match **History**'s. Online state is cheap and useful in both places. Pointer labels move and sit over the canvas, where a click should pan or comment.
+
+**Trade-offs:** The dashboard's version reads every canvas's history log for each request (up to 100 files), and isn't live: reopen it to refresh. Names aren't accounts, so two people using the same name share a panel, as they share comments. Likes aren't in history, so they aren't here either. The latest 500 entries only.
+
+**Revisit when:** there are accounts (match by user id), canvases or logs grow enough that reading all logs is slow (keep a per-person index), or people want to follow someone's activity live from the dashboard.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

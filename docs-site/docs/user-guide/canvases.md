@@ -107,6 +107,20 @@ History is recorded from when this feature was added. For the time before, it sh
 
 Select **Close** or press **Escape** to close it.
 
+## See what someone has done
+
+Select a person's name or avatar to open a panel about them on the right. You can do this:
+
+- on a canvas: on a comment's author, a name in **History**, or an avatar in the online list at the top;
+- on the dashboard: on a canvas's owner, or an avatar under **Online users**.
+
+The panel shows whether they're **Online now** and on which canvases (select one to open it), or **Not online now**. Below that is what they've done, newest first, grouped by day, worded like **History**:
+
+- **On a canvas**, only what they did on that canvas. Select a thread's words to open it. Their changes appear at the top as they make them.
+- **On the dashboard**, what they did on every canvas, each line naming the canvas it happened on. Select a canvas's name to open it.
+
+It shows their latest 500 changes. Robot users have a panel too. Select **Close** or press **Escape** to close it.
+
 ## Go back to the dashboard
 
 Select **Dashboard** at the top left, or use your browser's back button.

@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
+import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
 import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
@@ -73,6 +74,8 @@ export function CanvasIndex({ author, color, onChange }: User) {
   const [owner, setOwner] = useState<Owner>("anyone");
   const [creating, setCreating] = useState<CanvasTemplate | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Whose panel is open (PersonPanel): their activity on every canvas. */
+  const [person, setPerson] = useState<string | null>(null);
   useEffect(() => {
     document.title = "Dashboard · Canvas Comments";
   }, []);
@@ -117,6 +120,7 @@ export function CanvasIndex({ author, color, onChange }: User) {
 
   return (
     <AvatarContext value={avatars}>
+    <PersonContext value={setPerson}>
       <div className="min-h-dvh">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
           <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
@@ -188,7 +192,9 @@ export function CanvasIndex({ author, color, onChange }: User) {
         <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
           {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
         </p>
+        <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} />
       </div>
+    </PersonContext>
     </AvatarContext>
   );
 }
@@ -500,7 +506,7 @@ function OwnerName({ canvas, label = false }: { canvas: CanvasSummary; label?: b
     <span className="flex min-w-0 items-center gap-1.5" title={`Owner: ${canvas.createdBy}`}>
       {label && <span className="sr-only">Owner: </span>}
       <Avatar name={canvas.createdBy} size="xs" />
-      <span className="truncate">{canvas.createdBy}</span>
+      <PersonButton name={canvas.createdBy} className="truncate" />
     </span>
   );
 }
@@ -519,9 +525,11 @@ function OnlineUsers({ canvas, me, compact = false }: { canvas: CanvasSummary; m
         compact ? <span aria-label="No one here now">–</span> : "No one here now"
       ) : (
         <>
-          <span className="flex shrink-0 -space-x-1" aria-hidden="true">
+          <span className="flex shrink-0 -space-x-1">
             {online.slice(0, MAX_AVATARS).map((name) => (
-              <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
+              <PersonButton key={name} name={name} className="rounded-full">
+                <Avatar name={name} size="sm" className="ring-2 ring-card" />
+              </PersonButton>
             ))}
           </span>
           {online.length > MAX_AVATARS && <span aria-hidden="true">+{online.length - MAX_AVATARS}</span>}

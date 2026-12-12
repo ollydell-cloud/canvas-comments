@@ -46,6 +46,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `thread.resolve` | `threadId`, `resolved`, `requestId?` | `true` resolves, `false` reopens. The server adds the event to `thread.events`. A thread already that way is left alone |
 | `thread.move` | `threadId`, `anchor`, `requestId?` | Moves a thread's pin: a new anchor (position, item, zoom). Its starter or the canvas's owner (see [Data model](data-model.md#rules)). Answered with `thread.upsert`, carrying the `requestId` to the sender; an unchanged anchor is answered to the sender only |
 | `history.get` | `requestId?` | The canvas's history; answered with `history` |
+| `person.get` | `name`, `requestId?` | One person's panel; answered with `person`. From a canvas, only that canvas's activity; from the dashboard, every canvas's |
 | `threads.resolve` | `threadIds`, `resolved?`, `requestId?` | Resolves many threads in one request (**Resolve all**), or reopens them with `resolved: false` (undoing it). Threads that change are changed; missing ones and ones already that way are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
 | `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
 | `cursor` | `at` | The sender's mouse pointer on the canvas, `{ x, y }` in world coordinates, or `null` when it leaves the canvas. Not saved. An invalid point counts as `null`, without an error. See [Cursors](#cursors) |
@@ -62,6 +63,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
 | `thread.remove` | `threadId`, `by`, `requestId?` | To everyone, when a thread's last comment is deleted; the sender's copy carries its `requestId`. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
 | `history` | `entries`, `since`, `requestId?` | To the sender of `history.get`: up to 500 entries, latest first, recorded and rebuilt (see [Data model](data-model.md#history)). `since` is when recording began, or null |
+| `person` | `name`, `online`, `entries`, `requestId?` | To the sender of `person.get`. `online`: the canvases (`{ id, name }`) they have open now, robots included, wherever it was asked from. `entries`: history entries with `by` equal to the name exactly, each with `canvasId` and `canvasName` (`PersonEntry`), latest first, at most 500, filtered before cutting (`personHistory()` in `history.ts`) |
 | `history.add` | `entry` | To everyone on a canvas, after a change is recorded |
 | `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
 | `typing` | `typing` | Thread ID → sorted names of people writing in it, on one canvas. To the new client after `hello`, and to everyone on the canvas when it changes |
@@ -76,7 +78,7 @@ Sending whole threads rather than diffs keeps clients from drifting out of sync.
 
 ## Request ids
 
-Updates are broadcast, so a client can't otherwise tell which change answers its own request. Every change (`thread.create`, `comment.*`, `thread.resolve`, `threads.resolve`, `thread.move`, `canvas.create`, `canvas.rename`, `canvas.lock`) and `history.get` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
+Updates are broadcast, so a client can't otherwise tell which change answers its own request. Every change (`thread.create`, `comment.*`, `thread.resolve`, `threads.resolve`, `thread.move`, `canvas.create`, `canvas.rename`, `canvas.lock`) and `history.get` and `person.get` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
 
 - **Server:** `cleanRequestId()` in `src/server/threads.ts` reads it, and leaves out anything invalid rather than refusing the message. When the change is saved, `publish()` in `src/server/index.ts` sends everyone else the plain message (`thread.upsert`, `threads.upsert`, `thread.remove`, `canvas.upsert`), and the sender the same message with its `requestId`. If the message fails, including at the rate limit, the `error` carries it.
 - **Exactly one answer:** every message with a `requestId` gets one: a message carrying it, an `error`, or `ok`. `send()` notes each request id it sends; after `handle()` returns, the message loop sends `ok` if the id wasn't answered (nothing changed, so nothing was broadcast).
@@ -154,7 +156,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
-| `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 

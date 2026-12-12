@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
-import { HistoryStore, excerpt, historyOf, newEntry, rebuiltHistory, subjectOf } from "./history.js";
+import { HistoryStore, excerpt, historyOf, newEntry, personHistory, rebuiltHistory, subjectOf } from "./history.js";
 
 const CANVAS: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
 
@@ -72,6 +72,39 @@ describe("rebuiltHistory", () => {
   it("stops before recording began, so nothing is shown twice", () => {
     const entries = rebuiltHistory(CANVAS, [THREAD], "2026-02-02T00:00:00.000Z");
     expect(entries.map((e) => e.type)).toEqual(["canvas.created", "thread.created", "comment.edited"]);
+  });
+});
+
+describe("personHistory", () => {
+  const OTHER: Canvas = { ...CANVAS, id: "other", name: "Other", createdAt: "2026-01-05T00:00:00.000Z", createdBy: "Ann" };
+
+  it("keeps only that person's entries, recorded and rebuilt, with their canvas, latest first", () => {
+    const recorded = [newEntry("canvas.renamed", "Ann", { from: "Old", to: "Other" }, "2026-03-01T00:00:00.000Z"), newEntry("canvas.locked", "Bob", {}, "2026-03-02T00:00:00.000Z")];
+    const entries = personHistory("Ann", [
+      { canvas: CANVAS, threads: [THREAD], recorded: [] },
+      { canvas: OTHER, threads: [], recorded },
+    ]);
+    expect(entries.map((e) => [e.type, e.canvasId, e.canvasName])).toEqual([
+      ["canvas.renamed", "other", "Other"],
+      ["thread.moved", "demo", "Demo canvas"],
+      ["comment.edited", "demo", "Demo canvas"],
+      ["thread.created", "demo", "Demo canvas"],
+      ["canvas.created", "other", "Other"],
+    ]);
+    expect(entries.every((e) => e.by === "Ann")).toBe(true);
+  });
+
+  it("matches the name exactly, and nobody owns the default canvas's creation", () => {
+    expect(personHistory("ann", [{ canvas: CANVAS, threads: [THREAD], recorded: [] }])).toEqual([]);
+    expect(personHistory("Bob", [{ canvas: CANVAS, threads: [THREAD], recorded: [] }]).map((e) => e.type)).toEqual(["thread.resolved", "comment.added"]);
+  });
+
+  it("filters before cutting to LIMITS.historyMax, so others' activity doesn't crowd theirs out", () => {
+    const busy = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) => newEntry("canvas.locked", "Bob", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()));
+    const mine = newEntry("canvas.unlocked", "Ann", {}, "2026-03-01T00:00:00.000Z");
+    expect(personHistory("Ann", [{ canvas: CANVAS, threads: [], recorded: [mine, ...busy] }])).toEqual([{ ...mine, canvasId: "demo", canvasName: "Demo canvas" }]);
+    const many = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) => newEntry("canvas.locked", "Ann", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()));
+    expect(personHistory("Ann", [{ canvas: CANVAS, threads: [], recorded: many }])).toHaveLength(LIMITS.historyMax);
   });
 });
 

@@ -8,7 +8,9 @@ import {
   type CanvasSummary,
   type CanvasTemplate,
   type ClientMessage,
+  type CanvasRef,
   type HistoryEntry,
+  type PersonEntry,
   LIMITS,
   type Point,
   type ServerMessage,
@@ -71,6 +73,8 @@ export interface Realtime {
   getHistory: () => Promise<History> | null;
   /** History entries recorded since this page connected, oldest first (see HistoryPanel). */
   historyAdded: HistoryEntry[];
+  /** One person: where they're online and what they did (here, or on the dashboard everywhere); null if not connected. */
+  getPerson: (name: string) => Promise<Person> | null;
   /**
    * Sends any change with a request id; resolves with the server's answer (the changed thread,
    * threads or canvas, or null when the answer carries none, e.g. a deleted thread or nothing
@@ -92,8 +96,14 @@ export interface History {
   since: string | null;
 }
 
+/** A person's panel (PersonPanel): the canvases they have open, and what they did. */
+export interface Person {
+  online: CanvasRef[];
+  entries: PersonEntry[];
+}
+
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | History | null;
+export type Answer = Thread | Thread[] | Canvas | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -212,6 +222,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "history":
             if (msg.requestId) settle(msg.requestId, { entries: msg.entries, since: msg.since });
             break;
+          case "person":
+            if (msg.requestId) settle(msg.requestId, { online: msg.online, entries: msg.entries });
+            break;
           case "history.add":
             // Kept to the latest LIMITS.historyMax: the panel shows no more than that.
             setHistoryAdded((prev) => [...prev, msg.entry].slice(-LIMITS.historyMax));
@@ -329,6 +342,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [request],
   );
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
+  const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
   const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);
   const now = useCallback((): Now => latest.current, []);
 
@@ -363,6 +377,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     moveThread,
     getHistory,
     historyAdded,
+    getPerson,
     request: anyRequest,
     now,
   };

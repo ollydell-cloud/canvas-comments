@@ -200,6 +200,18 @@ export type HistoryType =
   | "comment.deleted"
   | "comment.restored";
 
+/** A canvas, by id and name. */
+export interface CanvasRef {
+  id: string;
+  name: string;
+}
+
+/** A history entry in a person's activity, with the canvas it happened on. */
+export interface PersonEntry extends HistoryEntry {
+  canvasId: string;
+  canvasName: string;
+}
+
 /** One change to a canvas, for its history. */
 export interface HistoryEntry {
   id: string;
@@ -270,6 +282,8 @@ export type ClientMessage =
   | { type: "thread.move"; threadId: string; anchor: Anchor; requestId?: string }
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
+  /** One person: where they're online, and what they did (on a canvas, there; on the dashboard, everywhere); answered with `person`. */
+  | { type: "person.get"; name: string; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null }
   /**
@@ -297,6 +311,11 @@ export type ServerMessage =
   | { type: "history"; entries: HistoryEntry[]; since: string | null; requestId?: string }
   /** A change was just recorded, to everyone on the canvas. */
   | { type: "history.add"; entry: HistoryEntry }
+  /**
+   * One person (`person.get`). `online`: the canvases they have open now, robots included.
+   * `entries`: what they did, latest first, at most LIMITS.historyMax; from a canvas, only there.
+   */
+  | { type: "person"; name: string; online: CanvasRef[]; entries: PersonEntry[]; requestId?: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
   | { type: "typing"; typing: Typing }
