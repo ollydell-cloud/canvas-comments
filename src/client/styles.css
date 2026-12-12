@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* dark: utilities follow the page's theme (theme.tsx), not only the browser's setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* Design tokens: utilities like bg-card / text-muted resolve to these vars,
    so the dark-mode override below switches every utility automatically. */
 @theme inline {
@@ -15,6 +18,7 @@
 }
 
 :root {
+  color-scheme: light;
   --bg: #f6f6f4;
   --card: #ffffff;
   --text: #1d1d1f;
@@ -25,17 +29,17 @@
   --like: #d6336c;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161618;
-    --card: #1f1f22;
-    --text: #ececee;
-    --muted: #9a9aa0;
-    --border: #303034;
-    --accent: #7d95f0;
-    --danger: #f0708a;
-    --like: #f07aa8;
-  }
+/* Set on <html> by index.html's script and theme.tsx: the browser's setting, or the person's choice. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161618;
+  --card: #1f1f22;
+  --text: #ececee;
+  --muted: #9a9aa0;
+  --border: #303034;
+  --accent: #7d95f0;
+  --danger: #f0708a;
+  --like: #f07aa8;
 }
 
 /* The comment playback countdown ring (PlaybackBar.tsx). */

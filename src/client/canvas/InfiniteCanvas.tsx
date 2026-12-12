@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
+import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
 import { type MapColors, type MapLayout, type MapMarker, centredOn, contentBounds, drawContent, layoutFor, nextFrame, toWorld, viewBox, viewInWorld } from "./minimap.js";
 
@@ -219,15 +220,14 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   useEffect(() => {
     drawShownMap(showMap);
   }, [showMap]);
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const update = () => {
-      mapColors.current = readMapColors();
-      drawMap();
-    };
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, [drawMap]);
+  useEffect(
+    () =>
+      subscribeTheme(() => {
+        mapColors.current = readMapColors();
+        drawMap();
+      }),
+    [drawMap],
+  );
 
   const toggleMap = useCallback(() => {
     setShowMap((shown) => {

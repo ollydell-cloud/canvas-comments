@@ -516,6 +516,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** The dashboard can fill up with canvases called "Untitled". Names don't have to be unique, so they're told apart by their thumbnails, owners and dates.
 
+### 48. A theme button that cycles System, Light and Dark
+
+**Decision:** A button in both headers steps through **System** (the browser's setting), **Light** and **Dark**. The choice is kept in `localStorage` per device; System saves nothing. The colours follow `data-theme` on `<html>`, set by a script in `index.html` before the first paint.
+
+**Why:** Some people want the app darker or lighter than their device. One click to the next choice is quicker than a menu, and the label always says which is on. Setting the theme before React loads avoids a flash of the wrong one.
+
+**Cost:** The script in `index.html` repeats the rule in `theme.tsx`. The choice isn't shared between devices, and the docs site has its own setting.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

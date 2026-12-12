@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -125,6 +126,7 @@ export function CanvasIndex({ author, color, onChange }: User) {
               <Avatar name={author} size="sm" />
               {author} · <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>change</button>
             </span>
+            <ThemeButton />
             <a className="text-muted hover:text-accent" href="/docs/user-guide/canvases" target="_blank" rel="noopener">
               Help<span className="sr-only"> (opens in a new tab)</span>
             </a>
