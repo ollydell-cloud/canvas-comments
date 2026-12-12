@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { ThemeButton } from "./theme.js";
 import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
@@ -418,6 +419,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           >
             Shortcuts
           </button>
+          <ThemeButton />
           <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
             Help<span className="sr-only"> (opens in a new tab)</span>
           </a>

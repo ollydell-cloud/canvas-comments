@@ -41,7 +41,9 @@ To change your name or avatar colour later, select **change** next to your name 
   - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names. Their mouse pointers show on the canvas too (see [Moving around the canvas](canvas.md#see-where-others-are-pointing)).
   - Your avatar and name, and **change** to change them.
   - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
-  - **Shortcuts**, which lists the keyboard shortcuts, and **Help** (this guide).
+  - **Shortcuts**, which lists the keyboard shortcuts.
+  - **System**, **Light** or **Dark**: the theme. **System** follows your device's light or dark setting. Click it to step through the three; the app remembers your choice on this device. It's on the dashboard too.
+  - **Help** (this guide).
   - The button that shows or hides the comments panel.
 - **The comments panel** on the right lists every comment thread. On a phone it's hidden at first. Select **Comments** in the header to open it.
 - **The + button** at the top left of the canvas adds a comment in the centre of the view.

@@ -66,6 +66,7 @@ sidebar_label: Project structure
 │       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
 │       ├── cursors.test.ts    Tests for the cursor store and throttling
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
+│       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting
 │       ├── styles.css         Tailwind import, colour tokens, light and dark palettes
