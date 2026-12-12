@@ -488,6 +488,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to add or remove robots on an existing canvas (a `canvas.robots` message for the owner), want replies that respond to what was said (generated, e.g. by Claude), want robot replies removed in one go, or a canvas has so many viewers that robot messages matter.
 
+### 45. The minimap is a canvas drawn only on change, with the view as a moved element
+
+**Decision:** The map at the bottom left draws the items and pins on a small `<canvas>`, and shows the view as an element over it, moved with a transform from the camera's `render()`. Its frame (what it shows) is kept while the content and view still fit, so panning usually changes nothing but the rectangle's transform. Pressing animates the view there; dragging pans. It can be hidden (M or **Map**), and starts hidden on phones.
+
+**Why:** Redrawing the map every frame measurably slowed panning (20–60% more main-thread time); drawing on change and moving one element keeps the canvas as fast as without the map. A canvas is simpler and cheaper than one element per item and pin, and the items are simple shapes, so a picture of them (like the thumbnails) isn't needed.
+
+**Cost:** The map shows items as coloured blocks, not as they look. Pins are dots without initials. Other people's cursors aren't on it.
+
+**Revisit when:** Canvases get many more items or pins (draw them in batches, or cache by zoom level), or people want to see where others are on the map.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

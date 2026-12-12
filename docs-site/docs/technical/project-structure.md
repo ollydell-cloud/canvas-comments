@@ -78,6 +78,8 @@ sidebar_label: Project structure
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
+│           ├── minimap.ts          The minimap's maths (frame, layout, view) and drawing
+│           ├── minimap.test.ts     Tests for the minimap's maths
 │           └── assets/             Images used by items
 ├── scripts/
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)

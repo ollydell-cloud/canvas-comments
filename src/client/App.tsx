@@ -134,6 +134,19 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     (t) => t.id === selectedId || filter === "all" || t.resolved === (filter === "resolved"),
   );
 
+  // The same pins for the minimap, in the colours they have on the canvas (the starter's avatar).
+  const markers = useMemo(
+    () =>
+      rt.threads
+        .filter((t) => t.id === selectedId || filter === "all" || t.resolved === (filter === "resolved"))
+        .map((t) => {
+          const first = t.comments[0];
+          const starter = first && !first.deleted ? first.author : "";
+          return { x: t.anchor.x, y: t.anchor.y, resolved: t.resolved, color: starter ? (avatars[starter] ?? fallbackColor(starter)) : "#8e8e93" };
+        }),
+    [rt.threads, selectedId, filter, avatars],
+  );
+
   // Playback goes through the comments in the list, oldest first.
   const listed = useMemo(
     () => rt.threads.filter((t) => filter === "all" || t.resolved === (filter === "resolved")),
@@ -431,6 +444,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             canComment={!readOnly}
             onCanvasClick={onCanvasClick}
             onCursor={rt.moveCursor}
+            markers={markers}
             anchor={popover?.anchor ?? null}
             anchored={
               popover && (
