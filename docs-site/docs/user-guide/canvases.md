@@ -45,6 +45,7 @@ Each canvas has a **⋯** button with:
    - **Shape study**: six 3D shapes (sphere, cube, torus, cone, cylinder and octahedron) in different colours and finishes, with a note.
    - **Solar system**: a glowing sun, Earth, Mars and a ringed Saturn in 3D, with a note and a checklist of facts to check.
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
+   - **Ideas workshop**: a large wall of over 300 items: eight themes, each with a heading, 36 sticky notes of ideas and a checklist of top picks, plus a picture and six 3D prototypes. Use it to try a big canvas: zoom out, or use the [map](canvas.md#the-map), to see it all.
 4. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
 5. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
 

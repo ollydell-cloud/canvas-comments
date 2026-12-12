@@ -25,6 +25,38 @@ export type ItemId = keyof typeof ITEM_PLACEMENTS;
 const square = (id: string, x: number, y: number, size: number): ItemPlacement => ({ id, x, y, w: size, h: size });
 
 /**
+ * The ideas workshop: a large wall, to try the canvas with hundreds of items. An intro note, an
+ * image and six 3D prototypes along the top, then a column per theme: a header, `cols` × `rows`
+ * sticky notes and a checklist. Mostly 2D items on purpose: each 3D model is its own WebGL
+ * context, and browsers keep only about 16 of them alive at once.
+ */
+export const WORKSHOP = { themes: 8, cols: 3, rows: 12, note: 160, gap: 24, columnGap: 140, prototypes: 6 } as const;
+
+function workshopPlacements(): Record<string, ItemPlacement> {
+  const { themes, cols, rows, note, gap, columnGap, prototypes } = WORKSHOP;
+  const columnW = cols * note + (cols - 1) * gap;
+  const step = columnW + columnGap;
+  const left = -Math.round((themes * step - columnGap) / 2);
+  const places: Record<string, ItemPlacement> = {};
+  const add = (p: ItemPlacement) => (places[p.id] = p);
+
+  add({ id: "intro", x: left, y: -700, w: 400, h: 260 });
+  add({ id: "moodboard", x: left + 480, y: -700, w: 390, h: 260 });
+  for (let i = 0; i < prototypes; i++) add(square(`prototype-${i + 1}`, left + 960 + i * 330, -700, 260));
+  for (let t = 0; t < themes; t++) {
+    const x = left + t * step;
+    add({ id: `theme-${t + 1}`, x, y: -300, w: columnW, h: 130 });
+    for (let i = 0; i < cols * rows; i++) {
+      const row = Math.floor(i / cols);
+      const col = i % cols;
+      add(square(`theme-${t + 1}-idea-${i + 1}`, x + col * (note + gap), row * (note + gap), note));
+    }
+    add({ id: `theme-${t + 1}-picks`, x, y: rows * (note + gap) + 40, w: columnW, h: 250 });
+  }
+  return places;
+}
+
+/**
  * Where the items of each kind of canvas sit, by id. The client draws them (items.tsx); the
  * server's robot users move between them (robots.ts).
  */
@@ -55,4 +87,5 @@ export const TEMPLATE_PLACEMENTS = {
     brief: { id: "brief", x: -400, y: 40, w: 300, h: 180 },
     "sign-off": { id: "sign-off", x: -60, y: 40, w: 400, h: 250 },
   },
+  workshop: workshopPlacements(),
 } as const satisfies Record<CanvasTemplate, Record<string, ItemPlacement>>;

@@ -32,7 +32,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `type` | Fields | Effect |
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
-| `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
+| `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`, `"workshop"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |

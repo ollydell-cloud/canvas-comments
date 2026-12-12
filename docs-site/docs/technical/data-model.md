@@ -13,7 +13,7 @@ All types live in `src/shared/protocol.ts` and are used by both client and serve
 interface Canvas {
   id: string;              // UUID, or "demo" for the default canvas
   name: string;
-  template: "blank" | "demo" | "shapes" | "planets" | "ceramics"; // what it starts with: none, or a set of items
+  template: "blank" | "demo" | "shapes" | "planets" | "ceramics" | "workshop"; // what it starts with: none, or a set of items
   createdAt: string;       // ISO 8601
   createdBy: string | null; // the owner; null for the default canvas
   locked: boolean;         // read-only for everyone but the owner

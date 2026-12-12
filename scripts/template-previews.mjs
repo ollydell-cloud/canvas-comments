@@ -21,7 +21,7 @@ const PORT = 3191;
 const BASE = `http://localhost:${PORT}`;
 const OUT = "public/templates";
 // Every type except blank, which has no items: the form shows its dotted grid.
-const TYPES = ["demo", "shapes", "planets", "ceramics"];
+const TYPES = ["demo", "shapes", "planets", "ceramics", "workshop"];
 
 const dataDir = mkdtempSync(join(tmpdir(), "canvas-previews-"));
 const ids = Object.fromEntries(TYPES.map((t) => [t, randomUUID()]));

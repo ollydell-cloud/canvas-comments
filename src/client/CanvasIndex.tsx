@@ -22,6 +22,7 @@ const TEMPLATES: { value: CanvasTemplate; label: string; description: string; pr
   { value: "shapes", label: "Shape study", description: "Six 3D shapes in different colours and finishes", preview: "/templates/shapes.webp" },
   { value: "planets", label: "Solar system", description: "A glowing sun, Earth, Mars and a ringed Saturn, in 3D", preview: "/templates/planets.webp" },
   { value: "ceramics", label: "Ceramics range", description: "Three 3D vases, a brief and a sign-off checklist", preview: "/templates/ceramics.webp" },
+  { value: "workshop", label: "Ideas workshop", description: "A large wall: over 300 sticky notes in eight themes, with checklists and 3D prototypes", preview: "/templates/workshop.webp" },
 ];
 const templateOf = (value: CanvasTemplate) => TEMPLATES.find((t) => t.value === value)!;
 

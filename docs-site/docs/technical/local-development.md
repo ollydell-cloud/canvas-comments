@@ -95,6 +95,7 @@ After a change to the canvas, compare its cost before and after on the same mach
 ```bash
 npm run build
 npm run bench:canvas
+npm run bench:canvas -- 3 workshop   # the same on the large workshop canvas
 npm run profile:renders     # which components re-render while panning, zooming and typing
 ```
 
