@@ -31,6 +31,7 @@ import {
 import { CanvasStore, ThreadStore, TrashStore } from "./store.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
+import { studioUrl } from "./studio.js";
 import {
   UserError,
   addComment,
@@ -228,6 +229,12 @@ const server = http.createServer(async (req, res) => {
   // The dashboard has its own address; / goes there (the client does the same under Vite).
   if (pathname === "/") {
     res.writeHead(302, { location: "/dashboard" + url.search });
+    return void res.end();
+  }
+  // The AsyncAPI document in AsyncAPI Studio: read-only, or ?edit for its editor.
+  if (pathname === "/asyncapi") {
+    const origin = originOf(req.headers);
+    res.writeHead(302, { location: origin ? studioUrl(origin, url.searchParams.has("edit")) : "/asyncapi.yaml" });
     return void res.end();
   }
 

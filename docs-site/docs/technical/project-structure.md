@@ -34,7 +34,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
-│   │   ├── asyncapi.test.ts   Checks public/asyncapi.yaml describes every message in protocol.ts
+│   │   ├── studio.ts          The AsyncAPI Studio address for /asyncapi
+│   │   ├── asyncapi.test.ts   Checks public/asyncapi.yaml describes every message in protocol.ts, and the Studio address
 │   │   ├── release.ts         Which GitHub release this server is, looked up from its commit
 │   │   ├── backup.ts          Backups: the export bundle for GET /api/export, its token check, and restoring
 │   │   ├── backup.test.ts     Tests for exporting, restoring and the token check

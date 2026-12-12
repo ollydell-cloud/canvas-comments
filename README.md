@@ -16,6 +16,7 @@
 <p align="center">
   <a href="https://canvas-comments-production.up.railway.app"><strong>Live demo</strong></a> ·
   <a href="https://canvas-comments-production.up.railway.app/docs/">Docs</a> ·
+  <a href="https://canvas-comments-production.up.railway.app/asyncapi">API</a> ·
   <a href="https://github.com/ollydell-cloud/canvas-comments/releases">Releases</a> ·
   <a href="DECISIONS.md">Decisions</a> ·
   <a href="REVIEWERS.md">For reviewers</a>
@@ -77,7 +78,7 @@ Open http://localhost:5173 in two browser windows with different names to see it
 npm run typecheck && npm run lint && npm test && npm run build   # what CI runs
 ```
 
-The [technical docs](docs-site/docs/technical/index.md) cover the architecture, data model, realtime protocol, canvas, client, local development and deployment. [`DECISIONS.md`](DECISIONS.md) records why things are the way they are, and [`AGENTS.md`](AGENTS.md) is the guide for contributors and coding agents.
+The realtime API is described in [AsyncAPI 3.0](public/asyncapi.yaml); [browse it in AsyncAPI Studio](https://canvas-comments-production.up.railway.app/asyncapi). The [technical docs](docs-site/docs/technical/index.md) cover the architecture, data model, realtime protocol, canvas, client, local development and deployment. [`DECISIONS.md`](DECISIONS.md) records why things are the way they are, and [`AGENTS.md`](AGENTS.md) is the guide for contributors and coding agents.
 
 ## Deploying to Railway
 
