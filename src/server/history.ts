@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type Canvas, type HistoryEntry, type HistoryType, LIMITS, type PersonEntry, type Thread } from "../shared/protocol.js";
+import { currentName } from "./robots.js";
 
 /** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
 const VALID_ID = /^(?:[0-9a-f-]{36}|demo)$/;
@@ -69,9 +70,32 @@ export class HistoryStore {
           throw err;
         },
       );
+      log = log.then((entries) => this.renameRobots(canvasId, entries));
       this.logs.set(canvasId, log);
     }
     return log;
+  }
+
+  /** Renames old robot names ("Robot Ada" → "🤖 Ada") in a log just read, and saves it if any changed. */
+  private renameRobots(canvasId: string, entries: HistoryEntry[]): HistoryEntry[] {
+    let changed = false;
+    for (const entry of entries) {
+      if (entry.by === null) continue;
+      const by = currentName(entry.by);
+      if (by !== entry.by) {
+        entry.by = by;
+        changed = true;
+      }
+    }
+    if (changed) {
+      const file = this.file(canvasId);
+      const text = entries.map((e) => `${JSON.stringify(e)}\n`).join("");
+      void this.enqueue(canvasId, async () => {
+        await writeFile(`${file}.tmp`, text);
+        await rename(`${file}.tmp`, file);
+      });
+    }
+    return entries;
   }
 
   /** Adds an entry to the canvas's log. */

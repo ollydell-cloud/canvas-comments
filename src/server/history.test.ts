@@ -153,6 +153,18 @@ describe("HistoryStore", () => {
     expect(await new HistoryStore(dir).read("demo")).toEqual([a, b]);
   });
 
+  it("renames old robot names (\"Robot Ada\" → \"🤖 Ada\") when read, and saves the log", async () => {
+    const file = path.join(dir, "demo.jsonl");
+    const robot = { ...newEntry("comment.added", "Robot Ada"), threadId: "t1", to: "Nice" };
+    const person = newEntry("canvas.locked", "Ann");
+    await writeFile(file, `${JSON.stringify(robot)}\n${JSON.stringify(person)}\n`);
+    const store = new HistoryStore(dir);
+    expect((await store.read("demo")).map((e) => e.by)).toEqual(["🤖 Ada", "Ann"]);
+    await store.flush();
+    expect(await readFile(file, "utf8")).not.toContain("Robot Ada");
+    expect((await new HistoryStore(dir).read("demo")).map((e) => e.by)).toEqual(["🤖 Ada", "Ann"]);
+  });
+
   it("skips unreadable lines", async () => {
     const store = new HistoryStore(dir);
     await store.add("demo", newEntry("canvas.locked", "Ann"));

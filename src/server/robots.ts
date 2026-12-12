@@ -10,14 +10,29 @@ import { cleanCursorPoint } from "./cursors.js";
  * canvas, one of them goes to an open thread, types for a few seconds and replies with a canned line.
  */
 
-/** Robot names, in order: a canvas with 3 robots has the first 3. One for each of LIMITS.robotsMax. */
-export const ROBOT_NAMES = [
+/** Marks a robot user's name, before the first name: "🤖 Ada". */
+export const ROBOT_MARK = "🤖";
+
+const FIRST_NAMES = [
   "Ada", "Bo", "Cleo", "Dex", "Eve", "Finn", "Gus", "Ivy", "Jo", "Kai",
   "Lena", "Max", "Nia", "Otto", "Pia", "Quinn", "Rex", "Sol", "Tia", "Uma",
   "Vic", "Wren", "Xia", "Yuri", "Zoe", "Abe", "Bea", "Cal", "Dot", "Eli",
   "Fay", "Gil", "Hal", "Ida", "Jay", "Kit", "Lou", "Mae", "Ned", "Ola",
   "Pip", "Ray", "Sue", "Ted", "Una", "Val", "Wes", "Yan", "Zed", "Hana",
-].map((name) => `Robot ${name}`);
+];
+
+/** Robot names, in order: a canvas with 3 robots has the first 3. One for each of LIMITS.robotsMax. */
+export const ROBOT_NAMES = FIRST_NAMES.map((name) => `${ROBOT_MARK} ${name}`);
+
+const LEGACY_NAMES = new Map(FIRST_NAMES.map((name) => [`Robot ${name}`, `${ROBOT_MARK} ${name}`]));
+
+/**
+ * A name as it's saved now: robots were called "Robot Ada" before release 1.20; their saved
+ * comments and history entries are renamed to "🤖 Ada" when loaded. Any other name is unchanged.
+ */
+export function currentName(name: string): string {
+  return LEGACY_NAMES.get(name) ?? name;
+}
 
 /** Where on a canvas a robot may go: its items and its open threads' pins. */
 export interface Area {

@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Anchor, type Canvas, DEFAULT_CANVAS_ID, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, LIMITS, type Thread } from "../shared/protocol.js";
+import { currentName } from "./robots.js";
 import type { TrashEntry } from "./threads.js";
 
 /**
@@ -13,6 +14,23 @@ const UNPINNED_START = { x: -520, y: -240, step: 48 };
 const UUID = /^[0-9a-f-]{36}$/;
 
 /** Fills in fields added after a thread file was written, so older files keep loading. */
+/** Renames old robot names ("Robot Ada" → "🤖 Ada") everywhere a thread stores a name. Returns true if any changed. */
+export function renameRobots(thread: Thread): boolean {
+  let changed = false;
+  const fix = (name: string) => {
+    const next = currentName(name);
+    if (next !== name) changed = true;
+    return next;
+  };
+  for (const c of thread.comments) {
+    c.author = fix(c.author);
+    c.likes = c.likes.map(fix);
+  }
+  for (const e of thread.events ?? []) e.by = fix(e.by);
+  if (thread.resolvedBy) thread.resolvedBy = fix(thread.resolvedBy);
+  return changed;
+}
+
 function upgrade(thread: Thread): Thread {
   // Threads saved before there were several canvases belong to the one there was.
   thread.canvasId ??= DEFAULT_CANVAS_ID;
@@ -129,6 +147,7 @@ export class ThreadStore extends JsonStore<Thread> {
     for (const thread of await this.readAll(isThread)) {
       this.items.set(thread.id, upgrade(thread));
       if (!thread.anchor) unpinned.push(thread);
+      else if (renameRobots(thread)) await this.save(thread);
     }
 
     // Every thread needs a position. Give older ones without one a place, oldest first, and save it.
@@ -137,6 +156,7 @@ export class ThreadStore extends JsonStore<Thread> {
       const anchor: Anchor = { objectId: null, x: UNPINNED_START.x, y: UNPINNED_START.y + i * UNPINNED_START.step, zoom: 1 };
       thread.anchor = anchor;
       console.log(`Thread ${thread.id} had no position; pinned at ${anchor.x}, ${anchor.y}`);
+      renameRobots(thread);
       await this.save(thread);
     }
   }
@@ -202,8 +222,15 @@ export class TrashStore extends JsonStore<TrashEntry> {
 
   async load(now = Date.now()): Promise<void> {
     for (const entry of await this.readAll(isTrashEntry)) {
-      if (expired(entry, now)) await this.remove(entry.id);
-      else this.items.set(entry.id, entry);
+      if (expired(entry, now)) {
+        await this.remove(entry.id);
+        continue;
+      }
+      this.items.set(entry.id, entry);
+      // Old robot names, as in threads. A list of comments is renamed as a thread of them.
+      const asThread = (comments: Comment[]) => renameRobots({ comments } as Thread);
+      const changed = [asThread([entry.comment]), asThread(entry.removed), entry.thread ? renameRobots(entry.thread) : false];
+      if (changed.some(Boolean)) await this.save(entry);
     }
   }
 

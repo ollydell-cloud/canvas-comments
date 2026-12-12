@@ -175,7 +175,7 @@ describe("Robots", () => {
   it("has a distinct name for each robot, up to the limit", () => {
     expect(ROBOT_NAMES).toHaveLength(LIMITS.robotsMax);
     expect(new Set(ROBOT_NAMES).size).toBe(ROBOT_NAMES.length);
-    for (const name of ROBOT_NAMES) expect(name).toMatch(/^Robot [A-Z][a-z]+$/);
+    for (const name of ROBOT_NAMES) expect(name).toMatch(/^🤖 [A-Z][a-z]+$/);
   });
 
   it("sends all of a canvas's moves in one message per tick, however many robots", () => {
@@ -211,7 +211,7 @@ describe("Robots", () => {
     const { robots, emitted, advance } = setup();
     robots.set("c", 2, true);
     advance(5000);
-    expect(new Set(emitted.map((e) => e.author))).toEqual(new Set(["Robot Ada", "Robot Bo"]));
+    expect(new Set(emitted.map((e) => e.author))).toEqual(new Set(["🤖 Ada", "🤖 Bo"]));
     expect(emitted.every((e) => e.canvasId === "c" && (e.id === "r1" || e.id === "r2"))).toBe(true);
     const now = robots.cursorsOn("c");
     for (const c of now) {
@@ -276,7 +276,7 @@ describe("robot comments", () => {
     advance(60_000);
     expect(replies.length).toBe(1);
     const [typing, stopped, replied] = events;
-    expect(typing).toMatch(/Robot (Ada|Bo) typing in t1/);
+    expect(typing).toMatch(/🤖 (Ada|Bo) typing in t1/);
     expect(stopped).toMatch(/stopped$/);
     expect(replied).toMatch(/replied$/);
     const typedFor = Number(stopped!.split(" ")[0]) - Number(typing!.split(" ")[0]);
