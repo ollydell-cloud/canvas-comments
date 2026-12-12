@@ -603,6 +603,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** A small message every 25 s per open tab, and a new message type. A change sent just before the connection dropped may or may not have been saved; the page says to check rather than guess. Changes can't be queued offline: posting waits until the connection is back, though the text stays.
 
+### 58. Compressed JSON over the WebSocket, not a binary format
+
+**Decision:** The server turns on WebSocket `permessage-deflate` for messages over 1 KB. Messages stay JSON.
+
+**Why:** Measured on real data, compression shrinks messages about five times (a 105-thread snapshot from 185 KB to 37 KB; robots' pointer stream by 81%). A binary format (MessagePack) saves 17% on its own, because the data is mostly text, and 4% once compressed. Compression needs one server setting: browsers agree to it themselves, and the code, the AsyncAPI document, the tests and the developer tools all still see JSON. Binary would need a library on both sides and make messages unreadable when debugging.
+
+**Cost:** Some server CPU, and memory for each connection's compression context. Fine at this app's scale; `ws` can drop the context (`serverNoContextTakeover`) or lower its window if memory ever matters. Messages under 1 KB aren't compressed.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -7,6 +7,8 @@ sidebar_label: Realtime protocol
 
 Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON object with a `type` field. The exact types are `ClientMessage` and `ServerMessage` in `src/shared/protocol.ts`. The same API is described in an [AsyncAPI 3.0 document](asyncapi.md), served at `/asyncapi.yaml`; `/asyncapi` opens it in AsyncAPI Studio.
 
+**Compression:** the server offers the `permessage-deflate` extension, which browsers accept by themselves, so messages are JSON in the code and in the browser's developer tools but compressed on the wire. Only messages over 1 KB are compressed (`threshold` in `index.ts`): snapshots, threads, history, lists and robots' pointer batches; a single pointer or typing message gains nothing. Each connection keeps its compression context, so repeated messages shrink further. Measured on the local data: a 105-thread `snapshot` goes from 185 KB to 37 KB, and 10 s of 20 robots' pointers from 68 KB to 13 KB. `maxPayload` (64 KB) applies after decompression, so a compressed message can't unpack into more. Binary encodings were measured too (MessagePack): 17% smaller than JSON uncompressed, and within 4% of it once both are compressed, so JSON stays.
+
 ## Connection lifecycle
 
 1. The client opens `ws(s)://<host>/ws`. The server's first message is `version`.
