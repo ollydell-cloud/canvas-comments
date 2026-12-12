@@ -98,12 +98,14 @@ sidebar_label: Project structure
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
+│   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
 │   └── releaseVersion.test.mjs Tests for the versions and notes
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
+├── assets/readme/             The README's hero image and screenshots, light and dark (npm run readme-images); not served by the app
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy

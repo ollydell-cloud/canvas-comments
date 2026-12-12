@@ -42,6 +42,7 @@ npm run bench:canvas # canvas performance benchmark in Chrome (after npm run bui
 npm run profile:renders # which components re-render per interaction (after npm run build)
 npm run icons        # the app icon's sizes from public/favicon.svg
 npm run template-previews # pictures of each canvas type into public/templates/ (after npm run build; rerun after changing TEMPLATE_ITEMS)
+npm run readme-images # the README's hero and screenshots into assets/readme/ (after npm run build; rerun after visible UI changes)
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
