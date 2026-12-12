@@ -19,6 +19,9 @@ export function initials(name: string): string {
     // Skip leading punctuation or symbols, e.g. "@bob" → "B".
     return (chars.find((c) => /[\p{L}\p{N}]/u.test(c)) ?? chars[0] ?? "").toLocaleUpperCase();
   };
+  // Words with no letters or numbers (a robot's "🤖" in "🤖 Ada") don't count, unless there's nothing else.
+  const named = words.filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (named.length > 0) words.splice(0, words.length, ...named);
   if (words.length === 0) return "?";
   if (words.length === 1) return first(words[0]!);
   return first(words[0]!) + first(words[words.length - 1]!);

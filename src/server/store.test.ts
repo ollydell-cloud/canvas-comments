@@ -131,6 +131,67 @@ describe("ThreadStore", () => {
   });
 });
 
+describe("old robot names", () => {
+  const old = (id: string, author: string, extra: object = {}) =>
+    ({ id, parentId: null, author, body: "Hi", createdAt: "2026-01-01T00:00:00.000Z", editedAt: null, likes: [], deleted: false, ...extra });
+
+  it("renames \"Robot Ada\" to \"🤖 Ada\" in threads, and saves the file", async () => {
+    await writeJson(`${ID_A}.json`, {
+      id: ID_A,
+      canvasId: "demo",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      anchor: { objectId: null, x: 0, y: 0, zoom: 1 },
+      resolved: true,
+      resolvedBy: "Robot Bo",
+      resolvedAt: "2026-01-01T00:00:00.000Z",
+      comments: [old("c1", "Ann", { likes: ["Robot Bo", "Ann"] }), old("c2", "Robot Ada")],
+      events: [{ type: "resolved", by: "Robot Bo", at: "2026-01-01T00:00:00.000Z" }],
+    });
+    const store = new ThreadStore(dir);
+    await store.load();
+    const expected = {
+      resolvedBy: "🤖 Bo",
+      comments: [{ author: "Ann", likes: ["🤖 Bo", "Ann"] }, { author: "🤖 Ada" }],
+      events: [{ by: "🤖 Bo" }],
+    };
+    expect(store.get(ID_A)).toMatchObject(expected);
+    expect(await readJson(ID_A)).toMatchObject(expected);
+  });
+
+  it("leaves other names alone, including ones that only look like robots", async () => {
+    await writeJson(`${ID_A}.json`, {
+      id: ID_A,
+      canvasId: "demo",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      anchor: { objectId: null, x: 0, y: 0, zoom: 1 },
+      comments: [old("c1", "Robot"), old("c2", "Robot Zorro"), old("c3", "robot ada")],
+    });
+    const store = new ThreadStore(dir);
+    await store.load();
+    expect(store.get(ID_A)!.comments.map((c) => c.author)).toEqual(["Robot", "Robot Zorro", "robot ada"]);
+  });
+
+  it("renames them in deleted comments kept for undo", async () => {
+    await writeJson(`${ID_B}.json`, {
+      id: ID_B,
+      canvasId: "demo",
+      threadId: ID_A,
+      by: "Ann",
+      at: new Date().toISOString(),
+      comment: old(ID_B, "Ann", { likes: ["Robot Cleo"] }),
+      removed: [old(ID_B, "Ann", { likes: ["Robot Cleo"] })],
+      thread: null,
+      order: [ID_B],
+    });
+    const trash = new TrashStore(dir);
+    await trash.load();
+    expect(trash.get(ID_B)!.comment.likes).toEqual(["🤖 Cleo"]);
+    expect((await readJson(ID_B)).removed[0].likes).toEqual(["🤖 Cleo"]);
+  });
+});
+
 describe("CanvasStore", () => {
   it("creates the default canvas on first load, starting when the oldest thread did", async () => {
     const store = new CanvasStore(dir);

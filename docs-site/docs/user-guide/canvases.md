@@ -60,11 +60,11 @@ The new canvas opens straight away, and appears on everyone's dashboard. You can
 
 ### Robot users
 
-Robot users are pretend people, for demos. They're called **Robot Ada**, **Robot Bo**, **Robot Cleo** and so on, and they:
+Robot users are pretend people, for demos. Their names start with a robot, as in **🤖 Ada**, **🤖 Bo** and **🤖 Cleo**, so you can tell them from real people. Their avatars show the first letter of the name. They:
 
 - appear in **online** at the top of the canvas and on the dashboard, like real people;
 - move their mouse pointers around the canvas as a person would: over to an item or a comment, pausing to look, sometimes nudging a little, and now and then leaving the canvas for a few seconds;
-- reply to open comment threads. About once a minute, one of them moves to a thread's pin, shows "Robot Bo is typing…" for a few seconds, then adds a short reply that fits the canvas, like "Saturn's rings look great." The first one comes 15 to 30 seconds after you open the canvas. Their replies are saved like anyone's and appear in the canvas's history;
+- reply to open comment threads. About once a minute, one of them moves to a thread's pin, shows "🤖 Bo is typing…" for a few seconds, then adds a short reply that fits the canvas, like "Saturn's rings look great." The first one comes 15 to 30 seconds after you open the canvas. Their replies are saved like anyone's and appear in the canvas's history;
 - never start new threads, like, edit, delete, resolve or change the canvas. They don't reply on a locked canvas, or in resolved threads.
 
 To remove robot replies, delete the canvas, or resolve the threads you don't want them in.

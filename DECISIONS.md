@@ -587,6 +587,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Two descriptions of one API. The test catches a missing or extra message, not a changed field, so field changes rely on the rule in `AGENTS.md`. Anyone can now read the full API easily; it was already public in the repository.
 
+### 56. Robot users are named "🤖 Ada", and saved old names are renamed when loaded
+
+**Decision:** Robot names start with a robot emoji instead of the word "Robot": "🤖 Ada", not "Robot Ada". Avatars skip the emoji and show the name's letter. Data saved with the old names (comments, likes, thread events, history) is renamed when it loads, and the files are saved again.
+
+**Why:** The emoji tells robots from people at a glance and leaves the name short, so it fits in avatars' tooltips, typing lines and pointer labels. Renaming on load follows the way `upgrade()` handles every other old field, needs no separate migration step, and keeps a person's activity panel and History consistent: without it, a robot's old replies would show under a name no robot uses any more.
+
+**Cost:** A real person who chose one of the 50 old robot names (say "Robot Ada") is renamed with the robots; names are honour-system, so there's no way to tell them apart. `currentName()` has to stay until no stored data could still hold an old name.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
