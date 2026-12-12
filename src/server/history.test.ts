@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -129,8 +129,12 @@ describe("HistoryStore", () => {
   });
 
   it("cuts a long log back to its latest entries", async () => {
+    // A log at the limit (written directly: 2,000 separate writes can outlast the test's timeout),
+    // then one more entry, which cuts it back.
+    const full = Array.from({ length: LIMITS.historyMax * 4 }, (_, i) => JSON.stringify(newEntry("canvas.locked", `P${i}`))).join("\n");
+    await writeFile(path.join(dir, "demo.jsonl"), `${full}\n`);
     const store = new HistoryStore(dir);
-    for (let i = 0; i <= LIMITS.historyMax * 4; i++) await store.add("demo", newEntry("canvas.locked", `P${i}`));
+    await store.add("demo", newEntry("canvas.locked", `P${LIMITS.historyMax * 4}`));
     await store.flush();
     const entries = await new HistoryStore(dir).read("demo");
     expect(entries).toHaveLength(LIMITS.historyMax);

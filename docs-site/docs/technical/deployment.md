@@ -25,6 +25,8 @@ Live app: https://canvas-comments-production.up.railway.app. The documentation i
 | Health check | `/healthz` |
 | Restart policy | On failure |
 
+**Node version:** 26, the current LTS. Railway's builder, [Railpack](https://railpack.com/languages/node), takes it from `engines.node` in `package.json` (`^26`: the latest 26.x), which it reads before `.nvmrc`; CI and `nvm` read `.nvmrc` (`26`). So all three run the same major version and pick up its patch releases. Railpack skips releases less than two weeks old, so a new patch reaches Railway a little later. The build log shows the version it installed. A `RAILPACK_NODE_VERSION` variable in Railway would override both. To move to a new major version, change `.nvmrc` and `engines.node` in both `package.json` files together.
+
 On the service:
 
 - **Volume** mounted at `/data`. The server picks it up from `RAILWAY_VOLUME_MOUNT_PATH`. Without it, comments are lost on every deploy.

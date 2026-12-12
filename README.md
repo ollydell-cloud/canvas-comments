@@ -36,7 +36,7 @@ See [Project structure](docs-site/docs/technical/project-structure.md) for every
 
 ## Running locally
 
-Requires Node 22+.
+Requires Node 26, the current LTS. With nvm: `nvm install` in the repository, which reads `.nvmrc`.
 
 ```sh
 npm install
