@@ -56,6 +56,35 @@ The deployment's status on GitHub turns to `success` once Railway has switched t
 
 The client is a single-page app, so a tab left open keeps running the old code. The server sends its client version (a hash of `dist/client/index.html`) on every WebSocket connection. A deploy restarts the server, open pages reconnect, and any page that started on another version shows **A new version of Canvas Comments is available** with **Reload**. Nothing polls. A deploy that changes only the server keeps the same version, so no notice.
 
+## Releases
+
+Every successful production deploy becomes a GitHub release, without anyone doing anything:
+
+1. Railway records each deploy on GitHub as a deployment of its commit, with statuses.
+2. A `success` status for the production environment runs `.github/workflows/release.yml` (`deployment_status`), one run at a time.
+3. It runs `scripts/release.mjs --sha <deployed commit>`:
+   - It finds the previous `v*` tag on an earlier commit.
+   - It collects the PRs whose merge commits fall between that tag and this commit. Several PRs merged in quick succession share one release, because Railway deploys only the latest.
+   - It bumps the version from their branches: `feature/` or `feat/` (or an `enhancement` label) bumps the minor version, a `breaking` label bumps the major version, and anything else bumps the patch. The first release was v1.0.0.
+   - It tags the commit and publishes the release.
+4. The release notes say when Railway deployed the commit and which commit it was (Railway's dashboard lists deployments by commit SHA and message). They then list the PRs with their bumps, each PR's `## Summary` section, and a link comparing it with the previous release. `@` names are defused so nobody is notified.
+
+**In the app:** at startup, the server asks GitHub's public API (`/repos/<owner>/<repo>/tags`) which tag points at its commit (`RAILWAY_GIT_COMMIT_SHA`, `RAILWAY_GIT_REPO_OWNER`, `RAILWAY_GIT_REPO_NAME`). Until the release exists, it asks once a minute, for up to an hour (`watchRelease()` in `src/server/release.ts`). Once it knows, it sends `version` again to every page:
+
+- The dashboard's footer shows **Canvas Comments v1.16.0**, linking to the release notes. Until the release exists it shows the commit; locally it shows "development build".
+- `GET /healthz` reports `release` and `commit`.
+
+**By hand:** run the **Release** workflow from the Actions tab (`workflow_dispatch`, optionally with a SHA), or locally with an authenticated `gh`:
+
+```bash
+node scripts/release.mjs --sha <commit> --dry-run   # what it would create
+node scripts/release.mjs --backfill --dry-run       # a release for each merged PR that has none, in order
+```
+
+The backfill created v1.0.0 to v1.16.0 for PRs #1 to #25. GitHub dates them when they were created, so their notes give the real deploy time. #4 and #5 were merged within a minute of #6, so Railway deployed only #6, and their notes say so.
+
+Don't create or move `v*` tags by hand: the next version is worked out from them.
+
 ## Rolling back
 
 In Railway, open the service's **Deployments**, choose an earlier deployment and select **Redeploy**. Or revert the commit on `main`; CI and Railway deploy the revert as usual.

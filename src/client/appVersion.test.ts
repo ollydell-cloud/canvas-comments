@@ -39,3 +39,28 @@ describe("versionWatcher", () => {
     expect(w.showing()).toBe(true);
   });
 });
+
+describe("the release", () => {
+  const R = (version: string | null) => ({ version, url: version && `https://example/${version}`, commit: "abc1234" });
+
+  it("keeps the release of the page's own version, including when it becomes known later", () => {
+    const w = versionWatcher();
+    const listener = vi.fn();
+    w.subscribe(listener);
+    expect(w.release()).toBeNull();
+    w.note("a", R(null));
+    expect(w.release()).toEqual(R(null));
+    w.note("a", R("v1.16.0"));
+    expect(w.release()).toEqual(R("v1.16.0"));
+    w.note("a", R("v1.16.0")); // the same again: no re-render
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a newer server's release: it isn't what this page runs", () => {
+    const w = versionWatcher();
+    w.note("a", R("v1.16.0"));
+    w.note("b", R("v1.17.0"));
+    expect(w.release()).toEqual(R("v1.16.0"));
+    expect(w.showing()).toBe(true);
+  });
+});

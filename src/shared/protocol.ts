@@ -200,6 +200,16 @@ export type HistoryType =
   | "comment.deleted"
   | "comment.restored";
 
+/** Which release the server runs (src/server/release.ts). */
+export interface Release {
+  /** "v1.2.3", or null until GitHub has the release (or in development). */
+  version: string | null;
+  /** The release's page on GitHub, or null. */
+  url: string | null;
+  /** The deployed commit, short; null in development. */
+  commit: string | null;
+}
+
 /** A canvas, by id and name. */
 export interface CanvasRef {
   id: string;
@@ -318,8 +328,11 @@ export type ServerMessage =
   | { type: "person"; name: string; online: CanvasRef[]; entries: PersonEntry[]; requestId?: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
-  /** The client version the server serves, first on every connection (a hash of index.html; "dev" without a build). */
-  | { type: "version"; version: string }
+  /**
+   * The client version the server serves, first on every connection (a hash of index.html; "dev"
+   * without a build), and its release. Sent again to everyone once the release becomes known.
+   */
+  | { type: "version"; version: string; release: Release }
   | { type: "typing"; typing: Typing }
   /** Everyone else's cursors on the canvas, to a client after its hello. */
   | { type: "cursors"; cursors: RemoteCursor[] }

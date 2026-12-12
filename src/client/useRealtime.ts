@@ -177,7 +177,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         const msg = JSON.parse(event.data as string) as ServerMessage;
         switch (msg.type) {
           case "version":
-            appVersion.note(msg.version);
+            appVersion.note(msg.version, msg.release);
             break;
           case "snapshot":
             latest.current = { threads: new Map(msg.threads.map((t) => [t.id, t])), canvas: msg.canvas };

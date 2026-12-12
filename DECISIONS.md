@@ -553,6 +553,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** there's more than one server (versions could differ between them during a rollout), or a release must reach everyone (then reload after a delay, or refuse old clients by version).
 
+### 52. A GitHub release for every Railway deploy, numbered by semver from branch names
+
+**Decision:** Each successful Railway production deploy becomes a GitHub release. Railway's own deployment record on GitHub (`deployment_status`) runs `.github/workflows/release.yml`, which runs `scripts/release.mjs`: it tags the deployed commit with the next semantic version, from the PRs merged since the previous tag, and publishes notes made of their titles and `## Summary` sections. `feature/` branches bump the minor version, other branches the patch, and a `breaking` label the major. The server looks up its own tag from GitHub at startup, and the dashboard and `/healthz` show it. PRs #1–#25 were backfilled as v1.0.0–v1.16.0, one release per PR.
+
+**Why:** A release means "this is live", and Railway's deployment record is the only signal that a deploy succeeded, so releasing on it (not on merge or on CI) ties each release to what Railway ran. Railway shows deployments by commit, and each release names its commit and deploy time, so the two can be matched. Branch names already say what a PR is, so the version needs no manual decision. PR descriptions are already written for every change, so reusing their summaries gives release notes for free. The build can't contain a tag that's created after it deploys, so the server asks GitHub for it.
+
+**Trade-offs:** Semver's major version means little for a continuously deployed app; it's reserved for the `breaking` label. Quick successive merges share a release, because Railway deploys only the latest. The server makes an unauthenticated GitHub request a minute until its tag appears, for up to an hour (the rate limit is 60 an hour per address). Backfilled releases are dated when they were created; their notes give the real deploy time. A Railway redeploy of an already-released commit creates nothing.
+
+**Revisit when:** there's a staging environment (release from it, then promote), PR summaries turn out too technical for release notes (add a "Release notes" section), or GitHub's rate limit bites (pass a token, or bake the version in at build time by tagging before the deploy).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

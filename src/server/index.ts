@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
+import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
@@ -58,6 +59,8 @@ const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
+/** Which release this is; once GitHub has it, every page is told (the dashboard shows it). */
+const RELEASE = watchRelease(sourceFromEnv(process.env), (release) => broadcast({ type: "version", version: VERSION, release }, "everyone"));
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 
@@ -169,7 +172,7 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
 
-  if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size });
+  if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
@@ -754,7 +757,7 @@ wss.on("connection", (ws, req) => {
   visitors.set(ws, visitor);
   alive.add(ws);
   ws.on("pong", () => alive.add(ws));
-  send(ws, { type: "version", version: VERSION });
+  send(ws, { type: "version", version: VERSION, release: RELEASE });
 
   ws.on("message", async (raw) => {
     let msg: ClientMessage;
