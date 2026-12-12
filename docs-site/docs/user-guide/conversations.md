@@ -72,4 +72,10 @@ A message at the top of the canvas says what was undone or redone. Things to kno
 
 ## When you're offline
 
-If the header shows **Connecting…** or **Offline**, you can still read, but you can't post, reply or make changes until the connection comes back. The app reconnects by itself.
+If your internet connection drops, your computer sleeps or the tab has been in the background a long time, the app reconnects by itself. You don't need to reload the page.
+
+- **While it's away:** the header shows **Reconnecting…** or **Offline**. After a few seconds a message says since when: "You're offline" when your device has no internet, or "Can't reach the server" otherwise, with **Try now** to try again at once.
+- **You can keep reading and writing.** You can't post, reply or make changes until the connection is back, but anything you've typed stays in its box, ready to send.
+- **When it's back:** everything others did meanwhile appears, as it would have live: new comments wait behind the "new comments" button in the list. A message says "You're back online. Everything is up to date."
+- **If something you sent didn't get an answer** before the connection dropped, you'll see "Check whether your change was saved": look at the thread once you're back.
+- **Reloading** is needed only if the page says so: when a new version of the app is out, or, rarely, if the page can't get back in sync with the server. It then shows a **Reload** button.

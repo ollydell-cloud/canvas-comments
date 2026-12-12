@@ -48,6 +48,9 @@ sidebar_label: Project structure
 │       ├── appVersion.ts      Notices a newer client version from the server (versionWatcher, useUpdateAvailable)
 │       ├── appVersion.test.ts Tests for noticing a new version
 │       ├── UpdateNotice.tsx   "A new version is available": Reload or Later
+│       ├── ConnectionBanner.tsx "You're offline", "Can't reach the server", "You're back online", or "Reload"
+│       ├── connection.ts      Checking the connection: pings, retry delays, when to say it's lost
+│       ├── online.ts          useOnline(): navigator.onLine, with useSyncExternalStore
 │       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
 │       ├── route.tsx          Addresses (/dashboard, / redirecting there, and /c/<id>): useRoute, navigate, Link
 │       ├── route.test.ts      Tests for reading addresses

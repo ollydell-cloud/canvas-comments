@@ -40,6 +40,8 @@ interface Props {
   onClose: () => void;
   /** Asks the server about them; null if not connected. */
   getPerson: (name: string) => Promise<Person> | null;
+  /** When the page last caught up after a lost connection: an open panel fetches again. */
+  resyncedAt: number | null;
   /** On a canvas: that canvas. Its activity is all the panel shows, and entries can open threads. Null on the dashboard: every canvas. */
   here: { canvasId: string; added: HistoryEntry[]; threadIds: ReadonlySet<string>; onShowThread: (threadId: string) => void } | null;
 }
@@ -52,7 +54,7 @@ const LOADING: Loaded = { state: "loading" };
  * and what they did, latest first. On a canvas, only there (with changes added live); on the
  * dashboard, on every canvas, each entry naming its canvas.
  */
-export function PersonPanel({ name, me, onClose, getPerson, here }: Props) {
+export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   // The answer and whose it is: anything else (another name, or none yet) shows as loading.
@@ -80,6 +82,14 @@ export function PersonPanel({ name, me, onClose, getPerson, here }: Props) {
       loadFor(name);
     } else if (el.open) el.close();
   }, [name]);
+
+  // Back after a lost connection: fetch again, for changes missed meanwhile. The old answer stays until the new one comes.
+  const refresh = useEffectEvent(() => {
+    if (name !== null) load(name);
+  });
+  useEffect(() => {
+    if (resyncedAt !== null) refresh();
+  }, [resyncedAt]);
 
   // Forget the answer on closing, so reopening never shows someone's old activity first.
   const close = () => {

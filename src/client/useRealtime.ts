@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
 import { appVersion } from "./appVersion.js";
 import { CursorStore, cursorSender } from "./cursors.js";
+import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } from "./connection.js";
+import { useOnline } from "./online.js";
 import {
   type Anchor,
   type Avatars,
@@ -19,10 +21,22 @@ import {
   type Typing,
 } from "../shared/protocol.js";
 
-export type ConnectionStatus = "connecting" | "open" | "closed";
+/**
+ * "open": connected and in sync. "connecting": opening, or waiting for the page's state.
+ * "closed": lost, retrying. "offline": the browser has no network; retrying when it's back.
+ */
+export type ConnectionStatus = "connecting" | "open" | "closed" | "offline";
 
 export interface Realtime {
   status: ConnectionStatus;
+  /** When the connection was lost, while it still is; null when connected (or never connected yet). */
+  disconnectedAt: number | null;
+  /** The page last caught up after a lost connection (`at`), which had lasted `lostFor` ms: everything shown is current again. */
+  resynced: { at: number; lostFor: number } | null;
+  /** The page can't get back in sync with the server by itself: it needs reloading. */
+  needsReload: boolean;
+  /** Tries to connect now, instead of waiting for the next retry. */
+  reconnect: () => void;
   /** The canvas shown, once the server has sent it; stays set while reconnecting. */
   canvas: Canvas | null;
   /** True when the server says the canvas asked for doesn't exist. */
@@ -141,6 +155,16 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
   const [historyAdded, setHistoryAdded] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** When the connection was lost, if it still is. */
+  const [disconnectedAt, setDisconnectedAt] = useState<number | null>(null);
+  /** When the page last caught up after a lost connection, and how long it had been lost. */
+  const [resynced, setResynced] = useState<{ at: number; lostFor: number } | null>(null);
+  /** Connections keep opening but the page never gets its state: reloading is the way out. */
+  const [needsReload, setNeedsReload] = useState(false);
+  const retryNow = useRef<() => void>(() => {});
+  /** The connection loop's reactions to the network coming and going (set by its effect). */
+  const network = useRef({ back: () => {}, gone: () => {} });
+  const isOnline = useOnline();
   const socket = useRef<WebSocket | null>(null);
   const waiting = useRef<Waiting>(new Map());
   const nextRequest = useRef(0);
@@ -151,30 +175,105 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   useEffect(() => {
     let stopped = false;
     let attempt = 0;
+    /** Connections in a row that opened but never got the page's state. */
+    let failedSyncs = 0;
+    /** When the connection was lost, while it still is. */
+    let lostAt: number | null = null;
     const requests = waiting.current; // the same Map for the hook's lifetime
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let current: { ws: WebSocket; live: Liveness | null; opened: boolean; synced: boolean; openTimer: ReturnType<typeof setTimeout> } | null = null;
     const settle = (requestId: string, answer: Answer) => {
       requests.get(requestId)?.resolve(answer);
       requests.delete(requestId);
     };
 
+    /** A ping on this connection; its answer settles the promise (an error rejects it). */
+    const ping = (ws: WebSocket) => {
+      if (ws.readyState !== WebSocket.OPEN) return null;
+      const requestId = `p${++nextRequest.current}`;
+      ws.send(JSON.stringify({ type: "ping", requestId } satisfies ClientMessage));
+      return new Promise<Answer>((resolve, reject) => requests.set(requestId, { resolve, reject }));
+    };
+
+    /** Waits to reconnect: after a backoff, or until the browser is online again. */
+    const later = () => {
+      clearTimeout(retry);
+      if (!navigator.onLine) {
+        setStatus("offline"); // useOnline() reconnects when the network is back
+        return;
+      }
+      setStatus("closed");
+      retry = setTimeout(connect, retryDelay(attempt++));
+    };
+
+    /** The connection has ended (closed, or given up on): tidy up and plan the next one. */
+    const ended = (ws: WebSocket) => {
+      if (current?.ws !== ws) return;
+      const { live, opened, synced: wasSynced, openTimer } = current;
+      current = null;
+      live?.stop();
+      clearTimeout(openTimer);
+      if (socket.current === ws) socket.current = null;
+      // Request ids belong to one connection: answers to this one's requests won't come.
+      abandon(requests, "The connection was lost before the server answered. Check whether your change was saved.");
+      if (stopped) return;
+      if (opened && !wasSynced && ++failedSyncs >= SYNC_FAILURES_BEFORE_RELOAD) setNeedsReload(true);
+      if (lostAt === null) {
+        lostAt = Date.now();
+        setDisconnectedAt(lostAt);
+      }
+      setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
+      cursors.clear();
+      later();
+    };
+
+    /** Gives up on a connection that seems dead, without waiting for the browser to agree. */
+    const drop = (ws: WebSocket) => {
+      ws.onopen = ws.onmessage = ws.onclose = null;
+      ws.close();
+      ended(ws);
+    };
+
+    const synced = (ws: WebSocket) => {
+      if (current?.ws !== ws || current.synced) return;
+      current.synced = true;
+      attempt = 0;
+      failedSyncs = 0;
+      setNeedsReload(false);
+      setStatus("open");
+      if (lostAt !== null) {
+        const at = Date.now();
+        setResynced({ at, lostFor: at - lostAt });
+        lostAt = null;
+        setDisconnectedAt(null);
+      }
+    };
+
     const connect = () => {
+      clearTimeout(retry);
+      if (stopped || current) return;
       setStatus("connecting");
       const ws = new WebSocket(socketUrl());
       socket.current = ws;
+      current = { ws, live: null, opened: false, synced: false, openTimer: setTimeout(() => drop(ws), OPEN_TIMEOUT_MS) };
       cursorOut.current?.cancel();
       cursorOut.current = cursorSender((at) => {
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "cursor", at } satisfies ClientMessage));
       }, LIMITS.cursorIntervalMs);
 
       ws.onopen = () => {
-        attempt = 0;
-        setStatus("open");
+        if (current?.ws !== ws) return;
+        clearTimeout(current.openTimer);
+        current.opened = true;
+        current.live = new Liveness(() => ping(ws), () => drop(ws));
+        current.live.start();
         ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
       };
 
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data as string) as ServerMessage;
+        // The page's state arrives in one message after hello: from then on, it's in sync again.
+        if (msg.type === "snapshot" || msg.type === "canvases" || (msg.type === "error" && msg.code === "canvas-not-found")) synced(ws);
         switch (msg.type) {
           case "version":
             appVersion.note(msg.version, msg.release);
@@ -252,6 +351,12 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             cursors.moveAll(msg.cursors);
             break;
           case "error":
+            if (msg.requestId?.startsWith("p")) {
+              // A refused ping (the rate limit) is still an answer: the connection works. Nothing to show.
+              requests.get(msg.requestId)?.reject(new Error(msg.message));
+              requests.delete(msg.requestId);
+              break;
+            }
             if (msg.code === "canvas-not-found") {
               setNotFound(true); // the page says so; no banner
               break;
@@ -265,31 +370,69 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         }
       };
 
-      ws.onclose = () => {
-        if (socket.current === ws) socket.current = null;
-        // Request ids belong to one connection: answers to this one's requests won't come.
-        abandon(requests, "The connection was lost before the server answered.");
-        if (stopped) return;
-        setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
-        cursors.clear();
-        setStatus("closed");
-        const delay = Math.min(10_000, 500 * 2 ** attempt++);
-        retry = setTimeout(connect, delay);
-      };
+      ws.onclose = () => ended(ws);
     };
 
-    connect();
+    /** The tab, the device or the network is back: check the connection now rather than at the next ping or retry. */
+    const wake = () => {
+      if (stopped || document.visibilityState === "hidden") return;
+      if (current?.live) current.live.check();
+      else if (!current) {
+        attempt = 0;
+        connect();
+      }
+    };
+    network.current = {
+      back: () => {
+        if (stopped) return;
+        if (current?.live) current.live.check();
+        else if (!current) {
+          attempt = 0;
+          connect();
+        }
+      },
+      gone: () => {
+        if (current?.live) current.live.check(); // it may still work (the browser can be wrong); the ping tells
+        else if (!current) later();
+      },
+    };
+    retryNow.current = () => {
+      attempt = 0;
+      if (!current) connect();
+    };
+
+    const onVisible = () => document.visibilityState === "visible" && wake();
+    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("resume", wake); // Chrome froze the tab, and has thawed it
+    window.addEventListener("focus", wake);
+    window.addEventListener("pageshow", wake); // back from the back/forward cache
+
+    if (navigator.onLine) connect();
+    else later();
     return () => {
       stopped = true;
       clearTimeout(retry);
+      document.removeEventListener("visibilitychange", onVisible);
+      document.removeEventListener("resume", wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("pageshow", wake);
+      retryNow.current = () => {};
+      network.current = { back: () => {}, gone: () => {} };
+      const ws = current?.ws;
+      if (ws) drop(ws);
       abandon(requests, "Disconnected.");
       cursors.clear();
       cursorOut.current?.cancel();
       cursorOut.current = null;
-      socket.current?.close();
       socket.current = null;
     };
   }, [author, color, canvasId, cursors]);
+
+  // The network came back or went (navigator.onLine): reconnect at once, or check the connection.
+  useEffect(() => {
+    if (isOnline) network.current.back();
+    else network.current.gone();
+  }, [isOnline]);
 
   const send = useCallback((msg: ClientMessage) => {
     const ws = socket.current;
@@ -354,9 +497,16 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const lockCanvas = useCallback((id: string, locked: boolean) => send({ type: "canvas.lock", canvasId: id, locked }), [send]);
   const deleteCanvas = useCallback((id: string) => send({ type: "canvas.delete", canvasId: id }), [send]);
 
+  const reconnect = useCallback(() => retryNow.current(), []);
+
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return {
-    status,
+    // Not connected while the browser has no network: say offline, whatever the last attempt did.
+    status: status !== "open" && !isOnline ? "offline" : status,
+    disconnectedAt,
+    resynced,
+    needsReload,
+    reconnect,
     canvas,
     notFound,
     deletedBy,

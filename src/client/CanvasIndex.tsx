@@ -9,9 +9,11 @@ import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } f
 import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
 import { timeAgo } from "./time.js";
 import { btn, btnLink, btnLinkDanger, btnSecondary, field, hint } from "./ui.js";
+import { ConnectionBanner } from "./ConnectionBanner.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 
-const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger" } as const;
+const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger", offline: "text-danger" } as const;
+const STATUS_TEXT = { open: "Live", connecting: "Connecting…", closed: "Reconnecting…", offline: "Offline" } as const;
 const MAX_AVATARS = 4;
 const PREFS_KEY = "canvas-comments:dashboard";
 
@@ -33,12 +35,12 @@ const templateOf = (value: CanvasTemplate) => TEMPLATES.find((t) => t.value === 
 const GRID =
   "overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px]";
 
-/** "Live", "Connecting…" or "Offline", with a coloured dot. */
+/** "Live", "Connecting…", "Reconnecting…" or "Offline", with a coloured dot. */
 export function StatusLabel({ status }: { status: ConnectionStatus }) {
   return (
     <span role="status" aria-label="Connection" title={`Connection: ${status}`}>
       <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">●</span>
-      {status === "open" ? "Live" : status === "connecting" ? "Connecting…" : "Offline"}
+      {STATUS_TEXT[status]}
     </span>
   );
 }
@@ -169,7 +171,7 @@ export function CanvasIndex({ author, color, onChange }: User) {
             </div>
 
             {rt.canvases === null ? (
-              <p className="text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading…"}</p>
+              <p className="text-muted">{rt.status === "offline" ? "Offline. Waiting for the connection…" : rt.status === "closed" ? "Can't reach the server. Retrying…" : "Loading…"}</p>
             ) : shown.length === 0 ? (
               <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
                 {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
@@ -194,7 +196,8 @@ export function CanvasIndex({ author, color, onChange }: User) {
         <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
           {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
         </p>
-        <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} />
+        <ConnectionBanner status={rt.status} disconnectedAt={rt.disconnectedAt} resynced={rt.resynced} needsReload={rt.needsReload} reconnect={rt.reconnect} />
+        <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} resyncedAt={rt.resynced?.at ?? null} />
       </div>
     </PersonContext>
     </AvatarContext>

@@ -595,6 +595,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** A real person who chose one of the 50 old robot names (say "Robot Ada") is renamed with the robots; names are honour-system, so there's no way to tell them apart. `currentName()` has to stay until no stored data could still hold an old name.
 
+### 57. Reconnect and catch up, never reload by itself
+
+**Decision:** A page left in the background for days, or on a laptop that slept, or without network, reconnects and catches up by itself. The client checks its connection with a `ping` every 25 s and whenever the tab, window, network or a frozen page comes back; an unanswered ping drops the connection at once. `navigator.onLine`, read with `useSyncExternalStore`, pauses retries while there's no network and reconnects the moment it's back. Each reconnect's `snapshot` replaces what's shown. A banner says when the connection has been lost for 3 s or more, and when it's back. The page asks for a reload only when it can't get back in sync (three connections that never get their state) or a new version is out.
+
+**Why:** Browsers don't notice a dead connection for minutes, and throttle or freeze background tabs, so waiting for `close` left pages showing stale comments while saying **Live**. Pings can't come from the server alone: browsers answer WebSocket ping frames without telling the page. A fresh snapshot on every reconnect is simpler and safer than replaying missed changes, and the comments list already holds others' changes behind its button, so catching up moves nothing. Reloading would lose unsent text and undo, so it's the last resort.
+
+**Cost:** A small message every 25 s per open tab, and a new message type. A change sent just before the connection dropped may or may not have been saved; the page says to check rather than guess. Changes can't be queued offline: posting waits until the connection is back, though the text stays.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

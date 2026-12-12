@@ -33,9 +33,9 @@ Each name has one avatar colour: whichever was chosen most recently with that na
 
 People who commented before avatars existed haven't chosen a colour yet. The app gives them a colour based on their name, which stays the same until they choose their own.
 
-### The header says Connecting… or Offline
+### The header says Reconnecting… or Offline
 
-Your connection to the server dropped, for example because your computer slept or the network changed. The app keeps trying to reconnect and catches up by itself when it does. Until then, you can't post or change anything.
+Your connection to the server dropped, for example because your computer slept or the network changed. The app keeps trying to reconnect and catches up by itself when it does; there's no need to reload. Until then, you can't post or change anything, but what you've typed stays. See [When you're offline](conversations.md#when-youre-offline).
 
 ### A message says "That thread no longer exists"
 

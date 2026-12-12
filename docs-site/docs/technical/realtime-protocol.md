@@ -143,9 +143,15 @@ A canvas created with `robots: n` has n pretend people, for demos, run by the se
 
 ## Keeping connections healthy
 
-- **Heartbeat:** every 30 seconds the server pings each connection, and terminates any that didn't answer the previous ping, such as a laptop that went to sleep.
-- **Reconnection:** `useRealtime` reconnects with backoff: 0.5 s, 1 s, 2 s, … up to 10 s. On reconnect it sends `hello` again and receives a fresh `snapshot`, so missed updates are recovered.
-- **While disconnected**, the UI disables sending and shows the connection state in the header.
+A tab can be in the background for days, a laptop can sleep, and Wi-Fi can drop without the browser noticing for minutes. The page never reloads by itself for any of these: it reconnects and catches up.
+
+- **Server heartbeat:** every 30 seconds the server pings each connection (WebSocket ping frames, which browsers answer by themselves), and terminates any that didn't answer the previous ping, such as a laptop that went to sleep. So a lost person drops out of `presence` within a minute.
+- **Client checks (`ping`):** browsers can't see ping frames, so the client checks the connection itself: `Liveness` (`src/client/connection.ts`) sends `{ "type": "ping", "requestId": "p7" }` every 25 s, and at once when the tab becomes visible again, the window gets focus, the page comes back from the back/forward cache, Chrome thaws a frozen tab (`resume`), or the network comes or goes. The server answers `ok`. With no answer in 8 s, the client gives up on the connection without waiting for the browser to close it, and reconnects. A refused ping (the rate limit) still counts as an answer.
+- **The network (`navigator.onLine`):** `useOnline()` (`src/client/online.ts`) reads it with `useSyncExternalStore`. While it's `false` the client doesn't retry, and the status is **Offline**; when it's back, the client reconnects at once. `true` only means some network: the pings tell whether the server can be reached.
+- **Reconnection:** with backoff, 0.5 s, 1 s, 2 s, … up to 30 s, each give or take a quarter so tabs don't all return at the same instant (`retryDelay()`). A connection that hasn't opened in 10 s is dropped and tried again. On reconnect the client sends `hello` again and receives a fresh `snapshot` (or `canvases`), which replaces everything shown: threads changed, added or deleted meanwhile are recovered, and the comments list holds them back behind its "N new comments" button as usual. An open History or person panel fetches again.
+- **Unanswered requests:** a request still waiting when the connection is lost is rejected ("The connection was lost before the server answered. Check whether your change was saved."): the snapshot after reconnecting shows whether it was.
+- **When reloading is needed:** if three connections in a row open but never receive the page's state, the page can't get back in sync by itself, and says so with **Reload**. A new version deployed meanwhile is the other case: the `version` message on reconnect shows **A new version is available** (see [Deployment](deployment.md)).
+- **While disconnected**, the UI disables sending (text being written stays) and the header shows **Reconnecting…** or **Offline**. After 3 s, a banner says since when; when it's back, "You're back online. Everything is up to date." for 4 s.
 - **Restarts:** on shutdown the server closes sockets with code 1012 ("Server restarting"), and clients reconnect when it's back.
 
 ## Rate limits
@@ -160,6 +166,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
+| `ping` | Bursts of 10, then 10 a minute: a tab sends one every 25 s, and more when it wakes | `error`, which still proves the connection works; the client doesn't show it |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
 

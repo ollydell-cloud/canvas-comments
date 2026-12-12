@@ -48,9 +48,11 @@ export const RATE_LIMITS = {
   canvases: { capacity: 3, perMinute: 3 },
   /** Cursor positions: a client sends up to 20 a second while the mouse moves; room for a few tabs. */
   cursors: { capacity: 120, perMinute: 3600 },
+  /** Connection checks: a client sends one every 25 s, and when its tab or network comes back. */
+  pings: { capacity: 10, perMinute: 10 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {
