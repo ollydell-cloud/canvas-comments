@@ -26,8 +26,9 @@ const CursorAt = memo(function CursorAt({ cursor }: { cursor: RemoteCursor }) {
     // zoom. Separate translate and scale properties, so only the movement is animated: positions
     // arrive at most 20 times a second, and the short glide hides the steps.
     <div
-      className="pointer-events-none absolute top-0 left-0 z-50 size-0 transition-[translate] duration-100 ease-linear will-change-[translate] motion-reduce:transition-none"
-      style={{ translate: `${cursor.x}px ${cursor.y}px`, scale: "calc(1 / var(--zoom, 1))" }}
+      // --layer-hint is cleared for a moment when the zoom settles, to redraw the label sharply (InfiniteCanvas).
+      className="pointer-events-none absolute top-0 left-0 z-50 size-0 transition-[translate] duration-100 ease-linear motion-reduce:transition-none"
+      style={{ translate: `${cursor.x}px ${cursor.y}px`, scale: "calc(1 / var(--zoom, 1))", willChange: "var(--layer-hint, translate)" }}
     >
       <svg width="20" height="20" viewBox="0 0 20 20" className="absolute top-0 left-0 drop-shadow-sm" style={{ translate: "-1px -1px" }}>
         <path d="M1.5 1.5 L17 7.5 L10 10 L7.5 17 Z" fill={color} stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
