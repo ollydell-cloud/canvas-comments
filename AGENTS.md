@@ -17,7 +17,7 @@ Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One
 | If you change… | Update |
 |---|---|
 | Anything a user sees or does (UI text, controls, shortcuts, limits) | `docs-site/docs/user-guide/` |
-| Messages or fields in `src/shared/protocol.ts` | `docs-site/docs/technical/realtime-protocol.md`, `data-model.md` |
+| Messages or fields in `src/shared/protocol.ts` | `docs-site/docs/technical/realtime-protocol.md`, `data-model.md`, and `public/asyncapi.yaml` (the AsyncAPI document; `asyncapi.test.ts` checks its message list) |
 | Rules in `src/server/threads.ts` | `technical/data-model.md` (Rules), and the user guide |
 | Canvas behaviour | `technical/canvas.md`, `user-guide/canvas.md`, `user-guide/shortcuts.md` |
 | Files or folders | `technical/project-structure.md` |

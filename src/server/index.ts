@@ -109,6 +109,7 @@ const MIME: Record<string, string> = {
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".yaml": "application/yaml; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".webp": "image/webp",
@@ -129,6 +130,8 @@ async function serveFile(res: http.ServerResponse, file: string, immutable: bool
       "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
       "content-length": info.size,
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+      // The AsyncAPI document is public: let tools such as AsyncAPI Studio fetch it from other sites.
+      ...(path.basename(file) === "asyncapi.yaml" ? { "access-control-allow-origin": "*" } : {}),
     });
     createReadStream(file).pipe(res);
     return true;

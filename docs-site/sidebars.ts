@@ -20,6 +20,7 @@ const sidebars: SidebarsConfig = {
     "technical/project-structure",
     "technical/data-model",
     "technical/realtime-protocol",
+    "technical/asyncapi",
     "technical/canvas",
     "technical/client",
     "technical/deployment",
