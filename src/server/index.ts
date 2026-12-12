@@ -1,11 +1,13 @@
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import http from "node:http";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
+import { MIN_TOKEN_LENGTH, exportAuthorized, exportData } from "./backup.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
@@ -96,6 +98,8 @@ for (const canvas of canvases.list()) {
   if (await addTemplateThumbnail(canvas)) await canvases.save(canvas);
 }
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
+/** Waits for every pending write to reach the disk. */
+const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 
 // ---------- HTTP: health check, read-only API, docs, built client ----------
@@ -175,6 +179,21 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
+  // Backups: every data file as one gzipped JSON bundle, for whoever holds EXPORT_TOKEN. Without the
+  // token set on the server, the address doesn't exist.
+  if (url.pathname === "/api/export") {
+    const token = process.env.EXPORT_TOKEN;
+    if (!token || token.length < MIN_TOKEN_LENGTH) return sendJson(res, 404, { error: "Not found" });
+    if (!exportAuthorized(req.headers.authorization, token)) return sendJson(res, 401, { error: "Unauthorized" });
+    await flushAll(); // so the files hold every change so far
+    const body = gzipSync(JSON.stringify(await exportData(DATA_ROOT)));
+    res.writeHead(200, {
+      "content-type": "application/gzip",
+      "content-disposition": `attachment; filename="canvas-comments-${new Date().toISOString().slice(0, 10)}.json.gz"`,
+      "cache-control": "no-store",
+    });
+    return res.end(body);
+  }
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
   // A canvas's thumbnail. Its address carries ?v=<when it was saved>, so it can be cached for good.
@@ -827,7 +846,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();
-  await Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush(), trash.flush()]);
+  await flushAll();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

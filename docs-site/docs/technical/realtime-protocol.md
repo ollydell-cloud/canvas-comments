@@ -178,6 +178,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count>, "release": "v1.16.0" or null, "commit": "cd9098c" or null }`. Railway uses it as the health check. `release` is null until GitHub has the release (see [Deployment](deployment.md#releases)); both are null locally |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
+| `GET /api/export` | Every data file as one gzipped JSON bundle (`exportData()` in `src/server/backup.ts`), for backups. Needs `Authorization: Bearer <EXPORT_TOKEN>`: 401 without it, 404 if the server has no `EXPORT_TOKEN` (see [Deployment](deployment.md#backups)) |
 | `GET /thumbnails/<canvasId>` | The canvas's thumbnail image, cached for a year (its address has `?v=`); 404 if it has none |
 | `GET /docs/…` | This documentation |
 | `GET /c/<canvasId>` | The built client's `index.html`, with the canvas's title and link-preview tags (Open Graph and Twitter: name, comment counts, thumbnail as `og:image`, or the app's icon, `/icon-512.png`, as a small card without one) added by `withPageMeta()` in `src/server/pageMeta.ts`, so apps such as Slack can preview the link without running the app. Unknown canvases get the plain page |

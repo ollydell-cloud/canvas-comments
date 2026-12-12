@@ -35,6 +35,8 @@ sidebar_label: Project structure
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
 │   │   ├── release.ts         Which GitHub release this server is, looked up from its commit
+│   │   ├── backup.ts          Backups: the export bundle for GET /api/export, its token check, and restoring
+│   │   ├── backup.test.ts     Tests for exporting, restoring and the token check
 │   │   ├── release.test.ts    Tests for the release lookup
 │   │   ├── version.test.ts    Tests for the client version
 │   │   ├── seed.ts            Test content generator (npm run seed), development only
@@ -99,6 +101,7 @@ sidebar_label: Project structure
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
 │   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
+│   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
 │   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif (npm run readme-demo; needs ffmpeg)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
@@ -111,6 +114,7 @@ sidebar_label: Project structure
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
+├── .github/workflows/backup.yml  A nightly encrypted copy of the production data, kept 30 days
 ├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)

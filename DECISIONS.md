@@ -571,6 +571,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Versions up to v1.17.1 were released under MIT and stay MIT for anyone who has them. FSL isn't an open source licence by the OSI's definition, so some people and companies won't contribute. This isn't legal advice: have it checked before selling the product.
 
+### 54. Backups: Railway's volume snapshots, and a nightly encrypted export on GitHub
+
+**Decision:** Railway's own scheduled volume backups are the first line, turned on in the dashboard. A second copy is made outside Railway every night: `.github/workflows/backup.yml` downloads every data file from `GET /api/export` (protected by `EXPORT_TOKEN`, and absent without it), encrypts the bundle with a passphrase and keeps it as a workflow artifact for 30 days. `scripts/restore-backup.mjs` writes a bundle back into a data folder.
+
+**Why:** Until now the volume held the only copy. Volume snapshots restore quickly but live with the same provider and project; an export outside Railway survives a deleted project or account problem, and is a readable file that can be checked or moved to another host. Workflow artifacts cost nothing and need no other service. The repository is public, so its artifacts can be downloaded by anyone signed in to GitHub: the bundle is encrypted before it's stored.
+
+**Cost:** Two secrets to keep (the token, in Railway and GitHub, and the passphrase), and a lost passphrase makes the copies useless. The export reads files while the server runs, after flushing pending writes, so a change in the same instant may be missed. Artifacts are kept 30 days, and the whole bundle is built in memory, which is fine at demo size but not for a large product.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -89,4 +89,6 @@ Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railwa
 - **Don't create or move `v*` tags by hand.** To release a commit that wasn't released (say the workflow failed), run the **Release** workflow by hand with its SHA, or `node scripts/release.mjs --sha <sha>` (`--dry-run` first).
 - The dashboard shows the running release (`GET /healthz` reports `release` and `commit` too). See `technical/deployment.md`, Releases.
 
+**Backups:** `.github/workflows/backup.yml` saves an encrypted copy of the production data every night, from `GET /api/export` (needs `EXPORT_TOKEN`). New data files are included automatically. Never store a backup unencrypted where others can read it: the repository and its artifacts are public (see `technical/deployment.md`, Backups).
+
 Dependabot (`.github/dependabot.yml`) opens weekly update PRs for the app and the docs site, and monthly ones for GitHub Actions. Nothing merges automatically: review each like any other change, and check client updates in a browser (see `technical/deployment.md`, Dependency updates).

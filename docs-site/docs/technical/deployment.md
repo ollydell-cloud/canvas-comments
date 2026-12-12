@@ -93,6 +93,37 @@ In Railway, open the service's **Deployments**, choose an earlier deployment and
 
 Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there.
 
+## Backups
+
+The volume holds the only copy of the data, so there are two kinds of backup:
+
+1. **Railway volume backups:** in Railway, open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Set this up in the dashboard; nothing in the repository controls it.
+2. **A nightly copy outside Railway:** `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export`, encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 30 days. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
+
+**Setting up the nightly copy**, once:
+
+```bash
+# A random export token: into GitHub, and onto the clipboard for Railway. It's never printed.
+TOKEN=$(openssl rand -hex 32); gh secret set EXPORT_TOKEN --body "$TOKEN"; printf %s "$TOKEN" | pbcopy; unset TOKEN
+# In Railway: the service's Variables, add EXPORT_TOKEN and paste. Railway redeploys.
+
+# The encryption passphrase: keep your own copy somewhere safe (a password manager).
+# Without it the backups can't be opened.
+gh secret set BACKUP_PASSPHRASE
+```
+
+Then run **Actions → Backup → Run workflow** once to check it. Without `EXPORT_TOKEN` on the server, `/api/export` answers 404; with it, a request without the token gets 401.
+
+**Restoring from a nightly copy:**
+
+```bash
+gh run download <run id> -n canvas-comments-2026-12-12          # from Actions → Backup
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in canvas-comments-2026-12-12.json.gz.enc -out backup.json.gz
+npm run build && node scripts/restore-backup.mjs backup.json.gz restored-data
+```
+
+`restore-backup.mjs` writes the files into the folder given; check them locally (`DATA_DIR=restored-data npm start`). To put them back in production, prefer restoring a Railway volume backup; otherwise copy the folder onto the volume with the service stopped, since the server holds the data in memory and would write over restored files.
+
 ## Dependency updates
 
 Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies. CI runs on them like on any other pull request.
