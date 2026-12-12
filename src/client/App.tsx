@@ -4,6 +4,7 @@ import type { Anchor, Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
+import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { ShareButton } from "./Share.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js";
@@ -123,6 +124,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  /** Whose panel is open (PersonPanel); a name anywhere on the page opens it. */
+  const [person, setPerson] = useState<string | null>(null);
   /** The thread being moved with Move: the next click on the canvas places its pin. */
   const [moving, setMoving] = useState<string | null>(null);
 
@@ -366,6 +369,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
 
   return (
     <AvatarContext value={avatars}>
+    <PersonContext value={setPerson}>
     <div className="flex h-dvh flex-col">
       <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
         <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
@@ -386,9 +390,11 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
           <StatusLabel status={rt.status} />
           <span className="flex items-center gap-1.5 whitespace-nowrap" title={rt.online.join(", ")}>
-            <span className="flex -space-x-1" aria-hidden="true">
+            <span className="flex -space-x-1">
               {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
-                <Avatar key={name} name={name} size="sm" className="ring-2 ring-card" />
+                <PersonButton key={name} name={name} className="rounded-full">
+                  <Avatar name={name} size="sm" className="ring-2 ring-card" />
+                </PersonButton>
               ))}
             </span>
             {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS}</span>}
@@ -619,7 +625,26 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           selectFromList(id);
         }}
       />
+      <PersonPanel
+        name={person}
+        me={author}
+        onClose={() => setPerson(null)}
+        getPerson={rt.getPerson}
+        here={{
+          canvasId,
+          added: rt.historyAdded,
+          threadIds,
+          onShowThread: (id) => {
+            setPerson(null);
+            setShowHistory(false);
+            const thread = rt.threads.find((t) => t.id === id);
+            if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all");
+            selectFromList(id);
+          },
+        }}
+      />
     </div>
+    </PersonContext>
     </AvatarContext>
   );
 }

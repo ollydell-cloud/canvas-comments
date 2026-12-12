@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Canvas, type HistoryEntry, type HistoryType, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Canvas, type HistoryEntry, type HistoryType, LIMITS, type PersonEntry, type Thread } from "../shared/protocol.js";
 
 /** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
 const VALID_ID = /^(?:[0-9a-f-]{36}|demo)$/;
@@ -146,10 +146,28 @@ export function rebuiltHistory(canvas: Canvas, threads: Thread[], before: string
   return entries;
 }
 
-/** Recorded and rebuilt entries together, latest first, at most LIMITS.historyMax. */
-export function historyOf(canvas: Canvas, threads: Thread[], recorded: HistoryEntry[]): { entries: HistoryEntry[]; since: string | null } {
+/** Recorded and rebuilt entries together, latest first, all of them. */
+function fullHistory(canvas: Canvas, threads: Thread[], recorded: HistoryEntry[]): { entries: HistoryEntry[]; since: string | null } {
   const since = recorded[0]?.at ?? null;
   const entries = [...rebuiltHistory(canvas, threads, since), ...recorded];
   entries.sort((a, b) => b.at.localeCompare(a.at));
+  return { entries, since };
+}
+
+/** Recorded and rebuilt entries together, latest first, at most LIMITS.historyMax. */
+export function historyOf(canvas: Canvas, threads: Thread[], recorded: HistoryEntry[]): { entries: HistoryEntry[]; since: string | null } {
+  const { entries, since } = fullHistory(canvas, threads, recorded);
   return { entries: entries.slice(0, LIMITS.historyMax), since };
+}
+
+/** What one person did on the given canvases, with each entry's canvas, latest first, at most LIMITS.historyMax. */
+export function personHistory(name: string, sources: { canvas: Canvas; threads: Thread[]; recorded: HistoryEntry[] }[]): PersonEntry[] {
+  const entries: PersonEntry[] = [];
+  for (const { canvas, threads, recorded } of sources) {
+    for (const entry of fullHistory(canvas, threads, recorded).entries) {
+      if (entry.by === name) entries.push({ ...entry, canvasId: canvas.id, canvasName: canvas.name });
+    }
+  }
+  entries.sort((a, b) => b.at.localeCompare(a.at));
+  return entries.slice(0, LIMITS.historyMax);
 }

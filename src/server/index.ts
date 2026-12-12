@@ -5,7 +5,7 @@ import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
-import { HistoryStore, excerpt, historyOf, newEntry, subjectOf } from "./history.js";
+import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
@@ -250,6 +250,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "threads.resolve": "actions", // one action for the whole batch
   "thread.move": "actions",
   "history.get": "actions",
+  "person.get": "actions",
   "canvas.create": "canvases",
   "canvas.rename": "actions",
   "canvas.lock": "actions",
@@ -649,6 +650,18 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const canvas = requireCanvas(canvasId);
       const { entries, since } = historyOf(canvas, store.list(canvas.id), await history.read(canvas.id));
       send(ws, { type: "history", entries, since, requestId: cleanRequestId(msg.requestId) });
+      return;
+    }
+    case "person.get": {
+      // From a canvas, only what they did there; from the dashboard, everywhere.
+      if (!rooms.has(ws)) throw new UserError("Open a canvas or the dashboard first.");
+      const name = cleanAuthor(msg.name);
+      const canvasId = rooms.get(ws);
+      const scope = canvasId ? [requireCanvas(canvasId)] : canvases.list();
+      const sources = await Promise.all(scope.map(async (canvas) => ({ canvas, threads: store.list(canvas.id), recorded: await history.read(canvas.id) })));
+      const here = onlineByCanvas();
+      const online = canvases.list().filter((c) => here.get(c.id)?.includes(name)).map((c) => ({ id: c.id, name: c.name }));
+      send(ws, { type: "person", name, online, entries: personHistory(name, sources), requestId: cleanRequestId(msg.requestId) });
       return;
     }
     case "threads.resolve": {

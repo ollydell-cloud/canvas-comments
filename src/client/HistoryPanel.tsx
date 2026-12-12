@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import type { HistoryEntry } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
+import { PersonButton } from "./PersonPanel.js";
 import { timeAgo } from "./time.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import type { History } from "./useRealtime.js";
@@ -127,7 +128,8 @@ function HistoryList({ entries, since, threadIds, onShowThread }: { entries: His
   return <ol className="flex flex-col">{items}</ol>;
 }
 
-function HistoryItem({ entry, canShow, onShowThread }: { entry: HistoryEntry; canShow: boolean; onShowThread: (id: string) => void }) {
+/** One entry: who did what, and when. `where`: the canvas it happened on (a person's panel on the dashboard). */
+export function HistoryItem({ entry, canShow, onShowThread, where }: { entry: HistoryEntry; canShow: boolean; onShowThread: (id: string) => void; where?: ReactNode }) {
   const subject = entry.subject && (
     <>
       {" "}
@@ -145,8 +147,13 @@ function HistoryItem({ entry, canShow, onShowThread }: { entry: HistoryEntry; ca
       {entry.by ? <Avatar name={entry.by} size="sm" /> : <span className="size-6 shrink-0" aria-hidden="true" />}
       <div className="min-w-0 flex-1">
         <p className="break-words text-muted">
-          {entry.by && <span className="font-semibold text-fg">{entry.by} </span>}
+          {entry.by && (
+            <>
+              <PersonButton name={entry.by} className="font-semibold text-fg" />{" "}
+            </>
+          )}
           {describe(entry, subject)}
+          {where}
         </p>
         <time className="text-xs text-muted" dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
           {timeAgo(entry.at)}
@@ -196,7 +203,7 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
 }
 
 /** "Today", "Yesterday", or the date. */
-function dayLabel(at: string): string {
+export function dayLabel(at: string): string {
   const date = new Date(at);
   const today = new Date();
   const yesterday = new Date(today);

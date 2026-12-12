@@ -53,6 +53,7 @@ sidebar_label: Project structure
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
+│       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
