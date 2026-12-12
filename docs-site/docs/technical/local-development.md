@@ -130,9 +130,10 @@ The README's hero image and screenshots, in light and dark, are taken from the r
 ```bash
 npm run build
 npm run readme-images       # writes hero, canvas and dashboard JPEGs to assets/readme/
+npm run readme-demo         # records the demo: assets/readme/demo.gif (needs ffmpeg)
 ```
 
-Commit what it writes. Like the canvas type pictures, it needs Google Chrome and uses its own server and temporary data.
+Commit what they write. Like the canvas type pictures, they need Google Chrome and use their own server and temporary data (`scripts/readmeStage.mjs`). Each pretend person connects from its own made-up address, so the rate limits treat them as separate visitors.
 
 ## Run a production build locally
 

@@ -2,7 +2,7 @@
   "name": "canvas-comments",
   "version": "0.1.0",
   "private": true,
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "type": "module",
   "description": "Realtime threaded comments prototype, destined for an infinite canvas.",
   "engines": {
@@ -24,6 +24,7 @@
     "profile:renders": "node scripts/profile-renders.mjs",
     "template-previews": "node scripts/template-previews.mjs",
     "readme-images": "node scripts/readme-images.mjs",
+    "readme-demo": "node scripts/readme-demo.mjs",
     "icons": "node scripts/icons.mjs",
     "seed": "tsx src/server/seed.ts"
   },

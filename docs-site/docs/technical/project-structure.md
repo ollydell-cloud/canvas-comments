@@ -98,14 +98,16 @@ sidebar_label: Project structure
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
+│   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
+│   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif (npm run readme-demo; needs ffmpeg)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
 │   └── releaseVersion.test.mjs Tests for the versions and notes
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
-├── assets/readme/             The README's hero image and screenshots, light and dark (npm run readme-images); not served by the app
+├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
@@ -113,7 +115,8 @@ sidebar_label: Project structure
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
-├── LICENSE                    MIT
+├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)
+├── REVIEWERS.md               A guide for reviewers: the submitted version, where to look first, what came after
 ├── DECISIONS.md               Product and technical decisions, with reasons
 ├── AGENTS.md                  Notes for coding agents and contributors
 ├── index.html                 Vite HTML entry
