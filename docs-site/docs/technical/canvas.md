@@ -97,6 +97,15 @@ Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: tr
 
 `RemoteCursors` (`src/client/canvas/RemoteCursors.tsx`) is a child of `InfiniteCanvas`, after the pins, in the overlay that carries `--zoom`. Each cursor is placed like a pin, at its world point and scaled by `1 / var(--zoom)`, so the arrow and name keep their screen size. It uses the separate `translate` and `scale` properties rather than `transform`, so its 100 ms linear transition animates only the movement, smoothing the 20-a-second updates (none with reduced motion). The layer is `aria-hidden`: who's here is in the header.
 
+### Minimap
+
+The map at the bottom left (`MAP_W` × `MAP_H`, 176 × 112 CSS px) is a `<canvas>` with the items and pins, and a separate element for the view's rectangle. The maths and drawing are in `minimap.ts`; `drawMap()` in `InfiniteCanvas.tsx` is called by `render()`, so it follows the camera without React.
+
+- **What it frames** (`nextFrame()`): the content (`contentBounds()`: the items' bounds and every pin in `markers`, which `App` passes as the pins it shows, in the starters' avatar colours) and the view (`viewInWorld()`), fitted into the box keeping their shape (`layoutFor()`). The previous frame is kept, as the same object, while the content and view still fit in it and fill at least half of each side; a new one gets a 15% margin, so panning outwards doesn't change it every frame.
+- **Drawing only on change:** `drawContent()` draws the items and pins only when the layout, the pins, the colours or the canvas element change (`mapDrawn`). Each frame only moves the view's rectangle (`viewBox()`, at least 6 × 6 px) with a `transform`, and sets its size only when it changes (zooming), so panning repaints nothing. Colours come from the CSS variables, read once and again when the colour scheme changes.
+- **Input:** a press on the map animates the camera to centre that point (`centredOn()`, same zoom), and dragging moves it directly. The layout is frozen for the press (`mapDrag`), so the map doesn't rescale under the pointer, and the map's position is measured once per press, not per move. The map is outside the viewport, so presses on it don't pan or add comments.
+- **Shown or hidden:** the **Map** button in the zoom controls (`aria-pressed`) or the M key; kept in `localStorage` (`canvas-comments:minimap`). Without a saved choice it's shown on screens at least 640 px wide.
+
 ## Input
 
 All input handling is in `InfiniteCanvas.tsx`.
@@ -111,6 +120,7 @@ All input handling is in `InfiniteCanvas.tsx`.
 | Safari `gesture*` events | Zoom for Safari trackpad pinches. Ignored while touch pointers are down, because touch pinches are already handled as pointers |
 | Keys `+` `-` `0` `1` | Zoom in/out by 1.25×, reset to 100%, fit. Ignored while typing |
 | Mouse or pen moving over the viewport (no button needed) | Kept in `pointerAt` (client coordinates); `emitCursor()` calls `onCursor` with the world point. `render()` calls it again when the camera moves under a still pointer. `pointerleave` and a hidden page report `null`. See [Cursors](realtime-protocol.md#cursors) |
+| Key `m`, the **Map** button | Shows or hides the [minimap](#minimap) |
 | Key `c`, the **+** button (top left, `aria-label="Add comment"`) | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
 
 The wheel and gesture listeners are registered with `passive: false`, so `preventDefault()` stops the browser from scrolling or zooming the page.
@@ -275,3 +285,17 @@ The same layouts and paints, 60 frames per second and no long frames. `npm run p
 | Animated zoom | Main thread | 34.3 ms | 34.8 ms |
 
 The same layouts, 60 frames per second and no long frames; the differences are within run-to-run variation. `npm run profile:renders` is unchanged. Other people's cursors re-render only `RemoteCursors`, not `Board` or the pins (see [Client](client.md#re-rendering)).
+
+### Results of the minimap change
+
+The minimap follows the camera from `render()`. A first version redrew its canvas every frame and added 20–60% main-thread time while panning; it now draws the items and pins only when they or its frame change, and moves the view's rectangle with a transform. Measured on the same machine, median of 3 runs, `main` and this change back to back:
+
+| Scenario | Measure | Before | After |
+|---|---|---:|---:|
+| Drag pan | Main thread | 344 ms | 318 ms |
+| | Layouts, paints | 0, 0 | 2, 4 (when the frame changes) |
+| Pinch zoom | Main thread | 366 ms | 372 ms |
+| | Paints | 141 (23.9 ms) | 203 (28.7 ms): the rectangle's size changes with the zoom |
+| Wheel pan | Main thread | 174 ms | 162 ms |
+
+60 frames per second and no long frames in both. `main` alone varied from 273 to 344 ms in drag pan across runs this session, so the main-thread differences are within run-to-run variation. `npm run profile:renders` is unchanged.

@@ -2,6 +2,19 @@ import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { captureItems } from "./thumbnail.js";
+import { type MapColors, type MapLayout, type MapMarker, centredOn, contentBounds, drawContent, layoutFor, nextFrame, toWorld, viewBox, viewInWorld } from "./minimap.js";
+
+/** The map's size in CSS pixels, and where its shown/hidden choice is kept. */
+const MAP_W = 176;
+const MAP_H = 112;
+const MAP_KEY = "canvas-comments:minimap";
+
+/** The page's colours for the map, from the CSS variables in styles.css. */
+function readMapColors(): MapColors {
+  const css = getComputedStyle(document.documentElement);
+  const get = (name: string) => css.getPropertyValue(name).trim();
+  return { card: get("--card"), line: get("--border"), muted: get("--muted"), accent: get("--accent") };
+}
 
 /** What "fit" shows on a blank canvas, which has no items: 400 × 300 around the origin (100% on most screens). */
 const BLANK_BOUNDS = { x: -200, y: -150, w: 400, h: 300 };
@@ -13,6 +26,8 @@ function boundsFor(items: CanvasItem[]): Rect {
   if (!bounds) boundsCache.set(items, (bounds = boundsOf(items)));
   return bounds;
 }
+const NO_MARKERS: readonly MapMarker[] = [];
+
 /** Grid spacing in world pixels. */
 const GRID = 24;
 /**
@@ -95,9 +110,11 @@ interface Props {
    * null when it leaves the canvas or the page is hidden. Not called for touch.
    */
   onCursor?: (at: Point | null) => void;
+  /** Comment pins, for the minimap. */
+  markers?: readonly MapMarker[];
 }
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true, onCursor }: Props) {
+export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true, onCursor, markers = NO_MARKERS }: Props) {
   const bounds = boundsFor(items);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -128,6 +145,96 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   useEffect(() => {
     onCursorRef.current = onCursor;
   }, [onCursor]);
+
+  // ---------- Minimap: drawn on a small canvas from render(), so the camera never re-renders React ----------
+
+  const [showMap, setShowMap] = useState(() => {
+    const saved = localStorage.getItem(MAP_KEY);
+    // Shown by default where there's room for it.
+    return saved ? saved === "1" : window.matchMedia("(min-width: 640px)").matches;
+  });
+  const mapRef = useRef<HTMLCanvasElement>(null);
+  const markersRef = useRef(markers);
+  const mapColors = useRef<MapColors | null>(null);
+  /** The map's layout as last drawn, to turn a press on it into a world point. */
+  const mapLayout = useRef<MapLayout | null>(null);
+  /** What the map's canvas was last drawn for: it's drawn again only when one of these changes, not every frame. */
+  const mapDrawn = useRef<{ canvas: HTMLCanvasElement; layout: MapLayout; markers: readonly MapMarker[]; colors: MapColors; width: number } | null>(null);
+  /** The view's rectangle on the map: an element moved with a transform, so panning doesn't repaint the canvas. */
+  const mapViewRef = useRef<HTMLDivElement>(null);
+  const mapViewSize = useRef({ w: NaN, h: NaN });
+  /** While dragging on the map: the layout when the press began (kept still, or it would shift under the pointer), and the map's position. */
+  const mapDrag = useRef<{ layout: MapLayout; left: number; top: number } | null>(null);
+
+  const drawMap = useCallback(() => {
+    const canvas = mapRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    mapColors.current ??= readMapColors();
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== MAP_W * dpr) {
+      canvas.width = MAP_W * dpr;
+      canvas.height = MAP_H * dpr;
+    }
+    const { w, h } = sizeOf(viewRect.current);
+    const view = viewInWorld(camera.current, w, h);
+    const markers = markersRef.current;
+    const colors = mapColors.current;
+    let layout = mapDrag.current?.layout;
+    if (!layout) {
+      // The same frame object while it still fits, so the layout, and the content drawn for it, are reused.
+      const frame = nextFrame(mapLayout.current?.frame ?? null, contentBounds(bounds, markers), view);
+      layout = frame === mapLayout.current?.frame ? mapLayout.current : layoutFor(frame, MAP_W, MAP_H);
+    }
+    mapLayout.current = layout;
+    const drawn = mapDrawn.current;
+    // A new canvas element (the map hidden and shown again) or pixel ratio also needs drawing.
+    if (!drawn || drawn.canvas !== canvas || drawn.width !== canvas.width || drawn.layout !== layout || drawn.markers !== markers || drawn.colors !== colors) {
+      drawContent(ctx, MAP_W, MAP_H, dpr, layout, items, markers, colors);
+      mapDrawn.current = { canvas, layout, markers, colors, width: canvas.width };
+    }
+    const box = viewBox(layout, view);
+    const el = mapViewRef.current;
+    if (el) {
+      // Size only when it changes (zooming, or a new frame); a pan is just a transform.
+      const size = mapViewSize.current;
+      // Written as "not close", so the first draw (NaN) sets it too.
+      if (!(Math.abs(size.w - box.w) <= 0.05 && Math.abs(size.h - box.h) <= 0.05)) {
+        el.style.width = `${box.w}px`;
+        el.style.height = `${box.h}px`;
+        mapViewSize.current = { w: box.w, h: box.h };
+      }
+      el.style.transform = `translate(${box.x}px, ${box.y}px)`;
+    }
+  }, [bounds, items]);
+
+  // New pins, the map being shown (its canvas is new), or the colour scheme changing: draw again.
+  useEffect(() => {
+    markersRef.current = markers;
+    drawMap();
+  }, [markers, drawMap]);
+  const drawShownMap = useEffectEvent((shown: boolean) => {
+    if (shown) drawMap();
+  });
+  useEffect(() => {
+    drawShownMap(showMap);
+  }, [showMap]);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => {
+      mapColors.current = readMapColors();
+      drawMap();
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [drawMap]);
+
+  const toggleMap = useCallback(() => {
+    setShowMap((shown) => {
+      localStorage.setItem(MAP_KEY, shown ? "0" : "1");
+      return !shown;
+    });
+  }, []);
 
   /** Reports the pointer's world position: called when the pointer moves, and when the camera moves under it. */
   const emitCursor = useCallback(() => {
@@ -169,6 +276,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
     // Panning or zooming moves the world under a still pointer (e.g. a trackpad scroll).
     if (pointerAt.current) emitCursor();
+    drawMap();
 
     if (next.zoom === shownZoom.current) return; // a pure pan: nothing else changes
     shownZoom.current = next.zoom;
@@ -195,7 +303,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "transform")));
       setSettledZoom(zoom);
     }, SETTLE_MS);
-  }, [emitCursor]);
+  }, [emitCursor, drawMap]);
 
   /**
    * Moves the camera. Input can arrive faster than the display refreshes, so the page is
@@ -296,6 +404,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       // Local size: covers the viewport plus one tile of offset at the smallest scale (1×).
       grid.style.width = `${r.width + GRID_TILE * 4}px`;
       grid.style.height = `${r.height + GRID_TILE * 4}px`;
+      apply(camera.current); // the view's size changed: the map's rectangle with it
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -416,12 +525,13 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       else if (e.key === "-" || e.key === "_") zoomBy(1 / BUTTON_ZOOM_STEP);
       else if (e.key === "0") resetZoom();
       else if (e.key === "1") fit();
+      else if (e.key === "m" || e.key === "M") toggleMap();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [zoomBy, resetZoom, fit, commentAtCentre, onCanvasClick, canComment]);
+  }, [zoomBy, resetZoom, fit, commentAtCentre, onCanvasClick, canComment, toggleMap]);
 
   // ---------- Pointer: drag to pan (mouse, pen, one finger), two-finger pinch to zoom ----------
 
@@ -507,6 +617,42 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom, zoom: c.zoom });
   };
 
+  // ---------- Minimap input: press to go there (animated), drag to pan ----------
+
+  /** The world point under a press on the map, centred on screen. */
+  const centreOnMapPoint = (e: React.PointerEvent<HTMLCanvasElement>, animate: boolean) => {
+    const drag = mapDrag.current;
+    if (!drag) return;
+    const world = toWorld(drag.layout, e.clientX - drag.left, e.clientY - drag.top);
+    const { w, h } = sizeOf(viewRect.current);
+    const next = centredOn(camera.current, world.x, world.y, w, h);
+    if (animate) animateTo(next);
+    else apply(next);
+  };
+
+  const onMapPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !mapLayout.current) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    stopAnimation();
+    // Measured once per press, not on every move.
+    const r = e.currentTarget.getBoundingClientRect();
+    mapDrag.current = { layout: mapLayout.current, left: r.left, top: r.top };
+    centreOnMapPoint(e, true);
+  };
+
+  const onMapPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!mapDrag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    stopAnimation();
+    centreOnMapPoint(e, false);
+  };
+
+  const onMapPointerEnd = () => {
+    if (!mapDrag.current) return;
+    mapDrag.current = null;
+    drawMap(); // let the frame fit the view again
+  };
+
   const control = "grid h-8 place-items-center px-2.5 hover:bg-bg disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer disabled:cursor-default";
 
   return (
@@ -568,6 +714,29 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         </button>
       )}
 
+      {showMap && (
+        <div className="absolute bottom-[58px] left-4 overflow-hidden rounded-lg border border-line bg-card shadow-sm">
+          {/* The rectangle is positioned relative to the canvas: both start at the inner top left. */}
+          <canvas
+            ref={mapRef}
+            role="img"
+            aria-label="Map of the canvas: the items, comment pins and the part on screen. Click or drag to move the view."
+            className="block cursor-pointer touch-none"
+            style={{ width: MAP_W, height: MAP_H }}
+            onPointerDown={onMapPointerDown}
+            onPointerMove={onMapPointerMove}
+            onPointerUp={onMapPointerEnd}
+            onPointerCancel={onMapPointerEnd}
+          />
+          {/* The part of the canvas on screen. Placed by drawMap(); clicks go through to the map. */}
+          <div
+            ref={mapViewRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 rounded-[2px] border-[1.5px] border-accent bg-accent/12 will-change-transform"
+          />
+        </div>
+      )}
+
       <div role="group" aria-label="Canvas controls" className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
         <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out" title="Zoom out (−)">
           −
@@ -580,6 +749,10 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         <span className="h-5 w-px bg-line" />
         <button className={control} onClick={fit} title="Zoom to fit (1)">
           Fit
+        </button>
+        <span className="h-5 w-px bg-line" />
+        <button className={`${control} aria-pressed:text-accent`} onClick={toggleMap} aria-pressed={showMap} title={`${showMap ? "Hide" : "Show"} the map (M)`}>
+          Map
         </button>
       </div>
     </div>
