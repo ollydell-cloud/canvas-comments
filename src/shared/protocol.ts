@@ -296,6 +296,8 @@ export type ClientMessage =
   | { type: "person.get"; name: string; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null }
+  /** Is the connection still alive? Answered with `ok` (or a rate-limit `error`): any answer proves it is. */
+  | { type: "ping"; requestId: string }
   /**
    * Where the sender's mouse pointer is on the canvas, in world coordinates; null when it leaves
    * the canvas. At most every LIMITS.cursorIntervalMs. Not saved. Invalid points count as null.

@@ -18,6 +18,7 @@ import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { DASHBOARD, Link, navigate, useRoute } from "./route.js";
+import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
@@ -512,7 +513,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           </InfiniteCanvas>
           ) : (
             // The canvas waits for the server, so it opens with the right content and view.
-            <p className="grid h-full place-items-center text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading canvas…"}</p>
+            <p className="grid h-full place-items-center text-muted">{rt.status === "offline" ? "Offline. Waiting for the connection…" : rt.status === "closed" ? "Can't reach the server. Retrying…" : "Loading canvas…"}</p>
           )}
 
           <UndoButtons
@@ -611,9 +612,11 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
           </aside>
         )}
       </div>
+      <ConnectionBanner status={rt.status} disconnectedAt={rt.disconnectedAt} resynced={rt.resynced} needsReload={rt.needsReload} reconnect={rt.reconnect} />
       <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
       <HistoryPanel
         open={showHistory}
+        resyncedAt={rt.resynced?.at ?? null}
         onClose={() => setShowHistory(false)}
         getHistory={rt.getHistory}
         added={rt.historyAdded}
@@ -630,6 +633,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         me={author}
         onClose={() => setPerson(null)}
         getPerson={rt.getPerson}
+        resyncedAt={rt.resynced?.at ?? null}
         here={{
           canvasId,
           added: rt.historyAdded,

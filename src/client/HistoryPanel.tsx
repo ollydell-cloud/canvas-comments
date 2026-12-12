@@ -11,6 +11,8 @@ interface Props {
   onClose: () => void;
   /** Asks the server for the history; null if not connected. */
   getHistory: () => Promise<History> | null;
+  /** When the page last caught up after a lost connection: an open panel fetches again. */
+  resyncedAt: number | null;
   /** Entries recorded since the page connected, oldest first. */
   added: HistoryEntry[];
   /** Threads still on the canvas, which an entry can show. */
@@ -24,7 +26,7 @@ type Loaded = { state: "loading" } | { state: "failed" } | ({ state: "loaded" } 
  * The canvas's history, latest first, in a panel on the right: every recorded change, and before
  * recording began, what the threads still show. Entries recorded while it's open are added live.
  */
-export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onShowThread }: Props) {
+export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onShowThread, resyncedAt }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
@@ -48,6 +50,18 @@ export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onSh
       loadOnOpen();
     } else if (!open && el.open) el.close();
   }, [open]);
+
+  // Back after a lost connection: fetch again in place, for changes missed meanwhile (no "loading" flash).
+  const refresh = useEffectEvent(() => {
+    if (!open) return;
+    getHistory()?.then(
+      (history) => setLoaded({ state: "loaded", ...history }),
+      () => {},
+    );
+  });
+  useEffect(() => {
+    if (resyncedAt !== null) refresh();
+  }, [resyncedAt]);
 
   // Fetched entries plus any recorded since, latest first, each once.
   const entries = useMemo(() => {

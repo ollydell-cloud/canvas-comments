@@ -295,6 +295,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "canvas.delete": "actions",
   "canvas.thumbnail": "actions", // sent once the items have stayed the same for a while, and only when they've changed
   cursor: "cursors", // over the limit, positions are dropped without an error
+  ping: "pings", // over the limit, the error still answers it, which is all a ping needs
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -559,6 +560,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     return;
   }
 
+  if (msg.type === "ping") return; // answered with "ok" by the caller
   const author = authors.get(ws);
   if (!author) throw new UserError("Say hello with a username first.");
 

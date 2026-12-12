@@ -101,6 +101,7 @@ channels:
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
       typingSet: { $ref: "#/components/messages/typingSet" }
+      ping: { $ref: "#/components/messages/ping" }
       cursorSet: { $ref: "#/components/messages/cursorSet" }
       # Server → client
       version: { $ref: "#/components/messages/version" }
@@ -270,6 +271,16 @@ operations:
     title: Say you're writing in a thread, or have stopped
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/typingSet" }]
+  receivePing:
+    action: receive
+    title: Check the connection is alive
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/ping" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
   receiveCursor:
     action: receive
     title: Share your pointer's position
@@ -607,6 +618,20 @@ components:
         properties:
           type: { const: typing }
           threadId: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }] }
+    ping:
+      name: ping
+      title: ping
+      summary: >-
+        Is the connection still alive? Sent every 25 s, and when the tab or the network comes back; a client
+        that gets no answer within a few seconds drops the connection and reconnects. Answered with ok (or a
+        rate-limit error: any answer proves the connection works). Allowed before hello.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, requestId]
+        properties:
+          type: { const: ping }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     cursorSet:
       name: cursor
       title: cursor (client)
