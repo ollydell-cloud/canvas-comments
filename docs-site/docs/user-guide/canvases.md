@@ -38,16 +38,17 @@ Each canvas has a **⋯** button with:
 ## Create a canvas
 
 1. On the dashboard, under **Start a new canvas**, select the kind of canvas you want. Or select **Create new** and choose the kind in the form.
-2. Type a **Name** (up to 60 characters).
-3. Under **Start with**, check the kind of canvas. Each one shows a picture of what's on it:
+2. Under **Start with**, check the kind of canvas. Each one shows a picture of what's on it:
    - **Blank**: an empty grid, for comments only.
    - **Demo items**: two 3D models, a sticky note, a picture and a checklist.
    - **Shape study**: six 3D shapes (sphere, cube, torus, cone, cylinder and octahedron) in different colours and finishes, with a note.
    - **Solar system**: a glowing sun, Earth, Mars and a ringed Saturn in 3D, with a note and a checklist of facts to check.
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
    - **Ideas workshop**: a large wall of over 300 items: eight themes, each with a heading, 36 sticky notes of ideas and a checklist of top picks, plus a picture and six 3D prototypes. Use it to try a big canvas: zoom out, or use the [map](canvas.md#the-map), to see it all.
-4. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
-5. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
+3. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
+4. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
+
+The new canvas is called **Untitled** and opens straight away. To give it a name, select **rename** next to its name at the top left (see [Rename a canvas](#rename-a-canvas)).
 
 The new canvas opens straight away, and appears on everyone's dashboard. You can create a few canvases a minute; if you create them faster, the app asks you to wait.
 

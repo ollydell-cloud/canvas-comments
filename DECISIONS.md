@@ -508,6 +508,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Canvases need many 3D models (render them all with one shared WebGL context, drawing each into its item, or show distant ones as still pictures), or many more items (skip items outside the view).
 
+### 47. New canvases are called "Untitled"
+
+**Decision:** The New canvas form has no name field. A new canvas is created as "Untitled" and opens at once; its owner renames it on the canvas page.
+
+**Why:** Fewer steps to start a canvas, and the name is easier to choose once there's something on it.
+
+**Cost:** The dashboard can fill up with canvases called "Untitled". Names don't have to be unique, so they're told apart by their thumbnails, owners and dates.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

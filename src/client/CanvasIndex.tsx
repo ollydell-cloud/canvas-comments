@@ -198,13 +198,33 @@ function Choice<K extends string>({ label, value, options, onChange }: { label: 
       <label htmlFor={id} className="whitespace-nowrap text-muted">
         {label}
       </label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value as K)} className={`${field} w-auto py-1`}>
-        {(Object.keys(options) as K[]).map((k) => (
-          <option key={k} value={k}>
-            {options[k]}
-          </option>
-        ))}
-      </select>
+      {/* The browser's own arrow sits against the edge: draw one with room around it instead. */}
+      <span className="relative inline-flex">
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value as K)}
+          className={`${field} w-auto cursor-pointer appearance-none py-1 pr-9`}
+        >
+          {(Object.keys(options) as K[]).map((k) => (
+            <option key={k} value={k}>
+              {options[k]}
+            </option>
+          ))}
+        </select>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 12 12"
+          className="pointer-events-none absolute top-1/2 right-3 size-3 -translate-y-1/2 text-muted"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M3 4.5 6 7.5 9 4.5" />
+        </svg>
+      </span>
     </span>
   );
 }
@@ -270,20 +290,20 @@ function clampRobots(value: number | ""): number {
   return Math.min(LIMITS.robotsMax, Math.max(1, Math.round(Number(value) || 1)));
 }
 
+/** What a new canvas is called until its owner renames it (**rename** on the canvas page). */
+const NEW_CANVAS_NAME = "Untitled";
+
 function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
-  const [name, setName] = useState("");
   const [template, setTemplate] = useState<CanvasTemplate>(initial);
   const [withRobots, setWithRobots] = useState(false);
   const [robots, setRobots] = useState<number | "">(3);
   const [creating, setCreating] = useState(false);
-  const nameId = useId();
   const robotsId = useId();
-  const trimmed = name.trim();
 
   const create = () => {
-    if (!trimmed || creating) return;
-    const created = rt.createCanvas(trimmed, template, withRobots ? clampRobots(robots) : 0);
-    if (!created) return; // not connected: the line below says so, and the name is kept
+    if (creating) return;
+    const created = rt.createCanvas(NEW_CANVAS_NAME, template, withRobots ? clampRobots(robots) : 0);
+    if (!created) return; // not connected: the line below says so, and the choices are kept
     setCreating(true);
     rt.clearError();
     // Open it once the server has saved it. A refusal is shown below.
@@ -304,33 +324,28 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
       <h2 id="new-canvas-heading" className="text-base font-semibold">
         New canvas
       </h2>
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={nameId}>Name</label>
-        <input
-          id={nameId}
-          className={field}
-          required
-          autoFocus
-          autoComplete="off"
-          maxLength={LIMITS.canvasNameMax}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Launch review"
-        />
-      </div>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5">Start with</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {TEMPLATES.map((t) => (
             <label
               key={t.value}
-              className="flex cursor-pointer flex-col gap-2 rounded-md border border-line p-2 has-checked:border-accent has-checked:outline-1 has-checked:outline-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
+              className="flex cursor-pointer flex-col gap-2 rounded-md border border-line p-2 has-checked:border-accent has-checked:bg-accent/8 has-checked:outline-1 has-checked:outline-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
             >
               <span aria-hidden="true" className={`${GRID} block h-20 sm:h-24`}>
                 {t.preview && <img src={t.preview} alt="" className="size-full object-contain p-1" />}
               </span>
               <span className="flex items-start gap-2">
-                <input type="radio" name="template" value={t.value} checked={template === t.value} onChange={() => setTemplate(t.value)} className="mt-1" />
+                {/* Hidden, but still a radio for the keyboard and screen readers: the card's border shows the choice. */}
+                <input
+                  type="radio"
+                  name="template"
+                  value={t.value}
+                  checked={template === t.value}
+                  onChange={() => setTemplate(t.value)}
+                  autoFocus={t.value === initial}
+                  className="sr-only"
+                />
                 <span>
                   <span className="block font-medium">{t.label}</span>
                   <span className={hint}>{t.description}</span>
@@ -377,7 +392,7 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
         <button type="button" className={btnSecondary} onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className={btn} disabled={!trimmed || creating || rt.status !== "open"}>
+        <button type="submit" className={btn} disabled={creating || rt.status !== "open"}>
           {creating ? "Creating…" : "Create canvas"}
         </button>
       </div>
