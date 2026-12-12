@@ -14,6 +14,8 @@ Canvas Comments lets a group of people look at the same canvas and leave comment
 3. Under **Avatar colour**, pick a colour, or select **+** to choose any colour. The circle at the top previews your avatar.
 4. Select **Continue**.
 
+![The name form: a username, an avatar colour and Continue](img/pick-a-name.jpg)
+
 You then see the list of canvases. Select one to open it, or create your own (see [Canvases](canvases.md)).
 
 There's no password. Your browser remembers your name and colour, so you won't be asked again on this device.
@@ -49,6 +51,8 @@ To change your name or avatar colour later, select **change** next to your name 
 - **The + button** at the top left of the canvas adds a comment in the centre of the view. Beside it, the arrows [undo and redo](conversations.md#undo-and-redo) your own changes.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
 - **Play comments**, at the bottom of the canvas, plays the comments back in the order they were written.
+
+![A canvas with 3D vases, a sticky note and a checklist, comment pins, two other people's pointers, and a thread open in the comments panel](img/canvas-page.jpg)
 
 ## When the app is updated
 

@@ -15,6 +15,8 @@ The comments panel lists every thread. Each entry shows:
 - the start of the first comment
 - how many replies it has
 
+![The comments list: Open, Resolved and All filters, Resolve all, and five open threads](img/comments-list.jpg)
+
 **Click an entry** to open the thread. The canvas moves to the thread's pin, at the zoom level the commenter was using.
 
 To come back to the list, select **← All comments**.

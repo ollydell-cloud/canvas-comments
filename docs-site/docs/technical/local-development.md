@@ -123,7 +123,7 @@ npm run build               # copies them into dist/client/templates/
 
 Commit what it writes. It needs Google Chrome, and uses its own server and temporary data. The server also gives these pictures to canvases as their thumbnails (see [Data model](data-model.md#thumbnails)).
 
-## Update the README pictures
+## Update the README and user guide pictures
 
 The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:
 
@@ -131,6 +131,7 @@ The README's hero image and screenshots, in light and dark, are taken from the r
 npm run build
 npm run readme-images       # writes hero, canvas and dashboard JPEGs to assets/readme/
 npm run readme-demo         # records the demo: assets/readme/demo.gif (needs ffmpeg)
+npm run docs-images         # the user guide's screenshots: docs-site/docs/user-guide/img/
 ```
 
 Commit what they write. Like the canvas type pictures, they need Google Chrome and use their own server and temporary data (`scripts/readmeStage.mjs`). Each pretend person connects from its own made-up address, so the rate limits treat them as separate visitors.

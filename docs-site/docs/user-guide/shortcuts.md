@@ -11,6 +11,8 @@ To see the keyboard shortcuts while you work, click **Shortcuts** at the top of 
 
 These work when you're not typing in a comment box.
 
+![The Keyboard shortcuts dialog](img/shortcuts.jpg)
+
 | Key | Action |
 |---|---|
 | **+** (or **=**) | Zoom in |

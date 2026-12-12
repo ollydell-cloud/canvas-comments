@@ -14,6 +14,8 @@ There are two ways to reply:
 - **Reply to a specific comment:** select **Reply** under it. Your reply appears indented under that comment. Replies can be replied to as well, so a conversation can branch.
 - **Add to the thread:** type in the **Add to thread…** box at the bottom of the thread. Your comment is added at the top level of the thread.
 
+![An open thread: a comment with two likes, nested replies, Jonas is typing…, and the reply box](img/conversation.jpg)
+
 Press **Enter** to send, or **Shift + Enter** for a new line. Press **Escape** or select **Cancel** to stop replying.
 
 ## See who is typing
