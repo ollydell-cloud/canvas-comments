@@ -220,8 +220,9 @@ function useDrag(thread: Thread, movable: boolean, onMove: Props["onMove"]): Dra
 function Pinned({ x, y, z, children }: { x: number; y: number; z: number; children: ReactNode }) {
   return (
     <div
-      className="absolute top-0 left-0 size-0 will-change-transform"
-      style={{ transform: `translate(${x}px, ${y}px) scale(calc(1 / var(--zoom, 1)))`, zIndex: z }}
+      className="absolute top-0 left-0 size-0"
+      // --layer-hint is cleared for a moment when the zoom settles, to redraw it sharply (InfiniteCanvas).
+      style={{ transform: `translate(${x}px, ${y}px) scale(calc(1 / var(--zoom, 1)))`, zIndex: z, willChange: "var(--layer-hint, transform)" }}
     >
       <div className="absolute bottom-0 left-0">{children}</div>
     </div>

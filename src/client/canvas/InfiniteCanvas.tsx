@@ -299,8 +299,18 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       const zoom = camera.current.zoom;
       if (zoom === rasterZoom.current) return;
       rasterZoom.current = zoom;
+      // Pins and pointers are layers of their own inside the world, drawn at the scale they had
+      // when made: drop theirs too (they read --layer-hint), or their text stays blurred after a
+      // big zoom, worst with many of them, when Chrome reuses old drawings to save memory.
+      const overlay = overlayRef.current;
       world.style.willChange = "auto";
-      requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "transform")));
+      overlay?.style.setProperty("--layer-hint", "auto");
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          world.style.willChange = "transform";
+          overlay?.style.removeProperty("--layer-hint");
+        }),
+      );
       setSettledZoom(zoom);
     }, SETTLE_MS);
   }, [emitCursor, drawMap]);

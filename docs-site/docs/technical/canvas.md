@@ -62,7 +62,7 @@ Viewport size and position are measured once and kept up to date by a `ResizeObs
 
 A layer with `will-change: transform` is drawn at one resolution and then scaled, so text would go soft after zooming in. 150 ms after the zoom stops changing (`SETTLE_MS`), `render()`:
 
-1. Removes `will-change` from the world for two frames, so the browser redraws it at the new scale, then puts it back.
+1. Removes `will-change` from the world for two frames, so the browser redraws it at the new scale, then puts it back. It does the same for the pins and other people's pointers, which are layers of their own inside it: their `will-change` is `var(--layer-hint, …)`, and `render()` sets `--layer-hint: auto` on the overlay for those two frames. Without it, pointer names could stay blurred after a big zoom on canvases with many items and people (reported on a GPU; headless Chrome draws them sharply either way, so this fix isn't confirmed by a test).
 2. Sets `settledZoom`, which re-renders the items once. The 3D models then resize their drawing buffers to match.
 
 Panning never triggers this, because the zoom is unchanged.
@@ -89,7 +89,7 @@ The app uses this for [pinned threads](../user-guide/thread-views.md) (`ThreadPo
 
 ### Pins
 
-Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: transform`, so it's its own small layer. When the zoom changes, the browser recalculates the pins' styles but doesn't repaint them.
+Each pin's wrapper is scaled by `calc(1 / var(--zoom))` and has `will-change: transform` (through `--layer-hint`, see [Sharp text after zooming](#sharp-text-after-zooming)), so it's its own small layer. When the zoom changes, the browser recalculates the pins' styles but doesn't repaint them.
 
 **Dragging a pin** (`useDrag()` in `CommentPins.tsx`): pins the person may move (`canMoveThread()`: the thread's starter or the canvas's owner, not on a canvas locked by someone else) take pointer events themselves, with pointer capture, and `touch-action: none`. The canvas ignores presses on buttons, so it doesn't pan. A press becomes a drag after 4 px (`DRAG_THRESHOLD`); a shorter one is a click and opens the thread. During the drag the pin gets a CSS `translate` in screen pixels: inside the 1/zoom-scaled wrapper, local pixels are screen pixels, so the camera isn't involved and nothing re-renders but the pin. On release, the drop point is the anchor plus the offset divided by `--zoom`; `Board` adds the item there and the current zoom and sends `thread.move`. The pin keeps its offset until the thread arrives with its new anchor, cleared during render so it never shows both, or until the move is refused.
 
