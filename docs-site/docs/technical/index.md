@@ -41,7 +41,7 @@ One Node.js process does everything:
 | Area | Choice |
 |---|---|
 | Language | TypeScript (strict), shared types in `src/shared/protocol.ts` |
-| Server | Node 22, `node:http`, [`ws`](https://github.com/websockets/ws) |
+| Server | Node 26 (LTS), `node:http`, [`ws`](https://github.com/websockets/ws) |
 | Client | React 19, Vite, Tailwind CSS v4, three.js (3D models, loaded lazily) |
 | Storage | JSON files on disk |
 | Hosting | Railway, with a volume mounted at `/data` |

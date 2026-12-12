@@ -7,7 +7,7 @@ sidebar_label: Local development
 
 ## Prerequisites
 
-- **Node.js 22** or later. The repository's `.nvmrc` pins 22, so `nvm use` picks it up.
+- **Node.js 26**, the current LTS (`engines.node` is `^26`; npm only warns on another version). The repository's `.nvmrc` pins 26, so with [nvm](https://github.com/nvm-sh/nvm), `nvm install` then `nvm use` in the repository picks it up; `nvm alias default 26` makes it the default in new terminals. CI uses the same file, and Railway builds with the latest 26.x. Under Node 26 the docs build prints `ExperimentalWarning: localStorage is not available…`: Node 26 has a built-in `localStorage`, and the warning appears when the build checks for it. It's harmless.
 - npm, which comes with Node.
 
 ## Install

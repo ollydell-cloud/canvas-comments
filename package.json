@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Realtime threaded comments prototype, destined for an infinite canvas.",
   "engines": {
-    "node": ">=22"
+    "node": "^26"
   },
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,green \"npm:dev:server\" \"npm:dev:client\"",
