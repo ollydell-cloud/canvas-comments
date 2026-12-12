@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
-import { CanvasStore, ThreadStore } from "./store.js";
-import { createThread } from "./threads.js";
+import { LIMITS } from "../shared/protocol.js";
+import { CanvasStore, ThreadStore, TrashStore } from "./store.js";
+import { createThread, deleteCommentKeeping } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
@@ -177,5 +178,47 @@ describe("ThreadStore with canvases", () => {
     expect(store.list("demo").map((t) => t.id)).toEqual([here.id]);
     expect(store.list(ID_B).map((t) => t.id)).toEqual([there.id]);
     expect(store.list()).toHaveLength(2);
+  });
+});
+
+describe("TrashStore", () => {
+  const kept = () => {
+    const thread = createThread("Ann", "Hello", { objectId: null, x: 0, y: 0, zoom: 1 }, DEMO);
+    return deleteCommentKeeping(thread, "Ann", thread.comments[0]!.id).trash!;
+  };
+
+  it("saves deleted comments and loads them again", async () => {
+    const entry = kept();
+    const store = new TrashStore(dir);
+    await store.load();
+    await store.save(entry);
+    const again = new TrashStore(dir);
+    await again.load();
+    expect(again.get(entry.id)).toEqual(entry);
+  });
+
+  it("drops entries older than LIMITS.trashTtlMs, when loading and pruning", async () => {
+    const old = { ...kept(), at: new Date(Date.now() - LIMITS.trashTtlMs - 1000).toISOString() };
+    const fresh = kept();
+    await writeJson(`${old.id}.json`, old);
+    const store = new TrashStore(dir);
+    await store.load();
+    expect(store.get(old.id)).toBeUndefined();
+    await store.save(fresh);
+    await store.prune(Date.parse(fresh.at) + LIMITS.trashTtlMs + 1);
+    await store.flush();
+    expect(store.size).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("drops a deleted canvas's entries", async () => {
+    const store = new TrashStore(dir);
+    await store.load();
+    const a = kept();
+    const b = { ...kept(), canvasId: ID_A };
+    await Promise.all([store.save(a), store.save(b)]);
+    await store.removeCanvas(ID_A);
+    expect(store.get(a.id)).toBeDefined();
+    expect(store.get(b.id)).toBeUndefined();
   });
 });

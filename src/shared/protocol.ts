@@ -33,6 +33,10 @@ export const LIMITS = {
   requestIdMax: 64,
   /** Thread ids in one threads.resolve. Keeps the message well under the 64 KB limit. */
   batchMax: 500,
+  /** How long the server keeps a deleted comment or thread, so whoever deleted it can bring it back with undo (comment.restore). */
+  trashTtlMs: 24 * 60 * 60 * 1000,
+  /** Steps kept in each of a page's undo and redo lists. */
+  undoMax: 100,
 } as const;
 
 /**
@@ -188,10 +192,13 @@ export type HistoryType =
   | "thread.resolved"
   | "thread.reopened"
   | "threads.resolved"
+  | "threads.reopened"
   | "thread.deleted"
+  | "thread.restored"
   | "comment.added"
   | "comment.edited"
-  | "comment.deleted";
+  | "comment.deleted"
+  | "comment.restored";
 
 /** One change to a canvas, for its history. */
 export interface HistoryEntry {
@@ -207,7 +214,7 @@ export interface HistoryEntry {
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
   from?: string;
   to?: string;
-  /** threads.resolved: how many. */
+  /** threads.resolved and threads.reopened: how many. */
   count?: number;
   /**
    * False for entries rebuilt from the threads, for the time before the canvas's changes were
@@ -225,9 +232,9 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
-  | { type: "canvas.rename"; canvasId: string; name: string }
+  | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /** Owner only. */
-  | { type: "canvas.lock"; canvasId: string; locked: boolean }
+  | { type: "canvas.lock"; canvasId: string; locked: boolean; requestId?: string }
   /** Owner only: deletes the canvas and all its threads. */
   | { type: "canvas.delete"; canvasId: string }
   /**
@@ -240,16 +247,22 @@ export type ClientMessage =
    * on the resulting `thread.upsert` or `error`, so the client can tell which thread is its own.
    */
   | { type: "thread.create"; body: string; anchor: Anchor; requestId?: string }
-  | { type: "comment.add"; threadId: string; parentId: string | null; body: string }
-  | { type: "comment.edit"; threadId: string; commentId: string; body: string }
-  | { type: "comment.like"; threadId: string; commentId: string }
-  | { type: "comment.delete"; threadId: string; commentId: string }
-  | { type: "thread.resolve"; threadId: string; resolved: boolean }
+  | { type: "comment.add"; threadId: string; parentId: string | null; body: string; requestId?: string }
+  | { type: "comment.edit"; threadId: string; commentId: string; body: string; requestId?: string }
+  | { type: "comment.like"; threadId: string; commentId: string; requestId?: string }
+  | { type: "comment.delete"; threadId: string; commentId: string; requestId?: string }
   /**
-   * Resolves many threads in one request: those still open are resolved, missing or already
-   * resolved ones are skipped. Answered with one threads.upsert (the sender's carries `requestId`).
+   * Brings back a comment its sender deleted, within LIMITS.trashTtlMs: the server keeps a copy
+   * (with the whole thread, if deleting it removed the thread). Used by undo.
    */
-  | { type: "threads.resolve"; threadIds: string[]; requestId?: string }
+  | { type: "comment.restore"; threadId: string; commentId: string; requestId?: string }
+  | { type: "thread.resolve"; threadId: string; resolved: boolean; requestId?: string }
+  /**
+   * Resolves many threads in one request (or reopens them, with `resolved: false`, to undo it):
+   * those that change are changed, missing ones and ones already that way are skipped. Answered
+   * with one threads.upsert (the sender's carries `requestId`).
+   */
+  | { type: "threads.resolve"; threadIds: string[]; resolved?: boolean; requestId?: string }
   /**
    * Moves a thread's pin: a new anchor (position, item and zoom). Its starter or the canvas's
    * owner only. Answered with thread.upsert, which carries `requestId` to the sender.
@@ -279,7 +292,7 @@ export type ServerMessage =
   /** Several changed threads at once (threads.resolve). Empty only in the sender's reply. */
   | { type: "threads.upsert"; threads: Thread[]; requestId?: string }
   /** `by`: who deleted its last comment, so their own client can tell it was them. */
-  | { type: "thread.remove"; threadId: string; by: string }
+  | { type: "thread.remove"; threadId: string; by: string; requestId?: string }
   /** The canvas's history, latest first, at most LIMITS.historyMax entries. `since`: when recording began (null: nothing recorded yet). */
   | { type: "history"; entries: HistoryEntry[]; since: string | null; requestId?: string }
   /** A change was just recorded, to everyone on the canvas. */
@@ -293,5 +306,11 @@ export type ServerMessage =
   | { type: "cursor"; id: string; author: string; at: Point | null }
   /** Several cursors moved or left at once: robot users, every LIMITS.cursorIntervalMs, so 50 robots are one message. */
   | { type: "cursors.move"; cursors: { id: string; author: string; at: Point | null }[] }
+  /**
+   * The sender's request was handled and changed nothing that has its own answer (e.g. an edit
+   * to the same text). Any message with a `requestId` gets exactly one answer: a message carrying
+   * it, this, or an `error`.
+   */
+  | { type: "ok"; requestId: string }
   /** `code` marks errors the client acts on, beyond showing the message. */
   | { type: "error"; message: string; requestId?: string; code?: "canvas-not-found" };

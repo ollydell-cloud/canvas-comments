@@ -524,6 +524,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** The script in `index.html` repeats the rule in `theme.tsx`. The choice isn't shared between devices, and the docs site has its own setting.
 
+### 49. Undo and redo after Figma: your own changes, applied to the canvas as it is now, with deletes kept on the server
+
+**Decision:** Each person can undo and redo their own changes on a canvas page: new comments and replies, edits, likes, deletes, resolving (one or all), moves, renames and locks. A step says what something should become; it's applied to the canvas as it is when undoing, and its reverse is worked out at that moment (Figma: "an undo operation modifies redo history at the time of the undo"). A step someone else already made happen is dropped with a notice. Deleted comments are kept on the server for 24 hours (`TrashStore`, `<DATA_DIR>/trash/`), and only whoever deleted one can restore it (`comment.restore`). Every change can carry a `requestId`, and every request gets exactly one answer, adding an `ok` message for changes that change nothing. The lists live in the page, 100 steps each way.
+
+**Why:** Undoing only your own changes, against the current state, means undo never overwrites what others did, and undoing a lot then redoing back to the present leaves the canvas as it was. Figma keeps deleted objects in the deleting client's undo buffer; here comments have authors, so a client sending back "deleted" comments could invent comments in someone else's name. Keeping the copy on the server, restorable only by the deleter, means a restore can only bring back what was really there. Answers for every request let the page record a step only once the server has made the change, and work out the next step from the state that answer left.
+
+**Trade-offs:** A deleted comment's text stays on the server for up to a day (only its deleter can get it back). Undo lists are lost on reload, so a delete can't be undone from another tab or after reloading, even though the server still has it. Undoing a new thread that others replied to leaves your comment as a placeholder, as deleting it would. Moving a pin back or putting text back overwrites what someone else set since (the latest change wins), as in Figma. Creating and deleting canvases aren't undoable.
+
+**Revisit when:** people want to undo after reloading (keep the lists in `sessionStorage`), or deletes need to be undoable for longer or by others (moderation), or a step should merge with others (typing several edits as one).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -151,11 +151,11 @@ export function setResolved(thread: Thread, author: string, resolved: unknown): 
  * Resolves the threads that are still open, all at the same moment. Missing threads (deleted)
  * and resolved ones are skipped rather than failing the rest. Returns the threads it changed.
  */
-export function resolveThreads(threads: (Thread | undefined)[], author: string): Thread[] {
+export function resolveThreads(threads: (Thread | undefined)[], author: string, resolved = true): Thread[] {
   const changed: Thread[] = [];
   for (const thread of threads) {
-    if (!thread || thread.resolved) continue;
-    setResolved(thread, author, true);
+    if (!thread || thread.resolved === resolved) continue;
+    setResolved(thread, author, resolved);
     changed.push(thread);
   }
   return changed;
@@ -218,4 +218,96 @@ export function deleteComment(thread: Thread, author: string, commentId: unknown
   }
   touch(thread);
   return thread.comments.length > 0;
+}
+
+/**
+ * A deleted comment, kept for LIMITS.trashTtlMs so whoever deleted it can bring it back (undo).
+ * Keyed by the comment's id. Holds what the delete took away, as it was.
+ */
+export interface TrashEntry {
+  /** The comment's id. */
+  id: string;
+  canvasId: string;
+  threadId: string;
+  /** Who deleted it: the only person who can restore it (only authors can delete their comments). */
+  by: string;
+  at: string;
+  /** The comment before it was deleted. */
+  comment: Comment;
+  /** Comments the delete took out of the thread: the comment, and deleted placeholders it was the last reply to. */
+  removed: Comment[];
+  /** The whole thread before the delete, if the delete removed it (its last comment went). */
+  thread: Thread | null;
+  /** The thread's comment ids before the delete, in order: where to put removed comments back. */
+  order: string[];
+}
+
+/**
+ * Deletes a comment like deleteComment, and returns what to keep so it can be restored: null
+ * if it was already deleted (nothing changed). `remains` is false when the thread is now empty.
+ */
+export function deleteCommentKeeping(thread: Thread, author: string, commentId: unknown): { remains: boolean; trash: TrashEntry | null } {
+  const before = structuredClone(thread);
+  const target = findComment(thread, commentId);
+  const wasDeleted = target.deleted;
+  const remains = deleteComment(thread, author, commentId);
+  if (wasDeleted) return { remains, trash: null };
+  const left = new Set(thread.comments.map((c) => c.id));
+  return {
+    remains,
+    trash: {
+      id: target.id,
+      canvasId: thread.canvasId,
+      threadId: thread.id,
+      by: author,
+      at: new Date().toISOString(),
+      comment: before.comments.find((c) => c.id === target.id)!,
+      removed: before.comments.filter((c) => !left.has(c.id)),
+      thread: remains ? null : before,
+      order: before.comments.map((c) => c.id),
+    },
+  };
+}
+
+/**
+ * Puts a comment back where it was: after the nearest comment before it in `order` that's still
+ * there, or first. Comments added since stay after the ones that were there.
+ */
+function insertComment(thread: Thread, comment: Comment, order: string[]): void {
+  const earlier = order.slice(0, Math.max(0, order.indexOf(comment.id)));
+  for (let k = earlier.length - 1; k >= 0; k--) {
+    const i = thread.comments.findIndex((c) => c.id === earlier[k]);
+    if (i !== -1) return void thread.comments.splice(i + 1, 0, comment);
+  }
+  thread.comments.unshift(comment);
+}
+
+/**
+ * Brings back a deleted comment from its trash entry, as it was before the delete. `thread` is the
+ * thread now, or undefined if the delete removed it: then the whole thread comes back. Replies
+ * and other changes made since are kept. A comment whose parent has since gone becomes a
+ * top-level comment. Returns the thread to save.
+ */
+export function restoreComment(thread: Thread | undefined, entry: TrashEntry | undefined, author: string, now = Date.now()): Thread {
+  if (!entry || now - Date.parse(entry.at) > LIMITS.trashTtlMs) throw new UserError("That comment can no longer be brought back.");
+  if (entry.by !== author) throw new UserError("You can only bring back comments you deleted.");
+  if (!thread) {
+    if (!entry.thread) throw new UserError("That thread no longer exists.");
+    const restored = structuredClone(entry.thread);
+    touch(restored);
+    return restored;
+  }
+  const has = (id: string) => thread.comments.some((c) => c.id === id);
+  const missing = entry.removed.filter((c) => !has(c.id));
+  if (!has(entry.comment.id) && !missing.some((c) => c.id === entry.comment.id)) missing.push(entry.comment);
+  if (thread.comments.length + missing.length > LIMITS.commentsPerThreadMax) {
+    throw new UserError(`This thread is full (${LIMITS.commentsPerThreadMax} comments).`);
+  }
+  for (const c of missing) insertComment(thread, structuredClone(c), entry.order);
+  for (const c of thread.comments) if (c.parentId && !has(c.parentId)) c.parentId = null;
+  // A comment with replies stays as a placeholder when deleted: give it back its text and likes.
+  const current = thread.comments.find((c) => c.id === entry.comment.id)!;
+  Object.assign(current, structuredClone(entry.comment), { parentId: current.parentId });
+  touch(thread);
+  return thread;
 }

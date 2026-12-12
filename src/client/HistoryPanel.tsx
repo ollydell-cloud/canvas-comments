@@ -178,14 +178,20 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>reopened{subject}</>;
     case "threads.resolved":
       return `resolved ${entry.count} threads at once`;
+    case "threads.reopened":
+      return `reopened ${entry.count} threads at once`;
     case "thread.deleted":
       return <>deleted the thread{subject}</>;
+    case "thread.restored":
+      return <>brought back the thread{subject}</>;
     case "comment.added":
       return <>replied to{subject}: {quote(entry.to)}</>;
     case "comment.edited":
       return <>edited a comment in{subject}{entry.to && <>, now {quote(entry.to)}</>}</>;
     case "comment.deleted":
       return <>deleted a comment in{subject}</>;
+    case "comment.restored":
+      return <>brought back a comment in{subject}</>;
   }
 }
 

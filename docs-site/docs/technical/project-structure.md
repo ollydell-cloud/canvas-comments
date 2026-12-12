@@ -14,11 +14,11 @@ sidebar_label: Project structure
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
-│   │   ├── threads.test.ts    Tests for the comment rules
+│   │   ├── threads.test.ts    Tests for the comment rules, including keeping and restoring deleted comments
 │   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
 │   │   ├── canvases.test.ts   Tests for the canvas rules
-│   │   ├── store.ts           ThreadStore and CanvasStore: in-memory maps, JSON file persistence, upgrades on load
-│   │   ├── store.test.ts      Tests for saving and loading thread and canvas files
+│   │   ├── store.ts           ThreadStore, CanvasStore and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.test.ts      Tests for saving and loading thread, canvas and deleted-comment files
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
@@ -43,7 +43,11 @@ sidebar_label: Project structure
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
 │       ├── dashboard.test.ts  Tests for the dashboard's order
-│       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state
+│       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state, requests
+│       ├── undo.ts            Undo and redo rules: steps, their messages and reverses (pure functions)
+│       ├── undo.test.ts       Tests for the undo rules
+│       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
+│       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits

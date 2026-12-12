@@ -18,6 +18,8 @@ import { btnLink, btnSecondary } from "./ui.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { DASHBOARD, Link, navigate, useRoute } from "./route.js";
 import { useRealtime } from "./useRealtime.js";
+import { useUndo } from "./useUndo.js";
+import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
@@ -67,6 +69,8 @@ export function App() {
 
 function Board({ author, color, onChange, canvasId }: { author: string; color: string; onChange: () => void; canvasId: string }) {
   const rt = useRealtime(author, color, canvasId);
+  // Changes go through undo, so the person's own can be undone and redone.
+  const changes = useUndo(rt, author);
   const canvasName = rt.canvas?.name;
   useEffect(() => {
     document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
@@ -196,6 +200,16 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   // During playback, Space plays or pauses, and the arrow keys step through the comments.
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target as Element;
+    // ⌘Z / Ctrl+Z undoes, ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y redoes; in a text box they undo typing instead.
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !target.closest?.("input, textarea, [contenteditable]")) {
+      const key = e.key.toLowerCase();
+      if (key === "z" || (key === "y" && e.ctrlKey)) {
+        e.preventDefault();
+        if (key === "z" && !e.shiftKey) changes.undo();
+        else changes.redo();
+        return;
+      }
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     // In a thread card, Escape in an empty comment box closes the card (a box with text keeps it).
     if (
@@ -238,7 +252,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   }, []);
 
   /** Moves a thread's pin to a world point, onto the item there, at `zoom`. */
-  const sendMove = rt.moveThread;
+  const sendMove = changes.moveThread;
   const moveThread = useCallback(
     (threadId: string, { x, y, zoom }: { x: number; y: number; zoom: number }) =>
       sendMove(threadId, { objectId: itemAt(items, x, y)?.id ?? null, x, y, zoom }),
@@ -271,7 +285,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const createThread = (body: string) => {
     if (!draft) return false;
     const anchor: Anchor = { objectId: draft.objectId, x: draft.x, y: draft.y, zoom: draft.zoom };
-    const created = rt.createThread(body, anchor);
+    const created = changes.createThread(body, anchor);
     if (!created) return false;
     setDraft(null);
     // Open the new thread once the server has saved it. A refusal is already shown as an error.
@@ -338,12 +352,12 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     lockedBy: readOnly ? rt.canvas!.createdBy : null,
     owner: rt.canvas?.createdBy ?? null,
     onStartMove: startMove,
-    send: rt.send,
+    send: changes.send,
     highlightId: current?.comment.id ?? null,
     notify: rt.notify,
     typing,
     focusOnOpen: !playback,
-    onResolveAll: rt.resolveThreads,
+    onResolveAll: changes.resolveThreads,
     removedBy: rt.removedBy,
   };
 
@@ -364,8 +378,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             me={author}
             disabled={!connected}
             threadCount={rt.threads.length}
-            onRename={rt.renameCanvas}
-            onLock={rt.lockCanvas}
+            onRename={changes.renameCanvas}
+            onLock={changes.lockCanvas}
             onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
           />
         </nav>
@@ -464,7 +478,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                   lockedBy={readOnly ? rt.canvas!.createdBy : null}
                   owner={rt.canvas!.createdBy}
                   onStartMove={startMove}
-                  send={rt.send}
+                  send={changes.send}
                   highlightId={current?.comment.id ?? null}
                   notify={rt.notify}
                   typing={typing}
@@ -495,6 +509,15 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             <p className="grid h-full place-items-center text-muted">{rt.status === "closed" ? "Offline. Reconnecting…" : "Loading canvas…"}</p>
           )}
 
+          <UndoButtons
+            undoLabel={changes.undoLabel}
+            redoLabel={changes.redoLabel}
+            onUndo={changes.undo}
+            onRedo={changes.redo}
+            disabled={!connected || readOnly}
+            beside={!readOnly}
+          />
+          <UndoNoticeBar notice={changes.notice} />
           {moving && (
             // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
             <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">

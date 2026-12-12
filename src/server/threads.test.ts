@@ -11,9 +11,11 @@ import {
   cleanThreadIds,
   createThread,
   deleteComment,
+  deleteCommentKeeping,
   editComment,
   moveThread,
   resolveThreads,
+  restoreComment,
   setResolved,
   toggleLike,
 } from "./threads.js";
@@ -201,6 +203,15 @@ describe("resolveThreads", () => {
   it("returns nothing when there's nothing to resolve", () => {
     expect(resolveThreads([undefined], "Cat")).toEqual([]);
   });
+
+  it("reopens resolved threads with resolved false, skipping open ones", () => {
+    const open = threadWith().thread;
+    const done = threadWith().thread;
+    setResolved(done, "Bob", true);
+    expect(resolveThreads([open, done], "Cat", false)).toEqual([done]);
+    expect(done).toMatchObject({ resolved: false, resolvedBy: null });
+    expect(done.events.at(-1)).toMatchObject({ type: "reopened", by: "Cat" });
+  });
 });
 
 describe("setResolved", () => {
@@ -355,5 +366,73 @@ describe("moveThread", () => {
     const { thread } = threadWith();
     expect(moveThread(thread, OWNED, "Ann", { ...ANCHOR })).toBe(false);
     expect(thread.events).toEqual([]);
+  });
+});
+
+describe("deleteCommentKeeping and restoreComment", () => {
+  const body = (thread: Thread) => thread.comments.map((c) => (c.deleted ? "(deleted)" : `${c.author}: ${c.body}`));
+
+  it("keeps a removed reply and puts it back in its place", () => {
+    const { thread, ids } = threadWith(["Bob", 0], ["Cat", 0]);
+    const { remains, trash } = deleteCommentKeeping(thread, "Bob", ids[1]);
+    expect(remains).toBe(true);
+    expect(trash).toMatchObject({ id: ids[1], threadId: thread.id, canvasId: "demo", by: "Bob", thread: null });
+    expect(thread.comments.map((c) => c.id)).toEqual([ids[0], ids[2]]);
+    restoreComment(thread, trash!, "Bob");
+    expect(thread.comments.map((c) => c.id)).toEqual(ids);
+    expect(body(thread)).toEqual(["Ann: First", "Bob: Reply", "Cat: Reply"]);
+  });
+
+  it("gives a placeholder back its text and likes", () => {
+    const { thread, ids } = threadWith(["Bob", 0]);
+    toggleLike(thread, "Bob", ids[0]);
+    const { trash } = deleteCommentKeeping(thread, "Ann", ids[0]);
+    expect(body(thread)).toEqual(["(deleted)", "Bob: Reply"]);
+    addComment(thread, "Cat", "Later", ids[1]); // a change since the delete is kept
+    restoreComment(thread, trash!, "Ann");
+    expect(body(thread)).toEqual(["Ann: First", "Bob: Reply", "Cat: Later"]);
+    expect(thread.comments[0]!.likes).toEqual(["Bob"]);
+  });
+
+  it("keeps the whole thread when its last comment goes, and brings it back", () => {
+    const { thread } = threadWith();
+    setResolved(thread, "Bob", true);
+    const { remains, trash } = deleteCommentKeeping(thread, "Ann", thread.comments[0]!.id);
+    expect(remains).toBe(false);
+    expect(trash!.thread).toMatchObject({ id: thread.id, resolved: true, comments: [{ body: "First" }] });
+    const restored = restoreComment(undefined, trash!, "Ann");
+    expect(restored).toMatchObject({ id: thread.id, resolved: true, comments: [{ author: "Ann", body: "First" }] });
+  });
+
+  it("brings back the deleted placeholders a reply's delete removed with it", () => {
+    const { thread, ids } = threadWith(["Bob", 0]);
+    deleteComment(thread, "Ann", ids[0]); // a placeholder now: it has Bob's reply
+    const { trash } = deleteCommentKeeping(thread, "Bob", ids[1]);
+    expect(trash!.removed.map((c) => c.id)).toEqual(ids);
+    expect(trash!.thread).not.toBeNull(); // the thread went too
+    expect(body(restoreComment(undefined, trash!, "Bob"))).toEqual(["(deleted)", "Bob: Reply"]);
+  });
+
+  it("makes a reply top-level when its parent has gone since", () => {
+    const { thread, ids } = threadWith(["Bob", 0], ["Cat", 1], ["Dan", 0]);
+    const { trash } = deleteCommentKeeping(thread, "Cat", ids[2]);
+    deleteComment(thread, "Bob", ids[1]); // no replies left: removed
+    restoreComment(thread, trash!, "Cat");
+    expect(thread.comments.find((c) => c.id === ids[2])).toMatchObject({ parentId: null, body: "Reply" });
+  });
+
+  it("keeps nothing when the comment was already deleted", () => {
+    const { thread, ids } = threadWith(["Bob", 0]);
+    deleteComment(thread, "Ann", ids[0]);
+    expect(deleteCommentKeeping(thread, "Ann", ids[0]).trash).toBeNull();
+  });
+
+  it("only lets whoever deleted it restore it, within the time kept", () => {
+    const { thread, ids } = threadWith(["Bob", 0]);
+    const { trash } = deleteCommentKeeping(thread, "Bob", ids[1]);
+    expect(() => restoreComment(thread, trash!, "Cat")).toThrow("You can only bring back comments you deleted.");
+    const later = Date.parse(trash!.at) + LIMITS.trashTtlMs + 1;
+    expect(() => restoreComment(thread, trash!, "Bob", later)).toThrow("can no longer be brought back");
+    expect(() => restoreComment(thread, undefined, "Bob")).toThrow("can no longer be brought back");
   });
 });

@@ -51,7 +51,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 
 - `src/shared/protocol.ts`: types and limits shared by client and server. Start here for any data or message change.
 - `src/server/`: `index.ts` (HTTP, `/docs`, WebSocket), `threads.ts` (rules and validation), `canvases.ts` (canvas rules and the index's summaries), `history.ts` (each canvas's history log), `store.ts` (threads and canvases: memory plus JSON files), `avatars.ts` (avatar colours, `avatars.json`), `thumbnails.ts` (canvas thumbnail images), `pageMeta.ts` (link previews for canvas pages), `cursors.ts` (live cursor positions, memory only), `robots.ts` (robot users for demos: pretend people moving pointers and replying, with lines in `robotLines.ts`), `rateLimit.ts` (per-visitor limits; new message types need an entry in `LIMITED` in `index.ts`), `seed.ts` (test content generator).
-- `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the dashboard) and `dashboard.ts` (its order), `useRealtime.ts`, `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast), `theme.tsx` (light and dark theme).
+- `src/client/`: `App.tsx` (pages and board state), `route.tsx` (addresses), `CanvasIndex.tsx` (the dashboard) and `dashboard.ts` (its order), `useRealtime.ts`, `undo.ts` and `useUndo.ts` (undo and redo), `CommentsPanel.tsx`, `ThreadCard.tsx`, `Composer.tsx`, `avatar.tsx` (avatars: palette, initials, contrast), `theme.tsx` (light and dark theme).
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`, `RemoteCursors.tsx` (other people's pointers), `minimap.ts` (the map at the bottom left), `thumbnail.ts` (capturing the items for the list's thumbnails).
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
@@ -59,6 +59,7 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Conventions and gotchas
 
 - **The server is the source of truth.** Clients send intents; the server validates (`threads.ts`), saves, and broadcasts the whole thread (`thread.upsert`). Never trust or apply client-side-only rules.
+- **Undo:** the canvas page sends changes through `useUndo()` (`changes.send`, not `rt.send`), so each person can undo their own. A new kind of change needs a `Step` in `src/client/undo.ts` (with `undoFor()`, `messageFor()` and `inverse()`) and a `requestId` on its message; every request gets exactly one answer (its message, `error` or `ok`). Deleted comments are kept for a day in `TrashStore` for `comment.restore` (see `technical/client.md`, Undo and redo).
 - **Record history:** every change to a canvas or its threads calls `record()` in `index.ts` after it's saved, with a `HistoryType` (see `technical/data-model.md`, History). A new kind of change needs both, and a line in `HistoryPanel.tsx`.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { btnSecondary } from "./ui.js";
+import { MAC } from "./UndoButtons.js";
 
 /** Every keyboard shortcut, by where it works. Keep in step with docs-site/docs/user-guide/shortcuts.md. */
 const GROUPS: { title: string; note?: string; keys: [keys: string[], action: string][] }[] = [
@@ -13,6 +14,8 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Add a comment in the centre of the view"],
+      [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
+      [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
       [["?"], "Show these shortcuts"],
     ],
