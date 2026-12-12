@@ -5,6 +5,7 @@ import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
 import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import { clientVersion } from "./version.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
@@ -55,6 +56,8 @@ const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
 const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
 const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
+/** The client this server serves; open pages that started on another offer to reload. */
+const VERSION = await clientVersion(CLIENT_DIR);
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 
@@ -751,6 +754,7 @@ wss.on("connection", (ws, req) => {
   visitors.set(ws, visitor);
   alive.add(ws);
   ws.on("pong", () => alive.add(ws));
+  send(ws, { type: "version", version: VERSION });
 
   ws.on("message", async (raw) => {
     let msg: ClientMessage;

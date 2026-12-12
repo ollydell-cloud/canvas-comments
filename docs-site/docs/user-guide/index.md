@@ -50,6 +50,13 @@ To change your name or avatar colour later, select **change** next to your name 
 - **The zoom controls** at the bottom left show how far you're zoomed in.
 - **Play comments**, at the bottom of the canvas, plays the comments back in the order they were written.
 
+## When the app is updated
+
+If the app is updated while you have it open, a message at the bottom of the screen says **A new version of Canvas Comments is available.**
+
+- **Reload** loads the new version. Anything you've typed but not sent is lost, so send or copy it first.
+- **Later** hides the message until you next reload the page. You can keep working, but new features and fixes only arrive when you reload.
+
 ## Next steps
 
 - [Create and open canvases](canvases.md).

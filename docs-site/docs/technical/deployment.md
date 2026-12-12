@@ -52,6 +52,10 @@ curl https://canvas-comments-production.up.railway.app/healthz
 
 The deployment's status on GitHub turns to `success` once Railway has switched to the new version.
 
+## Open pages after a deploy
+
+The client is a single-page app, so a tab left open keeps running the old code. The server sends its client version (a hash of `dist/client/index.html`) on every WebSocket connection. A deploy restarts the server, open pages reconnect, and any page that started on another version shows **A new version of Canvas Comments is available** with **Reload**. Nothing polls. A deploy that changes only the server keeps the same version, so no notice.
+
 ## Rolling back
 
 In Railway, open the service's **Deployments**, choose an earlier deployment and select **Redeploy**. Or revert the commit on `main`; CI and Railway deploy the revert as usual.
