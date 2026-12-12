@@ -266,7 +266,14 @@ const server = http.createServer(async (req, res) => {
 
 // ---------- WebSocket: realtime comments ----------
 
-const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024 });
+/**
+ * Messages over 1 KB (snapshots, threads, history, lists, robots' pointers) are compressed with
+ * permessage-deflate, which browsers agree to by themselves: JSON shrinks about five times.
+ * Smaller ones (a pointer, typing) gain nothing and go as they are. Each connection keeps its
+ * compression context, so repeated messages such as pointer updates shrink further.
+ * `maxPayload` limits messages after decompression too.
+ */
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
 
 // Rate limits, per visitor (IP address). On Railway (RAILWAY_PROJECT_ID is always set there) the
 // address comes from X-Real-IP. Elsewhere set TRUST_PROXY=1 only behind a proxy that adds X-Forwarded-For.
