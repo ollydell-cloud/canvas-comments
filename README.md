@@ -1,140 +1,98 @@
-# Canvas Comments
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.jpg">
+    <img alt="Canvas Comments: realtime comment threads, pinned to any spot on an infinite canvas" src="assets/readme/hero-light.jpg" width="100%">
+  </picture>
+</p>
 
-Realtime threaded comments pinned to a pan-and-zoom canvas. People drop comment threads on exact spots of the canvas, reply, like, edit, delete and resolve them, and everyone sees each change immediately over WebSockets.
+<p align="center">
+  <a href="https://github.com/ollydell-cloud/canvas-comments/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ollydell-cloud/canvas-comments/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/ollydell-cloud/canvas-comments/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ollydell-cloud/canvas-comments"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+</p>
 
-This is a demo. There are no accounts: you pick a username and an avatar colour, and anyone can pick any name.
+<h3 align="center">Comment on anything, together, in real time.</h3>
 
-**Live demo:** https://canvas-comments-production.up.railway.app · **Docs:** [/docs/](https://canvas-comments-production.up.railway.app/docs/)
+<p align="center">
+  <a href="https://canvas-comments-production.up.railway.app"><strong>Live demo</strong></a> ·
+  <a href="https://canvas-comments-production.up.railway.app/docs/">Docs</a> ·
+  <a href="https://github.com/ollydell-cloud/canvas-comments/releases">Releases</a> ·
+  <a href="DECISIONS.md">Decisions</a>
+</p>
 
-## Features
+Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, no accounts.
 
-- **Infinite canvas** with pan and zoom (mouse, trackpad, touch, keyboard) and example items, including two 3D models.
-- **Pinned threads:** click any spot to comment. Each pin remembers the item under it and your zoom level.
-- **Conversations:** nested replies, likes, editing, deletion, resolve and reopen, and "… is typing" indicators.
-- **Two ways to read threads:** in the side panel, or in a card beside the pin.
-- **Playback** steps through every comment in the order it was written, moving the canvas to each pin.
-- **Keyboard and screen readers:** every action works without a mouse. Press **?** to see the shortcuts.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/canvas-dark.jpg">
+    <img alt="A ceramics review canvas with 3D vases, pinned comment threads, other people's pointers and an open conversation" src="assets/readme/canvas-light.jpg" width="100%">
+  </picture>
+</p>
 
-## Stack
+## Feature highlights
 
-- **One TypeScript service:** a Node HTTP server that serves the built React client, a `/ws` WebSocket endpoint, the docs at `/docs`, and a small read-only API.
-- **Client:** React 19, Vite, Tailwind CSS v4, three.js for the 3D models.
-- **Storage:** one JSON file per thread in `<DATA_DIR>/threads/<threadId>.json`, also held in memory. Writes go to a temp file and are renamed into place, queued per thread.
-- **Hosting:** Railway, single instance, with a volume for the JSON files.
+- **Infinite canvas:** pan and zoom with mouse, trackpad, touch or keyboard, over notes, images, checklists and live 3D models, with a minimap for large canvases.
+- **Pinned threads:** click any spot to comment. A pin remembers the item under it and your zoom, and can be dragged somewhere else.
+- **Conversations:** replies, likes, edits, deletes, resolve and reopen, **Resolve all**, and "… is typing".
+- **Live presence:** everyone's pointer, name and colour, and who's online on each canvas.
+- **Undo and redo** for your own changes, even deletes, following [Figma's multiplayer model](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/).
+- **Many canvases:** a dashboard with thumbnails, canvas types to start from, owners who can lock or delete, and links that preview in Slack.
+- **History and people:** every change to a canvas, and everything one person has done, with links back to the thread.
+- **Playback:** steps through the comments in the order they were written.
+- **Robot users:** up to 50 pretend people who move, type and reply, for demos.
+- **Stays current:** open pages offer a reload after a deploy, and each deploy publishes a [GitHub release](https://github.com/ollydell-cloud/canvas-comments/releases).
+- **Keyboard and screen readers:** every action works without a mouse. Press **?** for the shortcuts. Light and dark themes.
 
-```text
-src/
-  shared/          Types, limits and messages shared by client and server (protocol.ts)
-  server/          HTTP + WebSocket server, comment rules (threads.ts), storage (store.ts), test content (seed.ts)
-  client/          React UI: board state (App.tsx), panel, thread cards, composer, playback, dialogs
-  client/canvas/   Infinite canvas: camera maths, input, items, 3D models, pins
-scripts/           Canvas performance benchmark
-docs-site/         Documentation site (Docusaurus), served at /docs
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/dashboard-dark.jpg">
+    <img alt="The dashboard: canvas types to start from, and every canvas with its thumbnail, who's online, when it was last active and its owner" src="assets/readme/dashboard-light.jpg" width="100%">
+  </picture>
+</p>
 
-See [Project structure](docs-site/docs/technical/project-structure.md) for every file.
+## Quick start
 
-## Running locally
-
-Requires Node 26, the current LTS. With nvm: `nvm install` in the repository, which reads `.nvmrc`.
+Requires Node 26 (`nvm install` reads `.nvmrc`).
 
 ```sh
 npm install
-npm ci --prefix docs-site   # documentation site, needed by npm run build
-npm run dev                 # server on :3001, Vite on :5173 (proxies /ws, /api and /docs)
+npm ci --prefix docs-site   # the documentation site, needed by npm run build
+npm run dev                 # server on :3001, Vite on :5173
 ```
 
-Open http://localhost:5173 in two browser windows with different usernames to see realtime updates. Data is written to `./data/`, which git ignores.
+Open http://localhost:5173 in two browser windows with different names to see it update live. Data is written to `./data/`, which git ignores. `npm run seed` fills it with test people, threads and replies.
 
-To fill the canvas with test users, threads and replies:
+## How it's built
+
+- **One TypeScript service:** a Node server for the React client, the WebSocket API at `/ws`, and the docs at `/docs/`. The server checks every change, saves it and sends it to everyone on that canvas.
+- **Client:** React 19, Vite, Tailwind CSS v4, three.js. Panning and zooming write one CSS transform per frame, outside React, and stay within 16.7 ms a frame at 4× CPU slowdown.
+- **Storage:** one JSON file per thread and per canvas, held in memory, on a Railway volume.
 
 ```sh
-npm run seed                # then restart npm run dev; npm run seed -- --help for options
+npm run typecheck && npm run lint && npm test && npm run build   # what CI runs
 ```
 
-## Checks
-
-```sh
-npm run typecheck   # client, server and tests
-npm run lint        # oxlint, including the React hooks rules
-npm test            # unit tests (Vitest): comment rules, storage, playback order
-npm run build       # client -> dist/client, server -> dist/node, docs -> docs-site/build
-npm start           # production server on $PORT (default 3001), docs at /docs/
-```
-
-CI runs typecheck, lint, tests and build on every push and pull request. After canvas changes, also run `npm run bench:canvas`, and after UI changes `npm run profile:renders` (both after `npm run build`).
-
-## Performance and re-rendering
-
-Fast-changing state stays out of React, and components re-render only when their own data changes:
-
-- **Panning and zooming** move the view with one CSS transform on the world container, written directly to the DOM once per animation frame. The camera and the drag are not React state, so pins and items don't re-render while moving. The only re-render is one when a zoom gesture settles, so the 3D models are redrawn sharply at the new zoom.
-- **Typing a comment** keeps the text in the comment box's own state, so a keystroke re-renders that box only.
-- **Pins, list entries, thread cards and comments are memoised**, with stable props, so a change to one thread re-renders that thread only.
-
-**How it was measured.** `npm run profile:renders` drives two users in Chrome on 100 seeded threads and counts each component's renders through React's DevTools hook, the same data the React DevTools Profiler uses. `npm run bench:canvas` records Chrome Performance traces of panning and zooming with the CPU slowed 4×. Both run the same steps on the same data, so before and after are directly comparable. To inspect a single interaction, use the React DevTools Profiler with "Record why each component rendered" on `npm run dev`.
-
-**What I found and fixed:**
-
-| Interaction (83 pins shown) | Before | After |
-|---|---|---|
-| Pan: 60-step drag | `InfiniteCanvas` 2 | nothing |
-| Zoom: 30 wheel steps | `ItemsLayer` 1, `Model3D` 2 | the same (deliberate redraw when the zoom settles) |
-| Type a reply: 40 keys, then stop | board 2, pins 166, comments 26, comment box 43 | comment box 41 only |
-| Someone else likes a comment | board 1, pins 83, comments 13 | board 1, pin 1 |
-| Someone else types, then stops | board 2, pins 166, comments 26 | board 2, pins 2 |
-
-- **Typing re-rendered the whole board.** The comment text was already local, but the server sends the "is typing" list to everyone, including the person typing. The app stored it before filtering out your own name, so starting and stopping typing re-rendered the board, every pin and every comment. Your own name is now dropped before it reaches React state, and unchanged typing state keeps its old object.
-- **One thread's change re-rendered every pin.** Pins and comments weren't memoised, and they got new callbacks and new empty arrays on each render. They are now memoised, with callbacks that take a thread id and a shared empty typing list.
-- **The drag cursor was React state.** It is now a `data-dragging` attribute.
-- The canvas benchmark keeps every frame within 16.7 ms (p95) at 4× CPU slowdown, with no paints while panning.
-
-Details: [Re-rendering](docs-site/docs/technical/client.md#re-rendering) and [Canvas internals](docs-site/docs/technical/canvas.md).
-
-## Documentation
-
-Full documentation is served by the app at [`/docs/`](https://canvas-comments-production.up.railway.app/docs/), built from `docs-site/` with Docusaurus:
-
-- **User guide:** how to use the canvas and comments, in plain language. [Read it on GitHub](docs-site/docs/user-guide/index.md).
-- **Technical:** architecture, data model, realtime protocol, canvas internals, client, local development, deployment. [Read it on GitHub](docs-site/docs/technical/index.md).
-
-The pages also read well on GitHub, without the docs site's sidebar and note styling.
-
-Run `npm run docs:dev` for a live preview. The reasons behind the main design choices are in [`DECISIONS.md`](DECISIONS.md). Contributors and coding agents: see [`AGENTS.md`](AGENTS.md). Every behaviour change must update the docs in the same commit.
+The [technical docs](docs-site/docs/technical/index.md) cover the architecture, data model, realtime protocol, canvas, client, local development and deployment. [`DECISIONS.md`](DECISIONS.md) records why things are the way they are, and [`AGENTS.md`](AGENTS.md) is the guide for contributors and coding agents.
 
 ## Deploying to Railway
 
-1. In Railway, create a project, choose **Deploy from GitHub repo** and pick this repository. `railway.json` sets the build command, start command and health check.
-2. On the service, add a **Volume**, mounted at `/data`. The server uses `RAILWAY_VOLUME_MOUNT_PATH` automatically. Without a volume, comments are lost on every deploy.
-3. Under **Settings → Networking**, generate a public domain.
-4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**. Railway then deploys each push only after the GitHub Actions `CI` workflow passes.
+1. Create a Railway project with **Deploy from GitHub repo**. `railway.json` sets the build, start command and health check.
+2. Add a **Volume** mounted at `/data`. Without it, comments are lost on every deploy.
+3. Generate a public domain under **Settings → Networking**.
+4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**.
 
-Keep the service at **one replica**: the volume and the in-memory state both belong to a single instance.
+Keep it at **one replica**: state lives in memory and on one volume. Each successful deploy is tagged and released on GitHub automatically, with notes from the merged pull requests; see [Releases](docs-site/docs/technical/deployment.md#releases).
 
-Optional environment variables: `DATA_DIR` (overrides the storage folder), `PORT` (Railway sets it), `CLIENT_DIR`, `DOCS_DIR`, `TRUST_PROXY` (only behind a non-Railway proxy that sets `X-Forwarded-For`).
+## Limitations
 
-## How long it took
+This is a demo, by design:
 
-Built in one afternoon: **about 4 hours 15 minutes**, from creating the repository at 14:41 to making it public at about 19:55 on 5 December 2026 (CET). That covers 36 commits, about 4,100 lines of application code, 77 unit tests, 18 documentation pages and 29 recorded decisions. It was built with [Claude Code](https://claude.com/claude-code) as a pair programmer: commits carry its co-author line.
-
-Times come from the repository's creation date and the commit history, so they measure elapsed time, not time spent typing.
-
-| Time (CET) | Took | Phase | What was built |
-|---|---|---|---|
-| 14:41–15:43 | ~1 h | Foundation | Realtime threaded comments over WebSockets, JSON file storage, Tailwind styling, Railway hosting with CI, the decisions log |
-| 15:51–16:34 | ~45 min | Canvas | Pan-and-zoom canvas with 3D models, comments pinned to spots at the commenter's zoom, editing and resolving, the documentation site, avatars |
-| 16:57–17:56 | ~1 h | Collaboration | Faster canvas rendering with a benchmark, comment playback, "is typing" indicators, a styled delete dialog, threads beside their pin (Pinned view), a position required for every thread |
-| 18:26–19:11 | ~45 min | Polish and accessibility | Test content generator, text sizing, a less jumpy new comment box, screen reader support, the **+** button, the keyboard shortcuts dialog |
-| 19:26–19:55 | ~30 min | Quality and release | Unit tests and linting, resolve and reopen history in conversations, rate limits, MIT licence, public repository |
+- No accounts. Names are honour-system, so "only the author" and "only the owner" aren't security.
+- One instance, with everything in memory.
+- Rate limits and caps keep the public demo usable; they're not a defence against a determined attacker.
+- Canvas items come from the canvas type; they can't be added or edited yet.
+- No automated UI tests: unit tests cover the rules, and the interface is checked in a browser.
 
 ## Licence
 
 [MIT](LICENSE).
-
-## Limitations (by design, for a demo)
-
-- No authentication. Usernames are honour-system, so "only the author can delete" is not security.
-- Everything is in memory on a single instance, which is fine for demo-scale data.
-- Rate limits per IP address (connections, new threads, other changes), and caps on threads and comments, keep the public demo usable. They're not a defence against a determined attacker.
-- Canvas items are fixed examples; they can't be added or moved.
-- No automated UI tests. Unit tests cover the rules and logic; the interface is checked by hand.

@@ -123,6 +123,17 @@ npm run build               # copies them into dist/client/templates/
 
 Commit what it writes. It needs Google Chrome, and uses its own server and temporary data. The server also gives these pictures to canvases as their thumbnails (see [Data model](data-model.md#thumbnails)).
 
+## Update the README pictures
+
+The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:
+
+```bash
+npm run build
+npm run readme-images       # writes hero, canvas and dashboard JPEGs to assets/readme/
+```
+
+Commit what it writes. Like the canvas type pictures, it needs Google Chrome and uses its own server and temporary data.
+
 ## Run a production build locally
 
 ```bash
