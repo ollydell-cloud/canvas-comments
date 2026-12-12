@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { studioUrl } from "./studio.js";
 
 // public/asyncapi.yaml documents the WebSocket API. These checks keep it in step with protocol.ts:
 // every message type, both ways, must be described there.
@@ -46,5 +47,20 @@ describe("public/asyncapi.yaml", () => {
     expect(spec).toContain("maxLength: 4000, description: Comment text");
     expect(spec).toContain("CanvasName: { type: string, minLength: 1, maxLength: 60 }");
     expect(spec).toContain("maxItems: 500, uniqueItems: true");
+  });
+});
+
+describe("studioUrl", () => {
+  it("opens this server's document in Studio, read-only", () => {
+    const url = new URL(studioUrl("https://example.com"));
+    expect(url.origin).toBe("https://studio.asyncapi.com");
+    expect(url.searchParams.get("url")).toBe("https://example.com/asyncapi.yaml");
+    expect(url.searchParams.get("readOnly")).toBe("true");
+  });
+
+  it("opens the editor with edit", () => {
+    const url = new URL(studioUrl("http://localhost:3001", true));
+    expect(url.searchParams.get("url")).toBe("http://localhost:3001/asyncapi.yaml");
+    expect(url.searchParams.has("readOnly")).toBe(false);
   });
 });
