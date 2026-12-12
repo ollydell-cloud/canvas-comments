@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://github.com/ollydell-cloud/canvas-comments/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ollydell-cloud/canvas-comments/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/ollydell-cloud/canvas-comments/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ollydell-cloud/canvas-comments"></a>
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <a href="LICENSE.md"><img alt="Licence: FSL-1.1-MIT" src="https://img.shields.io/badge/licence-FSL--1.1--MIT-blue"></a>
 </p>
 
 <h3 align="center">Comment on anything, together, in real time.</h3>
@@ -17,10 +17,17 @@
   <a href="https://canvas-comments-production.up.railway.app"><strong>Live demo</strong></a> ·
   <a href="https://canvas-comments-production.up.railway.app/docs/">Docs</a> ·
   <a href="https://github.com/ollydell-cloud/canvas-comments/releases">Releases</a> ·
-  <a href="DECISIONS.md">Decisions</a>
+  <a href="DECISIONS.md">Decisions</a> ·
+  <a href="REVIEWERS.md">For reviewers</a>
 </p>
 
-Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, no accounts.
+Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, no accounts. Built by Oliver Dell.
+
+<p align="center">
+  <img alt="Demo: Priya pins a comment on a vase; Jonas's pointer comes over, he types and replies, and Leo likes the comment, all live" src="assets/readme/demo.gif" width="100%">
+</p>
+
+## Feature highlights
 
 <p align="center">
   <picture>
@@ -28,8 +35,6 @@ Canvas Comments puts conversation where the work is. Drop a thread on any spot o
     <img alt="A ceramics review canvas with 3D vases, pinned comment threads, other people's pointers and an open conversation" src="assets/readme/canvas-light.jpg" width="100%">
   </picture>
 </p>
-
-## Feature highlights
 
 - **Infinite canvas:** pan and zoom with mouse, trackpad, touch or keyboard, over notes, images, checklists and live 3D models, with a minimap for large canvases.
 - **Pinned threads:** click any spot to comment. A pin remembers the item under it and your zoom, and can be dragged somewhere else.
@@ -93,6 +98,10 @@ This is a demo, by design:
 - Canvas items come from the canvas type; they can't be added or edited yet.
 - No automated UI tests: unit tests cover the rules, and the interface is checked in a browser.
 
+## Author
+
+Built by **Oliver Dell**, with [Claude Code](https://claude.com/claude-code) as a pair programmer. Reviewing it, for example as an interview assignment? Start with [For reviewers](REVIEWERS.md).
+
 ## Licence
 
-[MIT](LICENSE).
+[Functional Source License 1.1, MIT Future License](LICENSE.md) (FSL-1.1-MIT): you may use, copy and change it for any purpose except offering a competing product or service, and each version becomes MIT-licensed two years after it's released. Versions up to v1.17.1 were released under MIT, and stay MIT.

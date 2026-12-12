@@ -563,6 +563,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** there's a staging environment (release from it, then promote), PR summaries turn out too technical for release notes (add a "Release notes" section), or GitHub's rate limit bites (pass a token, or bake the version in at build time by tagging before the deploy).
 
+### 53. The Functional Source License (FSL-1.1-MIT) in place of MIT
+
+**Decision:** From v1.17.1 onwards, the code is licensed under the Functional Source License 1.1 with the MIT future licence, copyright Oliver Dell. Anyone may read, run, change and share it for any purpose except a competing commercial product or service; each version becomes MIT two years after it's released. `REVIEWERS.md` tags the version submitted as an assignment (`submitted`, commit `97057b0`).
+
+**Why:** The project is a showcase and may become a commercial product. MIT would let anyone sell it as their own; a closed licence would put off the employers and reviewers it's meant to reach. FSL keeps the code open to read and learn from, protects a commercial route, and turns into MIT over time, which signals good faith.
+
+**Cost:** Versions up to v1.17.1 were released under MIT and stay MIT for anyone who has them. FSL isn't an open source licence by the OSI's definition, so some people and companies won't contribute. This isn't legal advice: have it checked before selling the product.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
