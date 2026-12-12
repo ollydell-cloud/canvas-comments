@@ -9,7 +9,7 @@ Clients talk to the server over one WebSocket at `/ws`. Every message is a JSON 
 
 ## Connection lifecycle
 
-1. The client opens `ws(s)://<host>/ws`.
+1. The client opens `ws(s)://<host>/ws`. The server's first message is `version`.
 2. It sends `hello` with its username and the canvas it shows (`canvasId`), or no canvas for the list of canvases.
 3. On a canvas, the server replies with `avatars` (everyone's avatar colours), a `snapshot` of the canvas and its threads, and the current `typing` state, and broadcasts `presence` to everyone on that canvas. Without a canvas, it replies with `avatars` and `canvases`. If the `hello` set a new colour for that name, `avatars` is broadcast to everyone instead.
 4. From then on, the client sends intents and receives updates.
@@ -70,6 +70,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `cursors` | `cursors` | Everyone else's cursors on the canvas (`{ id, author, x, y }`), to the new client after `hello` |
 | `cursor` | `id`, `author`, `at` | One cursor moved, or left (`at: null`), to everyone else on the canvas. `id` is per connection, so two tabs with the same name are two cursors |
 | `cursors.move` | `cursors` | Several cursors moved or left (each `{ id, author, at }`), to everyone on the canvas: all of its [robot users](#robot-users)' moves in one 50 ms tick, so 50 robots are one message |
+| `version` | `version` | First on every connection: the client build the server serves, a 12-character hash of its `index.html` (`clientVersion()` in `version.ts`), or `"dev"` when there's no build. A page keeps the first one it hears; a different one later means a deploy happened, and it offers to reload (see [Client](client.md)) |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `ok` | `requestId` | To the sender of a message with a `requestId` that was handled but sent nothing carrying it: nothing changed (an edit to the same text, a rename to the same name, a comment already deleted) |
 | `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |

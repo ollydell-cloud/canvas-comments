@@ -543,6 +543,15 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Trade-offs:** The dashboard's version reads every canvas's history log for each request (up to 100 files), and isn't live: reopen it to refresh. Names aren't accounts, so two people using the same name share a panel, as they share comments. Likes aren't in history, so they aren't here either. The latest 500 entries only.
 
 **Revisit when:** there are accounts (match by user id), canvases or logs grow enough that reading all logs is slow (keep a per-person index), or people want to follow someone's activity live from the dashboard.
+### 51. Telling open pages about a new version: the server sends it on connect, nothing polls
+
+**Decision:** The server sends a `version` message (a hash of the built `index.html`) first on every WebSocket connection. A page keeps the first version it hears; when a reconnect brings a different one, it shows "A new version of Canvas Comments is available" with **Reload** and **Later**. It never reloads by itself. Like react-admin's [`CheckForApplicationUpdate`](https://marmelab.com/react-admin/CheckForApplicationUpdate.html), but without polling.
+
+**Why:** Every deploy restarts the single server, which closes every connection, and every page reconnects within seconds. So the WebSocket already tells each page about a deploy at the moment it happens; polling `index.html` every few minutes, as react-admin does, would add requests and delay. Hashing `index.html` changes exactly when the client build does, since it names every hashed asset, so server-only deploys don't bother anyone. Reloading automatically would lose text being typed.
+
+**Trade-offs:** Pages opened before this change don't know the message and need one more manual reload. A page that loads the old `index.html` from a cache and then connects to a new server takes the new version as its own and isn't told; `index.html` is served with `no-cache`, so browsers check it every time and this is rare (a stale back-forward cache, say). **Later** lasts until the next reload.
+
+**Revisit when:** there's more than one server (versions could differ between them during a rollout), or a release must reach everyone (then reload after a delay, or refuse old clients by version).
 
 ## Not done yet
 

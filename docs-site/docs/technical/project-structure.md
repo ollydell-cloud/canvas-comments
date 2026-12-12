@@ -33,10 +33,15 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
+│   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
+│   │   ├── version.test.ts    Tests for the client version
 │   │   ├── seed.ts            Test content generator (npm run seed), development only
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json and includes the tests
 │   └── client/
-│       ├── main.tsx           Entry point
+│       ├── main.tsx           Entry point: the app, and the update notice
+│       ├── appVersion.ts      Notices a newer client version from the server (versionWatcher, useUpdateAvailable)
+│       ├── appVersion.test.ts Tests for noticing a new version
+│       ├── UpdateNotice.tsx   "A new version is available": Reload or Later
 │       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
 │       ├── route.tsx          Addresses (/dashboard, / redirecting there, and /c/<id>): useRoute, navigate, Link
 │       ├── route.test.ts      Tests for reading addresses

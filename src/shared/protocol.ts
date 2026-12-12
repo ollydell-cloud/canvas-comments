@@ -318,6 +318,8 @@ export type ServerMessage =
   | { type: "person"; name: string; online: CanvasRef[]; entries: PersonEntry[]; requestId?: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
+  /** The client version the server serves, first on every connection (a hash of index.html; "dev" without a build). */
+  | { type: "version"; version: string }
   | { type: "typing"; typing: Typing }
   /** Everyone else's cursors on the canvas, to a client after its hello. */
   | { type: "cursors"; cursors: RemoteCursor[] }
