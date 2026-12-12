@@ -47,6 +47,14 @@ const BY_TEMPLATE: Record<CanvasTemplate, readonly string[]> = {
     "Do the proportions still work at a smaller size?",
     "Let's check these all fit the packaging before sign-off.",
   ],
+  workshop: [
+    "This one gets my vote.",
+    "Could we merge this with the idea next to it?",
+    "Worth doing, but probably not this quarter.",
+    "Do we have any data on how often this comes up?",
+    "I'd put this in the top picks.",
+    "This feels like a quick win.",
+  ],
 };
 
 /** The lines robots may use on a kind of canvas: its own, then the general ones. */

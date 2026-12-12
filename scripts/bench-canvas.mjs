@@ -2,6 +2,7 @@
 //
 //   npm run build && npm run bench:canvas            # median of 3 runs
 //   npm run bench:canvas -- 5                        # median of 5 runs
+//   npm run bench:canvas -- 3 workshop               # on another kind of canvas (default: demo)
 //
 // Starts its own server from dist/ on a temporary data folder seeded with 40 pinned threads,
 // so it never touches real data. Drives the system Chrome with Playwright, at 2x pixel density
@@ -14,6 +15,8 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 
 const RUNS = Number(process.argv[2] ?? 3);
+// The kind of canvas to measure, from CANVAS_TEMPLATES: "workshop" has hundreds of items.
+const TEMPLATE = process.argv[3] ?? "demo";
 const PORT = 3199;
 const URL = `http://localhost:${PORT}/`;
 const PINS = 40;
@@ -47,6 +50,10 @@ async function waitForServer() {
  * WebSocket API would hit the rate limit of 5 new threads a minute.)
  */
 function seed() {
+  // The default canvas ("demo"), as the chosen kind; the server would otherwise make it a demo.
+  mkdirSync(join(dataDir, "canvases"), { recursive: true });
+  const canvas = { id: "demo", name: "Bench", template: TEMPLATE, createdAt: new Date().toISOString(), createdBy: null, locked: false, thumbnail: null, robots: 0 };
+  writeFileSync(join(dataDir, "canvases", "demo.json"), JSON.stringify(canvas));
   const dir = join(dataDir, "threads");
   mkdirSync(dir, { recursive: true });
   // Deterministic spread over the placeholder items.
@@ -183,6 +190,6 @@ const table = {};
 for (const [name, runs] of Object.entries(results)) {
   table[name] = Object.fromEntries(Object.keys(runs[0]).map((k) => [k, +median(runs.map((r) => r[k])).toFixed(1)]));
 }
-console.log(`Median of ${RUNS} run(s); 4x CPU slowdown, 2x pixel density, ${PINS} pins.`);
+console.log(`Median of ${RUNS} run(s) on the ${TEMPLATE} canvas; 4x CPU slowdown, 2x pixel density, ${PINS} pins.`);
 console.table(table);
 process.exit(0);

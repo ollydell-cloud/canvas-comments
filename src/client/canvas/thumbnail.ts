@@ -9,6 +9,9 @@ import type { CanvasItem } from "./items.js";
 const THUMBNAIL_VERSION = 1;
 /** Width of the image, in pixels. The list shows it at about a third of this, so it stays sharp on high-density screens. */
 const WIDTH = 480;
+/** Image qualities to try, best first, until one fits in LIMITS.thumbnailBytesMax. */
+const WEBP_QUALITIES = [0.8, 0.6, 0.4];
+const JPEG_QUALITIES = [0.75, 0.5];
 /** Room around the items, in world pixels, above for their labels. */
 const PADDING = { top: 32, side: 24 };
 
@@ -78,7 +81,6 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     scale: WIDTH / b.w,
     // The layer sits at the world's origin; move the items' corner to the image's.
     style: { transform: `translate(${-b.x}px, ${-b.y}px)`, position: "static" } as Partial<CSSStyleDeclaration>,
-    quality: 0.8,
   };
 
   // Point each 3D model's toDataURL at a fresh frame while the copy is made.
@@ -88,13 +90,19 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     if (url) Object.defineProperty(canvas, "toDataURL", { value: () => url, configurable: true });
   }
   try {
-    let image = await domToWebp(layer, { ...options, backgroundColor: null });
-    if (!image.startsWith("data:image/webp") || bytesOf(image) > LIMITS.thumbnailBytesMax) {
-      // Safari makes PNG when asked for WebP, which is too large with the photo; JPEG needs a background.
-      const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#ffffff";
-      image = await domToJpeg(layer, { ...options, backgroundColor: background, quality: 0.75 });
+    // Busy canvases (hundreds of items) don't fit at the first quality: try lower ones first.
+    for (const quality of WEBP_QUALITIES) {
+      const image = await domToWebp(layer, { ...options, backgroundColor: null, quality });
+      if (!image.startsWith("data:image/webp")) break; // Safari makes PNG when asked for WebP
+      if (bytesOf(image) <= LIMITS.thumbnailBytesMax) return image;
     }
-    return bytesOf(image) <= LIMITS.thumbnailBytesMax ? image : null;
+    // JPEG needs a background.
+    const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#ffffff";
+    for (const quality of JPEG_QUALITIES) {
+      const image = await domToJpeg(layer, { ...options, backgroundColor: background, quality });
+      if (bytesOf(image) <= LIMITS.thumbnailBytesMax) return image;
+    }
+    return null;
   } finally {
     for (const canvas of canvases) delete (canvas as { toDataURL?: unknown }).toDataURL;
   }

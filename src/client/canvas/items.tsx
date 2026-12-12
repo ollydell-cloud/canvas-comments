@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useState } from "react";
-import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS } from "../../shared/canvasItems.js";
+import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHOP } from "../../shared/canvasItems.js";
 import type { CanvasTemplate } from "../../shared/protocol.js";
 import type { Rect } from "./camera.js";
 import type { Finish, ModelKind } from "./Model3D.js";
@@ -9,7 +9,7 @@ const Model3D = lazy(() => import("./Model3D.js"));
 
 export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "model"; model: ModelKind; color: string; finish?: Finish }
-    | { kind: "note"; text: string }
+    | { kind: "note"; text: string; color?: string }
     | { kind: "image"; src: string; alt: string }
     | { kind: "checklist"; title: string; tasks: { text: string; done: boolean }[] }
   );
@@ -117,6 +117,67 @@ const CERAMICS: CanvasItem[] = [
   }),
 ];
 
+/** The themes of the ideas workshop: a colour for its notes, what it's about, and six things to work on. */
+const THEMES: { name: string; about: string; color: string; subjects: string[] }[] = [
+  { name: "Onboarding", about: "Getting new people to their first comment", color: "#ffe58a", subjects: ["the sign-up form", "the welcome tour", "the first canvas", "invites", "the empty state", "sample comments"] },
+  { name: "Search", about: "Finding a comment, a canvas or a person", color: "#ffc2d1", subjects: ["search results", "filters", "recent canvases", "people search", "saved searches", "search speed"] },
+  { name: "Sharing", about: "Getting a canvas in front of the right people", color: "#b9dcff", subjects: ["share links", "link previews", "embeds", "permissions", "guest access", "the share dialog"] },
+  { name: "Notifications", about: "Knowing when something needs you", color: "#c3f0c8", subjects: ["mentions", "email digests", "reply alerts", "quiet hours", "the inbox", "push alerts"] },
+  { name: "Mobile", about: "Commenting from a phone", color: "#ffd3a8", subjects: ["pinch zoom", "the comment box", "pin targets", "offline mode", "the home screen icon", "touch dragging"] },
+  { name: "Performance", about: "Large canvases that stay smooth", color: "#dccbff", subjects: ["load time", "panning", "3D models", "big canvases", "thumbnails", "the minimap"] },
+  { name: "Accessibility", about: "Usable by keyboard and screen reader", color: "#aee8e0", subjects: ["keyboard shortcuts", "focus order", "screen reader labels", "colour contrast", "reduced motion", "zoom controls"] },
+  { name: "Pricing", about: "What people pay for, and why", color: "#f5d0f0", subjects: ["the free plan", "team plans", "the upgrade prompt", "trials", "invoices", "usage limits"] },
+];
+const ACTIONS = ["Simplify", "Speed up", "Explain", "Test", "Redesign", "Measure"];
+
+/** A placement of the workshop, by id: they're generated, so the type can't list them. */
+function ws(id: string): ItemPlacement {
+  const place = TEMPLATE_PLACEMENTS.workshop[id];
+  if (!place) throw new Error(`No workshop placement "${id}"`);
+  return place;
+}
+const PROTOTYPES: [ModelKind, string, Finish][] = [
+  ["sphere", "#5b7cfa", "glossy"],
+  ["cube", "#f59f00", "matte"],
+  ["torus", "#12b886", "glossy"],
+  ["cone", "#f0708a", "matte"],
+  ["tall-vase", "#c96f4a", "glossy"],
+  ["crystal", "#845ef7", "faceted"],
+];
+
+/** A big wall of hundreds of items, for trying large canvases. Positions are in TEMPLATE_PLACEMENTS.workshop. */
+const WORKSHOP_ITEMS: CanvasItem[] = [
+  placed(ws("intro"), {
+    kind: "note",
+    label: "Sticky note",
+    text: "Ideas workshop\n\nEight themes, 36 ideas each. Comment on the ideas worth doing, and tick the top picks.",
+  }),
+  placed(ws("moodboard"), { kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" }),
+  ...PROTOTYPES.map(([kind, color, finish], i) =>
+    model(ws(`prototype-${i + 1}`), kind, `Prototype ${String.fromCharCode(65 + i)}`, color, finish),
+  ),
+  ...THEMES.flatMap((theme, t) => [
+    placed(ws(`theme-${t + 1}`), { kind: "note", label: `Theme ${t + 1}`, text: `${theme.name}\n${theme.about}`, color: theme.color }),
+    ...Array.from({ length: WORKSHOP.cols * WORKSHOP.rows }, (_, i) =>
+      placed(ws(`theme-${t + 1}-idea-${i + 1}`), {
+        kind: "note",
+        label: `${theme.name} · Idea ${i + 1}`,
+        text: `${ACTIONS[i % ACTIONS.length]} ${theme.subjects[Math.floor(i / ACTIONS.length)]}`,
+        color: theme.color,
+      }),
+    ),
+    placed(ws(`theme-${t + 1}-picks`), {
+      kind: "checklist",
+      label: "Component · Checklist",
+      title: `${theme.name}: top picks`,
+      tasks: [0, 7, 14, 21].map((i, k) => ({
+        text: `${ACTIONS[i % ACTIONS.length]} ${theme.subjects[Math.floor(i / ACTIONS.length)]}`,
+        done: k < t % 4,
+      })),
+    }),
+  ]),
+];
+
 /** The items each kind of canvas starts with. The arrays are fixed, so they can be compared and used as keys. */
 export const TEMPLATE_ITEMS: Record<CanvasTemplate, CanvasItem[]> = {
   blank: [],
@@ -124,6 +185,7 @@ export const TEMPLATE_ITEMS: Record<CanvasTemplate, CanvasItem[]> = {
   shapes: SHAPES,
   planets: PLANETS,
   ceramics: CERAMICS,
+  workshop: WORKSHOP_ITEMS,
 };
 
 /** The item at a world point, if any; the topmost one wins. */
@@ -165,7 +227,10 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       );
     case "note":
       return (
-        <div className="size-full -rotate-1 rounded-md bg-[#ffe58a] p-5 text-[15px] leading-snug whitespace-pre-line text-[#4a3b00] shadow-md">
+        <div
+          className="size-full -rotate-1 rounded-md bg-[#ffe58a] p-5 text-[15px] leading-snug whitespace-pre-line text-[#4a3b00] shadow-md"
+          style={item.color ? { backgroundColor: item.color, color: "#2b2b2b" } : undefined}
+        >
           {item.text}
         </div>
       );

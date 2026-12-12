@@ -89,7 +89,7 @@ export interface MapColors {
 /** A light fill for each kind of item, like the item itself: models and notes in their colour. */
 function fillOf(item: CanvasItem, colors: MapColors): string {
   if (item.kind === "model") return item.color;
-  if (item.kind === "note") return "#ffe58a"; // the sticky note's own yellow
+  if (item.kind === "note") return item.color ?? "#ffe58a"; // the sticky note's own yellow
   if (item.kind === "image") return "#e8916b";
   return colors.card;
 }

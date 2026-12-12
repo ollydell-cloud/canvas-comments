@@ -498,6 +498,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Canvases get many more items or pins (draw them in batches, or cache by zoom level), or people want to see where others are on the map.
 
+### 46. A large canvas type, mostly 2D, to try canvases with hundreds of items
+
+**Decision:** The **Ideas workshop** type has 311 items over about 5,200 × 3,200 world pixels: 304 sticky notes and checklists in eight coloured themes, an image and six 3D models. Its layout is generated (`workshopPlacements()`), and its texts are fixed, so its thumbnail fingerprint never changes. Busy thumbnails are made again at lower WebP qualities before falling back to JPEG, and a test fails when a type has no preview picture.
+
+**Why:** It shows the minimap and the canvas at a realistic size. Each 3D model is a separate WebGL context, and Chrome keeps only about 16 alive, dropping the oldest, so hundreds of models would leave blank boxes. The workshop's first preview was larger than the 45 KB limit as WebP, so it silently got no preview: the quality steps and the test make sure every type gets one.
+
+**Cost:** Panning and zooming it take 2–15× the main-thread time of the demo canvas, still at 60 frames per second with the CPU slowed 4×. The preview is blurrier than the others.
+
+**Revisit when:** Canvases need many 3D models (render them all with one shared WebGL context, drawing each into its item, or show distant ones as still pictures), or many more items (skip items outside the view).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
