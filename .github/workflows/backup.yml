@@ -1,0 +1,43 @@
+name: Backup
+
+# Every night, downloads all production data from /api/export, encrypts it, and keeps it as a
+# workflow artifact for 30 days. The repository is public, so anyone signed in to GitHub can
+# download artifacts: the backup is only ever stored encrypted. See technical/deployment.md, Backups.
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and encrypt
+        env:
+          EXPORT_TOKEN: ${{ secrets.EXPORT_TOKEN }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          URL: https://canvas-comments-production.up.railway.app/api/export
+        run: |
+          if [ -z "$EXPORT_TOKEN" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::Set the EXPORT_TOKEN and BACKUP_PASSPHRASE repository secrets (see technical/deployment.md, Backups)."
+            exit 1
+          fi
+          umask 077
+          name="canvas-comments-$(date -u +%Y-%m-%d)"
+          curl --fail --silent --show-error --retry 3 --max-time 120 \
+            -H "Authorization: Bearer $EXPORT_TOKEN" -o backup.json.gz "$URL"
+          gzip -t backup.json.gz
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:BACKUP_PASSPHRASE \
+            -in backup.json.gz -out "$name.json.gz.enc"
+          rm backup.json.gz
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          ls -l "$name.json.gz.enc"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.json.gz.enc
+          retention-days: 30
+          if-no-files-found: error

@@ -156,6 +156,7 @@ All are optional.
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
 | `TRUST_PROXY` | Off | `1`: take the visitor's address for [rate limits](realtime-protocol.md#rate-limits) from `X-Forwarded-For`. Only set it behind a proxy that adds that header. Not needed on Railway, where `X-Real-IP` is used |
+| `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 
 ## Testing changes
