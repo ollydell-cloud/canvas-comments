@@ -3,6 +3,7 @@ import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
+import { useRelease } from "./appVersion.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
 import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
@@ -185,6 +186,7 @@ export function CanvasIndex({ author, color, onChange }: User) {
               </ul>
             )}
           </section>
+          <ReleaseLine />
         </main>
 
         <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
@@ -496,6 +498,30 @@ function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
         </span>
       </div>
     </div>
+  );
+}
+
+/**
+ * Which release this is, at the foot of the dashboard: "Canvas Comments v1.16.0" linking to its
+ * release notes; the commit until GitHub has the release; "development build" locally. One line of
+ * fixed height, so it moves nothing when it fills in.
+ */
+function ReleaseLine() {
+  const release = useRelease();
+  const what = !release ? null : release.version && release.url ? (
+    <a href={release.url} target="_blank" rel="noopener" className="text-muted underline-offset-2 hover:text-accent hover:underline" title={release.commit ? `Commit ${release.commit}` : undefined}>
+      {release.version}
+      <span className="sr-only"> release notes (opens in a new tab)</span>
+    </a>
+  ) : release.commit ? (
+    <span title="The release notes appear shortly after a deploy">commit {release.commit}</span>
+  ) : (
+    "development build"
+  );
+  return (
+    <footer className="flex h-9 items-end border-t border-line pt-4 text-xs leading-5 text-muted" aria-label="Release">
+      {what && <>Canvas Comments&nbsp;{what}</>}
+    </footer>
   );
 }
 

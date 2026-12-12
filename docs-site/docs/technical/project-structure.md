@@ -34,6 +34,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
+│   │   ├── release.ts         Which GitHub release this server is, looked up from its commit
+│   │   ├── release.test.ts    Tests for the release lookup
 │   │   ├── version.test.ts    Tests for the client version
 │   │   ├── seed.ts            Test content generator (npm run seed), development only
 │   │   └── tsconfig.json      Editor-only config, extends ../../tsconfig.server.json and includes the tests
@@ -96,14 +98,18 @@ sidebar_label: Project structure
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
-│   └── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
+│   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
+│   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
+│   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
+│   └── releaseVersion.test.mjs Tests for the versions and notes
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
+├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
 ├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)
 ├── .oxlintrc.json             Lint rules (npm run lint)
-├── vitest.config.ts           Unit tests: src/**/*.test.ts, in Node (npm test)
+├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
 ├── LICENSE                    MIT
 ├── DECISIONS.md               Product and technical decisions, with reasons

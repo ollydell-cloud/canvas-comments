@@ -70,7 +70,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `cursors` | `cursors` | Everyone else's cursors on the canvas (`{ id, author, x, y }`), to the new client after `hello` |
 | `cursor` | `id`, `author`, `at` | One cursor moved, or left (`at: null`), to everyone else on the canvas. `id` is per connection, so two tabs with the same name are two cursors |
 | `cursors.move` | `cursors` | Several cursors moved or left (each `{ id, author, at }`), to everyone on the canvas: all of its [robot users](#robot-users)' moves in one 50 ms tick, so 50 robots are one message |
-| `version` | `version` | First on every connection: the client build the server serves, a 12-character hash of its `index.html` (`clientVersion()` in `version.ts`), or `"dev"` when there's no build. A page keeps the first one it hears; a different one later means a deploy happened, and it offers to reload (see [Client](client.md)) |
+| `version` | `version`, `release` | `release` is `{ version, url, commit }`: the server's GitHub release, null fields until known (see [Deployment](deployment.md#releases)). Sent again to everyone once the release is known. First on every connection: the client build the server serves, a 12-character hash of its `index.html` (`clientVersion()` in `version.ts`), or `"dev"` when there's no build. A page keeps the first one it hears; a different one later means a deploy happened, and it offers to reload (see [Client](client.md)) |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
 | `ok` | `requestId` | To the sender of a message with a `requestId` that was handled but sent nothing carrying it: nothing changed (an edit to the same text, a rename to the same name, a comment already deleted) |
 | `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |
@@ -175,7 +175,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 |---|---|
 | `GET /` | A redirect (302) to `/dashboard` |
 | `GET /favicon.svg`, `/favicon.ico`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-512.png` | The app's icon (from `public/`) |
-| `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count> }`. Railway uses it as the health check |
+| `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count>, "release": "v1.16.0" or null, "commit": "cd9098c" or null }`. Railway uses it as the health check. `release` is null until GitHub has the release (see [Deployment](deployment.md#releases)); both are null locally |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
 | `GET /thumbnails/<canvasId>` | The canvas's thumbnail image, cached for a year (its address has `?v=`); 404 if it has none |

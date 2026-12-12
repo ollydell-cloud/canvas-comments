@@ -20,6 +20,8 @@ When you open the app, you see the dashboard (its address ends in `/dashboard`).
 
 Select a canvas to open it.
 
+At the foot of the dashboard, **Canvas Comments** and a version number such as **v1.16.0** show which release of the app is running. Select the number to read what changed in it.
+
 ### Choose what you see
 
 - **Filter by**: **Owned by anyone**, or only the canvases **Owned by me**.

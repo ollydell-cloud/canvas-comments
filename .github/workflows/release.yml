@@ -1,0 +1,41 @@
+name: Release
+
+# A GitHub release for every successful Railway production deploy: Railway records each deploy on
+# GitHub (a deployment and its statuses), and a "success" status runs this. The release tags the
+# deployed commit with the next version (scripts/release.mjs: feature branches bump minor, others
+# patch, a "breaking" label major) and lists the PRs merged since the previous release.
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to release (default: the latest on main)"
+        required: false
+
+permissions:
+  contents: write # tags and releases
+  pull-requests: read # which PRs a release contains
+  deployments: read # when Railway deployed it
+
+# One at a time, so two quick deploys can't take the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || (github.event.deployment_status.state == 'success' && contains(github.event.deployment.environment, 'production'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # every commit and tag, to find the previous release
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.deployment.sha || inputs.sha || 'HEAD' }}
+        run: node scripts/release.mjs --sha "$SHA"

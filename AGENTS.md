@@ -22,7 +22,7 @@ Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One
 | Canvas behaviour | `technical/canvas.md`, `user-guide/canvas.md`, `user-guide/shortcuts.md` |
 | Files or folders | `technical/project-structure.md` |
 | Scripts, environment variables, setup | `technical/local-development.md`, and this file |
-| Build, hosting, CI | `technical/deployment.md`, and this file |
+| Build, hosting, CI, releases | `technical/deployment.md`, and this file |
 | A significant decision | Add an entry to `DECISIONS.md` |
 
 User guide pages are for non-technical readers: plain language, and the exact UI labels in bold. Technical pages are for developers: name files and functions. New pages must be added to `docs-site/sidebars.ts`. Link between pages with relative `.md` paths; the docs build fails on broken links.
@@ -79,5 +79,12 @@ Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` a
 ## Deploying
 
 Push to `main`. CI (`.github/workflows/ci.yml`) runs typecheck and build; Railway deploys only after CI passes (Wait for CI). Railway starts `node dist/node/server/index.js` directly, not `npm start`, so the server receives `SIGTERM` and saves pending writes before exiting. Verify with `curl https://canvas-comments-production.up.railway.app/healthz`. Commit or push only when asked.
+
+**Releases are automatic.** When Railway reports a successful production deploy to GitHub, `.github/workflows/release.yml` runs `scripts/release.mjs`, which tags the deployed commit with the next version and publishes a GitHub release listing the PRs merged since the previous one. Each release's notes are built from the PR descriptions, so:
+
+- **Write every PR description for the release notes:** a `## Summary` section (up to the next `##` heading) in plain words about what changed for people using the app; that section is copied into the release. Put checks and test details under later headings.
+- **Name the branch for the version bump:** `feature/…` (or `feat/…`) bumps the minor version; `fix/…`, `chore/…` and Dependabot bump the patch. Add the `breaking` label for a major bump.
+- **Don't create or move `v*` tags by hand.** To release a commit that wasn't released (say the workflow failed), run the **Release** workflow by hand with its SHA, or `node scripts/release.mjs --sha <sha>` (`--dry-run` first).
+- The dashboard shows the running release (`GET /healthz` reports `release` and `commit` too). See `technical/deployment.md`, Releases.
 
 Dependabot (`.github/dependabot.yml`) opens weekly update PRs for the app and the docs site, and monthly ones for GitHub Actions. Nothing merges automatically: review each like any other change, and check client updates in a browser (see `technical/deployment.md`, Dependency updates).

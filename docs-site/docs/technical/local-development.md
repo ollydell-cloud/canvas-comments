@@ -156,7 +156,7 @@ Before pushing:
 
 ### Unit tests
 
-Tests sit next to the code they test, as `*.test.ts`, and run in Node with [Vitest](https://vitest.dev). They cover logic that needs no browser:
+Tests sit next to the code they test, as `*.test.ts` (and `*.test.mjs` for `scripts/`), and run in Node with [Vitest](https://vitest.dev). They cover logic that needs no browser:
 
 | File | Covers |
 |---|---|
