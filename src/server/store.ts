@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Anchor, type Canvas, DEFAULT_CANVAS_ID, type Thread } from "../shared/protocol.js";
+import { type Anchor, type Canvas, DEFAULT_CANVAS_ID, LIMITS, type Thread } from "../shared/protocol.js";
+import type { TrashEntry } from "./threads.js";
 
 /**
  * Where threads saved before every thread needed a position are placed: just left of the
@@ -37,7 +38,7 @@ class JsonStore<T extends { id: string }> {
 
   constructor(
     protected readonly dir: string,
-    /** For messages: "thread" or "canvas". */
+    /** For messages: "thread", "canvas" or "deleted comment". */
     private readonly kind: string,
     /** Ids that may name a file; anything else is refused, so a name can never leave the folder. */
     private readonly validId: (id: string) => boolean,
@@ -179,3 +180,42 @@ export class CanvasStore extends JsonStore<Canvas> {
     return [...this.items.values()];
   }
 }
+
+const isTrashEntry = (value: unknown): value is TrashEntry =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as TrashEntry).id === "string" &&
+  typeof (value as TrashEntry).at === "string" &&
+  typeof (value as TrashEntry).by === "string" &&
+  typeof (value as TrashEntry).comment === "object" &&
+  Array.isArray((value as TrashEntry).removed) &&
+  Array.isArray((value as TrashEntry).order);
+
+/**
+ * Deleted comments, kept for LIMITS.trashTtlMs so they can be restored (undo), one file each in
+ * `<dir>/<commentId>.json`. Older ones are dropped when loading and by prune().
+ */
+export class TrashStore extends JsonStore<TrashEntry> {
+  constructor(dir: string) {
+    super(dir, "deleted comment", (id) => UUID.test(id));
+  }
+
+  async load(now = Date.now()): Promise<void> {
+    for (const entry of await this.readAll(isTrashEntry)) {
+      if (expired(entry, now)) await this.remove(entry.id);
+      else this.items.set(entry.id, entry);
+    }
+  }
+
+  /** Drops entries older than LIMITS.trashTtlMs: they can't be restored any more. */
+  async prune(now = Date.now()): Promise<void> {
+    await Promise.all([...this.items.values()].filter((e) => expired(e, now)).map((e) => this.remove(e.id)));
+  }
+
+  /** Drops a deleted canvas's entries. */
+  async removeCanvas(canvasId: string): Promise<void> {
+    await Promise.all([...this.items.values()].filter((e) => e.canvasId === canvasId).map((e) => this.remove(e.id)));
+  }
+}
+
+const expired = (entry: TrashEntry, now: number) => !(now - Date.parse(entry.at) <= LIMITS.trashTtlMs);

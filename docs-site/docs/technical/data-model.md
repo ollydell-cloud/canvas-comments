@@ -115,8 +115,9 @@ The rules are enforced on the server in `src/server/threads.ts`, never only in t
 | Add comment | The parent, if given, must exist and not be deleted |
 | Edit | Author only; not on deleted comments; `editedAt` set only if the text changed |
 | Like | Toggles; not on deleted comments |
-| Delete | Author only. With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed |
-| Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen, and adds a `resolved` or `reopened` event. No change, no event |
+| Delete | Author only. With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed. `deleteCommentKeeping()` keeps what was removed for a day (see [Deleted comments](#deleted-comments)) |
+| Restore | Only whoever deleted the comment, within 24 hours, once (`restoreComment()`). Removed comments go back where they were, after the nearest comment that came before them and is still there; a placeholder gets its text and likes back. Replies and other changes made since stay. A comment whose parent has since gone becomes top-level. If the delete removed the thread, the whole thread comes back as it was. Counts against the thread and comment limits |
+| Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen, and adds a `resolved` or `reopened` event. No change, no event. `threads.resolve` resolves, or with `resolved: false` reopens, many at once (`resolveThreads()`) |
 | Move | The thread's starter (its first comment's author, kept on a deleted placeholder) or the canvas's owner (`moveThread()`); on a locked canvas, the owner only. The anchor is validated like a new one; on a blank canvas `objectId` is cleared. Adds a `moved` event; the same anchor changes nothing |
 
 ## Validation and limits
@@ -131,7 +132,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | `anchor.zoom` | 0.1–64 (the canvas zoom range) |
 | `anchor.x`, `anchor.y` | Finite numbers |
 | Avatar colour | `#rrggbb` (`AVATAR_COLOR_PATTERN`), stored in lower case |
-| `requestId` on `thread.create` and `threads.resolve` | 1–64 characters (`requestIdMax`). Not stored; an invalid one is left out, not refused |
+| `requestId` on any change | 1–64 characters (`requestIdMax`). Not stored; an invalid one is left out, not refused |
 | `threadIds` in `threads.resolve` | 1–500 strings (`batchMax`), duplicates removed (`cleanThreadIds`) |
 | WebSocket message | 64 KB |
 | Threads, on all canvases | 2000 (`threadsMax`) |
@@ -158,6 +159,28 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 - **Shutdown:** on `SIGTERM` or `SIGINT` the server closes connections and waits for queued writes (`flush()`) before exiting.
 - **Safety:** file names come only from server-generated UUIDs. `fileFor()` rejects anything else, so a path can never leave the folder.
 
+### Deleted comments
+
+So that whoever deleted a comment can bring it back with [undo](client.md#undo-and-redo), `TrashStore` in `store.ts` keeps a copy of each delete, built on `JsonStore` like threads, in `<DATA_DIR>/trash/<commentId>.json`:
+
+```ts
+interface TrashEntry {        // src/server/threads.ts
+  id: string;                 // the comment's id
+  canvasId: string;
+  threadId: string;
+  by: string;                 // who deleted it: the only person who can restore it
+  at: string;
+  comment: Comment;           // the comment before the delete
+  removed: Comment[];         // comments the delete took out: it, and placeholders left without replies
+  thread: Thread | null;      // the whole thread before the delete, if it removed the thread
+  order: string[];            // the thread's comment ids before the delete: where to put them back
+}
+```
+
+- **How long:** 24 hours (`LIMITS.trashTtlMs`). Expired copies are dropped when the server starts and by the heartbeat every 30 s. Restoring a comment deletes its copy. Deleting a canvas deletes its copies.
+- **Privacy:** a deleted comment's text stays on the server for up to a day. It's only sent back to the person who deleted it, and only when they restore it.
+- **Why the server keeps it:** in Figma, deleted objects live in the deleting client's undo buffer. Here, comments have authors, so a client sending back "deleted" comments could invent comments in anyone's name. Keeping the copy on the server means a restore can only bring back what was really there.
+
 **Avatars** are kept by `AvatarStore` in `src/server/avatars.ts`, in one file: `<DATA_DIR>/avatars.json`. It uses the same queued, temp-file-and-rename writes, and invalid entries are skipped on load. There are no accounts, so a name's colour is whatever was most recently chosen with it.
 
 Because state is in memory and on one disk, the app must run as **a single instance**.
@@ -170,20 +193,21 @@ Every change to a canvas is recorded, for its **History** panel:
 interface HistoryEntry {
   id: string;
   type: HistoryType;   // canvas.created, canvas.renamed, canvas.locked, canvas.unlocked, thread.created,
-                       // thread.moved, thread.resolved, thread.reopened, threads.resolved, thread.deleted,
-                       // comment.added, comment.edited, comment.deleted
+                       // thread.moved, thread.resolved, thread.reopened, threads.resolved, threads.reopened,
+                       // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,
+                       // comment.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
   subject?: string;    // the thread's first words at the time
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words
-  count?: number;      // threads.resolved
+  count?: number;      // threads.resolved and threads.reopened
   recorded: boolean;   // false: rebuilt from the threads (below)
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

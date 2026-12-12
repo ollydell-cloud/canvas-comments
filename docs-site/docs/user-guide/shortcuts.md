@@ -19,6 +19,8 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Add a comment in the centre of the view |
+| **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
+| **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
 | **?** | Show the keyboard shortcuts |
 | **Escape** | Stop moving a thread, then close the new comment box, then stop playback, then close the open thread. In a [pinned](thread-views.md) thread card, Escape also closes the card when the comment box is empty. With nothing open, Escape rolls up the comments list |
 
@@ -41,7 +43,7 @@ While typing a comment:
 
 Everything can be done with the keyboard, and screen readers announce each control by name.
 
-- Press **Tab** to move to the canvas buttons: **+** at the top left (read out as "Add comment"), then zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left. **+** opens the new comment box in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
+- Press **Tab** to move to the canvas buttons: **+** at the top left (read out as "Add comment"), then zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, then **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"). **+** opens the new comment box in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
 - Each pin is a button. Its name says who started the thread and what they wrote, whether it's resolved, and who is typing.
 - When a thread opens, the keyboard focus moves to it. When it closes, focus goes back to the pin or list entry you opened it from.
 - During playback, each comment is read out as playback reaches it.

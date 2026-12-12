@@ -46,7 +46,7 @@ To change your name or avatar colour later, select **change** next to your name 
   - **Help** (this guide).
   - The button that shows or hides the comments panel.
 - **The comments panel** on the right lists every comment thread. On a phone it's hidden at first. Select **Comments** in the header to open it.
-- **The + button** at the top left of the canvas adds a comment in the centre of the view.
+- **The + button** at the top left of the canvas adds a comment in the centre of the view. Beside it, the arrows [undo and redo](conversations.md#undo-and-redo) your own changes.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
 - **Play comments**, at the bottom of the canvas, plays the comments back in the order they were written.
 

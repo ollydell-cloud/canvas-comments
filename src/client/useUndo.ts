@@ -1,0 +1,159 @@
+import { useCallback, useRef, useState } from "react";
+import { type Anchor, type ClientMessage, LIMITS, type Thread } from "../shared/protocol.js";
+import type { Answer, Realtime } from "./useRealtime.js";
+import { type Change, type Entry, type State, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
+
+/** Changes that can be undone: sending one through the hook records how to undo it. */
+const UNDOABLE = new Set<ClientMessage["type"]>([
+  "thread.create",
+  "comment.add",
+  "comment.edit",
+  "comment.like",
+  "comment.delete",
+  "thread.resolve",
+  "threads.resolve",
+  "thread.move",
+  "canvas.rename",
+  "canvas.lock",
+]);
+
+/** What happened at the last undo or redo, to show and announce. `id` changes each time. */
+export interface UndoNotice {
+  text: string;
+  id: number;
+}
+
+export interface Undo {
+  /** Like Realtime.send; changes that can be undone are recorded once the server has them. */
+  send: (msg: ClientMessage) => boolean;
+  createThread: (body: string, anchor: Anchor) => Promise<Thread> | null;
+  resolveThreads: (threadIds: string[]) => Promise<Thread[]> | null;
+  moveThread: (threadId: string, anchor: Anchor) => Promise<Thread> | null;
+  renameCanvas: (canvasId: string, name: string) => boolean;
+  lockCanvas: (canvasId: string, locked: boolean) => boolean;
+  undo: () => void;
+  redo: () => void;
+  /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
+  undoLabel: string | null;
+  redoLabel: string | null;
+  notice: UndoNotice | null;
+}
+
+const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
+const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
+
+/**
+ * Undo and redo for one canvas page: the person's own changes, LIMITS.undoMax steps each way,
+ * kept until the page is left or reloaded. See undo.ts for how steps are worked out. Undo and
+ * redo run one at a time, each against the canvas as the server last described it.
+ */
+export function useUndo(rt: Realtime, me: string): Undo {
+  const { request, now, send: sendRaw } = rt;
+  const lists = useRef<{ undo: Entry[]; redo: Entry[] }>({ undo: [], redo: [] });
+  const [labels, setLabels] = useState<{ undo: string | null; redo: string | null }>({ undo: null, redo: null });
+  const [notice, setNotice] = useState<UndoNotice | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const noticeId = useRef(0);
+
+  const showLists = useCallback(() => {
+    const { undo, redo } = lists.current;
+    setLabels({ undo: undo.at(-1)?.label ?? null, redo: redo.at(-1)?.label ?? null });
+  }, []);
+  const announce = useCallback((text: string) => setNotice({ text, id: ++noticeId.current }), []);
+  const state = useCallback((): State => ({ me, ...now() }), [me, now]);
+
+  /** A new change of the person's own: it can be undone, and what was undone can't be redone any more. */
+  const record = useCallback(
+    (entry: Entry | null) => {
+      if (!entry) return;
+      lists.current = { undo: pushEntry(lists.current.undo, entry, LIMITS.undoMax), redo: [] };
+      showLists();
+    },
+    [showLists],
+  );
+
+  /** Sends a change; once the server has it, records how to undo it. */
+  const change = useCallback(
+    (msg: Change): Promise<Answer> | null => {
+      const before = state();
+      const entry = undoFor(msg, before);
+      const sent = request(msg);
+      sent?.then(
+        (answer) => {
+          if (msg.type === "thread.create" || msg.type === "comment.add") {
+            if (isThread(answer)) record(addedStep(answer, before.threads.get(answer.id), me));
+          } else if (msg.type === "threads.resolve") {
+            // Exactly the threads the server changed (it skips ones already that way).
+            const changed = Array.isArray(answer) ? answer : [];
+            if (changed.length > 0) record({ step: { kind: "resolve", threadIds: changed.map((t) => t.id), resolved: msg.resolved === false }, label: entry?.label ?? "resolve all" });
+          } else {
+            record(entry);
+          }
+        },
+        () => {}, // refused: shown as an error; nothing to undo
+      );
+      return sent;
+    },
+    [state, request, record, me],
+  );
+
+  const send = useCallback((msg: ClientMessage) => (isChange(msg) ? change(msg) !== null : sendRaw(msg)), [change, sendRaw]);
+  const createThread = useCallback((body: string, anchor: Anchor) => change({ type: "thread.create", body, anchor }) as Promise<Thread> | null, [change]);
+  const moveThread = useCallback((threadId: string, anchor: Anchor) => change({ type: "thread.move", threadId, anchor }) as Promise<Thread> | null, [change]);
+  const renameCanvas = useCallback((canvasId: string, name: string) => change({ type: "canvas.rename", canvasId, name }) !== null, [change]);
+  const lockCanvas = useCallback((canvasId: string, locked: boolean) => change({ type: "canvas.lock", canvasId, locked }) !== null, [change]);
+  const resolveThreads = useCallback(
+    (threadIds: string[]) => {
+      // One request per LIMITS.batchMax threads, each its own step.
+      const batches: Promise<Thread[]>[] = [];
+      for (let i = 0; i < threadIds.length; i += LIMITS.batchMax) {
+        const batch = change({ type: "threads.resolve", threadIds: threadIds.slice(i, i + LIMITS.batchMax) }) as Promise<Thread[]> | null;
+        if (!batch) return null;
+        batches.push(batch);
+      }
+      return Promise.all(batches).then((changed) => changed.flat());
+    },
+    [change],
+  );
+
+  /** Takes the last step off one list, applies it to the canvas now, and puts its reverse on the other. */
+  const travel = useCallback(
+    (from: "undo" | "redo") => {
+      queue.current = queue.current.then(async () => {
+        const entry = lists.current[from].at(-1);
+        if (!entry) return;
+        const to = from === "undo" ? "redo" : "undo";
+        const current = state();
+        const msg = messageFor(entry.step, current);
+        const take = () => {
+          lists.current = { ...lists.current, [from]: lists.current[from].slice(0, -1) };
+          showLists();
+        };
+        if (msg === "unchanged") {
+          take();
+          announce(`Nothing to ${from} for “${entry.label}”: someone already changed it ${from === "undo" ? "back" : "that way"}.`);
+          return;
+        }
+        const back = inverse(entry.step, current); // worked out now, against the canvas now
+        const sent = request(msg);
+        if (!sent) return; // not connected: shown as an error; the step stays for later
+        take();
+        try {
+          await sent;
+          if (back) {
+            lists.current = { ...lists.current, [to]: pushEntry(lists.current[to], { step: back, label: entry.label }, LIMITS.undoMax) };
+            showLists();
+          }
+          announce(`${from === "undo" ? "Undid" : "Redid"} “${entry.label}”.`);
+        } catch {
+          announce(`Couldn't ${from} “${entry.label}”.`); // the reason is shown as an error
+        }
+      });
+    },
+    [state, request, showLists, announce],
+  );
+  const undo = useCallback(() => travel("undo"), [travel]);
+  const redo = useCallback(() => travel("redo"), [travel]);
+
+  return { send, createThread, resolveThreads, moveThread, renameCanvas, lockCanvas, undo, redo, undoLabel: labels.undo, redoLabel: labels.redo, notice };
+}

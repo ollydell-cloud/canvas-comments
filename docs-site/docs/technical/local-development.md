@@ -32,7 +32,7 @@ This starts two processes:
 
 Open http://localhost:5173. To see realtime behaviour, open a second window, and give it a different username: use a private window, since the username is kept in `localStorage`.
 
-Comments are saved to `./data/threads/`, canvases to `./data/canvases/` and their thumbnails to `./data/thumbnails/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
+Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their thumbnails to `./data/thumbnails/`, their history to `./data/history/` and deleted comments (kept a day, for undo) to `./data/trash/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
 
 ## Run the documentation site
 
@@ -139,7 +139,7 @@ All are optional.
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | HTTP port. Railway sets it. |
-| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json` and `thumbnails/` |
+| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json` and `avatars.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |

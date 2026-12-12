@@ -211,7 +211,7 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                 {comment.body}
               </blockquote>
               <p>
-                {deleteOutcome(thread, comment, replies.length > 0)} This can't be undone.
+                {deleteOutcome(thread, comment, replies.length > 0)} Until you leave this page, you can bring it back with <b>Undo</b>.
               </p>
             </ConfirmDialog>
           </div>

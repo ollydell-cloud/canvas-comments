@@ -71,6 +71,19 @@ export interface Realtime {
   getHistory: () => Promise<History> | null;
   /** History entries recorded since this page connected, oldest first (see HistoryPanel). */
   historyAdded: HistoryEntry[];
+  /**
+   * Sends any change with a request id; resolves with the server's answer (the changed thread,
+   * threads or canvas, or null when the answer carries none, e.g. a deleted thread or nothing
+   * changed). Null if not connected; rejects like createThread.
+   */
+  request: (msg: WithoutId<Request>) => Promise<Answer> | null;
+  /** The threads and canvas as the latest message left them, even before React re-renders (for undo). */
+  now: () => Now;
+}
+
+export interface Now {
+  threads: ReadonlyMap<string, Thread>;
+  canvas: Canvas | null;
 }
 
 export interface History {
@@ -79,15 +92,15 @@ export interface History {
   since: string | null;
 }
 
-/** What a request's answer carries. */
-type Answer = Thread | Thread[] | Canvas | History;
+/** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
+export type Answer = Thread | Thread[] | Canvas | History | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
 
 /** Messages that can carry a request id, without it (request() adds it). */
-type Request = Extract<ClientMessage, { type: "thread.create" | "threads.resolve" | "canvas.create" | "thread.move" | "history.get" }>;
-type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
+export type Request = Extract<ClientMessage, { requestId?: string }>;
+export type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 
 /** Rejects every waiting request: their answers can't arrive any more. */
 function abandon(waiting: Waiting, message: string) {
@@ -109,6 +122,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [deletedBy, setDeletedBy] = useState<string | null>(null);
   const [canvases, setCanvases] = useState<CanvasSummary[] | null>(null);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
+  // The same threads and canvas, updated as each message arrives, so undo can read them at once.
+  const latest = useRef<{ threads: Map<string, Thread>; canvas: Canvas | null }>({ threads: new Map(), canvas: null });
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [typing, setTyping] = useState<Typing>({});
@@ -151,8 +166,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         const msg = JSON.parse(event.data as string) as ServerMessage;
         switch (msg.type) {
           case "snapshot":
+            latest.current = { threads: new Map(msg.threads.map((t) => [t.id, t])), canvas: msg.canvas };
             setCanvas(msg.canvas);
-            setThreads(new Map(msg.threads.map((t) => [t.id, t])));
+            setThreads(latest.current.threads);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -161,30 +177,37 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             if (msg.canvasId === canvasId) setDeletedBy(msg.by);
             break;
           case "canvas.upsert":
-            if (msg.canvas.id === canvasId) setCanvas(msg.canvas);
+            if (msg.canvas.id === canvasId) {
+              latest.current.canvas = msg.canvas;
+              setCanvas(msg.canvas);
+            }
             if (msg.requestId) settle(msg.requestId, msg.canvas);
             break;
           case "thread.upsert":
-            setThreads((prev) => new Map(prev).set(msg.thread.id, msg.thread));
+            latest.current.threads = new Map(latest.current.threads).set(msg.thread.id, msg.thread);
+            setThreads(latest.current.threads);
             if (msg.requestId) settle(msg.requestId, msg.thread);
             break;
           case "threads.upsert":
             if (msg.threads.length > 0) {
-              setThreads((prev) => {
-                const next = new Map(prev);
-                for (const thread of msg.threads) next.set(thread.id, thread);
-                return next;
-              });
+              const next = new Map(latest.current.threads);
+              for (const thread of msg.threads) next.set(thread.id, thread);
+              latest.current.threads = next;
+              setThreads(next);
             }
             if (msg.requestId) settle(msg.requestId, msg.threads);
             break;
-          case "thread.remove":
-            setThreads((prev) => {
-              const next = new Map(prev);
-              next.delete(msg.threadId);
-              return next;
-            });
+          case "thread.remove": {
+            const next = new Map(latest.current.threads);
+            next.delete(msg.threadId);
+            latest.current.threads = next;
+            setThreads(next);
             setRemovedBy((prev) => ({ ...prev, [msg.threadId]: msg.by }));
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "ok":
+            settle(msg.requestId, null);
             break;
           case "history":
             if (msg.requestId) settle(msg.requestId, { entries: msg.entries, since: msg.since });
@@ -306,6 +329,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [request],
   );
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
+  const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);
+  const now = useCallback((): Now => latest.current, []);
 
   const renameCanvas = useCallback((id: string, name: string) => send({ type: "canvas.rename", canvasId: id, name }), [send]);
   const lockCanvas = useCallback((id: string, locked: boolean) => send({ type: "canvas.lock", canvasId: id, locked }), [send]);
@@ -338,5 +363,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     moveThread,
     getHistory,
     historyAdded,
+    request: anyRequest,
+    now,
   };
 }

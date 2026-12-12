@@ -24,7 +24,7 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, ThreadStore } from "./store.js";
+import { CanvasStore, ThreadStore, TrashStore } from "./store.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import {
@@ -37,10 +37,11 @@ import {
   cleanRequestId,
   cleanThreadIds,
   createThread,
-  deleteComment,
+  deleteCommentKeeping,
   editComment,
   moveThread,
   resolveThreads,
+  restoreComment,
   setResolved,
   toggleLike,
 } from "./threads.js";
@@ -52,6 +53,7 @@ const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
 const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
 const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
 const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
+const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
@@ -65,6 +67,9 @@ await thumbnails.init();
 const previews = new TemplatePreviews(path.join(CLIENT_DIR, "templates"));
 const history = new HistoryStore(HISTORY_DIR);
 await history.init();
+/** Deleted comments, kept for a day so whoever deleted them can restore them (undo). */
+const trash = new TrashStore(TRASH_DIR);
+await trash.load();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -240,6 +245,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "comment.edit": "actions",
   "comment.like": "actions",
   "comment.delete": "actions",
+  "comment.restore": "actions",
   "thread.resolve": "actions",
   "threads.resolve": "actions", // one action for the whole batch
   "thread.move": "actions",
@@ -256,7 +262,12 @@ const authors = new Map<WebSocket, string>();
 const rooms = new Map<WebSocket, string | null>();
 const alive = new WeakSet<WebSocket>();
 
+/** Request ids each connection's current messages have been answered with (see the "ok" message). */
+const answered = new WeakMap<WebSocket, Set<string>>();
+
 function send(ws: WebSocket, msg: ServerMessage): void {
+  const requestId = (msg as { requestId?: string }).requestId;
+  if (requestId) answered.get(ws)?.add(requestId);
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
@@ -527,7 +538,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const from = canvas.name;
       if (renameCanvas(canvas, author, cleanCanvasName(msg.name))) {
         await canvases.save(canvas);
-        publish(ws, canvas.id, { type: "canvas.upsert", canvas });
+        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
         await record(canvas.id, "canvas.renamed", author, { from, to: canvas.name });
       }
       return;
@@ -536,7 +547,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const canvas = requireCanvas(msg.canvasId);
       if (setLocked(canvas, author, msg.locked)) {
         await canvases.save(canvas);
-        publish(ws, canvas.id, { type: "canvas.upsert", canvas });
+        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
         if (canvas.locked) clearTyping(canvas.id, canvas.createdBy); // others can't comment now
         await record(canvas.id, canvas.locked ? "canvas.locked" : "canvas.unlocked", author);
       }
@@ -549,6 +560,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await Promise.all(threads.map((t) => store.remove(t.id)));
       if (canvas.thumbnail) await thumbnails.remove(canvas.id, canvas.thumbnail.type);
       await history.remove(canvas.id);
+      await trash.removeCanvas(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -589,7 +601,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const thread = requireThread(ws, msg.threadId);
       addComment(thread, author, cleanBody(msg.body), msg.parentId);
       await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       setTyping(ws, null); // the comment has arrived, so stop showing "typing"
       const comment = thread.comments.at(-1)!;
       await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
@@ -603,7 +615,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       editComment(thread, author, msg.commentId, body);
       if (!comment || comment.editedAt === before) return; // unchanged
       await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       await record(thread.canvasId, "comment.edited", author, { ...about(thread), to: excerpt(body) }, comment.editedAt ?? undefined);
       return;
     }
@@ -611,9 +623,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const thread = requireThread(ws, msg.threadId);
       const was = thread.resolved;
       setResolved(thread, author, msg.resolved);
+      if (thread.resolved === was) return; // already that way
       await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
-      if (thread.resolved !== was) await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
+      await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
       return;
     }
     case "thread.move": {
@@ -646,13 +659,15 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         const thread = store.get(id);
         return thread?.canvasId === canvas.id ? thread : undefined;
       };
-      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map(onCanvas), author);
+      const resolved = msg.resolved !== false;
+      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map(onCanvas), author, resolved);
       await Promise.all(changed.map((thread) => store.save(thread)));
       const requestId = cleanRequestId(msg.requestId);
       if (changed.length > 0) {
         publish(ws, canvas.id, { type: "threads.upsert", threads: changed }, requestId);
-        if (changed.length === 1) await record(canvas.id, "thread.resolved", author, about(changed[0]!), changed[0]!.resolvedAt!);
-        else await record(canvas.id, "threads.resolved", author, { count: changed.length }, changed[0]!.resolvedAt!);
+        const at = changed[0]!.events.at(-1)!.at;
+        if (changed.length === 1) await record(canvas.id, resolved ? "thread.resolved" : "thread.reopened", author, about(changed[0]!), at);
+        else await record(canvas.id, resolved ? "threads.resolved" : "threads.reopened", author, { count: changed.length }, at);
       }
       else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
       return;
@@ -661,23 +676,39 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const thread = requireThread(ws, msg.threadId);
       toggleLike(thread, author, msg.commentId);
       await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       return;
     }
     case "comment.delete": {
       const thread = requireThread(ws, msg.threadId);
       const fields = about(thread); // before the comment goes
-      const wasDeleted = thread.comments.find((c) => c.id === msg.commentId)?.deleted;
-      if (deleteComment(thread, author, msg.commentId)) {
-        if (wasDeleted) return; // already deleted: nothing changed
+      const { remains, trash: kept } = deleteCommentKeeping(thread, author, msg.commentId);
+      if (!kept) return; // already deleted: nothing changed
+      await trash.save(kept); // so undo can bring it back
+      const requestId = cleanRequestId(msg.requestId);
+      if (remains) {
         await store.save(thread);
-        publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+        publish(ws, thread.canvasId, { type: "thread.upsert", thread }, requestId);
         await record(thread.canvasId, "comment.deleted", author, fields);
       } else {
         await store.remove(thread.id);
-        publish(ws, thread.canvasId, { type: "thread.remove", threadId: thread.id, by: author });
+        publish(ws, thread.canvasId, { type: "thread.remove", threadId: thread.id, by: author }, requestId);
         await record(thread.canvasId, "thread.deleted", author, fields);
       }
+      return;
+    }
+    case "comment.restore": {
+      // The thread is on this canvas, or was (the delete removed it): look it up in what was kept.
+      const canvas = currentCanvas(ws);
+      const kept = typeof msg.commentId === "string" ? trash.get(msg.commentId) : undefined;
+      if (kept && (kept.canvasId !== canvas.id || kept.threadId !== msg.threadId)) throw new UserError("That comment can no longer be brought back.");
+      const existing = kept ? store.get(kept.threadId) : undefined;
+      if (!existing && kept?.thread && store.size >= LIMITS.threadsMax) throw new UserError("There are too many comments to bring this thread back.");
+      const thread = restoreComment(existing, kept, author);
+      await store.save(thread);
+      await trash.remove(kept!.id);
+      publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
+      await record(canvas.id, existing ? "comment.restored" : "thread.restored", author, about(thread));
       return;
     }
     case "typing": {
@@ -726,12 +757,17 @@ wss.on("connection", (ws, req) => {
       const what = kind === "threads" ? "adding comments to new spots" : kind === "canvases" ? "creating canvases" : "doing that";
       return fail(`You're ${what} too quickly. Try again in ${allowed.retryAfterS} s.`);
     }
+    // Every request gets one answer: if handling it sent nothing carrying its id, an "ok".
+    const answers = answered.get(ws) ?? answered.set(ws, new Set()).get(ws)!;
     try {
       await handle(ws, msg);
+      if (requestId && !answers.has(requestId)) send(ws, { type: "ok", requestId });
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
       console.error("Error handling message:", err);
       fail("Something went wrong on the server.");
+    } finally {
+      if (requestId) answers.delete(requestId);
     }
   });
 
@@ -757,6 +793,7 @@ const heartbeat = setInterval(() => {
     ws.ping();
   }
   limiter.sweep();
+  void trash.prune();
 }, 30_000);
 
 server.listen(PORT, () => {
@@ -770,7 +807,7 @@ async function shutdown(signal: string): Promise<void> {
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();
-  await Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush()]);
+  await Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush(), trash.flush()]);
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

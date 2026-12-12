@@ -33,19 +33,20 @@ The server sends updates only after it has applied and saved a change. The clien
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
 | `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`, `"workshop"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
-| `canvas.rename` | `canvasId`, `name` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
-| `canvas.lock` | `canvasId`, `locked` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
+| `canvas.rename` | `canvasId`, `name`, `requestId?` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
+| `canvas.lock` | `canvasId`, `locked`, `requestId?` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
 | `canvas.thumbnail` | `canvasId`, `key`, `image` | A picture of the canvas's items (see [Canvas internals](canvas.md#thumbnails)). From someone on that canvas; on a locked canvas, its owner. Ignored if the stored thumbnail already has this `key`. Answered with `canvas.upsert` |
 | `thread.create` | `body`, `anchor`, `requestId?` | New thread whose first comment is `body`, pinned at `anchor`. Required: a thread without a position is refused. `requestId` is optional (see [Request ids](#request-ids)) |
-| `comment.add` | `threadId`, `parentId`, `body` | New comment; `parentId: null` adds at the top level |
-| `comment.edit` | `threadId`, `commentId`, `body` | Author only |
-| `comment.like` | `threadId`, `commentId` | Toggles the sender's like |
-| `comment.delete` | `threadId`, `commentId` | Author only; see the deletion rules in [Data model](data-model.md#rules) |
-| `thread.resolve` | `threadId`, `resolved` | `true` resolves, `false` reopens. The server adds the event to `thread.events` |
+| `comment.add` | `threadId`, `parentId`, `body`, `requestId?` | New comment; `parentId: null` adds at the top level |
+| `comment.edit` | `threadId`, `commentId`, `body`, `requestId?` | Author only |
+| `comment.like` | `threadId`, `commentId`, `requestId?` | Toggles the sender's like |
+| `comment.delete` | `threadId`, `commentId`, `requestId?` | Author only; see the deletion rules in [Data model](data-model.md#rules). The server keeps what it removed for a day, so the sender can restore it |
+| `comment.restore` | `threadId`, `commentId`, `requestId?` | Brings back a comment the sender deleted in the last 24 hours (`LIMITS.trashTtlMs`), and the whole thread if the delete removed it. Used by [undo](client.md#undo-and-redo). Only whoever deleted it; refused once the copy has expired or been restored. Answered with `thread.upsert` |
+| `thread.resolve` | `threadId`, `resolved`, `requestId?` | `true` resolves, `false` reopens. The server adds the event to `thread.events`. A thread already that way is left alone |
 | `thread.move` | `threadId`, `anchor`, `requestId?` | Moves a thread's pin: a new anchor (position, item, zoom). Its starter or the canvas's owner (see [Data model](data-model.md#rules)). Answered with `thread.upsert`, carrying the `requestId` to the sender; an unchanged anchor is answered to the sender only |
 | `history.get` | `requestId?` | The canvas's history; answered with `history` |
-| `threads.resolve` | `threadIds`, `requestId?` | Resolves many threads in one request (**Resolve all**). Threads still open are resolved; missing or already resolved ones are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
+| `threads.resolve` | `threadIds`, `resolved?`, `requestId?` | Resolves many threads in one request (**Resolve all**), or reopens them with `resolved: false` (undoing it). Threads that change are changed; missing ones and ones already that way are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
 | `typing` | `threadId` | The sender is writing a comment in that thread; `null` when they stop. Not saved. Unknown threads count as `null`, without an error |
 | `cursor` | `at` | The sender's mouse pointer on the canvas, `{ x, y }` in world coordinates, or `null` when it leaves the canvas. Not saved. An invalid point counts as `null`, without an error. See [Cursors](#cursors) |
 
@@ -59,7 +60,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
-| `thread.remove` | `threadId`, `by` | To everyone, when a thread's last comment is deleted. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
+| `thread.remove` | `threadId`, `by`, `requestId?` | To everyone, when a thread's last comment is deleted; the sender's copy carries its `requestId`. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
 | `history` | `entries`, `since`, `requestId?` | To the sender of `history.get`: up to 500 entries, latest first, recorded and rebuilt (see [Data model](data-model.md#history)). `since` is when recording began, or null |
 | `history.add` | `entry` | To everyone on a canvas, after a change is recorded |
 | `presence` | `authors` | To everyone on a canvas, when someone opens or leaves it. Sorted, unique names |
@@ -68,18 +69,20 @@ The server sends updates only after it has applied and saved a change. The clien
 | `cursor` | `id`, `author`, `at` | One cursor moved, or left (`at: null`), to everyone else on the canvas. `id` is per connection, so two tabs with the same name are two cursors |
 | `cursors.move` | `cursors` | Several cursors moved or left (each `{ id, author, at }`), to everyone on the canvas: all of its [robot users](#robot-users)' moves in one 50 ms tick, so 50 robots are one message |
 | `avatars` | `avatars` | Username → colour for everyone who has chosen one. To the new client after `hello`, or to everyone when a colour changes |
+| `ok` | `requestId` | To the sender of a message with a `requestId` that was handled but sent nothing carrying it: nothing changed (an edit to the same text, a rename to the same name, a comment already deleted) |
 | `error` | `message`, `requestId?`, `code?` | Only to the client whose message failed, with the message's `requestId` if it had one. `code: "canvas-not-found"` marks a `hello` for a canvas that doesn't exist |
 
 Sending whole threads rather than diffs keeps clients from drifting out of sync. Thread sizes are small, so the extra bytes don't matter. See `DECISIONS.md` for when to revisit this.
 
 ## Request ids
 
-Updates are broadcast, so a client can't otherwise tell which change answers its own request. A `thread.create`, `thread.move`, `threads.resolve`, `history.get` or `canvas.create` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
+Updates are broadcast, so a client can't otherwise tell which change answers its own request. Every change (`thread.create`, `comment.*`, `thread.resolve`, `threads.resolve`, `thread.move`, `canvas.create`, `canvas.rename`, `canvas.lock`) and `history.get` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
 
-- **Server:** `cleanRequestId()` in `src/server/threads.ts` reads it, and leaves out anything invalid rather than refusing the message. When the change is saved, `publish()` in `src/server/index.ts` sends everyone else the plain `thread.upsert` or `threads.upsert`, and the sender the same message with its `requestId`. If the message fails, including at the rate limit, the `error` carries it.
-- **Client:** `request()` in `useRealtime` numbers its requests (`t1`, `t2`, …) and returns a promise of the answer, or rejects with the error message. `createThread(body, anchor)` resolves with the saved thread; `resolveThreads(threadIds)` sends `threads.resolve` in batches of `LIMITS.batchMax` and resolves with the threads the server changed. It returns `null` if the socket isn't open (nothing was sent). If the connection drops first, the promise rejects: ids belong to one connection, and the reconnect `snapshot` will include the thread if it was saved.
+- **Server:** `cleanRequestId()` in `src/server/threads.ts` reads it, and leaves out anything invalid rather than refusing the message. When the change is saved, `publish()` in `src/server/index.ts` sends everyone else the plain message (`thread.upsert`, `threads.upsert`, `thread.remove`, `canvas.upsert`), and the sender the same message with its `requestId`. If the message fails, including at the rate limit, the `error` carries it.
+- **Exactly one answer:** every message with a `requestId` gets one: a message carrying it, an `error`, or `ok`. `send()` notes each request id it sends; after `handle()` returns, the message loop sends `ok` if the id wasn't answered (nothing changed, so nothing was broadcast).
+- **Client:** `request()` in `useRealtime` numbers its requests (`t1`, `t2`, …) and returns a promise of the answer (the thread, threads or canvas, or `null` for `ok` and `thread.remove`), or rejects with the error message. It returns `null` if the socket isn't open (nothing was sent). If the connection drops first, the promise rejects: ids belong to one connection, and the reconnect `snapshot` has the result if it was saved. `createThread`, `resolveThreads` (in batches of `LIMITS.batchMax`), `moveThread`, `createCanvas` and `getHistory` are built on it, and so is [undo](client.md#undo-and-redo), which sends every change as a request so it knows the change was made before offering to undo it.
 
-The ids aren't stored, and no other message uses them yet.
+The ids aren't stored.
 
 ## Batches
 
@@ -151,7 +154,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
-| `hello` and every other change (`comment.*`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
+| `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 
