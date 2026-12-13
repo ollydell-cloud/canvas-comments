@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import http from "node:http";
@@ -30,6 +31,7 @@ import {
   cleanTemplate,
   cleanThumbnail,
   cleanThumbnailKey,
+  copyCanvas,
   createCanvas,
   cleanRobots,
   renameCanvas,
@@ -327,6 +329,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "history.get": "actions",
   "person.get": "actions",
   "canvas.create": "canvases",
+  "canvas.copy": "canvases",
   "canvas.rename": "actions",
   "canvas.lock": "actions",
   "canvas.delete": "actions",
@@ -697,6 +700,24 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.created", author, {}, canvas.createdAt);
+      return;
+    }
+    case "canvas.copy": {
+      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
+      const from = requireCanvas(msg.canvasId);
+      const canvas = copyCanvas(from, author);
+      // The same items, so the same picture: the original's thumbnail, or else its type's.
+      const picture = from.thumbnail ? await thumbnails.read(from.id, from.thumbnail.type).catch(() => null) : null;
+      if (from.thumbnail && picture) {
+        await thumbnails.save(canvas.id, from.thumbnail.type, picture);
+        canvas.thumbnail = { ...from.thumbnail };
+      } else await addTemplateThumbnail(canvas);
+      await canvases.save(canvas);
+      // Sticky notes and diagrams, with new ids; deleted ones aren't copied. Comments aren't either.
+      for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;
     }
     case "canvas.rename": {

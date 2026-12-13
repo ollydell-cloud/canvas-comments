@@ -7,6 +7,8 @@ import {
   cleanTemplate,
   cleanThumbnail,
   cleanThumbnailKey,
+  copyCanvas,
+  copyName,
   createCanvas,
   renameCanvas,
   requireOwner,
@@ -58,6 +60,25 @@ describe("cleanRobots", () => {
 
   it.each([-1, LIMITS.robotsMax + 1, 1.5, "3", NaN, Infinity, true])("refuses %j", (value) => {
     expect(() => cleanRobots(value)).toThrow(UserError);
+  });
+});
+
+describe("copyCanvas", () => {
+  it("copies the type and robots into a new, unlocked canvas owned by the copier", () => {
+    const from: Canvas = {
+      ...createCanvas("Ann", "Launch review", "ceramics", 4),
+      locked: true,
+      thumbnail: { type: "webp", key: "k", at: "2026-01-01T00:00:00.000Z" },
+    };
+    const copy = copyCanvas(from, "Bob");
+    expect(copy).toMatchObject({ name: "Copy of Launch review", template: "ceramics", robots: 4, createdBy: "Bob", locked: false, thumbnail: null });
+    expect(copy.id).not.toBe(from.id);
+  });
+
+  it("keeps the name within the limit", () => {
+    const name = copyName("x".repeat(LIMITS.canvasNameMax));
+    expect(name).toHaveLength(LIMITS.canvasNameMax);
+    expect(name.startsWith("Copy of ")).toBe(true);
   });
 });
 

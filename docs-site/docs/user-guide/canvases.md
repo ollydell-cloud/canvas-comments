@@ -34,9 +34,13 @@ The order is set when you open the dashboard or change the sort. After that, can
 
 ### The ⋯ menu
 
-Each canvas has a **⋯** button with:
+Each canvas has a **⋯** button, on the dashboard and next to its name at the top left of the canvas, with:
 
-- **Copy link**: copies the canvas's address, to send to someone.
+- **Open in new tab** (dashboard only): opens the canvas in a new browser tab, keeping the dashboard open.
+- **Rename…**: changes the canvas's name for everyone. Not shown on someone else's locked canvas. See [Rename a canvas](#rename-a-canvas).
+- **Share…**: its link and the code to embed it. See [Share a canvas](#share-a-canvas).
+- **Copy link** (dashboard only): copies the canvas's address, to send to someone.
+- **Copy this canvas**: makes your own copy. See [Copy a canvas](#copy-a-canvas).
 - **Lock** or **Unlock**, and **Delete…**: only on your own canvases. See [Your own canvases](#your-own-canvases).
 
 ## Create a canvas
@@ -54,7 +58,7 @@ Each canvas has a **⋯** button with:
 
 ![The New canvas form: six canvas types to start with, and Add robot users](img/new-canvas.jpg)
 
-The new canvas is called **Untitled** and opens straight away. To give it a name, select **rename** next to its name at the top left (see [Rename a canvas](#rename-a-canvas)).
+The new canvas is called **Untitled** and opens straight away. To give it a name, select **⋯** next to its name at the top left, then **Rename…** (see [Rename a canvas](#rename-a-canvas)).
 
 The new canvas opens straight away, and appears on everyone's dashboard. You can create a few canvases a minute; if you create them faster, the app asks you to wait.
 
@@ -73,14 +77,22 @@ They're always listed as online, on the dashboard too, but they only move and re
 
 ## Rename a canvas
 
-1. On the canvas, select **rename** next to its name at the top left.
+1. On the canvas, select **⋯** next to its name at the top left, then **Rename…**.
 2. Type the new name and press **Enter**. Press **Escape** to keep the old name.
+
+On the dashboard, select **Rename…** in the canvas's **⋯** menu, type the new name and select **Rename**.
 
 Anyone can rename a canvas, unless it's locked. Everyone sees the new name straight away.
 
+## Copy a canvas
+
+Select **Copy this canvas** in a canvas's **⋯** menu, on the canvas or on the dashboard. The copy opens straight away. It's called **Copy of** and the original's name, and it's yours: you can rename, lock or delete it.
+
+The copy has the same items, sticky notes, diagrams and robot users as the original, but none of its comments, and its history starts when you made it. You can copy any canvas, even a locked one; the copy isn't locked. Changing the copy doesn't change the original.
+
 ## Your own canvases
 
-The person who creates a canvas is its owner. The owner can lock and delete it: on the canvas, with **lock** and **delete** next to its name, or on the dashboard, from its **⋯** menu. **Demo canvas** has no owner, so it can't be locked or deleted.
+The person who creates a canvas is its owner. The owner can lock and delete it from its **⋯** menu, on the canvas or on the dashboard. **Demo canvas** has no owner, so it can't be locked or deleted.
 
 :::note[Owners go by name]
 There are no accounts, so the app knows the owner by their username. Anyone who picks the same name can act as the owner.
@@ -88,13 +100,13 @@ There are no accounts, so the app knows the owner by their username. Anyone who 
 
 ### Lock a canvas
 
-Select **lock** (or **Lock** in the dashboard's **⋯** menu). Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, or rename it. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
+Select **Lock** in the canvas's **⋯** menu. Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, or rename it. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
 
-Select **unlock** to let everyone comment again.
+Select **Unlock** to let everyone comment again.
 
 ### Delete a canvas
 
-1. Select **delete** on the canvas, or **Delete…** in its **⋯** menu on the dashboard.
+1. Select **Delete…** in the canvas's **⋯** menu.
 2. Check the message, which says how many threads will go with it, and select **Delete canvas**.
 
 The canvas and all its comments are deleted for everyone. If you were on the canvas, you go back to the dashboard. Anyone who had it open sees **Canvas deleted**. This can't be undone.
@@ -141,7 +153,7 @@ Each canvas has its own web address, which opens that canvas for anyone you send
 
 ![The Share dialog: the canvas's link with Copy link and Share via…, and embed code with Copy code](img/share.jpg)
 
-On a canvas, select **Share** at the top right:
+Select **⋯** next to the canvas's name, or on the dashboard, then **Share…**:
 
 - **On a phone or tablet**, your device's own share options open, so you can send the link with any app, such as Messages, Slack or email.
 - **On a computer**, a window opens with:
@@ -150,6 +162,6 @@ On a canvas, select **Share** at the top right:
 
   Select **×** at the top right or press **Escape** to close it.
 
-On the dashboard, **Copy link** in a canvas's **⋯** menu copies its address too.
+On the dashboard, **Copy link** in a canvas's **⋯** menu copies its address straight away.
 
 When you paste the address into Slack, or another app that shows link previews, the preview shows the canvas's name, how many comments it has, and the same picture of its items as the dashboard. A blank canvas has no picture, so its preview has none. Apps keep previews for a while, so a preview may not show changes made since the link was first shared.

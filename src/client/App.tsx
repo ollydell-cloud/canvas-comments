@@ -5,9 +5,8 @@ import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } fro
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
-import { ShareButton } from "./Share.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
-import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel } from "./CanvasIndex.js";
+import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
@@ -631,6 +630,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                 onRename={changes.renameCanvas}
                 onLock={changes.lockCanvas}
                 onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
+                onCopy={(id) => openCopy(rt.copyCanvas(id))}
               />
             </nav>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
@@ -691,7 +691,6 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               </Tooltip>
               <ThemeButton />
               <HelpLink href="/docs/user-guide/" />
-              {rt.canvas && <ShareButton canvasId={rt.canvas.id} canvasName={rt.canvas.name} locked={rt.canvas.locked} />}
               {!pinnedView && (
                 <Tooltip
                   side="bottom"

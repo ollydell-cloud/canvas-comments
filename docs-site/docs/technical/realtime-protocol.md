@@ -35,6 +35,7 @@ The server sends updates only after it has applied and saved a change. The clien
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
 | `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`, `"workshop"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
+| `canvas.copy` | `canvasId`, `requestId?` | A copy of any canvas, locked or not, owned by the sender: named "Copy of …" (`copyName()`), unlocked, with the original's type, robots, thumbnail, and live sticky notes and diagrams (new ids). Comments and history aren't copied; its history starts with `canvas.copied`. Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name`, `requestId?` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked`, `requestId?` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
@@ -67,7 +68,7 @@ The server sends updates only after it has applied and saved a change. The clien
 |---|---|---|
 | `snapshot` | `canvas`, `threads`, `notes`, `diagrams` | After a `hello` with a canvas, to that client only: the canvas, its threads, its sticky notes and its diagrams |
 | `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
-| `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.rename`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
+| `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.copy`, `canvas.rename`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
@@ -93,7 +94,7 @@ Sending whole threads rather than diffs keeps clients from drifting out of sync.
 
 ## Request ids
 
-Updates are broadcast, so a client can't otherwise tell which change answers its own request. Every change (`thread.create`, `comment.*`, `thread.resolve`, `threads.resolve`, `thread.move`, `canvas.create`, `canvas.rename`, `canvas.lock`) and `history.get` and `person.get` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
+Updates are broadcast, so a client can't otherwise tell which change answers its own request. Every change (`thread.create`, `comment.*`, `thread.resolve`, `threads.resolve`, `thread.move`, `canvas.create`, `canvas.copy`, `canvas.rename`, `canvas.lock`) and `history.get` and `person.get` can carry a `requestId`: any string of 1 to 64 characters (`LIMITS.requestIdMax`), chosen by the client and unique on its connection.
 
 - **Server:** `cleanRequestId()` in `src/server/threads.ts` reads it, and leaves out anything invalid rather than refusing the message. When the change is saved, `publish()` in `src/server/index.ts` sends everyone else the plain message (`thread.upsert`, `threads.upsert`, `thread.remove`, `canvas.upsert`), and the sender the same message with its `requestId`. If the message fails, including at the rate limit, the `error` carries it.
 - **Exactly one answer:** every message with a `requestId` gets one: a message carrying it, an `error`, or `ok`. `send()` notes each request id it sends; after `handle()` returns, the message loop sends `ok` if the id wasn't answered (nothing changed, so nothing was broadcast).
@@ -176,7 +177,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 |---|---|---|
 | Open connections | 10 at once | The connection is closed with code 1008, "Too many connections" (the client keeps retrying with backoff) |
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
-| `canvas.create` | Bursts of 3, then 3 a minute | `error`: "You're creating canvases too quickly. Try again in N s." |
+| `canvas.create`, `canvas.copy` | Bursts of 3, then 3 a minute, together | `error`: "You're creating canvases too quickly. Try again in N s." |
 | `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |

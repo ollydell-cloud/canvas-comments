@@ -1,14 +1,6 @@
 import { type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { canvasPath } from "./route.js";
 import { btn, btnSecondary, field, hint } from "./ui.js";
-import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
-
-interface Props {
-  canvasId: string;
-  canvasName: string;
-  locked: boolean;
-}
 
 /** `&`, `<` and `"` escaped, for an HTML attribute. */
 const attr = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -22,35 +14,22 @@ export function embedCode(url: string, name: string): string {
 const prefersNativeShare = () => typeof navigator.share === "function" && matchMedia("(pointer: coarse)").matches;
 
 /**
- * **Share** in the canvas's header. On phones and tablets it opens the system share sheet
- * straight away. Elsewhere, or if that fails, a dialog: the link to copy (or to share with the
- * system's sheet, where the browser has one), and code to embed the canvas in another page.
+ * **Share…** in a canvas's ⋯ menu. On phones and tablets it opens the system share sheet straight
+ * away; elsewhere, or if that fails, `fallback` opens the Share dialog.
  */
-export function ShareButton({ canvasId, canvasName, locked }: Props) {
-  const [open, setOpen] = useState(false);
-  const url = new URL(canvasPath(canvasId), location.origin).href;
-
-  const share = () => {
-    if (!prefersNativeShare()) return setOpen(true);
-    navigator.share({ title: canvasName, url }).catch((err: unknown) => {
-      // Closing the sheet is a choice, not an error; anything else falls back to the dialog.
-      if (!(err instanceof DOMException && err.name === "AbortError")) setOpen(true);
-    });
-  };
-
-  return (
-    <>
-      <Tooltip side="bottom" label="Share this canvas" detail="Copy its link, share it from your device, or embed it in a page">
-        <button className={btn} onClick={share} aria-haspopup="dialog">
-          Share
-        </button>
-      </Tooltip>
-      <ShareDialog open={open} url={url} name={canvasName} locked={locked} onClose={() => setOpen(false)} />
-    </>
-  );
+export function shareCanvas(name: string, url: string, fallback: () => void): void {
+  if (!prefersNativeShare()) return fallback();
+  navigator.share({ title: name, url }).catch((err: unknown) => {
+    // Closing the sheet is a choice, not an error; anything else falls back to the dialog.
+    if (!(err instanceof DOMException && err.name === "AbortError")) fallback();
+  });
 }
 
-function ShareDialog({ open, url, name, locked, onClose }: { open: boolean; url: string; name: string; locked: boolean; onClose: () => void }) {
+/**
+ * The Share dialog, from a canvas's ⋯ menu: the link to copy (or to share with the system's sheet,
+ * where the browser has one), and code to embed the canvas in another page.
+ */
+export function ShareDialog({ open, url, name, locked, onClose }: { open: boolean; url: string; name: string; locked: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
