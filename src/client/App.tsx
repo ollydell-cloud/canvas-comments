@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import { type Anchor, NOTE_COLORS, NOTE_SIZE, type NoteColor, type Thread } from "../shared/protocol.js";
+import { type Anchor, DIAGRAM_DEFAULT_SIZE, NOTE_COLORS, NOTE_SIZE, type NoteColor, type Thread } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
@@ -26,6 +26,9 @@ import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 import { CanvasToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
+import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
+import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
+import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
@@ -84,7 +87,10 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   /** The sticky notes as items: comments can be pinned to them, and the thumbnail shows them. */
-  const noteItems = useMemo(() => asItems(rt.notes), [rt.notes]);
+  const noteItems = useMemo(() => {
+    const notes = asItems(rt.notes);
+    return rt.diagrams.length ? [...diagramsAsItems(rt.diagrams), ...notes] : notes;
+  }, [rt.notes, rt.diagrams]);
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
@@ -151,6 +157,11 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const [editing, setEditing] = useState<{ noteId: string; session: string } | null>(null);
   const sessions = useRef(0);
   const selectedNote = rt.notes.find((n) => n.id === selectedNoteId) ?? null;
+  /** The selected diagram, and the one open in the editor (with its editing session: one undo step). */
+  const [selectedDiagramId, setSelectedDiagramId] = useState<string | null>(null);
+  const [editingDiagram, setEditingDiagram] = useState<{ diagramId: string; session: string } | null>(null);
+  const selectedDiagram = rt.diagrams.find((d) => d.id === selectedDiagramId) ?? null;
+  const openDiagram = editingDiagram ? (rt.diagrams.find((d) => d.id === editingDiagram.diagramId) ?? null) : null;
   const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
@@ -326,6 +337,56 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     setEditing(null);
   };
 
+  // ---------- Diagrams ----------
+  const { createDiagram, updateDiagram, deleteDiagram } = changes;
+  /** Selects one note or diagram, never both. */
+  const selectNote = useCallback((id: string | null) => {
+    setSelectedNoteId(id);
+    if (id) setSelectedDiagramId(null);
+  }, []);
+  const selectDiagram = useCallback((id: string | null) => {
+    setSelectedDiagramId(id);
+    if (id) setSelectedNoteId(null);
+  }, []);
+  /** Adds a diagram centred on a world point; a new one from the toolbar opens in the editor. */
+  const addDiagram = useCallback(
+    (x: number, y: number, source: string, open: boolean) => {
+      const { w, h } = DIAGRAM_DEFAULT_SIZE;
+      const created = createDiagram({ x: Math.round(x - w / 2), y: Math.round(y - h / 2), source });
+      chooseTool("select");
+      created?.then(
+        (diagram) => {
+          selectDiagram(diagram.id);
+          if (open) setEditingDiagram({ diagramId: diagram.id, session: `d${++sessions.current}` });
+        },
+        () => {},
+      );
+    },
+    [createDiagram, chooseTool, selectDiagram],
+  );
+  const editDiagram = useCallback(
+    (id: string) => {
+      selectDiagram(id);
+      setEditingDiagram({ diagramId: id, session: `d${++sessions.current}` });
+    },
+    [selectDiagram],
+  );
+  const moveDiagram = useCallback((id: string, x: number, y: number) => updateDiagram(id, { x, y }), [updateDiagram]);
+  const saveDiagram = useCallback(
+    (id: string, fields: { source: string; w?: number; h?: number }, session: string) => void updateDiagram(id, fields, session),
+    [updateDiagram],
+  );
+  const removeDiagram = useCallback(
+    (id: string) => {
+      deleteDiagram(id);
+      setSelectedDiagramId(null);
+      setEditingDiagram(null);
+    },
+    [deleteDiagram],
+  );
+  /** Delete in the toolbar or on the keyboard: the selected note or diagram. */
+  const removeSelected = () => (selectedDiagram ? removeDiagram(selectedDiagram.id) : removeSelectedNote());
+
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
       // Moving a thread: this click is its new place.
@@ -335,12 +396,17 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         return;
       }
       setSelectedNoteId(null);
+      setSelectedDiagramId(null);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
         return;
       }
       if (toolRef.current === "note") {
         if (!readOnly) addNote(x, y);
+        return;
+      }
+      if (toolRef.current === "diagram") {
+        if (!readOnly) addDiagram(x, y, STARTER_DIAGRAM, true);
         return;
       }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
@@ -351,7 +417,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote],
+    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram],
   );
 
   // A click on a note with the comment tool comments on it: the same as a click on the canvas there.
@@ -373,6 +439,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     }
     if (!at) return;
     if (what === "note") return addNote(at.x, at.y);
+    if (what === "diagram") return addDiagram(at.x, at.y, STARTER_DIAGRAM, true);
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -393,17 +460,23 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     } else if (key === "n") {
       if (toolRef.current !== "note") chooseTool("note");
       else if (connected && canvas.current) addNote(canvas.current.centre().x, canvas.current.centre().y);
+    } else if (key === "d") {
+      if (toolRef.current !== "diagram") chooseTool("diagram");
+      else if (connected && canvas.current) addDiagram(canvas.current.centre().x, canvas.current.centre().y, STARTER_DIAGRAM, true);
     } else if (key === "c") {
       chooseTool("comment");
       return; // the canvas then adds a comment in the centre
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
-    } else if ((key === "Delete" || key === "Backspace") && selectedNote) {
-      removeSelectedNote();
+    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram)) {
+      removeSelected();
+    } else if (key === "Enter" && selectedDiagram && !target.closest?.("button, a")) {
+      editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (key === "Escape" && selectedNote) {
+    } else if (key === "Escape" && (selectedNote || selectedDiagram)) {
       setSelectedNoteId(null);
+      setSelectedDiagramId(null);
     } else if (key === "Escape" && toolRef.current !== "comment") {
       chooseTool("comment");
     } else {
@@ -414,6 +487,41 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   useEffect(() => {
     window.addEventListener("keydown", onToolKey, true);
     return () => window.removeEventListener("keydown", onToolKey, true);
+  }, []);
+
+  // Importing diagrams: Mermaid text pasted anywhere but a text box, or a .mmd file dropped on the canvas.
+  const onPasteDiagram = useEffectEvent((e: ClipboardEvent) => {
+    const target = e.target as Element;
+    if (target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+    if (readOnly || playback || !connected || !canvas.current) return;
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    if (!looksLikeMermaid(text)) return;
+    e.preventDefault();
+    const at = canvas.current.centre();
+    addDiagram(at.x, at.y, text, false);
+  });
+  const onDropDiagram = useEffectEvent((e: DragEvent) => {
+    const file = [...(e.dataTransfer?.files ?? [])].find((f) => /\.(mmd|mermaid)$/i.test(f.name));
+    if (!file) return;
+    e.preventDefault();
+    if (readOnly || !connected || !canvas.current || !overCanvas(e.clientX, e.clientY)) return;
+    const at = canvas.current.pointAt(e.clientX, e.clientY);
+    if (!at) return;
+    void file.text().then((text) => addDiagram(at.x, at.y, text, false));
+  });
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => onPasteDiagram(e);
+    const drop = (e: DragEvent) => onDropDiagram(e);
+    // Without this, the browser opens a dropped file instead of letting the page have it.
+    const over = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    window.addEventListener("paste", paste);
+    window.addEventListener("drop", drop);
+    window.addEventListener("dragover", over);
+    return () => {
+      window.removeEventListener("paste", paste);
+      window.removeEventListener("drop", drop);
+      window.removeEventListener("dragover", over);
+    };
   }, []);
 
   const createThread = (body: string) => {
@@ -606,19 +714,31 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                   items={items}
                   noteItems={noteItems}
                   notes={
-                    <NotesLayer
-                      notes={rt.notes}
-                      tool={tool}
-                      selectedId={selectedNoteId}
-                      editing={editing}
-                      readOnly={notesReadOnly}
-                      onSelect={setSelectedNoteId}
-                      onEdit={editNote}
-                      onStopEdit={stopEditingNote}
-                      onMove={moveNote}
-                      onText={writeNote}
-                      onComment={commentOnNote}
-                    />
+                    <>
+                      <DiagramsLayer
+                        diagrams={rt.diagrams}
+                        tool={tool}
+                        selectedId={selectedDiagramId}
+                        readOnly={notesReadOnly}
+                        onSelect={selectDiagram}
+                        onEdit={editDiagram}
+                        onMove={moveDiagram}
+                        onComment={commentOnNote}
+                      />
+                      <NotesLayer
+                        notes={rt.notes}
+                        tool={tool}
+                        selectedId={selectedNoteId}
+                        editing={editing}
+                        readOnly={notesReadOnly}
+                        onSelect={selectNote}
+                        onEdit={editNote}
+                        onStopEdit={stopEditingNote}
+                        onMove={moveNote}
+                        onText={writeNote}
+                        onComment={commentOnNote}
+                      />
+                    </>
                   }
                   crosshair={!readOnly && (tool !== "select" || moving !== null)}
                   canComment={!readOnly}
@@ -709,7 +829,10 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                       color={noteColor}
                       onColor={pickNoteColor}
                       selectedNote={selectedNote}
-                      onDelete={removeSelectedNote}
+                      selectedDiagram={selectedDiagram}
+                      onDelete={removeSelected}
+                      onEditDiagram={editDiagram}
+                      onDownloadDiagram={downloadDiagram}
                       onPlace={placeFromToolbar}
                       disabled={!connected}
                     />
@@ -791,6 +914,17 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             reconnect={rt.reconnect}
           />
           <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+          {openDiagram && editingDiagram && (
+            <DiagramEditor
+              key={editingDiagram.session}
+              diagram={openDiagram}
+              session={editingDiagram.session}
+              readOnly={notesReadOnly}
+              onSave={saveDiagram}
+              onDelete={removeDiagram}
+              onClose={() => setEditingDiagram(null)}
+            />
+          )}
           <HistoryPanel
             open={showHistory}
             resyncedAt={rt.resynced?.at ?? null}

@@ -61,6 +61,35 @@ Rules, in `src/server/notes.ts`:
 - **Deleting** marks the note deleted (`deletedAt`, `deletedBy`, kept on the server only) for a day (`LIMITS.trashTtlMs`), so undo can bring it back (`note.restore`, by anyone). Comments pinned to it stay where they are.
 - **Limit:** 500 notes a canvas (`LIMITS.notesMax`), counting only notes that aren't deleted.
 
+## Diagram
+
+```ts
+interface Diagram {
+  id: string;              // UUID
+  canvasId: string;
+  x: number;               // top left corner of its frame, in world coordinates
+  y: number;
+  w: number;               // the frame's size, 80–4,000 (LIMITS.diagramSizeMin/Max); new ones 480 × 320
+  h: number;
+  source: string;          // Mermaid text, as in a .mmd file; up to 20,000 characters
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+```
+
+Rules, in `src/server/diagrams.ts`, the same as sticky notes where they overlap:
+
+- **Anyone** who can comment can add, edit, move or delete any diagram; on a locked canvas, only the owner.
+- **Cleaning:** `cleanDiagramSource()` drops a byte order mark and control characters (keeping new lines and tabs), makes CRLF plain LF, and refuses text over 20,000 characters (`LIMITS.diagramSourceMax`). Coordinates are cleaned like a note's; `x` with `y`, `w` with `h` (`cleanDiagramFields()`), sizes rounded within 80–4,000 (`cleanDiagramSize()`).
+- **Not checked:** whether the text is valid Mermaid. The server never parses or draws it: browsers do, with `securityLevel: "strict"`, and show Mermaid's error for text it can't draw. Saving text that doesn't draw is allowed, so a half-written diagram isn't lost.
+- **Size:** the client sends the frame's size with each edit, from the drawing (`frameSize()` in `canvas/mermaid.ts`). The server only checks it's in range.
+- **Changes:** `updateDiagram()` says what changed (`source`, `position`, `size`); nothing changed means nothing saved and `ok`. Comments pinned to a diagram move with it (`moveNoteThreads()`).
+- **Deleting** keeps the diagram for a day for `diagram.restore`, like notes.
+- **Limit:** 200 diagrams a canvas (`LIMITS.diagramsMax`), not counting deleted ones.
+- **Its name:** `diagramTitle()` (`src/shared/diagramTitle.ts`) takes a `title` from front matter or a `title` line, otherwise the first line that isn't front matter or a `%%` comment. The canvas shows it above the frame; History, the editor and the `.mmd` download's file name use it.
+
 ## Thread
 
 ```ts
@@ -169,12 +198,13 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Robot users | A whole number from 0 to 50 (`robotsMax`); missing means 0 (`cleanRobots`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 | Sticky notes | 500 a canvas (`notesMax`); text up to 400 characters (`noteTextMax`); coordinates within ±1,000,000 (`noteRange`), rounded to 0.1 |
+| Diagrams | 200 a canvas (`diagramsMax`); Mermaid text up to 20,000 characters (`diagramSourceMax`); size 80–4,000 (`diagramSizeMin`, `diagramSizeMax`); coordinates as notes |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. All are built on `JsonStore`, so the points below apply to all of them.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`); both are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -224,12 +254,14 @@ interface HistoryEntry {
                        // thread.moved, thread.resolved, thread.reopened, threads.resolved, threads.reopened,
                        // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,
                        // comment.restored, note.added, note.edited, note.recoloured, note.moved,
-                       // note.deleted, note.restored
+                       // note.deleted, note.restored, diagram.added, diagram.edited, diagram.moved,
+                       // diagram.deleted, diagram.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
   noteId?: string;     // the sticky note it's about
-  subject?: string;    // the thread's or note's first words at the time (none for note.edited)
+  diagramId?: string;  // the diagram it's about
+  subject?: string;    // the thread's or note's first words, or the diagram's title, at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words
   count?: number;      // threads.resolved and threads.reopened
@@ -237,7 +269,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

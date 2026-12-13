@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, Note, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Diagram, Note, Thread } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -22,10 +22,15 @@ export type Step =
   | { kind: "lock"; canvasId: string; locked: boolean }
   | { kind: "note"; noteId: string; fields: NoteFields }
   | { kind: "noteDelete"; noteId: string }
-  | { kind: "noteRestore"; noteId: string };
+  | { kind: "noteRestore"; noteId: string }
+  | { kind: "diagram"; diagramId: string; fields: DiagramFields }
+  | { kind: "diagramDelete"; diagramId: string }
+  | { kind: "diagramRestore"; diagramId: string };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y">>;
+/** The parts of a diagram a step can set. */
+export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -43,6 +48,7 @@ export interface State {
   me: string;
   threads: ReadonlyMap<string, Thread>;
   notes: ReadonlyMap<string, Note>;
+  diagrams: ReadonlyMap<string, Diagram>;
   canvas: Canvas | null;
 }
 
@@ -50,15 +56,19 @@ export interface State {
 export type Change = WithoutId<Request>;
 
 const commentIn = (state: State, threadId: string, commentId: string) => state.threads.get(threadId)?.comments.find((c) => c.id === commentId);
-/** The fields of `fields` that differ from the note's. */
-const differing = (note: Note, fields: NoteFields): NoteFields =>
-  Object.fromEntries(Object.entries(fields).filter(([key, value]) => note[key as keyof NoteFields] !== value)) as NoteFields;
-/** The note's current values of the fields given. */
-const currentOf = (note: Note, fields: NoteFields): NoteFields =>
-  Object.fromEntries(Object.keys(fields).map((key) => [key, note[key as keyof NoteFields]])) as NoteFields;
-/** x and y go together in note.update. */
-const withBothCoordinates = (note: Note, fields: NoteFields): NoteFields =>
-  "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? note.x, y: fields.y ?? note.y } : fields;
+/** The fields of `fields` that differ from the item's (a note's or diagram's). */
+const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
+  Object.fromEntries(Object.entries(fields).filter(([key, value]) => item[key as keyof F] !== value)) as Partial<F>;
+/** The item's current values of the fields given. */
+const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
+  Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
+/** x and y go together in note.update and diagram.update. */
+const withBothCoordinates = <F extends NoteFields | DiagramFields>(item: { x: number; y: number }, fields: F): F =>
+  "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields;
+/** w and h go together in diagram.update. */
+const withBothSizes = (diagram: Diagram, fields: DiagramFields): DiagramFields =>
+  "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? diagram.w, h: fields.h ?? diagram.h } : fields;
+const diagramPairs = (diagram: Diagram, fields: DiagramFields) => withBothSizes(diagram, withBothCoordinates(diagram, fields));
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
 
 /**
@@ -120,6 +130,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "noteRestore":
       if (state.notes.has(step.noteId)) return "unchanged";
       return { type: "note.restore", noteId: step.noteId };
+    case "diagram": {
+      const diagram = state.diagrams.get(step.diagramId);
+      if (!diagram) return { type: "diagram.update", diagramId: step.diagramId, ...step.fields }; // gone: the server says so
+      const fields = differing(diagram, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "diagram.update", diagramId: step.diagramId, ...diagramPairs(diagram, fields) };
+    }
+    case "diagramDelete":
+      if (!state.diagrams.has(step.diagramId)) return "unchanged";
+      return { type: "diagram.delete", diagramId: step.diagramId };
+    case "diagramRestore":
+      if (state.diagrams.has(step.diagramId)) return "unchanged";
+      return { type: "diagram.restore", diagramId: step.diagramId };
   }
 }
 
@@ -162,6 +185,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "noteRestore", noteId: step.noteId };
     case "noteRestore":
       return { kind: "noteDelete", noteId: step.noteId };
+    case "diagram": {
+      const diagram = state.diagrams.get(step.diagramId);
+      return diagram ? { ...step, fields: currentOf(diagram, diagramPairs(diagram, step.fields)) } : null;
+    }
+    case "diagramDelete":
+      return { kind: "diagramRestore", diagramId: step.diagramId };
+    case "diagramRestore":
+      return { kind: "diagramDelete", diagramId: step.diagramId };
   }
 }
 
@@ -213,6 +244,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "note.delete":
       return state.notes.has(msg.noteId) ? { step: { kind: "noteRestore", noteId: msg.noteId }, label: "delete note" } : null;
+    case "diagram.update": {
+      const { type: _type, diagramId, ...fields } = msg;
+      const step = inverse({ kind: "diagram", diagramId, fields }, state);
+      const label = "source" in fields ? "diagram text" : "x" in fields ? "move diagram" : "resize diagram";
+      return step && { step, label };
+    }
+    case "diagram.delete":
+      return state.diagrams.has(msg.diagramId) ? { step: { kind: "diagramRestore", diagramId: msg.diagramId }, label: "delete diagram" } : null;
     default:
       return null;
   }

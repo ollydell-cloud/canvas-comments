@@ -51,6 +51,12 @@ export function subscribeTheme(listener: () => void): () => void {
 }
 
 const getChoice = () => choice;
+const getTheme = (): Theme => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+
+/** The theme on the page now, for code that draws in its colours (Mermaid diagrams). */
+export function useTheme(): Theme {
+  return useSyncExternalStore(subscribeTheme, getTheme);
+}
 
 const NEXT: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 const LABEL: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };

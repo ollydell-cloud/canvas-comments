@@ -37,7 +37,7 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
 import {
   type NoteChange,
   type StoredNote,
@@ -50,6 +50,7 @@ import {
   restorable,
   updateNote,
 } from "./notes.js";
+import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import { studioUrl } from "./studio.js";
@@ -81,6 +82,7 @@ const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
 const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
 const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const NOTES_DIR = path.resolve(DATA_ROOT, "notes");
+const DIAGRAMS_DIR = path.resolve(DATA_ROOT, "diagrams");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -104,6 +106,9 @@ await trash.load();
 /** Sticky notes, per canvas; deleted ones kept for a day, for undo. */
 const notes = new NoteStore(NOTES_DIR);
 await notes.load();
+/** Mermaid diagrams, per canvas; deleted ones kept for a day, for undo. */
+const diagrams = new DiagramStore(DIAGRAMS_DIR);
+await diagrams.load();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -332,6 +337,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "note.update": "notes", // typing saves a note's text about once a second
   "note.delete": "notes",
   "note.restore": "notes",
+  "diagram.create": "notes",
+  "diagram.update": "notes", // typing in the editor saves the source about once a second
+  "diagram.delete": "notes",
+  "diagram.restore": "notes",
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -430,7 +439,6 @@ function requireNote(ws: WebSocket, noteId: unknown) {
   return note;
 }
 
-/** A note's first words, to recognise it in History. */
 /** A note's first words, for History; empty for an empty note. */
 const noteSubject = (note: { text: string }) => excerpt(note.text);
 
@@ -455,6 +463,45 @@ async function recordNoteChange(note: StoredNote, change: NoteChange, author: st
   }
   const type = change === "text" ? "note.edited" : change === "color" ? "note.recoloured" : "note.moved";
   await record(note.canvasId, type, author, fields, note.updatedAt);
+}
+
+/** Sends a diagram change to the canvas's clients; the sender's copy carries the request id. */
+function publishDiagram(ws: WebSocket, msg: Extract<ServerMessage, { type: "diagram.upsert" | "diagram.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A diagram on the connection's canvas, not deleted. */
+function requireDiagram(ws: WebSocket, diagramId: unknown) {
+  const canvas = currentCanvas(ws);
+  const diagram = typeof diagramId === "string" ? diagrams.find(canvas.id, diagramId) : undefined;
+  if (!diagram || diagram.deletedAt !== null) throw new UserError("That diagram no longer exists.");
+  return diagram;
+}
+
+/** A diagram's title or first line, for History. */
+const diagramSubject = (diagram: { source: string }) => excerpt(diagramTitle(diagram.source));
+
+/**
+ * Records a change to a diagram, like recordNoteChange: source edits by the same person within
+ * NOTE_EDIT_WINDOW_MS of the last entry are one entry. A new size isn't recorded: it follows the drawing.
+ */
+async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange, author: string): Promise<void> {
+  if (change === "size") return;
+  const fields = { diagramId: diagram.id, subject: diagramSubject(diagram) };
+  if (change === "source") {
+    const last = (await history.read(diagram.canvasId)).at(-1);
+    if (
+      last?.type === "diagram.edited" &&
+      last.diagramId === diagram.id &&
+      last.by === author &&
+      Date.parse(diagram.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+    ) {
+      return;
+    }
+  }
+  await record(diagram.canvasId, change === "source" ? "diagram.edited" : "diagram.moved", author, fields, diagram.updatedAt);
 }
 
 /** History fields for a thread: its id and first words. */
@@ -627,7 +674,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     else send(ws, { type: "avatars", avatars: avatars.all() });
     if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
     if (canvas) {
-      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id), notes: notes.live(canvas.id) });
+      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id), notes: notes.live(canvas.id), diagrams: diagrams.live(canvas.id) });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, { type: "cursors", cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id)] });
@@ -681,6 +728,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await history.remove(canvas.id);
       await trash.removeCanvas(canvas.id);
       await notes.remove(canvas.id);
+      await diagrams.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -817,6 +865,62 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await notes.put(note);
       publishNote(ws, { type: "note.upsert", note: publicNote(note) }, requestId);
       await record(canvas.id, "note.restored", author, { noteId: note.id, subject: noteSubject(note) });
+      return;
+    }
+    case "diagram.create": {
+      const canvas = currentCanvas(ws);
+      if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
+      const diagram = createDiagram(canvas.id, author, cleanDiagramFields(msg));
+      await diagrams.put(diagram);
+      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
+      return;
+    }
+    case "diagram.update": {
+      const diagram = requireDiagram(ws, msg.diagramId);
+      const fields = cleanDiagramFields(msg);
+      const from = { x: diagram.x, y: diagram.y };
+      const changes = updateDiagram(diagram, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram), requestId });
+        return;
+      }
+      await diagrams.put(diagram);
+      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the diagram go with it.
+        const moved = moveNoteThreads(store.list(diagram.canvasId), diagram.id, diagram.x - from.x, diagram.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, diagram.canvasId);
+      }
+      for (const change of changes) await recordDiagramChange(diagram, change, author);
+      return;
+    }
+    case "diagram.delete": {
+      const diagram = requireDiagram(ws, msg.diagramId);
+      diagram.deletedAt = new Date().toISOString();
+      diagram.deletedBy = author;
+      await diagrams.put(diagram);
+      publishDiagram(ws, { type: "diagram.remove", diagramId: diagram.id, by: author }, cleanRequestId(msg.requestId));
+      await record(diagram.canvasId, "diagram.deleted", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.deletedAt);
+      return;
+    }
+    case "diagram.restore": {
+      const canvas = currentCanvas(ws);
+      const diagram = typeof msg.diagramId === "string" ? diagrams.find(canvas.id, msg.diagramId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (diagram && diagram.deletedAt === null) {
+        if (requestId) send(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram), requestId }); // already back
+        return;
+      }
+      if (!diagram || !restorable(diagram)) throw new UserError("That diagram was deleted too long ago to bring back.");
+      if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
+      diagram.deletedAt = null;
+      diagram.deletedBy = null;
+      await diagrams.put(diagram);
+      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, requestId);
+      await record(canvas.id, "diagram.restored", author, { diagramId: diagram.id, subject: diagramSubject(diagram) });
       return;
     }
     case "history.get": {
@@ -986,6 +1090,7 @@ const heartbeat = setInterval(() => {
   limiter.sweep();
   void trash.prune();
   void notes.prune();
+  void diagrams.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

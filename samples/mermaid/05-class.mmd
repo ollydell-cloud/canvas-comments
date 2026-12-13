@@ -1,0 +1,19 @@
+classDiagram
+  class Canvas {
+    +string id
+    +string name
+    +bool locked
+    +rename(name)
+  }
+  class Thread {
+    +string id
+    +Anchor anchor
+    +bool resolved
+  }
+  class Comment {
+    +string author
+    +string body
+  }
+  Canvas "1" --> "*" Thread : holds
+  Thread "1" *-- "*" Comment : contains
+  Thread ..> Anchor : pinned at

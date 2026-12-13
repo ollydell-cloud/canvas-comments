@@ -1,0 +1,17 @@
+---
+title: Adding a comment
+---
+sequenceDiagram
+  actor Ann
+  participant Browser
+  participant Server
+  Ann->>Browser: Clicks the canvas and types
+  Browser->>Server: thread.create
+  activate Server
+  Server-->>Browser: thread.upsert
+  deactivate Server
+  Server-)Browser: thread.upsert (to everyone else)
+  Note over Browser,Server: Everyone sees the new pin
+  alt Rate limited
+    Server--xBrowser: error
+  end

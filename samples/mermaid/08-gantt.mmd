@@ -1,0 +1,11 @@
+gantt
+  title Release plan
+  dateFormat YYYY-MM-DD
+  section Design
+    Sketches        :done,    d1, 2026-12-01, 3d
+    Review          :active,  d2, after d1, 2d
+  section Build
+    Diagram layer   :         b1, after d2, 4d
+    Editor          :         b2, after d2, 3d
+  section Ship
+    Release         :milestone, m1, after b1, 0d

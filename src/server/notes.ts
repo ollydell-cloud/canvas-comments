@@ -95,8 +95,8 @@ export function publicNote({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...no
   return note;
 }
 
-/** Whether a deleted note can still be restored. */
-export function restorable(note: StoredNote, now = Date.now()): boolean {
+/** Whether a deleted note (or diagram) can still be restored. */
+export function restorable(note: { deletedAt: string | null }, now = Date.now()): boolean {
   return note.deletedAt !== null && now - Date.parse(note.deletedAt) <= LIMITS.trashTtlMs;
 }
 

@@ -124,6 +124,16 @@ npm run build               # copies them into dist/client/templates/
 
 Commit what it writes. It needs Google Chrome, and uses its own server and temporary data. The server also gives these pictures to canvases as their thumbnails (see [Data model](data-model.md#thumbnails)).
 
+## Update the sample diagram thumbnails
+
+The diagram editor's **Start from a sample…** menu shows a thumbnail of each file in `samples/mermaid/` (except the invalid one). After adding or changing a sample, or updating Mermaid:
+
+```bash
+npm run sample-previews   # writes public/samples/mermaid/<sample>.webp
+```
+
+Commit what it writes. It needs Google Chrome, but not a build: it draws each sample with the installed Mermaid, as the app does in the light theme. A test in `mermaid.test.ts` fails until every offered sample has its thumbnail.
+
 ## Update the README and user guide pictures
 
 The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:

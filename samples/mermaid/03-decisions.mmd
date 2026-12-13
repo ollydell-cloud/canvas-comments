@@ -1,0 +1,23 @@
+---
+title: Review decision
+---
+%% Diamonds for decisions, with labelled yes/no branches, a loop back, subgraphs and styled nodes.
+flowchart TD
+  start([Design ready]) --> review{Reviewed?}
+  review -->|No| ask[Ask for review]
+  ask --> wait[/Wait for comments/]
+  wait --> review
+  review -->|Yes| approved{Approved?}
+  approved -->|Changes needed| fix[Make changes]
+  fix --> review
+  approved -->|Yes| ship([Ship it])
+
+  subgraph Team
+    ask
+    wait
+  end
+
+  classDef done fill:#c3ebb3,stroke:#2e7d32,color:#1b1b1b
+  classDef blocked fill:#ffb8cc,stroke:#c2185b,color:#1b1b1b
+  class ship done
+  class fix blocked

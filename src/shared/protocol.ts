@@ -42,7 +42,35 @@ export const LIMITS = {
   noteTextMax: 400,
   /** Sticky note positions beyond this far from the origin, in world units, are refused. */
   noteRange: 1_000_000,
+  /** Mermaid diagrams on one canvas, and the length of a diagram's Mermaid source. */
+  diagramsMax: 200,
+  diagramSourceMax: 20_000,
+  /** A diagram's smallest and largest width or height, in world units. */
+  diagramSizeMin: 80,
+  diagramSizeMax: 4000,
 } as const;
+
+/** A new diagram's size, in world units, until its first drawing sets its own. */
+export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
+
+/**
+ * A Mermaid diagram on a canvas: its source, in Mermaid's text format (what a .mmd file holds),
+ * drawn by each browser. Anyone who can comment can change or delete it.
+ */
+export interface Diagram {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. The drawing is fitted inside. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  source: string;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
 
 /** Sticky note colours, in toolbar order: keys 1 to 6 pick them. */
 export const NOTE_COLORS = ["yellow", "orange", "pink", "purple", "blue", "green"] as const;
@@ -231,7 +259,12 @@ export type HistoryType =
   | "note.recoloured"
   | "note.moved"
   | "note.deleted"
-  | "note.restored";
+  | "note.restored"
+  | "diagram.added"
+  | "diagram.edited"
+  | "diagram.moved"
+  | "diagram.deleted"
+  | "diagram.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -266,6 +299,8 @@ export interface HistoryEntry {
   threadId?: string;
   /** The sticky note it's about, if any (note.*). `subject` is then the note's first words. */
   noteId?: string;
+  /** The diagram it's about, if any (diagram.*). `subject` is then its title, or its first line. */
+  diagramId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -333,6 +368,17 @@ export type ClientMessage =
   | { type: "note.delete"; noteId: string; requestId?: string }
   /** Brings back a note deleted in the last LIMITS.trashTtlMs (undo). Answered with note.upsert. */
   | { type: "note.restore"; noteId: string; requestId?: string }
+  /**
+   * A new Mermaid diagram, top left at (x, y), from its source (a .mmd file's text). `w` and `h`
+   * default to DIAGRAM_DEFAULT_SIZE. Answered with diagram.upsert.
+   */
+  | { type: "diagram.create"; x: number; y: number; source: string; w?: number; h?: number; requestId?: string }
+  /** Changes a diagram's source, position or size (any of them). Answered with diagram.upsert. Comments pinned to it move with it. */
+  | { type: "diagram.update"; diagramId: string; source?: string; x?: number; y?: number; w?: number; h?: number; requestId?: string }
+  /** Deletes a diagram; the server keeps it for LIMITS.trashTtlMs, for diagram.restore. Answered with diagram.remove. */
+  | { type: "diagram.delete"; diagramId: string; requestId?: string }
+  /** Brings back a diagram deleted in the last LIMITS.trashTtlMs (undo). Answered with diagram.upsert. */
+  | { type: "diagram.restore"; diagramId: string; requestId?: string }
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
   /** One person: where they're online, and what they did (on a canvas, there; on the dashboard, everywhere); answered with `person`. */
@@ -349,7 +395,11 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
-  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[] }
+  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[] }
+  /** A diagram was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "diagram.upsert"; diagram: Diagram; requestId?: string }
+  /** A diagram was deleted, by `by`. */
+  | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "note.upsert"; note: Note; requestId?: string }
   /** A sticky note was deleted, by `by`. */

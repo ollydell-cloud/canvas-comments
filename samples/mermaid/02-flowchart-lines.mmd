@@ -1,0 +1,20 @@
+---
+title: Line styles
+---
+%% Every kind of link between nodes: arrows, open lines, dotted, thick, circles, crosses, both ways, labels and lengths.
+flowchart TD
+  A[Arrow] --> B[Open line]
+  B --- C[Dotted arrow]
+  C -.-> D[Dotted line]
+  D -.- E[Thick arrow]
+  E ==> F[Thick line]
+  F === G[Circle end]
+  G --o H[Cross end]
+  H --x I[Both ways]
+  I <--> J[Labelled]
+  J -->|label on the line| K[Text label]
+  K -- text in the line --> L[Longer link]
+  L ----> M[Invisible link next]
+  M ~~~ N[Chained]
+  N --> O & P
+  O & P --> Q[End]

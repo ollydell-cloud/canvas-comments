@@ -1,0 +1,20 @@
+erDiagram
+  CANVAS ||--o{ THREAD : has
+  THREAD ||--|{ COMMENT : contains
+  CANVAS ||--o{ NOTE : has
+  CANVAS ||--o{ DIAGRAM : has
+  CANVAS {
+    string id PK
+    string name
+    boolean locked
+  }
+  THREAD {
+    string id PK
+    string canvasId FK
+    boolean resolved
+  }
+  COMMENT {
+    string id PK
+    string author
+    string body
+  }

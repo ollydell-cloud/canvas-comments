@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, LIMITS, type Note, type Thread } from "../shared/protocol.js";
+import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, type Diagram, LIMITS, type Note, type Thread } from "../shared/protocol.js";
+import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
@@ -256,60 +257,96 @@ export class TrashStore extends JsonStore<TrashEntry> {
 
 const expired = (entry: TrashEntry, now: number) => !(now - Date.parse(entry.at) <= LIMITS.trashTtlMs);
 
-/** One canvas's sticky notes, deleted ones included (for a day), as saved in `<dir>/<canvasId>.json`. */
-interface CanvasNotes {
+/** One canvas's items of one kind (sticky notes or diagrams), deleted ones included (for a day). */
+type CanvasItems<K extends string, S> = { id: string } & { [key in K]: S[] };
+
+interface DeletableItem {
   id: string;
-  notes: StoredNote[];
+  canvasId: string;
+  deletedAt: string | null;
 }
 
-const isCanvasNotes = (value: unknown): value is CanvasNotes =>
-  typeof value === "object" && value !== null && typeof (value as CanvasNotes).id === "string" && Array.isArray((value as CanvasNotes).notes);
-
 /**
- * Sticky notes, one file per canvas in `<dir>/<canvasId>.json`: a canvas's notes change together
- * and are read together (snapshot). Deleted notes are kept for LIMITS.trashTtlMs so undo can bring
- * them back; older ones are dropped when loading and by prune().
+ * Items that belong to a canvas and change together (sticky notes, diagrams), one file per canvas
+ * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
+ * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
-export class NoteStore extends JsonStore<CanvasNotes> {
-  constructor(dir: string) {
-    super(dir, "notes", (id) => UUID.test(id) || id === DEFAULT_CANVAS_ID);
+class CanvasItemStore<K extends string, S extends DeletableItem, P> extends JsonStore<CanvasItems<K, S>> {
+  constructor(
+    dir: string,
+    private readonly key: K,
+    private readonly toPublic: (item: S) => P,
+  ) {
+    super(dir, key, (id) => UUID.test(id) || id === DEFAULT_CANVAS_ID);
+  }
+
+  private list(canvasId: string): S[] {
+    return this.items.get(canvasId)?.[this.key] ?? [];
+  }
+
+  private entry(id: string, list: S[]): CanvasItems<K, S> {
+    return { id, [this.key]: list } as CanvasItems<K, S>;
   }
 
   async load(now = Date.now()): Promise<void> {
-    for (const entry of await this.readAll(isCanvasNotes)) {
-      const kept = entry.notes.filter((n) => n.deletedAt === null || restorable(n, now));
-      this.items.set(entry.id, { id: entry.id, notes: kept });
-      if (kept.length !== entry.notes.length) await this.save(this.items.get(entry.id)!);
+    const key = this.key;
+    const accept = (value: unknown): value is CanvasItems<K, S> =>
+      typeof value === "object" &&
+      value !== null &&
+      typeof (value as { id?: unknown }).id === "string" &&
+      Array.isArray((value as Record<string, unknown>)[key]);
+    for (const entry of await this.readAll(accept)) {
+      const all = entry[key];
+      const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
+      this.items.set(entry.id, this.entry(entry.id, kept));
+      if (kept.length !== all.length) await this.save(this.items.get(entry.id)!);
     }
   }
 
-  /** A canvas's notes as clients see them: not deleted, oldest first (later ones are drawn on top). */
-  live(canvasId: string): Note[] {
-    return (this.items.get(canvasId)?.notes ?? []).filter((n) => n.deletedAt === null).map(publicNote);
+  /** A canvas's items as clients see them: not deleted, oldest first (later ones are drawn on top). */
+  live(canvasId: string): P[] {
+    return this.list(canvasId)
+      .filter((n) => n.deletedAt === null)
+      .map(this.toPublic);
   }
 
-  /** How many notes a canvas has, not counting deleted ones. */
+  /** How many items a canvas has, not counting deleted ones. */
   count(canvasId: string): number {
-    return (this.items.get(canvasId)?.notes ?? []).filter((n) => n.deletedAt === null).length;
+    return this.list(canvasId).filter((n) => n.deletedAt === null).length;
   }
 
-  /** A note on the canvas, deleted or not. */
-  find(canvasId: string, noteId: string): StoredNote | undefined {
-    return this.items.get(canvasId)?.notes.find((n) => n.id === noteId);
+  /** An item on the canvas, deleted or not. */
+  find(canvasId: string, itemId: string): S | undefined {
+    return this.list(canvasId).find((n) => n.id === itemId);
   }
 
-  /** Saves a canvas's notes after one was added or changed in place. */
-  async put(note: StoredNote): Promise<void> {
-    const entry = this.items.get(note.canvasId) ?? { id: note.canvasId, notes: [] };
-    if (!entry.notes.includes(note)) entry.notes.push(note);
+  /** Saves a canvas's items after one was added or changed in place. */
+  async put(item: S): Promise<void> {
+    const entry = this.items.get(item.canvasId) ?? this.entry(item.canvasId, []);
+    if (!entry[this.key].includes(item)) entry[this.key].push(item);
     await this.save(entry);
   }
 
-  /** Drops deleted notes that can't be restored any more. */
+  /** Drops deleted items that can't be restored any more. */
   async prune(now = Date.now()): Promise<void> {
     for (const entry of this.items.values()) {
-      const kept = entry.notes.filter((n) => n.deletedAt === null || restorable(n, now));
-      if (kept.length !== entry.notes.length) await this.save({ id: entry.id, notes: kept });
+      const all = entry[this.key];
+      const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
+      if (kept.length !== all.length) await this.save(this.entry(entry.id, kept));
     }
+  }
+}
+
+/** Sticky notes: `<dir>/<canvasId>.json` holds `{ id, notes: [...] }`. */
+export class NoteStore extends CanvasItemStore<"notes", StoredNote, Note> {
+  constructor(dir: string) {
+    super(dir, "notes", publicNote);
+  }
+}
+
+/** Mermaid diagrams: `<dir>/<canvasId>.json` holds `{ id, diagrams: [...] }`. */
+export class DiagramStore extends CanvasItemStore<"diagrams", StoredDiagram, Diagram> {
+  constructor(dir: string) {
+    super(dir, "diagrams", publicDiagram);
   }
 }

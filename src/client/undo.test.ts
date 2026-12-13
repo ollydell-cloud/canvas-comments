@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, Comment, Note, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 0, y: 0, zoom: 1 };
@@ -32,10 +32,11 @@ function thread(id: string, comments: Comment[], extra: Partial<Thread> = {}): T
     ...extra,
   };
 }
-const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = []): State => ({
+const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = [], diagrams: Diagram[] = []): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
   notes: new Map(notes.map((n) => [n.id, n])),
+  diagrams: new Map(diagrams.map((d) => [d.id, d])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -220,5 +221,59 @@ describe("sticky notes", () => {
     const list = pushEntry(pushEntry(pushEntry([], typed(""), 10), typed("I"), 10), typed("Id"), 10);
     expect(list).toEqual([typed("")]);
     expect(pushEntry(list, { ...typed("x"), merge: "n1:s2" }, 10)).toHaveLength(2); // a new editing session
+  });
+});
+
+describe("diagrams", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const d1: Diagram = {
+    id: "d1",
+    canvasId: "demo",
+    x: 10,
+    y: 20,
+    w: 480,
+    h: 320,
+    source: "graph TD\n  A --> B",
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+  };
+  const withDiagram = (d: Diagram | null) => state([], CANVAS, "Ann", [], d ? [d] : []);
+
+  it("undo a change by setting the changed fields back", () => {
+    expect(undoFor({ type: "diagram.update", diagramId: "d1", source: "graph LR" }, withDiagram(d1))).toEqual({
+      step: { kind: "diagram", diagramId: "d1", fields: { source: d1.source } },
+      label: "diagram text",
+    });
+    expect(undoFor({ type: "diagram.update", diagramId: "d1", x: 50, y: 60 }, withDiagram(d1))).toMatchObject({
+      step: { fields: { x: 10, y: 20 } },
+      label: "move diagram",
+    });
+    expect(undoFor({ type: "diagram.update", diagramId: "d1", w: 600, h: 400 }, withDiagram(d1))).toMatchObject({
+      step: { fields: { w: 480, h: 320 } },
+      label: "resize diagram",
+    });
+  });
+
+  it("undo deleting by restoring, and restoring by deleting", () => {
+    expect(undoFor({ type: "diagram.delete", diagramId: "d1" }, withDiagram(d1))).toEqual({
+      step: { kind: "diagramRestore", diagramId: "d1" },
+      label: "delete diagram",
+    });
+    expect(inverse({ kind: "diagramRestore", diagramId: "d1" }, withDiagram(null))).toEqual({ kind: "diagramDelete", diagramId: "d1" });
+    expect(messageFor({ kind: "diagramRestore", diagramId: "d1" }, withDiagram(d1))).toBe("unchanged");
+  });
+
+  it("send only the fields that differ, with pairs together", () => {
+    expect(messageFor({ kind: "diagram", diagramId: "d1", fields: { source: d1.source, x: 99, w: 500 } }, withDiagram(d1))).toEqual({
+      type: "diagram.update",
+      diagramId: "d1",
+      x: 99,
+      y: 20,
+      w: 500,
+      h: 320,
+    });
+    expect(messageFor({ kind: "diagram", diagramId: "d1", fields: { source: d1.source } }, withDiagram(d1))).toBe("unchanged");
   });
 });
