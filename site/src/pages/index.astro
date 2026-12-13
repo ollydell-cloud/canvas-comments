@@ -6,6 +6,7 @@
  */
 import Base from "../layouts/Base.astro";
 import Shot from "../components/Shot.astro";
+import Pair from "../components/Pair.astro";
 import Item from "../components/canvas/Item.astro";
 import Pin from "../components/canvas/Pin.astro";
 import Architecture from "../components/Architecture.astro";
@@ -183,6 +184,7 @@ const cursors = [
       </Item>
       <Item id="method" x={2220} y={1010} w={480} label="Sticky note · How I worked" tilt={1}>
         <div class="cc-note cc-note-purple">
+          <Pair class="mb-3" />
           <p class="text-[15px] leading-snug">
             Built with Claude Code as a pair programmer. I set the direction, made the product and technical decisions, reviewed every
             change and checked each feature in a real browser, with two or more people.

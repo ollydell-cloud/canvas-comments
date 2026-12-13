@@ -49,6 +49,8 @@ The theme follows the one chosen in the app (`canvas-comments:theme` in `localSt
 - **Figures** on the home page are read from the repository when the website is built (`site/src/facts.ts`): the entries in `DECISIONS.md`, the pages in `docs-site/docs/`, and limits from `LIMITS` in `src/shared/protocol.ts`. `__REPO__`, defined in `astro.config.mjs`, is the repository's folder. Nothing may need git history: Railway's build doesn't have it.
 - **Decisions** are linked with `decision(n)` from `site/src/facts.ts`, which takes the title from `DECISIONS.md` and makes the link to its heading on GitHub. A number that isn't in `DECISIONS.md` fails the build. The short summaries on the build page are written by hand: update them if a decision changes.
 
+- **Who built it:** `site/src/components/Pair.astro` shows my GitHub avatar (`site/src/assets/oliver.jpg`, a copy of `github.com/ollydell-cloud.png`) and Claude's mark (`site/src/assets/claude.svg`, from [Simple Icons](https://simpleicons.org/)), on the build page and the home page's How I worked note. They're copies, so the website loads nothing from other sites; replace the avatar file to change it.
+
 Rerun `npm run site-images` after a visible change to the screens the website shows: the canvas, a thread, notes and diagrams, History. The build page's architecture matches the [technical overview](index.md#architecture): change both together.
 
 ## How it's served

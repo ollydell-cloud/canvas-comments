@@ -200,7 +200,7 @@ export function authorsOf(comments: Comment[], into: Person[] = []): Person[] {
 export const TOUR: { title: string; items: string[]; thread?: string }[] = [
   { title: "Welcome", items: ["hero"], thread: "welcome" },
   { title: "See it live", items: ["demo"], thread: "live" },
-  { title: "In numbers", items: ["figures"] },
+  { title: "In numbers", items: ["figures"], thread: "robots" },
   { title: "Comments pinned in place", items: ["feature-threads"], thread: "pins" },
   { title: "Together, live", items: ["feature-conversations"], thread: "presence" },
   { title: "Diagrams", items: ["feature-diagrams"], thread: "mermaid" },

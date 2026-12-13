@@ -1,5 +1,6 @@
 ---
 import Base from "../layouts/Base.astro";
+import Pair from "../components/Pair.astro";
 import Architecture from "../components/Architecture.astro";
 import { decision, decisions, docsPages } from "../facts";
 import { APP, DECISIONS, DOCS, GITHUB, RELEASES } from "../links";
@@ -258,6 +259,7 @@ const next = [
 
   <section id="method" class="mt-20 scroll-mt-6">
     <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">How I worked</h2>
+    <Pair class="mt-4" />
     <div class="mt-4 max-w-3xl space-y-4 text-pretty">
       <p>
         I built it with <a href="https://claude.com/claude-code" class="text-accent hover:underline">Claude Code</a> as a pair
