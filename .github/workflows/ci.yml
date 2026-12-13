@@ -29,3 +29,5 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build # app, docs and website; broken doc links fail it
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # the changelog's releases, without the anonymous rate limit

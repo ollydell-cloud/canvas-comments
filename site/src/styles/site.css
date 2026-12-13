@@ -8,3 +8,38 @@
     @apply bg-bg font-sans text-fg antialiased;
   }
 }
+
+/* Release notes on the changelog: Markdown from GitHub, so plain elements without classes. */
+@layer components {
+  .notes {
+    @apply space-y-2 text-sm text-muted;
+  }
+  .notes ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .notes ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .notes strong {
+    @apply font-medium text-fg;
+  }
+  .notes a {
+    @apply text-accent hover:underline;
+  }
+  .notes code {
+    @apply rounded bg-bg px-0.5 text-[0.9em];
+  }
+  .notes h1,
+  .notes h2,
+  .notes h3,
+  .notes h4 {
+    @apply font-medium text-fg;
+  }
+  .notes table {
+    @apply w-full text-left;
+  }
+  .notes th,
+  .notes td {
+    @apply border-b border-line py-1 pr-3;
+  }
+}

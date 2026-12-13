@@ -14,11 +14,15 @@ It's an [Astro](https://astro.build/) site in `site/`, with its own `package.jso
 | Address | File | Contents |
 |---|---|---|
 | `/` | `site/src/pages/index.astro` | The demo video, figures, four features with screenshots, how it's built in brief, and links to the app |
-| `/features/` | `site/src/pages/features.astro` | Each feature, with screenshots and links to the user guide |
+| `/features/` | `site/src/pages/features.astro` | Each feature, with screenshots and links to the user guide. The text is in `site/src/features.ts` |
 | `/build/` | `site/src/pages/build.astro` | How it was built: the first afternoon (from `REVIEWERS.md`), what came after, the architecture (`site/src/components/Architecture.astro`), six decisions, the engineering, how I worked, what's next |
-| `/changelog/` | `site/src/pages/changelog.astro` | The GitHub releases |
+| `/changelog/` | `site/src/pages/changelog.astro` | The GitHub releases, by day, with their notes (`site/src/releases.ts`) |
 
 Every page uses `site/src/layouts/Base.astro`: the head (title, description, link preview), the navigation and the footer. Addresses the website links to (the app, the docs, GitHub) are in `site/src/links.ts`. A new page needs a link in the navigation in `Base.astro`.
+
+## The changelog
+
+`site/src/releases.ts` fetches the repository's GitHub releases when the website is built, and turns each release's notes into HTML with [marked](https://marked.js.org/). The notes' HTML is escaped and only `http`, `https` and `mailto` links are kept. If the fetch fails (no network, rate limit), the build goes on and the page links to the releases on GitHub. `GITHUB_TOKEN`, when set, raises GitHub's limit; CI sets it. So the changelog is as new as the last deploy: the release for a deploy appears with the next one. `releases.test.ts` covers the parsing.
 
 ## Styling
 
@@ -51,6 +55,6 @@ npm run site:dev       # http://localhost:4321/, with live reload
 npm run site:build     # site/dist (npm run build does this too)
 ```
 
-Under `site:dev` the app's icons and the links to the app and docs don't work, because they're on the app's server. To check them, run `npm run build` and `npm start`, and open http://localhost:3001/.
+Under `site:dev`, a small plugin in `astro.config.mjs` (`appIcons`) serves the app's icons from the root `public/`. The links to the app and docs don't work, because they're on the app's server. To check them, run `npm run build` and `npm start`, and open http://localhost:3001/.
 
 Prettier and oxlint don't check `.astro` files. Check the pages in a browser, at phone and desktop widths, in light and dark.

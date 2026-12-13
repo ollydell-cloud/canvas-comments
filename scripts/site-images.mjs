@@ -46,6 +46,12 @@ async function onCanvas(theme, view = "panel") {
   return page;
 }
 const openGlaze = (page) => page.locator(`[data-pin="${threads.glaze.id}"]`).click();
+const noFocusRing = (page) => page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+async function hideComments(page) {
+  await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: /^Comments \(/ }).waitFor(); // the panel closed: the canvas has the whole width
+  await noFocusRing(page);
+}
 
 /**
  * The 4:3 part of the screen around some elements (locators or {x, y, width, height} boxes), with
@@ -65,8 +71,12 @@ async function around(targets, margin = 32) {
     top -= (width * (3 / 4) - height) / 2;
     height = width * (3 / 4);
   }
-  width = Math.min(width, VIEWPORT.width);
-  height = Math.min(height, VIEWPORT.height);
+  // Too big for the window: shrink about the middle, still 4:3.
+  const scale = Math.min(1, VIEWPORT.width / width, VIEWPORT.height / height);
+  left += (width - width * scale) / 2;
+  top += (height - height * scale) / 2;
+  width *= scale;
+  height *= scale;
   left = Math.max(0, Math.min(left, VIEWPORT.width - width));
   top = Math.max(0, Math.min(top, VIEWPORT.height - height));
   return { x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height) };
@@ -103,10 +113,8 @@ for (const theme of ["light", "dark"]) {
   // Notes and diagrams: the whole canvas, fitted to the screen.
   {
     const page = await onCanvas(theme);
-    await page.getByRole("button", { name: "Hide comments" }).click();
-    await page.getByRole("button", { name: /^Comments \(/ }).waitFor(); // the panel closed: the canvas has the whole width
+    await hideComments(page);
     await page.locator("[data-diagram] svg").waitFor();
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur()); // no focus ring
     await page.keyboard.press("1"); // fit
     await wait(1200);
     await save(
@@ -126,6 +134,75 @@ for (const theme of ["light", "dark"]) {
     // The top of the panel, and the canvas beside it.
     const panel = await page.locator("dialog[open]").boundingBox();
     await save("history", theme, page, await around([{ x: panel.x - 360, y: 0, width: panel.width + 360, height: 10 }], 0));
+  }
+
+  // The canvas: zoomed in on the vases, with the map and others' pointers.
+  {
+    const page = await onCanvas(theme);
+    await hideComments(page);
+    // Pinch-zoom (Ctrl + wheel) at the round vase, as on a trackpad.
+    const vase = await page.locator(`[data-pin="${threads.shape.id}"]`).boundingBox();
+    await page.mouse.move(vase.x - 20, vase.y + 40);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, -30);
+      await wait(30);
+    }
+    await page.keyboard.up("Control");
+    await page.mouse.move(VIEWPORT.width - 5, VIEWPORT.height / 2); // Priya's pointer out of the way
+    await wait(1500);
+    jonas.send({ type: "cursor", at: { x: -40, y: -140 } });
+    leo.send({ type: "cursor", at: { x: 130, y: -120 } });
+    await wait(1200);
+    await save("canvas", theme, page, await around([page.locator(`[data-pin="${threads.shape.id}"]`)], 300));
+  }
+
+  // Diagrams: the editor, the Mermaid text beside its drawing.
+  {
+    const page = await onCanvas(theme);
+    const diagram = page.locator("[data-diagram]");
+    await diagram.locator("svg").waitFor();
+    await page.getByRole("button", { name: "Select (V)" }).click();
+    await diagram.click();
+    await page.getByRole("button", { name: "Edit diagram" }).click();
+    const editor = page.locator("dialog[open]");
+    await editor.getByRole("region", { name: "Preview" }).locator("svg").waitFor();
+    await noFocusRing(page);
+    await wait(800);
+    await save("diagram-editor", theme, page, await around([editor], 16));
+  }
+
+  // Playback: the comments in the order they were written.
+  {
+    const page = await onCanvas(theme);
+    await page.getByRole("button", { name: "Play comments" }).click();
+    await page.getByRole("button", { name: "Stop playback" }).waitFor();
+    await wait(2500);
+    // The bar, and the first comment: the thread it's playing, on the canvas and in the panel.
+    const stop = page.getByRole("button", { name: "Stop playback" });
+    const comment = page.locator('[aria-label="Comments"]').first().getByText("Can we try the glaze");
+    await save("playback", theme, page, await around([stop, comment, page.locator(`[data-pin="${threads.glaze.id}"]`)], 24));
+  }
+
+  // The dashboard: canvas types to start from, and every canvas.
+  {
+    const page = await priyaPage(browser, theme, { viewport: VIEWPORT, deviceScaleFactor: 2 });
+    await page.goto(`${base}/dashboard`);
+    await page.getByText("Spring ceramics review").first().waitFor();
+    await wait(1000);
+    await save("dashboard", theme, page, await around([{ x: 0, y: 0, width: VIEWPORT.height * (4 / 3), height: VIEWPORT.height }], 0));
+  }
+
+  // Keyboard: the shortcuts dialog.
+  {
+    const page = await onCanvas(theme);
+    await page.getByRole("button", { name: /Shortcuts/ }).click();
+    const dialog = page.locator("dialog[open]");
+    await dialog.waitFor();
+    await noFocusRing(page);
+    await wait(400);
+    const box = await dialog.boundingBox();
+    await save("shortcuts", theme, page, await around([{ ...box, height: Math.min(box.height, 500) }], 16));
   }
 }
 
