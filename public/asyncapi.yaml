@@ -98,6 +98,10 @@ channels:
       threadResolve: { $ref: "#/components/messages/threadResolve" }
       threadsResolve: { $ref: "#/components/messages/threadsResolve" }
       threadMove: { $ref: "#/components/messages/threadMove" }
+      noteCreate: { $ref: "#/components/messages/noteCreate" }
+      noteUpdate: { $ref: "#/components/messages/noteUpdate" }
+      noteDelete: { $ref: "#/components/messages/noteDelete" }
+      noteRestore: { $ref: "#/components/messages/noteRestore" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
       typingSet: { $ref: "#/components/messages/typingSet" }
@@ -112,6 +116,8 @@ channels:
       threadUpsert: { $ref: "#/components/messages/threadUpsert" }
       threadsUpsert: { $ref: "#/components/messages/threadsUpsert" }
       threadRemove: { $ref: "#/components/messages/threadRemove" }
+      noteUpsert: { $ref: "#/components/messages/noteUpsert" }
+      noteRemove: { $ref: "#/components/messages/noteRemove" }
       history: { $ref: "#/components/messages/history" }
       historyAdd: { $ref: "#/components/messages/historyAdd" }
       person: { $ref: "#/components/messages/person" }
@@ -246,6 +252,40 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/threadMove" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *threadAnswers }
+  receiveNoteCreate:
+    action: receive
+    title: Add a sticky note
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &noteAnswers
+        - $ref: "#/channels/socket/messages/noteUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveNoteUpdate:
+    action: receive
+    title: Change a sticky note's text, colour or position (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *noteAnswers }
+  receiveNoteDelete:
+    action: receive
+    title: Delete a sticky note (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/noteRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveNoteRestore:
+    action: receive
+    title: Bring back a deleted sticky note (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *noteAnswers }
   receiveHistoryGet:
     action: receive
     title: Get the canvas's history
@@ -328,6 +368,16 @@ operations:
     title: A thread was removed
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/threadRemove" }]
+  sendNoteUpsert:
+    action: send
+    title: A sticky note was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteUpsert" }]
+  sendNoteRemove:
+    action: send
+    title: A sticky note was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/noteRemove" }]
   sendHistory:
     action: send
     title: The canvas's history
@@ -584,6 +634,63 @@ components:
           threadId: { $ref: "#/components/schemas/Id" }
           anchor: { $ref: "#/components/schemas/Anchor" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    noteCreate:
+      name: note.create
+      title: note.create
+      summary: Add an empty sticky note with its top left corner at a world point. At most 500 notes a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y, color]
+        properties:
+          type: { const: note.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          color: { $ref: "#/components/schemas/NoteColor" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    noteUpdate:
+      name: note.update
+      title: note.update
+      summary: >-
+        Change any of a note's text, colour or position; x and y come together. Comments pinned to
+        the note move with it (threads.upsert). A change that changes nothing is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, noteId]
+        dependentRequired: { x: [y], y: [x] }
+        properties:
+          type: { const: note.update }
+          noteId: { $ref: "#/components/schemas/Id" }
+          text: { $ref: "#/components/schemas/NoteText" }
+          color: { $ref: "#/components/schemas/NoteColor" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    noteDelete:
+      name: note.delete
+      title: note.delete
+      summary: Delete a sticky note. The server keeps it for a day for note.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, noteId]
+        properties:
+          type: { const: note.delete }
+          noteId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    noteRestore:
+      name: note.restore
+      title: note.restore
+      summary: Bring back a sticky note deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, noteId]
+        properties:
+          type: { const: note.restore }
+          noteId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     historyGet:
       name: history.get
       title: history.get
@@ -665,11 +772,12 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads]
+        required: [type, canvas, threads, notes]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
           threads: { type: array, items: { $ref: "#/components/schemas/Thread" } }
+          notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
     canvases:
       name: canvases
       title: canvases
@@ -734,6 +842,29 @@ components:
         properties:
           type: { const: thread.remove }
           threadId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    noteUpsert:
+      name: note.upsert
+      title: note.upsert
+      summary: A sticky note was added, changed or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, note]
+        properties:
+          type: { const: note.upsert }
+          note: { $ref: "#/components/schemas/Note" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    noteRemove:
+      name: note.remove
+      title: note.remove
+      summary: A sticky note was deleted.
+      payload:
+        type: object
+        required: [type, noteId, by]
+        properties:
+          type: { const: note.remove }
+          noteId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     history:
@@ -874,6 +1005,24 @@ components:
       properties:
         x: { type: number, minimum: -1000000, maximum: 1000000 }
         y: { type: number, minimum: -1000000, maximum: 1000000 }
+    Coordinate: { type: number, minimum: -1000000, maximum: 1000000, description: A world coordinate, rounded to 0.1. }
+    NoteColor: { type: string, enum: [yellow, orange, pink, purple, blue, green] }
+    NoteText: { type: string, maxLength: 400, description: May be empty; new lines kept. }
+    Note:
+      type: object
+      description: A sticky note, 200 by 200 world units, its top left corner at x, y.
+      required: [id, canvasId, x, y, text, color, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        text: { $ref: "#/components/schemas/NoteText" }
+        color: { $ref: "#/components/schemas/NoteColor" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
     Anchor:
       type: object
       description: Where a thread is pinned.
@@ -994,6 +1143,12 @@ components:
         - comment.edited
         - comment.deleted
         - comment.restored
+        - note.added
+        - note.edited
+        - note.recoloured
+        - note.moved
+        - note.deleted
+        - note.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -1003,7 +1158,8 @@ components:
         at: { $ref: "#/components/schemas/Timestamp" }
         by: { oneOf: [{ $ref: "#/components/schemas/Author" }, { type: "null" }] }
         threadId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: The thread's first words when it happened. }
+        noteId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words when it happened." }
         from: { type: string, description: "canvas.renamed: the old name." }
         to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }

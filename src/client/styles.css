@@ -57,3 +57,14 @@
     @apply bg-bg font-sans text-fg;
   }
 }
+
+/* While something is dragged (useDragCursor in dragCursor.ts): one cursor for the whole page. */
+:root[data-drag-cursor] * {
+  cursor: inherit !important;
+}
+:root[data-drag-cursor="grabbing"] {
+  cursor: grabbing;
+}
+:root[data-drag-cursor="no-drop"] {
+  cursor: no-drop;
+}

@@ -4,6 +4,7 @@ import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
 import { TypingDots, typingText } from "../typing.js";
 import { NOT_TYPING } from "../typingState.js";
+import { useDragCursor } from "../dragCursor.js";
 
 export interface Draft {
   x: number;
@@ -159,12 +160,14 @@ function useDrag(thread: Thread, movable: boolean, onMove: Props["onMove"]): Dra
   const start = useRef<{ pointerId: number; x: number; y: number; dragging: boolean } | null>(null);
   const dragged = useRef(false);
   const [offset, setOffset] = useState<{ dx: number; dy: number; from: Anchor; dropped: boolean } | null>(null);
+  const dragCursor = useDragCursor();
   // The thread arrived moved: its new anchor replaces the offset. (Adjusted during render, so the
   // pin never shows the new anchor and the offset together.)
   if (offset?.dropped && thread.anchor !== offset.from) setOffset(null);
 
   const cancel = () => {
     start.current = null;
+    dragCursor(null);
     setOffset(null);
   };
   return {
@@ -188,12 +191,14 @@ function useDrag(thread: Thread, movable: boolean, onMove: Props["onMove"]): Dra
         const dx = e.clientX - s.x;
         const dy = e.clientY - s.y;
         if (!s.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+        if (!s.dragging) dragCursor("grabbing");
         s.dragging = true;
         setOffset({ dx, dy, from: thread.anchor, dropped: false });
       },
       onPointerUp: (e) => {
         const s = start.current;
         start.current = null;
+        if (s) dragCursor(null);
         if (!s?.dragging || !offset) return;
         dragged.current = true; // the click that follows isn't a click on the pin
         const zoom = Number.parseFloat(getComputedStyle(e.currentTarget).getPropertyValue("--zoom")) || 1;
@@ -252,7 +257,7 @@ function Pin({ thread, selected, typing, onClick, drag }: { thread: Thread; sele
         thread.resolved ? "bg-muted opacity-75" : background ? "" : "bg-muted",
         selected ? "scale-115 ring-4 ring-accent/35" : "",
         drag.movable ? "touch-none" : "",
-        drag.offset ? "cursor-grabbing shadow-xl transition-none" : "",
+        drag.offset ? "shadow-xl transition-none" : "",
       ].join(" ")}
       style={{
         ...(background && { backgroundColor: background, color: textColorFor(background) }),

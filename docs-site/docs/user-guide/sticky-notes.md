@@ -1,0 +1,52 @@
+---
+title: Sticky notes
+sidebar_label: Sticky notes
+---
+
+# Sticky notes
+
+Anyone who can comment on a canvas can add sticky notes to it: short pieces of text, in six colours, that you can move around. Everyone sees them appear, change and move as it happens.
+
+## The toolbar
+
+The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrow window it's at the top instead.
+
+| Tool | Key | A click on the canvas… |
+|---|---|---|
+| **Select** | **V** | Selects a sticky note. Clicking empty canvas selects nothing |
+| **Sticky note** | **N** | Adds a sticky note there |
+| **Comment** | **C** | Adds a comment there (the tool you start with) |
+
+Beside the tools are the six note colours, and **Delete note**.
+
+![Two sticky notes beside 3D vases, one selected, and the toolbar at the bottom with Select chosen, the six colours and Delete note](img/sticky-notes.jpg)
+
+## Add a note
+
+1. Select **Sticky note** in the toolbar, or press **N**.
+2. Click where the note should go. It appears there, ready for you to type.
+3. Type your text. It's saved as you type, and everyone sees it.
+4. Click somewhere else, or press **Escape**, when you're done.
+
+Or drag **Sticky note** from the toolbar and drop it where the note should go.
+
+After adding a note, the toolbar switches to **Select**, so your next click doesn't add another one. To add a note in the centre of the view without the mouse, press **N** twice, or choose **Sticky note** in the toolbar with **Enter**.
+
+A note holds up to 400 characters. The more you write, the smaller the text gets, so it always fits.
+
+## Change a note
+
+- **Write in it:** double-click it, or select it and press **Enter**.
+- **Change its colour:** select it, then pick a colour in the toolbar, or press **1** to **6** (yellow, orange, pink, purple, blue, green). With the **Sticky note** tool, the colour you pick is used for your next notes.
+- **Move it:** drag it to where you want it. Comments pinned to the note move with it.
+- **Delete it:** select it, then select **Delete note** in the toolbar, or press **Delete**.
+
+Anyone can change, move or delete any note, not only the person who added it. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes: undo takes back a whole piece of writing at once, and brings back a note you deleted.
+
+## Comment on a note
+
+With the **Comment** tool, click a note to add a comment pinned to it. The comment moves with the note.
+
+## Locked canvases
+
+On a [locked canvas](canvases.md#lock-a-canvas), only its owner can add or change notes. Everyone else can read them.

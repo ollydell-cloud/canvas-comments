@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { LIMITS } from "../shared/protocol.js";
-import { CanvasStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { createNote } from "./notes.js";
 import { createThread, deleteCommentKeeping } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
@@ -281,5 +282,35 @@ describe("TrashStore", () => {
     await store.removeCanvas(ID_A);
     expect(store.get(a.id)).toBeDefined();
     expect(store.get(b.id)).toBeUndefined();
+  });
+});
+
+describe("NoteStore", () => {
+  it("keeps a canvas's notes in one file, and loads them back without deleted ones", async () => {
+    const store = new NoteStore(dir);
+    await store.load();
+    const a = createNote("demo", "Ann", 0, 0, "yellow");
+    const b = createNote("demo", "Bob", 50, 50, "blue");
+    await store.put(a);
+    await store.put(b);
+    b.deletedAt = new Date().toISOString();
+    b.deletedBy = "Bob";
+    await store.put(b);
+    expect(await readdir(dir)).toEqual(["demo.json"]);
+
+    const reloaded = new NoteStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo").map((n) => n.id)).toEqual([a.id]);
+    expect(reloaded.count("demo")).toBe(1);
+    expect(reloaded.find("demo", b.id)?.deletedBy).toBe("Bob"); // kept for undo
+  });
+
+  it("drops deleted notes that can no longer be restored", async () => {
+    const old = { ...createNote("demo", "Ann", 0, 0, "yellow"), deletedAt: new Date(Date.now() - LIMITS.trashTtlMs - 1000).toISOString(), deletedBy: "Ann" };
+    await writeJson("demo.json", { id: "demo", notes: [old] });
+    const store = new NoteStore(dir);
+    await store.load();
+    expect(store.find("demo", old.id)).toBeUndefined();
+    expect((await readJson("demo")).notes).toEqual([]);
   });
 });

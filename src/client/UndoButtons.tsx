@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import { Tooltip } from "./Tooltip.js";
 import type { UndoNotice } from "./useUndo.js";
 
 export const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
 /** The keys, as this computer shows them. */
-export const UNDO_KEYS = MAC ? "⌘Z" : "Ctrl+Z";
-export const REDO_KEYS = MAC ? "⇧⌘Z" : "Ctrl+Y";
+const UNDO_KEYS = MAC ? ["⌘", "Z"] : ["Ctrl", "Z"];
+const REDO_KEYS = MAC ? ["⇧", "⌘", "Z"] : ["Ctrl", "Y"];
 
 interface Props {
   /** What the next undo or redo would take back or do again ("reply"), or null when there's none. */
@@ -13,38 +14,28 @@ interface Props {
   onUndo: () => void;
   onRedo: () => void;
   disabled: boolean;
-  /** Beside the Add comment button at the top left, rather than in its place. */
-  beside: boolean;
 }
 
 /** Undo and redo, at the top left of the canvas. */
-export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled, beside }: Props) {
+export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled }: Props) {
   const button = "grid size-9 cursor-pointer place-items-center text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
     <div
       role="group"
       aria-label="Undo and redo"
-      className={`absolute top-4 z-10 flex overflow-hidden rounded-lg border border-line bg-card shadow-sm ${beside ? "left-[3.75rem]" : "left-4"}`}
+      className="absolute top-4 left-4 z-10 flex overflow-hidden rounded-lg border border-line bg-card shadow-sm"
     >
-      <button
-        className={button}
-        onClick={onUndo}
-        disabled={disabled || !undoLabel}
-        aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}
-        title={undoLabel ? `Undo ${undoLabel} (${UNDO_KEYS})` : "Nothing to undo"}
-      >
-        <ArrowIcon />
-      </button>
+      <Tooltip side="bottom" label={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} keys={UNDO_KEYS}>
+        <button className={button} onClick={onUndo} disabled={disabled || !undoLabel} aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}>
+          <ArrowIcon />
+        </button>
+      </Tooltip>
       <span className="w-px bg-line" />
-      <button
-        className={button}
-        onClick={onRedo}
-        disabled={disabled || !redoLabel}
-        aria-label={redoLabel ? `Redo ${redoLabel}` : "Redo"}
-        title={redoLabel ? `Redo ${redoLabel} (${REDO_KEYS})` : "Nothing to redo"}
-      >
-        <ArrowIcon flip />
-      </button>
+      <Tooltip side="bottom" label={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"} keys={REDO_KEYS}>
+        <button className={button} onClick={onRedo} disabled={disabled || !redoLabel} aria-label={redoLabel ? `Redo ${redoLabel}` : "Redo"}>
+          <ArrowIcon flip />
+        </button>
+      </Tooltip>
     </div>
   );
 }

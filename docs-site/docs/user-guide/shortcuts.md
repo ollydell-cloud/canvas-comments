@@ -5,7 +5,7 @@ sidebar_label: Keyboard and gestures
 
 # Keyboard and gestures
 
-To see the keyboard shortcuts while you work, click **Shortcuts** at the top of the page, or press **?**.
+To see the keyboard shortcuts while you work, click **Shortcuts** at the top of the page, or press **?**. You can also rest the mouse on a button in the toolbar or the canvas controls: a tooltip shows what it does and its key.
 
 ## Keyboard
 
@@ -20,11 +20,22 @@ These work when you're not typing in a comment box.
 | **0** | Zoom to 100% |
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
-| **C** | Add a comment in the centre of the view |
+| **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
+| **V** | Choose the **Select** tool, to select and move [sticky notes](sticky-notes.md) |
+| **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
 | **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
 | **?** | Show the keyboard shortcuts |
 | **Escape** | Stop moving a thread, then close the new comment box, then stop playback, then close the open thread. In a [pinned](thread-views.md) thread card, Escape also closes the card when the comment box is empty. With nothing open, Escape rolls up the comments list |
+
+With the **Sticky note** tool, or a note selected:
+
+| Key | Action |
+|---|---|
+| **1** to **6** | Colour: yellow, orange, pink, purple, blue, green |
+| **Enter** | Write in the selected note (or double-click it) |
+| **Delete** | Delete the selected note |
+| **Escape** | Stop writing, then deselect the note, then go back to the **Comment** tool |
 
 During [playback](playback.md):
 
@@ -45,7 +56,7 @@ While typing a comment:
 
 Everything can be done with the keyboard, and screen readers announce each control by name.
 
-- Press **Tab** to move to the canvas buttons: **+** at the top left (read out as "Add comment"), then zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, then **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"). **+** opens the new comment box in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
+- Press **Tab** to move to the canvas buttons. Each shows its tooltip, with its key, as it gets the focus: zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"), and the toolbar. Choosing **Comment** or **Sticky note** in the toolbar with **Enter** or **Space** adds one in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
 - Each pin is a button. Its name says who started the thread and what they wrote, whether it's resolved, and who is typing.
 - When a thread opens, the keyboard focus moves to it. When it closes, focus goes back to the pin or list entry you opened it from.
 - During playback, each comment is read out as playback reaches it.
@@ -61,6 +72,8 @@ Everything can be done with the keyboard, and screen readers announce each contr
 | Shift + scroll | Move the view sideways |
 | ⌘ / Ctrl + scroll | Zoom at the pointer |
 | Drag with the middle button | Move the view, even over items |
+
+The mouse pointer shows what a click or drag will do: a hand to move the view or a note, a closed hand while dragging, a crosshair where a click adds a comment or note, and a "not allowed" sign when something dragged from the toolbar is over a place it can't be dropped, such as the comments panel.
 
 ## Trackpad
 

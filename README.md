@@ -39,6 +39,7 @@ Canvas Comments puts conversation where the work is. Drop a thread on any spot o
 
 - **Infinite canvas:** pan and zoom with mouse, trackpad, touch or keyboard, over notes, images, checklists and live 3D models, with a minimap for large canvases.
 - **Pinned threads:** click any spot to comment. A pin remembers the item under it and your zoom, and can be dragged somewhere else.
+- **Sticky notes:** add notes in six colours from the toolbar or with **N**, type straight away, and drag them around. Everyone sees them live, and comments pinned to a note move with it.
 - **Conversations:** replies, likes, edits, deletes, resolve and reopen, **Resolve all**, and "… is typing".
 - **Live presence:** everyone's pointer, name and colour, and who's online on each canvas.
 - **Undo and redo** for your own changes, even deletes, following [Figma's multiplayer model](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/).
@@ -72,7 +73,7 @@ Open http://localhost:5173 in two browser windows with different names to see it
 
 - **One TypeScript service:** a Node server for the React client, the WebSocket API at `/ws`, and the docs at `/docs/`. The server checks every change, saves it and sends it to everyone on that canvas.
 - **Client:** React 19, Vite, Tailwind CSS v4, three.js. Panning and zooming write one CSS transform per frame, outside React, and stay within 16.7 ms a frame at 4× CPU slowdown.
-- **Storage:** one JSON file per thread and per canvas, held in memory, on a Railway volume.
+- **Storage:** one JSON file per thread, per canvas and per canvas's sticky notes, held in memory, on a Railway volume.
 
 ```sh
 npm run typecheck && npm run lint && npm test && npm run build   # what CI runs

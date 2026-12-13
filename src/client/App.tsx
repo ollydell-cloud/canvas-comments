@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import type { Anchor, Thread } from "../shared/protocol.js";
-import { CommentsPanel, type Filter, FilterTabs, ThreadPopover } from "./CommentsPanel.js";
+import { type Anchor, NOTE_COLORS, NOTE_SIZE, type NoteColor, type Thread } from "../shared/protocol.js";
+import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
@@ -22,6 +22,8 @@ import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
+import { CanvasToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
@@ -79,12 +81,15 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   }, [canvasName]);
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
+  /** The sticky notes as items: comments can be pinned to them, and the thumbnail shows them. */
+  const noteItems = useMemo(() => asItems(rt.notes), [rt.notes]);
+  const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
 
   // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
   // has none), capture them once they've stayed the same for a while, and send the picture.
-  const itemsKey = fingerprint(items);
+  const itemsKey = fingerprint(allItems);
   const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
   const canSendThumbnail = rt.status === "open" && !readOnly;
   const { notify } = rt;
@@ -129,6 +134,22 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const [person, setPerson] = useState<string | null>(null);
   /** The thread being moved with Move: the next click on the canvas places its pin. */
   const [moving, setMoving] = useState<string | null>(null);
+
+  // ---------- Tools and sticky notes ----------
+  /** What a click on the canvas does. Kept in a ref too, so a key can change it and click at once (C). */
+  const [tool, setToolState] = useState<Tool>("comment");
+  const toolRef = useRef<Tool>("comment");
+  const chooseTool = useCallback((next: Tool) => {
+    toolRef.current = next;
+    setToolState(next);
+  }, []);
+  const [noteColor, setNoteColor] = useState<NoteColor>("yellow");
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  /** The note being written in, and its editing session: one session is one undo step. */
+  const [editing, setEditing] = useState<{ noteId: string; session: string } | null>(null);
+  const sessions = useRef(0);
+  const selectedNote = rt.notes.find((n) => n.id === selectedNoteId) ?? null;
+  const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -233,6 +254,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       return;
     }
     if (e.key === "Escape") {
+      if (e.defaultPrevented) return; // used for a note or tool
       if (moving) setMoving(null);
       else if (draft) setDraft(null);
       else if (playback) setPlayback(null);
@@ -259,13 +281,53 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const sendMove = changes.moveThread;
   const moveThread = useCallback(
     (threadId: string, { x, y, zoom }: { x: number; y: number; zoom: number }) =>
-      sendMove(threadId, { objectId: itemAt(items, x, y)?.id ?? null, x, y, zoom }),
-    [sendMove, items],
+      sendMove(threadId, { objectId: itemAt(allItems, x, y)?.id ?? null, x, y, zoom }),
+    [sendMove, allItems],
   );
   const startMove = useCallback((threadId: string) => {
     setDraft(null);
     setMoving(threadId);
   }, []);
+
+  /** Adds a note centred on a world point, then opens it for writing (its first text is part of the same undo step). */
+  const { createNote, updateNote, deleteNote } = changes;
+  const addNote = useCallback(
+    (x: number, y: number) => {
+      const session = `n${++sessions.current}`;
+      const created = createNote(x - NOTE_SIZE / 2, y - NOTE_SIZE / 2, noteColor, session);
+      chooseTool("select");
+      created?.then(
+        (note) => {
+          setSelectedNoteId(note.id);
+          setEditing({ noteId: note.id, session });
+        },
+        () => {},
+      );
+    },
+    [createNote, noteColor, chooseTool],
+  );
+
+  const editNote = useCallback(
+    (id: string) => {
+      if (notesReadOnly) return;
+      setSelectedNoteId(id);
+      setEditing({ noteId: id, session: `n${++sessions.current}` });
+    },
+    [notesReadOnly],
+  );
+  const stopEditingNote = useCallback((id: string) => setEditing((e) => (e?.noteId === id ? null : e)), []);
+  const moveNote = useCallback((id: string, x: number, y: number) => updateNote(id, { x, y }), [updateNote]);
+  const writeNote = useCallback((id: string, text: string, session: string) => void updateNote(id, { text }, session), [updateNote]);
+  const pickNoteColor = (color: NoteColor) => {
+    setNoteColor(color);
+    if (selectedNote && selectedNote.color !== color) void updateNote(selectedNote.id, { color });
+  };
+  const removeSelectedNote = () => {
+    if (!selectedNote) return;
+    deleteNote(selectedNote.id);
+    setSelectedNoteId(null);
+    setEditing(null);
+  };
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -275,16 +337,87 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         void moveThread(moving, { x, y, zoom })?.catch(() => {});
         return;
       }
+      setSelectedNoteId(null);
+      if (toolRef.current === "select") {
+        if (popover) setSelectedId(null);
+        return;
+      }
+      if (toolRef.current === "note") {
+        if (!readOnly) addNote(x, y);
+        return;
+      }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
       if (readOnly) return popover && setSelectedId(null); // nothing to add here
       if (popover && !draft) return setSelectedId(null);
       setSelectedId(null);
-      setDraft({ x, y, zoom, objectId: itemAt(items, x, y)?.id ?? null });
+      setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, items, readOnly, moving, moveThread],
+    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote],
   );
+
+  // A click on a note with the comment tool comments on it: the same as a click on the canvas there.
+  const latestClick = useRef(onCanvasClick);
+  useEffect(() => {
+    latestClick.current = onCanvasClick;
+  });
+  const commentOnNote = useCallback((at: { x: number; y: number; zoom: number }) => latestClick.current(at), []);
+
+  /** A note or comment dragged from the toolbar and dropped on the canvas, or added in the centre from the keyboard. */
+  const placeFromToolbar = (what: Placeable, where: { x: number; y: number } | "centre") => {
+    const c = canvas.current;
+    if (!c || readOnly || !connected) return;
+    let at = where === "centre" ? c.centre() : null;
+    if (where !== "centre") {
+      // Only onto the canvas itself: not the comments panel, a thread card, the map or the controls.
+      if (!overCanvas(where.x, where.y)) return;
+      at = c.pointAt(where.x, where.y);
+    }
+    if (!at) return;
+    if (what === "note") return addNote(at.x, at.y);
+    chooseTool("comment");
+    setMoving(null);
+    setSelectedNoteId(null);
+    setSelectedId(null);
+    setDraft({ ...at, objectId: itemAt(allItems, at.x, at.y)?.id ?? null });
+  };
+
+  // Tool keys: V select, N sticky note (again: add one in the centre), C comment, 1–6 a note colour,
+  // Delete, Enter and Escape for the selected note. Before the canvas's own keys (1 fits, C comments).
+  const onToolKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as Element;
+    if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if (readOnly || playback || !rt.canvas) return;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === "v") {
+      chooseTool("select");
+    } else if (key === "n") {
+      if (toolRef.current !== "note") chooseTool("note");
+      else if (connected && canvas.current) addNote(canvas.current.centre().x, canvas.current.centre().y);
+    } else if (key === "c") {
+      chooseTool("comment");
+      return; // the canvas then adds a comment in the centre
+    } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
+      pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
+    } else if ((key === "Delete" || key === "Backspace") && selectedNote) {
+      removeSelectedNote();
+    } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
+      editNote(selectedNote.id);
+    } else if (key === "Escape" && selectedNote) {
+      setSelectedNoteId(null);
+    } else if (key === "Escape" && toolRef.current !== "comment") {
+      chooseTool("comment");
+    } else {
+      return;
+    }
+    e.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener("keydown", onToolKey, true);
+    return () => window.removeEventListener("keydown", onToolKey, true);
+  }, []);
 
   const createThread = (body: string) => {
     if (!draft) return false;
@@ -363,6 +496,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     focusOnOpen: !playback,
     onResolveAll: changes.resolveThreads,
     removedBy: rt.removedBy,
+    onPlay: steps.length > 0 ? playbackToggle : null,
   };
 
   if (rt.notFound) return <NotFound what="canvas" />;
@@ -459,11 +593,28 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       </header>
 
       <div className="relative flex min-h-0 flex-1">
-        <main className="relative min-w-0 flex-1">
+        <main className="@container relative min-w-0 flex-1">
           {rt.canvas ? (
           <InfiniteCanvas
             ref={canvas}
             items={items}
+            noteItems={noteItems}
+            notes={
+              <NotesLayer
+                notes={rt.notes}
+                tool={tool}
+                selectedId={selectedNoteId}
+                editing={editing}
+                readOnly={notesReadOnly}
+                onSelect={setSelectedNoteId}
+                onEdit={editNote}
+                onStopEdit={stopEditingNote}
+                onMove={moveNote}
+                onText={writeNote}
+                onComment={commentOnNote}
+              />
+            }
+            crosshair={!readOnly && (tool !== "select" || moving !== null)}
             canComment={!readOnly}
             onCanvasClick={onCanvasClick}
             onCursor={rt.moveCursor}
@@ -522,7 +673,6 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             onUndo={changes.undo}
             onRedo={changes.redo}
             disabled={!connected || readOnly}
-            beside={!readOnly}
           />
           <UndoNoticeBar notice={changes.notice} />
           {moving && (
@@ -536,35 +686,40 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
               </div>
             </div>
           )}
-          {steps.length > 0 && (
+          {rt.canvas && !readOnly && !playback && (
+            // Bottom centre where there's room beside the zoom controls; at the top on narrow canvases.
+            <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[54rem]:top-auto @min-[54rem]:bottom-4">
+              <div className="pointer-events-auto">
+                <CanvasToolbar
+                  tool={tool}
+                  onTool={chooseTool}
+                  color={noteColor}
+                  onColor={pickNoteColor}
+                  selectedNote={selectedNote}
+                  onDelete={removeSelectedNote}
+                  onPlace={placeFromToolbar}
+                  disabled={!connected}
+                />
+              </div>
+            </div>
+          )}
+          {playback && (
+            // While playing, the playback controls take the toolbar's place at the bottom centre.
             <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">
               <div className="pointer-events-auto">
-                {playback ? (
-                  <PlaybackBar
-                    step={current}
-                    position={Math.min(steps.length, (at?.index ?? 0) + (at?.exact ? 1 : 0))}
-                    total={steps.length}
-                    playing={playback.playing}
-                    ended={ended}
-                    run={playback.run}
-                    onToggle={playbackToggle}
-                    onPrev={playbackPrev}
-                    onNext={playbackNext}
-                    onClose={() => setPlayback(null)}
-                    onElapsed={playbackNext}
-                  />
-                ) : (
-                  <button
-                    className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-card py-2 pr-4 pl-3 text-sm shadow-lg hover:border-accent"
-                    onClick={playbackToggle}
-                    title="Go through the comments in the list, oldest first"
-                  >
-                    <svg className="size-4 text-accent" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M8 5l11 7-11 7z" fill="currentColor" />
-                    </svg>
-                    Play comments
-                  </button>
-                )}
+                <PlaybackBar
+                  step={current}
+                  position={Math.min(steps.length, (at?.index ?? 0) + (at?.exact ? 1 : 0))}
+                  total={steps.length}
+                  playing={playback.playing}
+                  ended={ended}
+                  run={playback.run}
+                  onToggle={playbackToggle}
+                  onPrev={playbackPrev}
+                  onNext={playbackNext}
+                  onClose={() => setPlayback(null)}
+                  onElapsed={playbackNext}
+                />
               </div>
             </div>
           )}
@@ -578,6 +733,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                 <h2 className="text-sm font-semibold">Comments</h2>
                 <span className="ml-auto" />
                 <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
+                <PlayButton onPlay={steps.length > 0 ? playbackToggle : null} />
                 <button
                   className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
                   onClick={() => setListOpen((open) => !open)}

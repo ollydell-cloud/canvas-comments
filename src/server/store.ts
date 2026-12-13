@@ -1,7 +1,8 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, LIMITS, type Note, type Thread } from "../shared/protocol.js";
 import { currentName } from "./robots.js";
+import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
 
 /**
@@ -246,3 +247,61 @@ export class TrashStore extends JsonStore<TrashEntry> {
 }
 
 const expired = (entry: TrashEntry, now: number) => !(now - Date.parse(entry.at) <= LIMITS.trashTtlMs);
+
+/** One canvas's sticky notes, deleted ones included (for a day), as saved in `<dir>/<canvasId>.json`. */
+interface CanvasNotes {
+  id: string;
+  notes: StoredNote[];
+}
+
+const isCanvasNotes = (value: unknown): value is CanvasNotes =>
+  typeof value === "object" && value !== null && typeof (value as CanvasNotes).id === "string" && Array.isArray((value as CanvasNotes).notes);
+
+/**
+ * Sticky notes, one file per canvas in `<dir>/<canvasId>.json`: a canvas's notes change together
+ * and are read together (snapshot). Deleted notes are kept for LIMITS.trashTtlMs so undo can bring
+ * them back; older ones are dropped when loading and by prune().
+ */
+export class NoteStore extends JsonStore<CanvasNotes> {
+  constructor(dir: string) {
+    super(dir, "notes", (id) => UUID.test(id) || id === DEFAULT_CANVAS_ID);
+  }
+
+  async load(now = Date.now()): Promise<void> {
+    for (const entry of await this.readAll(isCanvasNotes)) {
+      const kept = entry.notes.filter((n) => n.deletedAt === null || restorable(n, now));
+      this.items.set(entry.id, { id: entry.id, notes: kept });
+      if (kept.length !== entry.notes.length) await this.save(this.items.get(entry.id)!);
+    }
+  }
+
+  /** A canvas's notes as clients see them: not deleted, oldest first (later ones are drawn on top). */
+  live(canvasId: string): Note[] {
+    return (this.items.get(canvasId)?.notes ?? []).filter((n) => n.deletedAt === null).map(publicNote);
+  }
+
+  /** How many notes a canvas has, not counting deleted ones. */
+  count(canvasId: string): number {
+    return (this.items.get(canvasId)?.notes ?? []).filter((n) => n.deletedAt === null).length;
+  }
+
+  /** A note on the canvas, deleted or not. */
+  find(canvasId: string, noteId: string): StoredNote | undefined {
+    return this.items.get(canvasId)?.notes.find((n) => n.id === noteId);
+  }
+
+  /** Saves a canvas's notes after one was added or changed in place. */
+  async put(note: StoredNote): Promise<void> {
+    const entry = this.items.get(note.canvasId) ?? { id: note.canvasId, notes: [] };
+    if (!entry.notes.includes(note)) entry.notes.push(note);
+    await this.save(entry);
+  }
+
+  /** Drops deleted notes that can't be restored any more. */
+  async prune(now = Date.now()): Promise<void> {
+    for (const entry of this.items.values()) {
+      const kept = entry.notes.filter((n) => n.deletedAt === null || restorable(n, now));
+      if (kept.length !== entry.notes.length) await this.save({ id: entry.id, notes: kept });
+    }
+  }
+}

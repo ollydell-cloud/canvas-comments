@@ -47,6 +47,10 @@ The server sends updates only after it has applied and saved a change. The clien
 | `comment.restore` | `threadId`, `commentId`, `requestId?` | Brings back a comment the sender deleted in the last 24 hours (`LIMITS.trashTtlMs`), and the whole thread if the delete removed it. Used by [undo](client.md#undo-and-redo). Only whoever deleted it; refused once the copy has expired or been restored. Answered with `thread.upsert` |
 | `thread.resolve` | `threadId`, `resolved`, `requestId?` | `true` resolves, `false` reopens. The server adds the event to `thread.events`. A thread already that way is left alone |
 | `thread.move` | `threadId`, `anchor`, `requestId?` | Moves a thread's pin: a new anchor (position, item, zoom). Its starter or the canvas's owner (see [Data model](data-model.md#rules)). Answered with `thread.upsert`, carrying the `requestId` to the sender; an unchanged anchor is answered to the sender only |
+| `note.create` | `x`, `y`, `color`, `requestId?` | Adds an empty [sticky note](data-model.md#sticky-note) with its top left corner at `x`, `y`. Answered with `note.upsert` |
+| `note.update` | `noteId`, `text?`, `color?`, `x?`, `y?`, `requestId?` | Changes a note: any of its text, colour and position (`x` and `y` together). Anyone. Comments pinned to the note move with it (`threads.upsert`). Answered with `note.upsert`; a change that changes nothing with `ok` |
+| `note.delete` | `noteId`, `requestId?` | Deletes a note; the server keeps it for a day. Answered with `note.remove` |
+| `note.restore` | `noteId`, `requestId?` | Brings back a note deleted in the last 24 hours (undo). Answered with `note.upsert` |
 | `history.get` | `requestId?` | The canvas's history; answered with `history` |
 | `person.get` | `name`, `requestId?` | One person's panel; answered with `person`. From a canvas, only that canvas's activity; from the dashboard, every canvas's |
 | `threads.resolve` | `threadIds`, `resolved?`, `requestId?` | Resolves many threads in one request (**Resolve all**), or reopens them with `resolved: false` (undoing it). Threads that change are changed; missing ones and ones already that way are skipped, not an error. 1 to 500 ids (`LIMITS.batchMax`) |
@@ -57,13 +61,15 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `snapshot` | `canvas`, `threads` | After a `hello` with a canvas, to that client only: the canvas and its threads |
+| `snapshot` | `canvas`, `threads`, `notes` | After a `hello` with a canvas, to that client only: the canvas, its threads and its sticky notes |
 | `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
 | `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.rename`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
 | `thread.upsert` | `thread`, `requestId?` | To everyone, after any change to a thread. It carries the **whole** thread. The sender of a `thread.create` with a `requestId` gets its own copy with that id |
 | `threads.upsert` | `threads`, `requestId?` | To everyone, after a `threads.resolve`: every thread it changed, in one message, so clients update once. The sender's copy carries its `requestId`; if nothing changed, only the sender gets it, with `threads: []` |
 | `thread.remove` | `threadId`, `by`, `requestId?` | To everyone, when a thread's last comment is deleted; the sender's copy carries its `requestId`. `by` is who deleted it, so their own client can remove it at once while others keep it in their list until they choose |
+| `note.upsert` | `note`, `requestId?` | To everyone on the canvas, after a note is added, changed or brought back; the sender's copy carries its `requestId` |
+| `note.remove` | `noteId`, `by`, `requestId?` | To everyone on the canvas, after a note is deleted |
 | `history` | `entries`, `since`, `requestId?` | To the sender of `history.get`: up to 500 entries, latest first, recorded and rebuilt (see [Data model](data-model.md#history)). `since` is when recording began, or null |
 | `person` | `name`, `online`, `entries`, `requestId?` | To the sender of `person.get`. `online`: the canvases (`{ id, name }`) they have open now, robots included, wherever it was asked from. `entries`: history entries with `by` equal to the name exactly, each with `canvasId` and `canvasName` (`PersonEntry`), latest first, at most 500, filtered before cutting (`personHistory()` in `history.ts`) |
 | `history.add` | `entry` | To everyone on a canvas, after a change is recorded |

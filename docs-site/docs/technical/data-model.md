@@ -35,6 +35,32 @@ Rules, in `src/server/canvases.ts`:
 - **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve or rename (`requireUnlocked()`).
 - **Deleting** removes the canvas's file and every thread on it. On a blank canvas there are no items, so a new thread's `anchor.objectId` is always `null` there. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. The rules are below.
 
+## Sticky note
+
+```ts
+interface Note {
+  id: string;              // UUID
+  canvasId: string;
+  x: number;               // top left corner, in world coordinates; the note is NOTE_SIZE (200) square
+  y: number;
+  text: string;            // up to 400 characters (LIMITS.noteTextMax); may be empty
+  color: NoteColor;        // "yellow" | "orange" | "pink" | "purple" | "blue" | "green" (NOTE_COLORS)
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;       // who last changed it
+  updatedAt: string;
+}
+```
+
+Rules, in `src/server/notes.ts`:
+
+- **Anyone** who can comment can add, write on, recolour, move or delete any note: a note is shared, like a whiteboard. On a locked canvas, only the owner (`currentCanvas()` refuses everyone else).
+- **Cleaning:** text keeps new lines (CRLF becomes LF), loses control characters, and is refused over 400 characters (`cleanNoteText()`). A colour must be one of the six (`cleanNoteColor()`). Coordinates must be finite, within ±1,000,000 (`LIMITS.noteRange`), and are rounded to 0.1 (`cleanNoteCoordinate()`); `x` and `y` come together (`cleanNoteFields()`).
+- **Changes:** `updateNote()` applies the fields that differ and says what changed (`text`, `color`, `position`). Nothing changed: nothing is saved or recorded, and the sender gets `ok`.
+- **Comments on a note:** a thread whose `anchor.objectId` is the note's id moves with it (`moveNoteThreads()`), and every client gets the moved threads in one `threads.upsert`.
+- **Deleting** marks the note deleted (`deletedAt`, `deletedBy`, kept on the server only) for a day (`LIMITS.trashTtlMs`), so undo can bring it back (`note.restore`, by anyone). Comments pinned to it stay where they are.
+- **Limit:** 500 notes a canvas (`LIMITS.notesMax`), counting only notes that aren't deleted.
+
 ## Thread
 
 ```ts
@@ -142,12 +168,13 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Thumbnail key | 1–64 letters, digits, `_`, `.` or `-` (`thumbnailKeyMax`) |
 | Robot users | A whole number from 0 to 50 (`robotsMax`); missing means 0 (`cleanRobots`) |
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
+| Sticky notes | 500 a canvas (`notesMax`); text up to 400 characters (`noteTextMax`); coordinates within ±1,000,000 (`noteRange`), rounded to 0.1 |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`. Both are built on `JsonStore`, so the points below apply to both.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -196,11 +223,13 @@ interface HistoryEntry {
   type: HistoryType;   // canvas.created, canvas.renamed, canvas.locked, canvas.unlocked, thread.created,
                        // thread.moved, thread.resolved, thread.reopened, threads.resolved, threads.reopened,
                        // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,
-                       // comment.restored
+                       // comment.restored, note.added, note.edited, note.recoloured, note.moved,
+                       // note.deleted, note.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
-  subject?: string;    // the thread's first words at the time
+  noteId?: string;     // the sticky note it's about
+  subject?: string;    // the thread's or note's first words at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words
   count?: number;      // threads.resolved and threads.reopened
@@ -208,7 +237,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

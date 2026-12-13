@@ -168,6 +168,25 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Sticky notes: two notes beside the vases, one selected, with the toolbar.
+{
+  const { Maya: maya } = people;
+  await maya.ask({ type: "note.create", x: 560, y: -260, color: "yellow" }).then(({ note }) =>
+    maya.ask({ type: "note.update", noteId: note.id, text: "Shortlist: the speckled bowl and the round vase." }),
+  );
+  await leo.ask({ type: "note.create", x: 560, y: -20, color: "blue" }).then(({ note }) =>
+    leo.ask({ type: "note.update", noteId: note.id, text: "New photos by Friday" }),
+  );
+  const page = await onCanvas();
+  const note = page.locator("[data-note]").filter({ hasText: "New photos" });
+  await note.waitFor();
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await note.click();
+  await wait(400);
+  await save("sticky-notes", page);
+  await done(page);
+}
+
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });

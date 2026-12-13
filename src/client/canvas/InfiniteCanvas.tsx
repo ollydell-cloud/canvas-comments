@@ -1,8 +1,11 @@
-import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
+import { type World, WorldContext } from "./world.js";
+import { useDragCursor } from "../dragCursor.js";
+import { Tooltip } from "../Tooltip.js";
 import { type MapColors, type MapLayout, type MapMarker, centredOn, contentBounds, drawContent, layoutFor, nextFrame, toWorld, viewBox, viewInWorld } from "./minimap.js";
 
 /** The map's size in CSS pixels, and where its shown/hidden choice is kept. */
@@ -87,6 +90,10 @@ export interface CanvasHandle {
   revealRect(rect: DOMRect): void;
   /** A picture of the items, without comments, as a data URL (see thumbnail.ts). Null on a blank canvas, or if it fails. */
   captureItems(): Promise<string | null>;
+  /** The world point in the centre of the view, and the zoom. */
+  centre(): { x: number; y: number; zoom: number };
+  /** The world point under a client point, and the zoom; null outside the view. */
+  pointAt(clientX: number, clientY: number): { x: number; y: number; zoom: number } | null;
 }
 
 interface Props {
@@ -104,7 +111,7 @@ interface Props {
   anchor?: Point | null;
   /** The canvas's items (none on a blank canvas): one of the fixed sets in TEMPLATE_ITEMS. Fixed for the component's life. */
   items: CanvasItem[];
-  /** False on a read-only canvas: no Add comment button or C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
+  /** False on a read-only canvas: no C key, and the pointer isn't a crosshair. Clicks still reach onCanvasClick. */
   canComment?: boolean;
   /**
    * The mouse or pen pointer's position in world coordinates, whenever it or the camera moves;
@@ -113,9 +120,31 @@ interface Props {
   onCursor?: (at: Point | null) => void;
   /** Comment pins, for the minimap. */
   markers?: readonly MapMarker[];
+  /** Sticky notes: drawn above the items (and in the thumbnail), below `children`. */
+  notes?: ReactNode;
+  /** The notes as items, for the map, "fit" and the thumbnail. */
+  noteItems?: CanvasItem[];
+  /** Whether a click adds something (comment or note): a crosshair pointer. Defaults to `canComment`. */
+  crosshair?: boolean;
 }
+const NO_ITEMS: CanvasItem[] = [];
 
-export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor = null, items, canComment = true, onCursor, markers = NO_MARKERS }: Props) {
+export function InfiniteCanvas({
+  ref,
+  children,
+  onCanvasClick,
+  anchored,
+  anchor = null,
+  items: templateItems,
+  canComment = true,
+  onCursor,
+  markers = NO_MARKERS,
+  notes,
+  noteItems = NO_ITEMS,
+  crosshair = canComment,
+}: Props) {
+  // The template's items and the notes: everything "fit", the map and the thumbnail show.
+  const items = useMemo(() => (noteItems.length ? [...templateItems, ...noteItems] : templateItems), [templateItems, noteItems]);
   const bounds = boundsFor(items);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
@@ -136,6 +165,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   const shownZoom = useRef(NaN);
   const rasterZoom = useRef(NaN);
   const pointers = useRef(new Map<number, Point>());
+  const dragCursor = useDragCursor();
   /** The current press, to tell a click from a drag or pinch. */
   const press = useRef<{ start: Point; moved: boolean; multi: boolean } | null>(null);
   const animation = useRef<{ frame: number; target: Camera } | null>(null);
@@ -160,7 +190,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   /** The map's layout as last drawn, to turn a press on it into a world point. */
   const mapLayout = useRef<MapLayout | null>(null);
   /** What the map's canvas was last drawn for: it's drawn again only when one of these changes, not every frame. */
-  const mapDrawn = useRef<{ canvas: HTMLCanvasElement; layout: MapLayout; markers: readonly MapMarker[]; colors: MapColors; width: number } | null>(null);
+  const mapDrawn = useRef<{ canvas: HTMLCanvasElement; layout: MapLayout; markers: readonly MapMarker[]; colors: MapColors; width: number; items: CanvasItem[] } | null>(null);
   /** The view's rectangle on the map: an element moved with a transform, so panning doesn't repaint the canvas. */
   const mapViewRef = useRef<HTMLDivElement>(null);
   const mapViewSize = useRef({ w: NaN, h: NaN });
@@ -190,9 +220,9 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     mapLayout.current = layout;
     const drawn = mapDrawn.current;
     // A new canvas element (the map hidden and shown again) or pixel ratio also needs drawing.
-    if (!drawn || drawn.canvas !== canvas || drawn.width !== canvas.width || drawn.layout !== layout || drawn.markers !== markers || drawn.colors !== colors) {
+    if (!drawn || drawn.canvas !== canvas || drawn.width !== canvas.width || drawn.layout !== layout || drawn.markers !== markers || drawn.colors !== colors || drawn.items !== items) {
       drawContent(ctx, MAP_W, MAP_H, dpr, layout, items, markers, colors);
-      mapDrawn.current = { canvas, layout, markers, colors, width: canvas.width };
+      mapDrawn.current = { canvas, layout, markers, colors, width: canvas.width, items };
     }
     const box = viewBox(layout, view);
     const el = mapViewRef.current;
@@ -382,6 +412,19 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     animateTo(fitBounds(bounds, w, h));
   }, [animateTo, bounds]);
 
+  /** World coordinates for notes being dragged: read from the camera, so they never re-render on a pan. */
+  const world = useMemo<World>(
+    () => ({
+      toWorld(clientX, clientY) {
+        const r = viewRect.current;
+        const c = camera.current;
+        return { x: (clientX - r.left - c.x) / c.zoom, y: (clientY - r.top - c.y) / c.zoom };
+      },
+      zoom: () => camera.current.zoom,
+    }),
+    [],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -399,12 +442,32 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       async captureItems() {
         return itemsRef.current ? captureItems(itemsRef.current, items) : null;
       },
+      pointAt(clientX, clientY) {
+        const v = viewRect.current;
+        if (clientX < v.left || clientY < v.top || clientX > v.left + v.width || clientY > v.top + v.height) return null;
+        return { ...world.toWorld(clientX, clientY), zoom: camera.current.zoom };
+      },
+      centre() {
+        const c = camera.current;
+        const v = viewRect.current;
+        return { x: (v.width / 2 - c.x) / c.zoom, y: (v.height / 2 - c.y) / c.zoom, zoom: c.zoom };
+      },
     }),
-    [animateTo, items],
+    [animateTo, items, world],
   );
 
+
+  // Start with every item in view: once, not each time a note is added or moved (adding one
+  // changes the items, so `apply` and the effect below run again).
+  const fitted = useRef(false);
+  const fitAtStart = useEffectEvent(() => {
+    const { w, h } = sizeOf(viewRect.current);
+    if (fitted.current || !w || !h) return;
+    fitted.current = true;
+    apply(fitBounds(bounds, w, h), true);
+  });
+
   // Track the viewport's position and size, and size the grid layer to cover it.
-  // Start with every item in view.
   useLayoutEffect(() => {
     const view = viewportRef.current!;
     const measure = () => {
@@ -420,15 +483,14 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const observer = new ResizeObserver(measure);
     observer.observe(view);
     window.addEventListener("resize", measure);
-    const { w, h } = sizeOf(viewRect.current);
-    if (w && h) apply(fitBounds(bounds, w, h), true);
+    fitAtStart();
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
       clearTimeout(settleTimer.current);
       cancelAnimationFrame(frame.current);
     };
-  }, [apply, bounds]);
+  }, [apply]);
 
   // When content opens beside a pin: position it, choose its side, and pan just enough to show
   // it. If the camera is already moving (e.g. to the pin from the list), adjust where it lands.
@@ -528,7 +590,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
   // Keyboard: + / - zoom, 0 resets to 100%, 1 fits everything, C comments. Ignored while typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return; // the page used the key (e.g. a note colour)
       if ((e.target as Element).closest?.("input, textarea, select, [contenteditable]")) return;
       if ((e.key === "c" || e.key === "C") && onCanvasClick && canComment) commentAtCentre();
       else if (e.key === "+" || e.key === "=") zoomBy(BUTTON_ZOOM_STEP);
@@ -569,8 +631,8 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     const p = press.current;
     if (p && !p.moved && Math.hypot(now.x - p.start.x, now.y - p.start.y) > CLICK_SLOP) {
       p.moved = true;
-      // The grabbing cursor is set on the element directly: drag state stays out of React.
-      e.currentTarget.dataset.dragging = "";
+      // Set on the page directly: drag state stays out of React.
+      dragCursor("grabbing");
     }
 
     if (map.size === 1) {
@@ -618,7 +680,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!pointers.current.delete(e.pointerId) || pointers.current.size > 0) return;
-    delete e.currentTarget.dataset.dragging;
+    dragCursor(null);
     const p = press.current;
     press.current = null;
     if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
@@ -653,11 +715,13 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
 
   const onMapPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!mapDrag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    if (e.buttons) dragCursor("grabbing");
     stopAnimation();
     centreOnMapPoint(e, false);
   };
 
   const onMapPointerEnd = () => {
+    dragCursor(null);
     if (!mapDrag.current) return;
     mapDrag.current = null;
     drawMap(); // let the frame fit the view again
@@ -669,7 +733,7 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
     <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none data-dragging:cursor-grabbing ${onCanvasClick && canComment ? "cursor-crosshair" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${onCanvasClick && crosshair ? "cursor-crosshair" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
@@ -683,8 +747,8 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         aria-describedby={helpId}
       >
         <p id={helpId} className="sr-only">
-          Comment pins and items are listed in order. To add a comment, press C or use the Add comment button at the top left: it goes in the
-          centre of the view. Plus and minus zoom, 0 goes to 100%, 1 fits everything, question mark lists every shortcut. Drag or scroll to move.
+          Comment pins and items are listed in order. To add a comment, press C, or choose Comment in the canvas tools with Enter: it goes in the
+          centre of the view. N, or Sticky note in the tools, adds a sticky note the same way. Plus and minus zoom, 0 goes to 100%, 1 fits everything, question mark lists every shortcut. Drag or scroll to move.
         </p>
         <div
           ref={gridRef}
@@ -692,16 +756,17 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
           className="pointer-events-none absolute top-0 left-0 origin-top-left bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] will-change-transform"
           style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
         />
-        <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
-          {items.length > 0 && (
+        <WorldContext value={world}>
+          <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
             <div ref={itemsRef} className="absolute top-0 left-0">
-              <ItemsLayer items={items} zoom={settledZoom} />
+              {templateItems.length > 0 && <ItemsLayer items={templateItems} zoom={settledZoom} />}
+              {notes}
             </div>
-          )}
-          <div ref={overlayRef} className="absolute top-0 left-0">
-            {children}
+            <div ref={overlayRef} className="absolute top-0 left-0">
+              {children}
+            </div>
           </div>
-        </div>
+        </WorldContext>
       </div>
 
       {/* Outside the viewport, so pointer and wheel events on it don't pan or zoom the canvas. */}
@@ -713,16 +778,6 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
         {anchor && anchored}
       </div>
 
-      {onCanvasClick && canComment && (
-        <button
-          className="absolute top-4 left-4 grid size-9 cursor-pointer place-items-center rounded-lg border border-line bg-card text-xl leading-none shadow-sm hover:bg-bg"
-          onClick={commentAtCentre}
-          aria-label="Add comment"
-          title="Add a comment in the centre of the view (C)"
-        >
-          <span aria-hidden="true">+</span>
-        </button>
-      )}
 
       {showMap && (
         <div className="absolute bottom-[58px] left-4 overflow-hidden rounded-lg border border-line bg-card shadow-sm">
@@ -748,22 +803,32 @@ export function InfiniteCanvas({ ref, children, onCanvasClick, anchored, anchor 
       )}
 
       <div role="group" aria-label="Canvas controls" className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
-        <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out" title="Zoom out (−)">
-          −
-        </button>
+        <Tooltip label="Zoom out" keys={["−"]}>
+          <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out">
+            −
+          </button>
+        </Tooltip>
         {/* Text and label are written by render(), so zooming doesn't re-render React. */}
-        <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`} onClick={resetZoom} title="Reset to 100% (0)" />
-        <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in" title="Zoom in (+)">
-          +
-        </button>
+        <Tooltip label="Reset to 100%" keys={["0"]}>
+          <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`} onClick={resetZoom} />
+        </Tooltip>
+        <Tooltip label="Zoom in" keys={["+"]}>
+          <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in">
+            +
+          </button>
+        </Tooltip>
         <span className="h-5 w-px bg-line" />
-        <button className={control} onClick={fit} title="Zoom to fit (1)">
-          Fit
-        </button>
+        <Tooltip label="Zoom to fit" keys={["1"]} detail="Show everything on the canvas">
+          <button className={control} onClick={fit} aria-label="Zoom to fit">
+            Fit
+          </button>
+        </Tooltip>
         <span className="h-5 w-px bg-line" />
-        <button className={`${control} aria-pressed:text-accent`} onClick={toggleMap} aria-pressed={showMap} title={`${showMap ? "Hide" : "Show"} the map (M)`}>
-          Map
-        </button>
+        <Tooltip label={showMap ? "Hide the map" : "Show the map"} keys={["M"]}>
+          <button className={`${control} aria-pressed:text-accent`} onClick={toggleMap} aria-pressed={showMap} aria-label="Map">
+            Map
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
