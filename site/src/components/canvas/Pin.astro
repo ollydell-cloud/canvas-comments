@@ -1,0 +1,59 @@
+---
+/**
+ * A comment pin at (x, y) inside its item, and its thread, which opens beside it. Pins and threads
+ * keep their size on screen at any zoom, like the app's. In page view the pin hides and the
+ * thread shows under the item.
+ */
+import Comment from "./Comment.astro";
+import { APP } from "../../links";
+import { PEOPLE, THREADS, authorsOf, countComments } from "../../landing";
+
+interface Props {
+  thread: string;
+  x: number;
+  y: number;
+}
+const { thread: id, x, y } = Astro.props;
+const thread = THREADS[id];
+if (!thread) throw new Error(`No thread ${id} in landing.ts`);
+const starter = thread.comments[0]!.by;
+const count = countComments(thread.comments);
+const people = authorsOf(thread.comments);
+const summary = `Thread by ${starter}, ${count} ${count === 1 ? "comment" : "comments"}: ${thread.comments[0]!.text.replaceAll("**", "")}`;
+---
+
+<div class="cc-pin-at" style={`--px: ${x}px; --py: ${y}px`} data-thread={id}>
+  <button type="button" class="cc-pin" style={`background: ${PEOPLE[starter]}`} aria-expanded="false" aria-controls={`thread-${id}`} aria-label={`Open thread. ${summary}`}>
+    {starter[0]}
+    {count > 1 && <span class="cc-pin-count" aria-hidden="true">{count}</span>}
+    {
+      thread.typing && (
+        <span class="cc-pin-typing" aria-hidden="true">
+          <span class="cc-dots" />
+        </span>
+      )
+    }
+  </button>
+  <section id={`thread-${id}`} class="cc-thread" aria-label={`Thread by ${starter}`} hidden>
+    <header class="flex items-center gap-2 border-b border-line px-4 py-2.5">
+      <span class="flex -space-x-1" aria-hidden="true">
+        {people.map((p) => <span class="cc-avatar ring-2 ring-card" style={`background: ${PEOPLE[p]}`}>{p[0]}</span>)}
+      </span>
+      <span class="text-xs text-muted">{count} {count === 1 ? "comment" : "comments"}</span>
+      <button type="button" class="cc-close ml-auto" aria-label="Close thread">×</button>
+    </header>
+    <div class="max-h-[min(52vh,26rem)] space-y-3 overflow-y-auto px-4 py-3">
+      {thread.comments.map((comment) => <Comment comment={comment} />)}
+      {
+        thread.typing && (
+          <p class="flex items-center gap-2 text-xs text-muted">
+            <span class="cc-dots" aria-hidden="true" /> {thread.typing} is typing…
+          </p>
+        )
+      }
+    </div>
+    <footer class="border-t border-line px-4 py-2.5 text-xs text-muted">
+      These threads are written for this page. <a href={APP} class="font-medium text-accent hover:underline">Start a real one →</a>
+    </footer>
+  </section>
+</div>

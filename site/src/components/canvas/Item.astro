@@ -1,0 +1,31 @@
+---
+/**
+ * An object on the landing canvas, placed at (x, y) in world units, with a label above it like
+ * the app's items ("3D model · Bowl"). In page view (on phones, or Read as a page) items
+ * stack in the order they're written, so write them in reading order.
+ */
+interface Props {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  /** Above the item, small: what kind of thing it is. Leave out for none. */
+  label?: string;
+  /** Tilt in degrees, for sticky notes. */
+  tilt?: number;
+  class?: string;
+}
+const { id, x, y, w, label, tilt = 0, class: className = "" } = Astro.props;
+---
+
+<article
+  id={id}
+  class:list={["cc-item", className]}
+  style={`--x: ${x}px; --y: ${y}px; --w: ${w}px; --tilt: ${tilt}deg`}
+  aria-label={label}
+>
+  {label && <p class="cc-label" aria-hidden="true">{label}</p>}
+  <div class="cc-body">
+    <slot />
+  </div>
+</article>

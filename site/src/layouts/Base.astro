@@ -10,9 +10,11 @@ interface Props {
   /** The page's own title; the site's name is added after it. Leave out on the home page. */
   title?: string;
   description: string;
+  /** The landing canvas: <main> fills the window below the header, and the view script runs. */
+  canvas?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, canvas = false } = Astro.props;
 const fullTitle = title ? `${title} · Canvas Comments` : "Canvas Comments: comment on anything, together, in real time";
 const path = Astro.url.pathname;
 const pages = [
@@ -46,6 +48,20 @@ const pages = [
         document.documentElement.dataset.theme = dark ? "dark" : "light";
       } catch (e) {}
     </script>
+    {
+      canvas && (
+        <script is:inline>
+          // The landing page's view before the first paint: the one chosen before, otherwise the canvas
+          // on wider screens and a page on phones (scripts/canvas.ts switches them).
+          try {
+            var view = localStorage.getItem("canvas-comments:site-view");
+            document.documentElement.dataset.view = view || (matchMedia("(min-width: 768px)").matches ? "canvas" : "page");
+          } catch (e) {
+            document.documentElement.dataset.view = "page";
+          }
+        </script>
+      )
+    }
   </head>
   <body class="flex min-h-screen flex-col">
     <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-card focus:px-3 focus:py-2">
@@ -75,10 +91,10 @@ const pages = [
         <a href={APP} class="rounded-md bg-accent px-3 py-1.5 font-medium text-white dark:text-bg">Open the app</a>
       </nav>
     </header>
-    <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-6 py-12">
+    <main id="main" class={canvas ? "relative min-h-0 w-full flex-1" : "mx-auto w-full max-w-5xl flex-1 px-6 py-12"}>
       <slot />
     </main>
-    <footer class="border-t border-line text-sm text-muted">
+    <footer class="site-footer border-t border-line text-sm text-muted">
       <div class="mx-auto flex max-w-5xl flex-wrap gap-x-6 gap-y-2 px-6 py-6">
         <span class="mr-auto">Built by Oliver Dell</span>
         <a href={GITHUB} class="hover:text-fg">GitHub</a>

@@ -1,175 +1,261 @@
 ---
+/**
+ * The landing page: a canvas, like the app's, with everything about the project as objects on it
+ * and scripted comment threads pinned to them (landing.ts). scripts/canvas.ts pans, zooms and
+ * tours it. Items are written in reading order, for page view and screen readers.
+ */
 import Base from "../layouts/Base.astro";
 import Shot from "../components/Shot.astro";
-import { decisions, docsPages, robots, zoom } from "../facts";
-import { APP, DECISIONS, DOCS, GITHUB } from "../links";
+import Item from "../components/canvas/Item.astro";
+import Pin from "../components/canvas/Pin.astro";
+import Architecture from "../components/Architecture.astro";
+import { decision, decisions, docsPages, robots, zoom } from "../facts";
+import { FEATURES, inline } from "../features";
+import { APP, DECISIONS, DOCS, GITHUB, RELEASES } from "../links";
+import { PEOPLE, TOUR } from "../landing";
+import { releases } from "../releases";
+import "../styles/canvas.css";
 
-const features = [
-  {
-    shot: "threads",
-    title: "Comments pinned in place",
-    text: "Click any spot to start a conversation. A pin remembers what's under it and how far you'd zoomed in, and its thread opens beside it.",
-    alt: "A conversation open beside its pin on a bowl, with replies from Maya, Jonas and Priya",
-    href: `${DOCS}user-guide/adding-comments/`,
-  },
-  {
-    shot: "together",
-    title: "Together, live",
-    text: "Everyone's pointer, name and colour, who's online and who's typing. Every reply, like and resolve shows up for everyone at once.",
-    alt: "The canvas with Jonas's and Leo's pointers, four people online, and Jonas typing a reply in the comments panel",
-    href: `${DOCS}user-guide/conversations/`,
-  },
-  {
-    shot: "notes-diagrams",
-    title: "Notes and diagrams",
-    text: "Sticky notes in six colours, and flowcharts, sequence diagrams and mind maps written in Mermaid, with a live preview.",
-    alt: "A canvas with 3D vases, sticky notes, a checklist and a flowchart",
-    href: `${DOCS}user-guide/sticky-notes/`,
-  },
-  {
-    shot: "history",
-    title: "History and undo",
-    text: "Every change to a canvas, and everything one person did, with links back to the thread. Undo and redo your own changes, even deletes.",
-    alt: "The History panel: who added notes, diagrams, threads and replies, newest first",
-    href: `${DOCS}user-guide/canvases/#see-a-canvass-history`,
-  },
+const feature = (id: string) => FEATURES.find((f) => f.id === id)!;
+/** The features on the canvas, two rows of three, each with a thread on one of them. */
+const shown = [
+  { f: feature("threads"), pin: { thread: "pins", x: 300, y: 120 } },
+  { f: feature("conversations"), pin: { thread: "presence", x: 380, y: 70 } },
+  { f: feature("diagrams"), pin: { thread: "mermaid", x: 330, y: 60 } },
+  { f: feature("canvas") },
+  { f: feature("notes") },
+  { f: feature("history"), pin: { thread: "undo", x: 70, y: 90 } },
 ];
+const COLUMN = 510;
+const ROW = 560;
 
 const figures = [
-  { value: String(decisions), label: "decisions recorded, each with its reasons and costs", href: DECISIONS },
-  { value: String(docsPages), label: "pages of documentation, updated with every change", href: DOCS },
-  { value: `${zoom.max.toLocaleString("en")}%`, label: `zoom at the closest (${zoom.min}% at the farthest), with pins that stay sharp` },
-  { value: String(robots), label: "robot users per canvas, who move, type and reply for demos" },
+  { value: String(decisions), label: "decisions recorded, each with its reasons and costs", color: "yellow", tilt: -1.5 },
+  { value: String(docsPages), label: "pages of documentation, updated with every change", color: "blue", tilt: 1 },
+  { value: `${zoom.max.toLocaleString("en")}%`, label: `zoom at the closest, ${zoom.min}% at the farthest`, color: "pink", tilt: -0.5 },
+  { value: String(robots), label: "robot users per canvas, who move, type and reply", color: "green", tilt: 1.5 },
 ];
 
-const engineering = [
-  {
-    title: "The server decides",
-    text: "Browsers only ask. The server checks each change against the rules, saves it and sends the result to everyone on the canvas.",
-  },
-  {
-    title: "Smooth at any zoom",
-    text: "Panning and zooming skip React: one transform per frame, written straight to the page, and measured by a benchmark in Chrome.",
-  },
-  {
-    title: "Documented as it goes",
-    text: "Every change updates the docs in the same commit, every decision is written down, and every deploy publishes a release.",
-  },
-];
+const chosen = [8, 9, 14, 49, 18, 52].map((n) => ({ n, ...decision(n) }));
+const latest = ((await releases()) ?? []).slice(0, 3);
+const dayName = (date: string) => new Date(date).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+
+/** Where the pretend pointers wander: items they visit, in turn. */
+const cursors = [
+  { name: "Maya", path: ["hero", "feature-threads", "architecture", "figures", "feature-history"] },
+  { name: "Jonas", path: ["demo", "feature-conversations", "decisions", "feature-diagrams", "try"] },
+] as const;
 ---
 
-<Base description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: what it does, and how it was built.">
-  <section class="pt-4 text-center sm:pt-8">
-    <h1 class="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Comment on anything, together, in real time.</h1>
-    <p class="mx-auto mt-4 max-w-2xl text-lg text-pretty text-muted">
-      Canvas Comments puts conversation where the work is: threads pinned to any spot on a pan-and-zoom canvas, with everyone's
-      changes, pointers and typing showing as they happen.
-    </p>
-    <div class="mt-8 flex flex-wrap justify-center gap-3">
-      <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
-      <a href="/build/" class="rounded-md border border-line bg-card px-4 py-2 font-medium">See how it's built</a>
-    </div>
-  </section>
+<Base canvas description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: what it does, and how it was built.">
+  <div id="cc-viewport" class="cc-viewport" tabindex="0" aria-label="Canvas. Drag or use the arrow keys to move, + and − to zoom, 1 to see everything.">
+    <div id="cc-world" class="cc-world">
+      <!-- The welcome, in the middle. -->
+      <Item id="hero" x={0} y={0} w={620} label="Welcome">
+        <div class="cc-card p-8">
+          <h1 class="text-4xl font-semibold tracking-tight text-balance">Comment on anything, together, in real time.</h1>
+          <p class="mt-4 text-lg text-pretty text-muted">
+            Canvas Comments puts conversation where the work is: threads pinned to any spot on a pan-and-zoom canvas, with everyone's
+            changes, pointers and typing showing as they happen.
+          </p>
+          <p class="mt-4 text-sm text-muted">
+            <span class="cc-canvas-only">This page is a canvas too: drag to move around, pinch or ⌘/Ctrl + scroll to zoom, and open the pins.</span>
+            <span class="cc-page-only">A portfolio project by Oliver Dell: what it does, and how it was built.</span>
+          </p>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+            <button type="button" data-tour-start class="cc-canvas-only rounded-md border border-line bg-bg px-4 py-2 font-medium">Take the tour</button>
+            <a href="/build/" class="cc-page-only rounded-md border border-line bg-bg px-4 py-2 font-medium">See how it's built</a>
+          </div>
+          <Pin thread="welcome" x={590} y={40} />
+        </div>
+      </Item>
 
-  <figure class="mt-12">
-    <div class="overflow-hidden rounded-xl border border-line bg-card shadow-lg">
-      <!-- Recorded by npm run readme-demo. Plays on its own, without sound; reduced motion keeps it still. -->
-      <video
-        id="demo"
-        class="block aspect-[1280/760] w-full"
-        autoplay
-        muted
-        loop
-        playsinline
-        preload="metadata"
-        poster="/demo-poster.jpg"
-        aria-describedby="demo-caption"
-      >
-        <source src="/demo.mp4" type="video/mp4" />
-      </video>
-    </div>
-    <figcaption id="demo-caption" class="mt-3 text-center text-sm text-muted">
-      Priya pins a comment on a vase. Jonas's pointer comes over, he types and replies, and Leo likes it, all live.
-    </figcaption>
-  </figure>
-  <script is:inline>
-    // Reduced motion: no autoplay. The controls let people play it when they choose.
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      var demo = document.getElementById("demo");
-      demo.removeAttribute("autoplay");
-      demo.pause();
-      demo.controls = true;
-    }
-  </script>
+      <Item id="demo" x={700} y={0} w={780} label="Video · Demo">
+        <div class="cc-card overflow-hidden">
+          <video
+            id="demo-video"
+            class="block aspect-[1280/760] w-full"
+            autoplay
+            muted
+            loop
+            playsinline
+            preload="metadata"
+            poster="/demo-poster.jpg"
+            aria-label="Priya pins a comment on a vase. Jonas's pointer comes over, he types and replies, and Leo likes it, all live."
+          >
+            <source src="/demo.mp4" type="video/mp4" />
+          </video>
+        </div>
+        <Pin thread="live" x={740} y={36} />
+      </Item>
 
-  <section aria-label="In numbers" class="mt-16 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
-    {
-      figures.map((figure) => {
-        const body = (
-          <>
-            <span class="block text-3xl font-semibold tracking-tight tabular-nums">{figure.value}</span>
-            <span class="mt-1 block text-sm text-muted">{figure.label}</span>
-          </>
-        );
-        return figure.href ? (
-          <a href={figure.href} class="block bg-card p-5 hover:bg-bg">
-            {body}
-          </a>
-        ) : (
-          <div class="bg-card p-5">{body}</div>
-        );
-      })
-    }
-  </section>
+      <Item id="figures" x={0} y={540} w={860} label="Sticky notes · In numbers">
+        <ul class="flex flex-wrap gap-5">
+          {
+            figures.map((figure) => (
+              <li class={`cc-note cc-note-${figure.color} w-[195px]`} style={`rotate: ${figure.tilt}deg`}>
+                <span class="block text-4xl font-semibold tracking-tight tabular-nums">{figure.value}</span>
+                <span class="mt-2 block text-[15px] leading-snug">{figure.label}</span>
+              </li>
+            ))
+          }
+        </ul>
+        <Pin thread="robots" x={850} y={30} />
+      </Item>
 
-  <section class="mt-24" aria-labelledby="features">
-    <h2 id="features" class="text-2xl font-semibold tracking-tight sm:text-3xl">What it does</h2>
-    <p class="mt-2 max-w-2xl text-muted">The essentials of a design review tool, built from scratch.</p>
-    <div class="mt-8 grid gap-10 md:grid-cols-2">
+      <!-- What it does: screenshots of the app, with their user guide pages. -->
+      <Item id="features-heading" x={0} y={880} w={900}>
+        <h2 class="text-5xl font-semibold tracking-tight">What it does</h2>
+        <p class="mt-2 text-lg text-muted">
+          The essentials of a design review tool, built from scratch. <a href="/features/" class="text-accent hover:underline">Every feature →</a>
+        </p>
+      </Item>
       {
-        features.map((feature) => (
-          <article>
-            <Shot name={feature.shot} alt={feature.alt} sizes="(min-width: 1024px) 460px, (min-width: 768px) 45vw, 90vw" />
-            <h3 class="mt-4 text-lg font-semibold">{feature.title}</h3>
-            <p class="mt-1 text-muted">{feature.text}</p>
-            <a href={feature.href} class="mt-2 inline-block text-sm font-medium text-accent hover:underline">
+        shown.map(({ f, pin }, i) => (
+          <Item id={`feature-${f.id}`} x={(i % 3) * COLUMN} y={1010 + Math.floor(i / 3) * ROW} w={460} label={`Screenshot · ${f.title}`}>
+            <Shot name={f.shot} alt={f.alt} sizes="(min-width: 768px) 920px, 90vw" />
+            <h3 class="mt-4 text-lg font-semibold">{f.title}</h3>
+            <p class="mt-1 text-muted" set:html={inline(f.summary)} />
+            <a href={f.guide} class="mt-2 inline-block text-sm font-medium text-accent hover:underline">
               In the user guide →
             </a>
-          </article>
+            {pin && <Pin {...pin} />}
+          </Item>
         ))
       }
-    </div>
-    <p class="mt-10">
-      <a href="/features/" class="font-medium text-accent hover:underline">Every feature →</a>
-    </p>
-  </section>
 
-  <section class="mt-24" aria-labelledby="engineering">
-    <h2 id="engineering" class="text-2xl font-semibold tracking-tight sm:text-3xl">How it's built</h2>
-    <p class="mt-2 max-w-2xl text-muted">One small Node service, JSON files instead of a database, and every choice written down.</p>
-    <div class="mt-8 grid gap-4 md:grid-cols-3">
+      <!-- How it's built: to the right. -->
+      <Item id="built-heading" x={1700} y={0} w={1000}>
+        <h2 class="text-5xl font-semibold tracking-tight">How it's built</h2>
+        <p class="mt-2 text-lg text-muted">
+          Begun as a one-afternoon interview assignment: 4 h 15 min from an empty repository to deployed, documented and tested. Then it
+          kept going. <a href="/build/" class="text-accent hover:underline">The full story →</a>
+        </p>
+      </Item>
+      <Item id="architecture" x={1700} y={170} w={1000} label="Diagram · Architecture">
+        <div class="cc-card p-6">
+          <Architecture />
+        </div>
+        <Pin thread="database" x={560} y={40} />
+      </Item>
+      <Item id="decisions" x={1700} y={640} w={1000} label={`Decisions · 6 of ${decisions}`}>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {
+            chosen.map((d) => (
+              <a href={d.href} class="cc-card block p-4 hover:border-accent">
+                <span class="text-sm text-muted tabular-nums">Decision {d.n}</span>
+                <span class="mt-1 block font-semibold">{d.title}</span>
+              </a>
+            ))
+          }
+        </div>
+        <p class="mt-4 text-sm">
+          <a href={DECISIONS} class="font-medium text-accent hover:underline">All {decisions} decisions, with why, the cost, and what would change them →</a>
+        </p>
+        <Pin thread="decisions" x={990} y={20} />
+      </Item>
+      <Item id="releases" x={1700} y={1010} w={480} label="Changelog · Latest releases">
+        <div class="cc-card p-5">
+          {
+            latest.length ? (
+              <ol class="space-y-3">
+                {latest.map((release) => (
+                  <li>
+                    <a href={`/changelog/#${release.version}`} class="group block">
+                      <span class="text-xs text-muted tabular-nums">
+                        {release.version} · {dayName(release.date)}
+                      </span>
+                      <span class="block font-medium group-hover:text-accent">{release.title}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p class="text-muted">Every deploy publishes a release.</p>
+            )
+          }
+          <p class="mt-4 flex gap-4 text-sm font-medium">
+            <a href="/changelog/" class="text-accent hover:underline">Changelog →</a>
+            <a href={RELEASES} class="text-accent hover:underline">On GitHub →</a>
+          </p>
+        </div>
+      </Item>
+      <Item id="method" x={2220} y={1010} w={480} label="Sticky note · How I worked" tilt={1}>
+        <div class="cc-note cc-note-purple">
+          <p class="text-[15px] leading-snug">
+            Built with Claude Code as a pair programmer. I set the direction, made the product and technical decisions, reviewed every
+            change and checked each feature in a real browser, with two or more people.
+          </p>
+          <p class="mt-3 text-sm">
+            <a href={`${GITHUB}/blob/main/AGENTS.md`} class="font-medium underline">AGENTS.md</a> keeps the code and docs in step.
+          </p>
+        </div>
+      </Item>
+
+      <!-- Try it, and where to read more. -->
+      <Item id="try" x={1700} y={1400} w={620} label="Try it">
+        <div class="cc-card p-8">
+          <h2 class="text-3xl font-semibold tracking-tight">Try it with someone</h2>
+          <p class="mt-2 text-muted">Open a canvas in two windows, or send the link to a friend. No account needed: just type a name.</p>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+            <a href={GITHUB} class="rounded-md border border-line bg-bg px-4 py-2 font-medium">Read the code</a>
+          </div>
+          <p class="mt-6 flex flex-wrap gap-x-5 gap-y-1 text-sm font-medium">
+            <a href="/features/" class="text-accent hover:underline">Features</a>
+            <a href="/build/" class="text-accent hover:underline">How it's built</a>
+            <a href={DOCS} class="text-accent hover:underline">Docs</a>
+            <a href={`${GITHUB}/blob/main/REVIEWERS.md`} class="text-accent hover:underline">Guide for reviewers</a>
+          </p>
+          <Pin thread="try" x={590} y={40} />
+        </div>
+      </Item>
+
+      <!-- Other people's pointers (decorative), moved by canvas.ts. -->
       {
-        engineering.map((item) => (
-          <div class="rounded-xl border border-line bg-card p-5">
-            <h3 class="font-semibold">{item.title}</h3>
-            <p class="mt-2 text-sm text-muted">{item.text}</p>
+        cursors.map((c) => (
+          <div class="cc-cursor" data-path={c.path.join(" ")} aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 20 20" style="translate: -1px -1px">
+              <path d="M1.5 1.5 L17 7.5 L10 10 L7.5 17 Z" fill={PEOPLE[c.name]} stroke="white" stroke-width="1.5" stroke-linejoin="round" />
+            </svg>
+            <span style={`background: ${PEOPLE[c.name]}`}>{c.name}</span>
           </div>
         ))
       }
     </div>
-    <p class="mt-8">
-      <a href="/build/" class="font-medium text-accent hover:underline">The full story, from the first afternoon →</a>
-    </p>
-  </section>
 
-  <section class="mt-24 rounded-xl border border-line bg-card px-6 py-12 text-center">
-    <h2 class="text-2xl font-semibold tracking-tight">Try it with someone</h2>
-    <p class="mx-auto mt-2 max-w-xl text-muted">
-      Open a canvas in two windows, or send the link to a friend, and comment together. No account needed: just type a name.
-    </p>
-    <div class="mt-6 flex flex-wrap justify-center gap-3">
-      <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
-      <a href={GITHUB} class="rounded-md border border-line bg-bg px-4 py-2 font-medium">Read the code</a>
+    <!-- Map and zoom, bottom left, as in the app. -->
+    <div class="cc-chrome cc-canvas-only bottom-4 left-4 overflow-hidden" data-no-pan>
+      <div id="cc-map" class="cc-map border-b border-line" role="img" aria-label="Map of the canvas">
+        <div id="cc-map-items"></div>
+        <div id="cc-map-view" class="cc-map-view"></div>
+      </div>
+      <div class="flex items-center gap-0.5 p-1 text-sm">
+        <button type="button" class="cc-button" data-zoom="out" aria-label="Zoom out">−</button>
+        <span id="cc-zoom" class="w-12 text-center tabular-nums" aria-live="polite">100%</span>
+        <button type="button" class="cc-button" data-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" class="cc-button" data-zoom="fit">Fit</button>
+      </div>
     </div>
-  </section>
+
+    <!-- The tour, bottom centre; and the switch to page view, bottom right. -->
+    <div id="cc-tour" class="cc-chrome cc-canvas-only bottom-4 left-1/2 flex w-[min(30rem,calc(100%-2rem))] -translate-x-1/2 items-center gap-2 p-1.5 pl-4" data-no-pan>
+      <p id="cc-tour-title" class="min-w-0 flex-1 truncate text-sm" aria-live="polite">Not sure where to start?</p>
+      <span id="cc-tour-step" class="text-xs text-muted tabular-nums"></span>
+      <button type="button" class="cc-button" data-tour="prev" aria-label="Previous stop" hidden>←</button>
+      <button type="button" class="cc-button cc-primary px-3 font-medium" data-tour="next">Take the tour</button>
+      <button type="button" class="cc-button" data-tour="end" aria-label="End the tour" hidden>×</button>
+    </div>
+    <div class="cc-chrome cc-switch bottom-4 right-4 p-1" data-no-pan>
+      <button type="button" class="cc-button text-sm" data-view-switch>
+        <span class="cc-canvas-only">Read as a page</span>
+        <span class="cc-page-only">Show as a canvas</span>
+      </button>
+    </div>
+  </div>
+  <script type="application/json" id="cc-tour-stops" set:html={JSON.stringify(TOUR)} />
+  <script>
+    import "../scripts/canvas";
+  </script>
 </Base>
