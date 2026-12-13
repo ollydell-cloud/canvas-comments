@@ -1,6 +1,8 @@
 import { type FocusEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { canvasPath } from "./route.js";
 import { btn, btnSecondary, field, hint } from "./ui.js";
+import { Tooltip } from "./Tooltip.js";
+import { CloseButton } from "./CloseButton.js";
 
 interface Props {
   canvasId: string;
@@ -38,9 +40,11 @@ export function ShareButton({ canvasId, canvasName, locked }: Props) {
 
   return (
     <>
-      <button className={btn} onClick={share} aria-haspopup="dialog">
-        Share
-      </button>
+      <Tooltip side="bottom" label="Share this canvas" detail="Copy its link, share it from your device, or embed it in a page">
+        <button className={btn} onClick={share} aria-haspopup="dialog">
+          Share
+        </button>
+      </Tooltip>
       <ShareDialog open={open} url={url} name={canvasName} locked={locked} onClose={() => setOpen(false)} />
     </>
   );
@@ -71,9 +75,12 @@ function ShareDialog({ open, url, name, locked, onClose }: { open: boolean; url:
     >
       {open && (
         <div className="flex flex-col gap-5">
-          <h2 id={titleId} className="truncate text-base font-semibold">
-            Share “{name}”
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="truncate text-base font-semibold">
+              Share “{name}”
+            </h2>
+            <CloseButton label="Close sharing" onClick={onClose} autoFocus className="-mr-2" />
+          </div>
           <CopyField
             label="Link"
             value={url}
@@ -98,11 +105,6 @@ function ShareDialog({ open, url, name, locked, onClose }: { open: boolean; url:
             multiline
             note="Paste this HTML into a web page to show the canvas there. People viewing it choose a name first, as they do here."
           />
-          <div className="flex justify-end">
-            <button type="button" className={btnSecondary} onClick={onClose} autoFocus>
-              Done
-            </button>
-          </div>
         </div>
       )}
     </dialog>

@@ -5,7 +5,7 @@ sidebar_label: Keyboard and gestures
 
 # Keyboard and gestures
 
-To see the keyboard shortcuts while you work, click **Shortcuts** at the top of the page, or press **?**. You can also rest the mouse on a button in the toolbar or the canvas controls: a tooltip shows what it does and its key.
+To see the keyboard shortcuts while you work, click **Shortcuts** at the top of the page, or press **?**. You can also rest the mouse on a button in the top bar, the toolbar or the canvas controls: a tooltip shows what it does and, where there is one, its key.
 
 ## Keyboard
 

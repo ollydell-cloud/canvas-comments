@@ -8,12 +8,20 @@ import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
 import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
 import { timeAgo } from "./time.js";
-import { btn, btnLink, btnLinkDanger, btnSecondary, field, hint } from "./ui.js";
+import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
+import { Tooltip } from "./Tooltip.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
+import { CloseButton } from "./CloseButton.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger", offline: "text-danger" } as const;
 const STATUS_TEXT = { open: "Live", connecting: "Connecting…", closed: "Reconnecting…", offline: "Offline" } as const;
+const STATUS_DETAIL = {
+  open: "Connected: changes are shared as they happen",
+  connecting: "Connecting to the server",
+  closed: "Lost the server: trying again",
+  offline: "This device is offline: it reconnects when the network is back",
+} as const;
 const MAX_AVATARS = 4;
 const PREFS_KEY = "canvas-comments:dashboard";
 
@@ -43,12 +51,14 @@ const GRID =
 /** "Live", "Connecting…", "Reconnecting…" or "Offline", with a coloured dot. */
 export function StatusLabel({ status }: { status: ConnectionStatus }) {
   return (
-    <span role="status" aria-label="Connection" title={`Connection: ${status}`}>
-      <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">
-        ●
+    <Tooltip side="bottom" label={`Connection: ${STATUS_TEXT[status]}`} detail={STATUS_DETAIL[status]}>
+      <span role="status" aria-label="Connection">
+        <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">
+          ●
+        </span>
+        {STATUS_TEXT[status]}
       </span>
-      {STATUS_TEXT[status]}
-    </span>
+    </Tooltip>
   );
 }
 
@@ -137,16 +147,11 @@ export function CanvasIndex({ author, color, onChange }: User) {
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
               <StatusLabel status={rt.status} />
               <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <Avatar name={author} size="sm" />
-                {author} ·{" "}
-                <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
-                  change
-                </button>
+                <Avatar name={author} size="sm" titled={false} />
+                {author} · <ChangeName author={author} onChange={onChange} />
               </span>
               <ThemeButton />
-              <a className="text-muted hover:text-accent" href="/docs/user-guide/canvases" target="_blank" rel="noopener">
-                Help<span className="sr-only"> (opens in a new tab)</span>
-              </a>
+              <HelpLink href="/docs/user-guide/canvases" />
             </div>
           </header>
 
@@ -354,9 +359,12 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
         create();
       }}
     >
-      <h2 id="new-canvas-heading" className="text-base font-semibold">
-        New canvas
-      </h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="new-canvas-heading" className="text-base font-semibold">
+          New canvas
+        </h2>
+        <CloseButton label="Close without creating" onClick={onCancel} className="-mr-2" />
+      </div>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5">Start with</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -422,9 +430,6 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
         <p role="alert" className="mr-auto min-h-5 text-[13px] text-danger">
           {rt.status !== "open" ? "Not connected. Reconnecting…" : rt.error}
         </p>
-        <button type="button" className={btnSecondary} onClick={onCancel}>
-          Cancel
-        </button>
         <button type="submit" className={btn} disabled={creating || rt.status !== "open"}>
           {creating ? "Creating…" : "Create canvas"}
         </button>
@@ -601,7 +606,7 @@ function OnlineUsers({ canvas, me, compact = false }: { canvas: CanvasSummary; m
           <span className="flex shrink-0 -space-x-1">
             {online.slice(0, MAX_AVATARS).map((name) => (
               <PersonButton key={name} name={name} className="rounded-full">
-                <Avatar name={name} size="sm" className="ring-2 ring-card" />
+                <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
               </PersonButton>
             ))}
           </span>
@@ -782,36 +787,40 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
         {canvas?.name ?? "…"}
       </h1>
       {canvas?.locked && (
-        <span
-          className="shrink-0 rounded-full border border-line px-2 text-xs text-muted"
-          title={owner ? "Only you can change this canvas" : `Read-only: only ${canvas.createdBy} can change this canvas`}
-        >
-          Locked<span className="sr-only">{owner ? ": only you can change this canvas" : `: read-only, only ${canvas.createdBy} can change it`}</span>
-        </span>
+        <Tooltip side="bottom" label="Locked" detail={owner ? "Only you can change this canvas" : `Read-only: only ${canvas.createdBy} can change this canvas`}>
+          <span className="shrink-0 rounded-full border border-line px-2 text-xs text-muted">
+            Locked<span className="sr-only">{owner ? ": only you can change this canvas" : `: read-only, only ${canvas.createdBy} can change it`}</span>
+          </span>
+        </Tooltip>
       )}
       {canvas && !readOnly && (
-        <button
-          className={`${btnLink} shrink-0 text-[13px]`}
-          disabled={disabled}
-          onClick={() => setEditing(canvas.name)}
-          aria-label={`Rename canvas ${canvas.name}`}
-        >
-          rename
-        </button>
-      )}
-      {canvas && owner && (
-        <>
+        <Tooltip side="bottom" label="Rename this canvas" detail="For everyone">
           <button
             className={`${btnLink} shrink-0 text-[13px]`}
             disabled={disabled}
-            onClick={() => onLock(canvas.id, !canvas.locked)}
-            title={canvas.locked ? "Let everyone comment again" : "Make the canvas read-only for everyone but you"}
+            onClick={() => setEditing(canvas.name)}
+            aria-label={`Rename canvas ${canvas.name}`}
           >
-            {canvas.locked ? "unlock" : "lock"}
+            rename
           </button>
-          <button className={`${btnLinkDanger} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setConfirming(true)} aria-haspopup="dialog">
-            delete
-          </button>
+        </Tooltip>
+      )}
+      {canvas && owner && (
+        <>
+          <Tooltip
+            side="bottom"
+            label={canvas.locked ? "Unlock this canvas" : "Lock this canvas"}
+            detail={canvas.locked ? "Let everyone comment again" : "Make it read-only for everyone but you"}
+          >
+            <button className={`${btnLink} shrink-0 text-[13px]`} disabled={disabled} onClick={() => onLock(canvas.id, !canvas.locked)}>
+              {canvas.locked ? "unlock" : "lock"}
+            </button>
+          </Tooltip>
+          <Tooltip side="bottom" label="Delete this canvas" detail="With its comments, for everyone. You'll be asked first">
+            <button className={`${btnLinkDanger} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setConfirming(true)} aria-haspopup="dialog">
+              delete
+            </button>
+          </Tooltip>
           <ConfirmDialog
             open={confirming}
             title={`Delete “${canvas.name}”?`}
@@ -852,5 +861,27 @@ export function NotFound({ what, by }: { what: keyof typeof MISSING; by?: string
         </Link>
       </div>
     </main>
+  );
+}
+
+/** **change**, after your name in the top bar: picks another name. */
+export function ChangeName({ author, onChange }: { author: string; onChange: () => void }) {
+  return (
+    <Tooltip side="bottom" label="Change your name" detail={`You're shown to others as ${author}`}>
+      <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
+        change
+      </button>
+    </Tooltip>
+  );
+}
+
+/** **Help** in the top bar: the user guide, in a new tab. */
+export function HelpLink({ href }: { href: string }) {
+  return (
+    <Tooltip side="bottom" label="User guide" detail="Opens in a new tab">
+      <a className="text-muted hover:text-accent" href={href} target="_blank" rel="noopener">
+        Help<span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </Tooltip>
   );
 }

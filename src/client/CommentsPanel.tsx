@@ -11,6 +11,7 @@ import { timeAgo } from "./time.js";
 import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
+import { CloseButton } from "./CloseButton.js";
 
 export type Filter = "open" | "resolved" | "all";
 
@@ -110,7 +111,7 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   ];
   return (
     // A group of pressed buttons, not tabs: they filter one list rather than switch between panels.
-    <div role="group" aria-label="Show comments" className="flex rounded-lg border border-line bg-card p-0.5 text-[13px]">
+    <div role="group" aria-label="Show comments" className="flex gap-0.5 rounded-lg border border-line bg-card p-1 text-[13px]">
       {tabs.map(([key, label]) => (
         <button
           key={key}
@@ -395,14 +396,7 @@ function ThreadView({
           <span className="ml-auto" />
           {move}
           {resolve}
-          <button
-            className="grid size-7 cursor-pointer place-items-center rounded-md text-lg leading-none text-muted hover:bg-bg hover:text-fg"
-            onClick={() => onSelect(null)}
-            aria-label="Close thread"
-            title="Close (Escape)"
-          >
-            ×
-          </button>
+          <CloseButton label="Close thread" onClick={() => onSelect(null)} />
         </div>
       ) : (
         <div className="flex items-center justify-between gap-2">

@@ -3,8 +3,9 @@ import type { HistoryEntry } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
 import { PersonButton } from "./PersonPanel.js";
 import { timeAgo } from "./time.js";
-import { btnLink, btnSecondary } from "./ui.js";
+import { btnLink } from "./ui.js";
 import type { History } from "./useRealtime.js";
+import { CloseButton } from "./CloseButton.js";
 
 interface Props {
   open: boolean;
@@ -89,9 +90,7 @@ export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onSh
             <h2 id={titleId} className="text-base font-semibold">
               History
             </h2>
-            <button className={btnSecondary} onClick={onClose} autoFocus>
-              Close
-            </button>
+            <CloseButton label="Close history" onClick={onClose} autoFocus />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             {loaded.state === "loading" ? (

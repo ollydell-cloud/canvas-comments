@@ -3,8 +3,10 @@ import type { HistoryEntry, PersonEntry } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
 import { HistoryItem, dayLabel } from "./HistoryPanel.js";
 import { Link, canvasPath } from "./route.js";
-import { btnLink, btnSecondary } from "./ui.js";
+import { Tooltip } from "./Tooltip.js";
+import { btnLink } from "./ui.js";
 import type { Person } from "./useRealtime.js";
+import { CloseButton } from "./CloseButton.js";
 
 /** Opens a person's panel; null where there's none (names are then plain text). */
 export const PersonContext = createContext<((name: string) => void) | null>(null);
@@ -17,19 +19,22 @@ export function PersonButton({ name, className = "", children }: { name: string;
   const show = use(PersonContext);
   if (!show) return <span className={className}>{children ?? name}</span>;
   return (
-    <button
-      type="button"
-      className={`relative z-[1] cursor-pointer text-left hover:underline ${className}`}
-      aria-haspopup="dialog"
-      title={`Show ${name}'s activity`}
-      onClick={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        show(name);
-      }}
-    >
-      {children ?? name}
-    </button>
+    <Tooltip side="bottom" label={name} detail="Show their activity">
+      <button
+        type="button"
+        className={`relative z-[1] cursor-pointer text-left hover:underline ${className}`}
+        aria-haspopup="dialog"
+        // Shown as something other than the name (an avatar): the name is its label.
+        aria-label={children ? `Show ${name}'s activity` : undefined}
+        onClick={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          show(name);
+        }}
+      >
+        {children ?? name}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -129,9 +134,7 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: 
                 {name === me && <span className="font-normal text-muted"> (you)</span>}
               </span>
             </h2>
-            <button className={btnSecondary} onClick={close} autoFocus>
-              Close
-            </button>
+            <CloseButton label={`Close ${name}'s activity`} onClick={close} autoFocus />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             {loaded.state === "loading" ? (

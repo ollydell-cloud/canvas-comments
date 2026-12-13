@@ -73,17 +73,19 @@ interface Props {
   className?: string;
   /** Hide from screen readers when the name is shown next to it anyway. */
   decorative?: boolean;
+  /** Show the name as the browser's tooltip on hover. Off where a formatted tooltip or the name beside it says it already. */
+  titled?: boolean;
 }
 
 /** A coloured circle with the name's initials, in a colour readable against it. */
-export function Avatar({ name, size = "sm", color, className = "", decorative = true }: Props) {
+export function Avatar({ name, size = "sm", color, className = "", decorative = true, titled = true }: Props) {
   const fromContext = useAvatarColor(name);
   const background = color ?? fromContext;
   return (
     <span
       className={`inline-grid shrink-0 place-items-center rounded-full leading-none font-semibold tracking-tight select-none ${SIZES[size]} ${className}`}
       style={{ backgroundColor: background, color: textColorFor(background) }}
-      title={name}
+      title={titled ? name : undefined}
       aria-hidden={decorative || undefined}
       role={decorative ? undefined : "img"}
       aria-label={decorative ? undefined : name}

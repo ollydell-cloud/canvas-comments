@@ -7,7 +7,7 @@ import { HistoryPanel } from "./HistoryPanel.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { ShareButton } from "./Share.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
-import { CanvasIndex, CanvasName, NotFound, StatusLabel } from "./CanvasIndex.js";
+import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
@@ -16,6 +16,8 @@ import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
+import { Tooltip } from "./Tooltip.js";
+import { CloseButton } from "./CloseButton.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { DASHBOARD, Link, navigate, useRoute } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
@@ -505,9 +507,11 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
         <div className="flex h-dvh flex-col">
           <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
-              <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
-                Dashboard
-              </Link>
+              <Tooltip side="bottom" label="Dashboard" detail="All canvases">
+                <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
+                  Dashboard
+                </Link>
+              </Tooltip>
               <span aria-hidden="true" className="text-muted">
                 /
               </span>
@@ -523,24 +527,26 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
             </nav>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
               <StatusLabel status={rt.status} />
-              <span className="flex items-center gap-1.5 whitespace-nowrap" title={rt.online.join(", ")}>
+              <span className="flex items-center gap-1.5 whitespace-nowrap">
+                {/* Each avatar has its own tooltip (PersonButton); the count lists everyone. */}
                 <span className="flex -space-x-1">
                   {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
                     <PersonButton key={name} name={name} className="rounded-full">
-                      <Avatar name={name} size="sm" className="ring-2 ring-card" />
+                      <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
                     </PersonButton>
                   ))}
                 </span>
-                {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS}</span>}
-                {rt.online.length} online
-                <span className="sr-only">: {rt.online.join(", ")}</span>
+                <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
+                  <span>
+                    {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
+                    {rt.online.length} online
+                    <span className="sr-only">: {rt.online.join(", ")}</span>
+                  </span>
+                </Tooltip>
               </span>
               <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <Avatar name={author} size="sm" />
-                {author} ·{" "}
-                <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
-                  change
-                </button>
+                <Avatar name={author} size="sm" titled={false} />
+                {author} · <ChangeName author={author} onChange={onChange} />
               </span>
               {wide && (
                 <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
@@ -552,44 +558,42 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                         ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
                       ] as const
                     ).map(([key, label, title]) => (
-                      <button
-                        key={key}
-                        aria-pressed={view === key}
-                        title={title}
-                        onClick={() => chooseView(key)}
-                        className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
-                      >
-                        {label}
-                      </button>
+                      <Tooltip key={key} side="bottom" label={label} detail={title}>
+                        <button
+                          aria-pressed={view === key}
+                          onClick={() => chooseView(key)}
+                          className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
+                        >
+                          {label}
+                        </button>
+                      </Tooltip>
                     ))}
                   </div>
                 </div>
               )}
-              <button
-                className="cursor-pointer text-muted hover:text-accent"
-                onClick={() => setShowHistory(true)}
-                aria-haspopup="dialog"
-                title="Everything that has changed on this canvas"
-              >
-                History
-              </button>
-              <button
-                className="cursor-pointer text-muted hover:text-accent"
-                onClick={() => setShowShortcuts(true)}
-                aria-haspopup="dialog"
-                title="Keyboard shortcuts (?)"
-              >
-                Shortcuts
-              </button>
+              <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
+                <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
+                  History
+                </button>
+              </Tooltip>
+              <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
+                <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
+                  Shortcuts
+                </button>
+              </Tooltip>
               <ThemeButton />
-              <a className="text-muted hover:text-accent" href="/docs/user-guide/" target="_blank" rel="noopener">
-                Help<span className="sr-only"> (opens in a new tab)</span>
-              </a>
+              <HelpLink href="/docs/user-guide/" />
               {rt.canvas && <ShareButton canvasId={rt.canvas.id} canvasName={rt.canvas.name} locked={rt.canvas.locked} />}
               {!pinnedView && (
-                <button className={btnSecondary} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments} aria-controls="comments-panel">
-                  {showComments ? "Hide comments" : `Comments (${openCount})`}
-                </button>
+                <Tooltip
+                  side="bottom"
+                  label={showComments ? "Hide the comments panel" : "Show the comments panel"}
+                  detail={showComments ? "More room for the canvas" : `${openCount} open`}
+                >
+                  <button className={btnSecondary} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments} aria-controls="comments-panel">
+                    {showComments ? "Hide comments" : `Comments (${openCount})`}
+                  </button>
+                </Tooltip>
               )}
             </div>
           </header>
@@ -691,9 +695,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                     className="pointer-events-auto flex w-[min(28rem,100%)] items-center justify-between gap-3 rounded-full border border-accent bg-card py-1.5 pr-2 pl-4 text-sm shadow-lg"
                   >
                     <span>Click where the thread should go.</span>
-                    <button className={btnSecondary} onClick={() => setMoving(null)}>
-                      Cancel
-                    </button>
+                    <CloseButton label="Cancel moving the thread" tip="Cancel moving" onClick={() => setMoving(null)} />
                   </div>
                 </div>
               )}
@@ -738,25 +740,27 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                 <section
                   id="comments-panel"
                   aria-label="Comments"
-                  className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-[380px] max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-line bg-bg shadow-lg"
+                  className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-[400px] max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-line bg-bg shadow-lg"
                 >
-                  <div className="flex items-center gap-2 py-2 pr-2 pl-3.5">
-                    <h2 className="text-sm font-semibold">Comments</h2>
+                  {/* The heading gives way (truncates) before the buttons can be pushed out of the panel. */}
+                  <div className="flex items-center gap-1.5 py-2 pr-2 pl-3.5 [&>*]:shrink-0">
+                    <h2 className="min-w-0 !shrink truncate text-sm font-semibold">Comments</h2>
                     <span className="ml-auto" />
                     <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
                     <PlayButton onPlay={steps.length > 0 ? playbackToggle : null} />
-                    <button
-                      className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
-                      onClick={() => setListOpen((open) => !open)}
-                      aria-expanded={listOpen}
-                      aria-controls="comments-list"
-                      aria-label={listOpen ? "Roll up the list" : "Show the list"}
-                      title={listOpen ? "Roll up the list" : "Show the list"}
-                    >
-                      <svg className={`size-4 transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </button>
+                    <Tooltip side="bottom" label={listOpen ? "Roll up the list" : "Show the list"} keys={listOpen ? ["Esc"] : undefined}>
+                      <button
+                        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
+                        onClick={() => setListOpen((open) => !open)}
+                        aria-expanded={listOpen}
+                        aria-controls="comments-list"
+                        aria-label={listOpen ? "Roll up the list" : "Show the list"}
+                      >
+                        <svg className={`size-4 transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    </Tooltip>
                   </div>
                   {rt.error && <div className="px-3 pb-3">{errorBanner}</div>}
                   {listOpen && (

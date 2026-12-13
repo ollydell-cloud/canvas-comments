@@ -78,7 +78,7 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
           <div
             ref={tip}
             aria-hidden="true"
-            className={`pointer-events-none fixed z-[60] max-w-64 rounded-md bg-fg px-2.5 py-1.5 text-xs text-bg shadow-lg ${side === "top" ? "-translate-y-full" : ""}`}
+            className={`pointer-events-none fixed z-[60] w-max max-w-64 rounded-md bg-fg px-2.5 py-1.5 text-xs text-bg shadow-lg ${side === "top" ? "-translate-y-full" : ""}`}
             style={{ top: at.y, left: at.x }}
           >
             <span className="flex items-center gap-2">

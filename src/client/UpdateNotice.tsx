@@ -1,9 +1,10 @@
 import { appVersion, useUpdateAvailable } from "./appVersion.js";
-import { btn, btnSecondary } from "./ui.js";
+import { btn } from "./ui.js";
+import { CloseButton } from "./CloseButton.js";
 
 /**
  * "A new version is available": shown when the server was updated while the page was open
- * (appVersion). **Reload** loads it; **Later** hides the notice until the next reload. Fixed
+ * (appVersion). **Reload** loads it; its × hides the notice until the next reload. Fixed
  * above the bottom controls, so it covers nothing and moves nothing.
  */
 export function UpdateNotice() {
@@ -16,13 +17,11 @@ export function UpdateNotice() {
           data-no-pan
         >
           <span>A new version of Canvas Comments is available.</span>
-          <span className="flex gap-2">
+          <span className="flex items-center gap-1">
             <button className={btn} onClick={() => location.reload()}>
               Reload
             </button>
-            <button className={btnSecondary} onClick={() => appVersion.dismiss()}>
-              Later
-            </button>
+            <CloseButton label="Hide until the next reload" tip="Later" onClick={() => appVersion.dismiss()} className="-mr-2" />
           </span>
         </div>
       )}

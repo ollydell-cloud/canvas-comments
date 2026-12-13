@@ -50,7 +50,7 @@ Each canvas has a **⋯** button with:
    - **Ceramics range**: three 3D vases, a brief and a sign-off checklist.
    - **Ideas workshop**: a large wall of over 300 items: eight themes, each with a heading, 36 sticky notes of ideas and a checklist of top picks, plus a picture and six 3D prototypes. Use it to try a big canvas: zoom out, or use the [map](canvas.md#the-map), to see it all.
 3. To show someone how it feels when other people are on a canvas, check **Add robot users** and type how many, from 1 to 50. See [Robot users](#robot-users) below.
-4. Select **Create canvas**. Select **Cancel**, or press **Escape**, to close the form without creating anything.
+4. Select **Create canvas**. Select **×** at the top right, or press **Escape**, to close the form without creating anything.
 
 ![The New canvas form: six canvas types to start with, and Add robot users](img/new-canvas.jpg)
 
@@ -113,7 +113,7 @@ Each line says who did it and when, and quotes the thread's first words. Select 
 
 History is recorded from when this feature was added. For the time before, it shows what the comments themselves show: when each thread was started, replied to, edited, resolved and reopened. Renames, locks and deleted comments or threads from before then can't be shown; a note marks where recording began. The panel shows the latest 500 changes.
 
-Select **Close** or press **Escape** to close it.
+Select **×** at the top right or press **Escape** to close it.
 
 ## See what someone has done
 
@@ -129,7 +129,7 @@ The panel shows whether they're **Online now** and on which canvases (select one
 - **On a canvas**, only what they did on that canvas. Select a thread's words to open it. Their changes appear at the top as they make them.
 - **On the dashboard**, what they did on every canvas, each line naming the canvas it happened on. Select a canvas's name to open it.
 
-It shows their latest 500 changes. Robot users have a panel too. Select **Close** or press **Escape** to close it.
+It shows their latest 500 changes. Robot users have a panel too. Select **×** at the top right or press **Escape** to close it.
 
 ## Go back to the dashboard
 
@@ -148,7 +148,7 @@ On a canvas, select **Share** at the top right:
   - **Link**: select **Copy link**, then paste it anywhere. If your browser can share, **Share via…** opens its share options too.
   - **Embed**: select **Copy code**, and paste the code into a web page, such as a wiki or blog, to show the canvas there. People viewing it there choose a name first, as they do in the app, and can comment unless the canvas is locked.
 
-  Select **Done** or press **Escape** to close it.
+  Select **×** at the top right or press **Escape** to close it.
 
 On the dashboard, **Copy link** in a canvas's **⋯** menu copies its address too.
 

@@ -66,6 +66,7 @@ sidebar_label: Project structure
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, comment), note colours and Delete note
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
+│       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
 │       ├── dragCursor.ts      The cursor for the whole page while something is dragged
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete

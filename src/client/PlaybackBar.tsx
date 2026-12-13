@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Avatar } from "./avatar.js";
 import { PLAYBACK_STEP_MS, type PlaybackStep } from "./playback.js";
 import { timeAgo } from "./time.js";
+import { Tooltip } from "./Tooltip.js";
 
 interface Props {
   /** The comment shown, or null if it is no longer in the list. */
@@ -36,40 +37,46 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
 
   return (
     <div role="region" aria-label="Comment playback" className="flex items-center gap-1 rounded-full border border-line bg-card py-1 pr-2 pl-1 shadow-lg">
-      <button className={iconButton} onClick={onPrev} disabled={position <= 1} aria-label="Previous comment" title="Previous comment (←)">
-        <Icon d="M6 6h2.5v12H6zM19 6l-9 6 9 6z" />
-      </button>
+      <Tooltip label="Previous comment" keys={["←"]}>
+        <button className={iconButton} onClick={onPrev} disabled={position <= 1} aria-label="Previous comment">
+          <Icon d="M6 6h2.5v12H6zM19 6l-9 6 9 6z" />
+        </button>
+      </Tooltip>
 
-      <button ref={toggle} className={`${iconButton} relative size-10`} onClick={onToggle} aria-label={label} title={`${label} (Space)`}>
-        {/* The countdown: fills over PLAYBACK_STEP_MS, and its end moves to the next comment. */}
-        <svg className="absolute inset-0 -rotate-90" viewBox="0 0 40 40" aria-hidden="true">
-          <circle cx="20" cy="20" r="17" fill="none" strokeWidth="3" className="stroke-line" />
-          {!ended && (
-            <circle
-              key={run}
-              cx="20"
-              cy="20"
-              r="17"
-              fill="none"
-              strokeWidth="3"
-              strokeLinecap="round"
-              pathLength={100}
-              strokeDasharray={100}
-              className="stroke-accent"
-              style={{
-                animation: `playback-countdown ${PLAYBACK_STEP_MS}ms linear forwards`,
-                animationPlayState: playing ? "running" : "paused",
-              }}
-              onAnimationEnd={onElapsed}
-            />
-          )}
-        </svg>
-        {ended ? <Icon d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5" stroke /> : playing ? <Icon d="M8 6h3v12H8zM13 6h3v12h-3z" /> : <Icon d="M9 6l9 6-9 6z" />}
-      </button>
+      <Tooltip label={label} keys={["Space"]}>
+        <button ref={toggle} className={`${iconButton} relative size-10`} onClick={onToggle} aria-label={label}>
+          {/* The countdown: fills over PLAYBACK_STEP_MS, and its end moves to the next comment. */}
+          <svg className="absolute inset-0 -rotate-90" viewBox="0 0 40 40" aria-hidden="true">
+            <circle cx="20" cy="20" r="17" fill="none" strokeWidth="3" className="stroke-line" />
+            {!ended && (
+              <circle
+                key={run}
+                cx="20"
+                cy="20"
+                r="17"
+                fill="none"
+                strokeWidth="3"
+                strokeLinecap="round"
+                pathLength={100}
+                strokeDasharray={100}
+                className="stroke-accent"
+                style={{
+                  animation: `playback-countdown ${PLAYBACK_STEP_MS}ms linear forwards`,
+                  animationPlayState: playing ? "running" : "paused",
+                }}
+                onAnimationEnd={onElapsed}
+              />
+            )}
+          </svg>
+          {ended ? <Icon d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5" stroke /> : playing ? <Icon d="M8 6h3v12H8zM13 6h3v12h-3z" /> : <Icon d="M9 6l9 6-9 6z" />}
+        </button>
+      </Tooltip>
 
-      <button className={iconButton} onClick={onNext} disabled={position >= total} aria-label="Next comment" title="Next comment (→)">
-        <Icon d="M15.5 6H18v12h-2.5zM5 6l9 6-9 6z" />
-      </button>
+      <Tooltip label="Next comment" keys={["→"]}>
+        <button className={iconButton} onClick={onNext} disabled={position >= total} aria-label="Next comment">
+          <Icon d="M15.5 6H18v12h-2.5zM5 6l9 6-9 6z" />
+        </button>
+      </Tooltip>
 
       {/* A fixed width: the bar is centred, so a width that followed the text would move its buttons at every step. */}
       <div className="mx-2 flex w-64 max-w-[calc(100vw-14rem)] items-center gap-2 text-[13px]" aria-live="polite">
@@ -87,9 +94,11 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
         </span>
       </div>
 
-      <button className={`${iconButton} size-7 text-muted`} onClick={onClose} aria-label="Stop playback" title="Stop playback (Escape)">
-        <Icon d="M7 7l10 10M17 7L7 17" stroke />
-      </button>
+      <Tooltip label="Stop playback" keys={["Esc"]}>
+        <button className={`${iconButton} size-7 text-muted`} onClick={onClose} aria-label="Stop playback">
+          <Icon d="M7 7l10 10M17 7L7 17" stroke />
+        </button>
+      </Tooltip>
     </div>
   );
 }
