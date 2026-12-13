@@ -4,9 +4,10 @@ Guidance for AI coding agents and contributors working on this repository.
 
 ## What this is
 
-Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One Node service serves the React client, a WebSocket API at `/ws`, and the documentation at `/docs/`. Data is one JSON file per thread. Hosted on Railway (single instance, volume at `/data`).
+Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One Node service serves the website at `/`, the React client (`/dashboard`, `/c/<id>`), a WebSocket API at `/ws`, and the documentation at `/docs/`. Data is one JSON file per thread. Hosted on Railway (single instance, volume at `/data`).
 
-- Live app: https://canvas-comments-production.up.railway.app
+- Website: https://canvas-comments-production.up.railway.app (source in `site/`)
+- Live app: https://canvas-comments-production.up.railway.app/dashboard
 - Docs: https://canvas-comments-production.up.railway.app/docs/ (source in `docs-site/docs/`)
 - Decisions and their reasons: `DECISIONS.md`
 
@@ -23,6 +24,7 @@ Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One
 | Files or folders | `technical/project-structure.md` |
 | Scripts, environment variables, setup | `technical/local-development.md`, and this file |
 | Build, hosting, CI, releases | `technical/deployment.md`, and this file |
+| The website (`site/`), or features it describes | `technical/website.md` for how it works; the website's pages for what the app does |
 | A significant decision | Add an entry to `DECISIONS.md` |
 
 User guide pages are for non-technical readers: plain language, and the exact UI labels in bold. Technical pages are for developers: name files and functions. New pages must be added to `docs-site/sidebars.ts`. Link between pages with relative `.md` paths; the docs build fails on broken links.
@@ -30,15 +32,16 @@ User guide pages are for non-technical readers: plain language, and the exact UI
 ## Commands
 
 ```bash
-npm install && npm ci --prefix docs-site   # install the app and the docs site
+npm install && npm ci --prefix docs-site && npm ci --prefix site   # install the app, the docs site and the website
 npm run dev          # server :3001 + Vite :5173 (open 5173)
 npm run typecheck    # client, server and tests
 npm run lint         # oxlint (.oxlintrc.json), React hooks rules included; warnings fail it
 npm run format       # Prettier (.prettierrc.json): formats the code; npm run format:check only checks
 npm test             # unit tests (Vitest), *.test.ts next to the code; npm run test:watch while editing
-npm run build        # client → dist/client, server → dist/node, docs → docs-site/build
+npm run build        # client → dist/client, server → dist/node, docs → docs-site/build, website → site/dist
 npm start            # production server on $PORT (default 3001), serves /docs too
 npm run docs:dev     # docs live preview at http://localhost:3000/docs/
+npm run site:dev     # website live preview at http://localhost:4321/
 npm run bench:canvas # canvas performance benchmark in Chrome (after npm run build)
 npm run profile:renders # which components re-render per interaction (after npm run build)
 npm run icons        # the app icon's sizes from public/favicon.svg
@@ -60,6 +63,7 @@ Before finishing a change, run `npm run format`, then `npm run typecheck`, `npm 
 - `src/client/canvas/`: `InfiniteCanvas.tsx` (camera and input), `camera.ts` (maths), `items.tsx`, `Model3D.tsx`, `CommentPins.tsx`, `Notes.tsx` (sticky notes), `Diagrams.tsx` and `mermaid.ts` (Mermaid diagrams: Mermaid is loaded only when a canvas has one, always with `securityLevel: "strict"`), `RemoteCursors.tsx` (other people's pointers), `minimap.ts` (the map at the bottom left), `thumbnail.ts` (capturing the items for the list's thumbnails).
 - `scripts/bench-canvas.mjs`: canvas performance benchmark.
 - `docs-site/`: Docusaurus site. Its own `package.json`; it builds to `docs-site/build`, not `dist/`, because the root package is ESM.
+- `site/`: the website at `/` (Astro, its own `package.json`, builds to `site/dist`). Pages in `site/src/pages/`, layout in `site/src/layouts/Base.astro`. Colour tokens are shared with the app in `src/client/tokens.css`. The server serves it with `serveStatic()` before the app, so it must not use the app's addresses (`dashboard`, `c`, `assets`).
 
 ## Conventions and gotchas
 
@@ -68,14 +72,14 @@ Before finishing a change, run `npm run format`, then `npm run typecheck`, `npm 
 - **Record history:** every change to a canvas or its threads calls `record()` in `index.ts` after it's saved, with a `HistoryType` (see `technical/data-model.md`, History). A new kind of change needs both, and a line in `HistoryPanel.tsx`.
 - **New stored fields need a default** in `upgrade()` in `src/server/store.ts`, so existing JSON files on the Railway volume keep loading. There is no migration step.
 - **Single instance only.** State is in memory and on one volume.
-- **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases. The client has one connection per page: `/dashboard` is the index (`/` redirects there), `/c/<id>` a canvas (`Board`, keyed by the id). Link between pages with `Link` from `route.tsx`.
+- **Canvases:** every thread has a `canvasId`. Each connection is on one canvas or on the index (`rooms` in `index.ts`); send thread changes with `publish()` so they reach only that canvas and update the index's counts. Look threads up with `requireThread(ws, id)`, which refuses threads on other canvases. The client has one connection per page: `/dashboard` is the index (`/` is the website; the app redirects it to `/dashboard` only under Vite), `/c/<id>` a canvas (`Board`, keyed by the id). Link between pages with `Link` from `route.tsx`.
 - **Canvas performance:** camera changes go through `apply()` in `InfiniteCanvas.tsx`, which batches them into one `render()` per animation frame that writes transforms directly. Don't move camera state into React state, and don't call `getBoundingClientRect()` in input handlers (use `viewRect`). After canvas changes, run `npm run bench:canvas` before and after and update the results in `technical/canvas.md`.
 - **Re-rendering:** pins (`PinAt`), list entries, `ThreadCard` and `CommentView` are memoised. Keep their props stable: pass `NOT_TYPING` instead of `[]`, pass stable `useCallback` handlers that take an id instead of inline closures, and don't put the typing list in `ThreadCard`'s context. Comment text stays in `Composer`'s own state. Check with `npm run profile:renders` and update the table in `technical/client.md`.
 - **Pins** live in the world's overlay element, which carries `--zoom`, and are placed with `translate(x, y) scale(calc(1 / var(--zoom)))` to keep a constant screen size. Never position anything at a fractional world point with `left`/`top`: Chrome snaps those to whole world pixels, which the zoom magnifies (up to 32 px off at 64×).
 - **Layout shift:** content that changes on its own (playback, other users) must not move what's on screen. Key a view that switches content, reserve space instead of inserting lines, and keep centred bars a fixed width (see `technical/client.md`, Layout shift).
 - **Don't let the browser scroll the canvas.** Focus text boxes with `preventScroll: true`; the viewport resets any scroll to 0.
 - **Elements that should not pan or add comments** when clicked: use a native interactive element or add `data-no-pan`.
-- **Styling:** Tailwind v4 utilities with colour tokens from `src/client/styles.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
+- **Styling:** Tailwind v4 utilities with colour tokens from `src/client/tokens.css` (`bg-card`, `text-muted`, `border-line`, `text-accent`…). Shared class strings are in `src/client/ui.ts`.
 - **Comments in the UI:** Enter sends, Shift+Enter adds a new line (`Composer.tsx`).
 - **Showing a person:** use `<Avatar name=… />` next to their name. Colours come from `AvatarContext`; never hard-code text colour on a user colour, use `textColorFor()`.
 - **Tests:** rules in `threads.ts` and `canvases.ts`, file handling in `store.ts` and logic in `playback.ts` have unit tests; change or add tests with any change to them. UI has no automated tests: verify UI changes in a real browser, with two users for realtime behaviour. Keep throwaway browser scripts out of the repository.

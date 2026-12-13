@@ -8,11 +8,11 @@ sidebar_label: Deployment and CI
 ## How a change reaches production
 
 1. A commit is pushed to `main`.
-2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, then runs `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, and `npm run build`, which includes the docs. A broken link in the docs fails the build.
+2. **GitHub Actions CI** (`.github/workflows/ci.yml`) installs dependencies, then runs `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, and `npm run build`, which includes the docs and the website. A broken link in the docs fails the build.
 3. **Railway** is connected to the repository with **Wait for CI** on, so it deploys only once CI has passed.
 4. Railway runs the build command from `railway.json`, starts the server, and switches traffic over once `GET /healthz` responds. It then stops the previous version.
 
-Live app: https://canvas-comments-production.up.railway.app. The documentation is at `/docs/` on the same address.
+Website: https://canvas-comments-production.up.railway.app. The app is at `/dashboard` and the documentation at `/docs/` on the same address.
 
 ## Railway configuration
 
@@ -20,7 +20,7 @@ Live app: https://canvas-comments-production.up.railway.app. The documentation i
 
 | Setting | Value |
 |---|---|
-| Build command | Installs the docs dependencies, then `npm run build` |
+| Build command | Installs the docs and website dependencies, then `npm run build` |
 | Start command | `node dist/node/server/index.js`: Node directly, not `npm start` (see below) |
 | Health check | `/healthz` |
 | Restart policy | On failure |
@@ -145,12 +145,13 @@ Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies
 |---|---|---|
 | The app (`package.json`) | Weekly, Monday | One for all minor and patch updates; one per major update |
 | The docs site (`docs-site/package.json`) | Weekly, Monday | One for all `@docusaurus/*` packages together, since they must share a version; one for the other minor and patch updates; one per other major update |
+| The website (`site/package.json`) | Weekly, Monday | One for all minor and patch updates; one per major update |
 | GitHub Actions in `.github/workflows` | Monthly | One for all |
 
 - **Cooldown:** npm updates wait 3 days after a release, so a broken or compromised version has usually been pulled by then.
 - **Nothing merges automatically.** A merge to `main` deploys to Railway, and CI doesn't test the UI. Before merging, read the release notes for major updates, and check the app in a browser for anything that touches the client (React, Vite, Tailwind, three.js).
 - **Security alerts** are a repository setting, not part of this file: turn on Dependabot alerts and security updates under **Settings → Code security**. Security updates are opened as soon as a fix is released, outside the weekly schedule.
-- **Docs-only advisories:** most `npm audit` findings are in `docs-site`, in packages Docusaurus uses to build the site or run its live preview (`npm run docs:dev`). Production serves the built docs as static files, so that code never runs on Railway. They still matter on developer machines and in CI, so take the Docusaurus updates when they come.
+- **Docs-only advisories:** most `npm audit` findings are in `docs-site` and `site`, in packages Docusaurus and Astro use to build the site or run its live preview (`npm run docs:dev`). Production serves the built docs and website as static files, so that code never runs on Railway. They still matter on developer machines and in CI, so take the Docusaurus and Astro updates when they come.
 
 ## Why not deploy from GitHub Actions?
 

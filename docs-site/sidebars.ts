@@ -26,6 +26,7 @@ const sidebars: SidebarsConfig = {
     "technical/canvas",
     "technical/client",
     "technical/deployment",
+    "technical/website",
     "technical/documentation",
   ],
 };

@@ -21,5 +21,5 @@
     "unicorn/prefer-add-event-listener": "off",
     "import/no-unassigned-import": "off"
   },
-  "ignorePatterns": ["dist/**", "docs-site/**", "data/**"]
+  "ignorePatterns": ["dist/**", "docs-site/**", "data/**", "site/dist/**", "site/.astro/**"]
 }

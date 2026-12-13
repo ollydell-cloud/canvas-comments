@@ -44,7 +44,7 @@ const config: Config = {
       items: [
         { type: "docSidebar", sidebarId: "userGuide", position: "left", label: "User guide" },
         { type: "docSidebar", sidebarId: "technical", position: "left", label: "Technical" },
-        { href: "https://canvas-comments-production.up.railway.app/", label: "Open the app", position: "right", target: "_self" },
+        { href: "https://canvas-comments-production.up.railway.app/dashboard", label: "Open the app", position: "right", target: "_self" },
       ],
     },
     footer: {

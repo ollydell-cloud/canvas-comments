@@ -33,6 +33,19 @@ updates:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
 
+  # The website (Astro), which has its own package.json.
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
+    groups:
+      site-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
   # Versions of the actions in .github/workflows.
   - package-ecosystem: github-actions
     directory: /

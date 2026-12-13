@@ -2,7 +2,7 @@
 
 A guide for anyone reviewing Canvas Comments, for example as an interview assignment. It says what was submitted, where to look first, how it was built, and what came after.
 
-**Author:** Oliver Dell · **Live demo:** https://canvas-comments-production.up.railway.app · **Docs:** https://canvas-comments-production.up.railway.app/docs/
+**Author:** Oliver Dell · **Live demo:** https://canvas-comments-production.up.railway.app/dashboard · **Website:** https://canvas-comments-production.up.railway.app · **Docs:** https://canvas-comments-production.up.railway.app/docs/
 
 ## The submitted version
 

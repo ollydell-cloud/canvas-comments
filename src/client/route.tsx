@@ -1,9 +1,9 @@
 import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from "react";
 
-/** The dashboard: the list of canvases. `/` goes there. */
+/** The dashboard: the list of canvases. `/` is the website (site/); the app only gets `/` under Vite, and goes here. */
 export const DASHBOARD = "/dashboard";
 
-/** The pages: the dashboard, one canvas at `/c/<id>`, and `/`, which redirects to the dashboard. */
+/** The pages: the dashboard, one canvas at `/c/<id>`, and `/`, which redirects to the dashboard when the app gets it. */
 export type Route = { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "missing" };
 
 export const canvasPath = (canvasId: string) => `/c/${encodeURIComponent(canvasId)}`;

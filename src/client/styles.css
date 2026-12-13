@@ -1,46 +1,6 @@
 @import "tailwindcss";
 
-/* dark: utilities follow the page's theme (theme.tsx), not only the browser's setting. */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
-
-/* Design tokens: utilities like bg-card / text-muted resolve to these vars,
-   so the dark-mode override below switches every utility automatically. */
-@theme inline {
-  --color-bg: var(--bg);
-  --color-card: var(--card);
-  --color-fg: var(--text);
-  --color-muted: var(--muted);
-  --color-line: var(--border);
-  --color-accent: var(--accent);
-  --color-danger: var(--danger);
-  --color-like: var(--like);
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-:root {
-  color-scheme: light;
-  --bg: #f6f6f4;
-  --card: #ffffff;
-  --text: #1d1d1f;
-  --muted: #6e6e73;
-  --border: #e3e3e0;
-  --accent: #3a5bd9;
-  --danger: #c4314b;
-  --like: #d6336c;
-}
-
-/* Set on <html> by index.html's script and theme.tsx: the browser's setting, or the person's choice. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #161618;
-  --card: #1f1f22;
-  --text: #ececee;
-  --muted: #9a9aa0;
-  --border: #303034;
-  --accent: #7d95f0;
-  --danger: #f0708a;
-  --like: #f07aa8;
-}
+@import "./tokens.css";
 
 /* The comment playback countdown ring (PlaybackBar.tsx). */
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
