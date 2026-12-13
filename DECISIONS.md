@@ -671,6 +671,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People need to claim their typed history, or to rename themselves; or admins need to revoke a session (store sessions server-side).
 
+### 66. A portfolio website at /, built with Astro in this repository
+
+**Decision:** A website at `/` presents Canvas Comments as a portfolio project: what it does, and how it was designed and built. It's an Astro site in `site/`, with its own `package.json` like `docs-site/`, built into `site/dist` and served by the same server before the app's own files (`serveStatic()`, shared with the docs). `/` used to redirect to `/dashboard`; now the app is one click away. The colour tokens moved to `src/client/tokens.css`, which the app and the website both import.
+
+**Why:** Keeping the website next to the code keeps it true: its screenshots can come from the same scripts as the README's and the user guide's, its figures from the repository, and it deploys with every change, with nothing else to host. Astro builds plain HTML and CSS, with no JavaScript to load, and uses Vite and Tailwind like the app. Docusaurus's own pages would have made it look like documentation. A separate host or domain would be one more thing to keep running, for a site that only needs to point at the app.
+
+**Cost:** A third `npm ci` in CI and on Railway, and one more set of dependencies for Dependabot. Every address the app doesn't handle first costs the server a look in `site/dist`. The website can't have a page at an address the app uses. Links to the bare address that expected the dashboard now show the website.
+
+**Revisit when:** The website needs to change on a different schedule from the app, or the app moves to more than one instance behind a CDN, where the website would be better served from the CDN.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

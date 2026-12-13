@@ -20,6 +20,7 @@ This site is built with [Docusaurus](https://docusaurus.io/) from `docs-site/`, 
 | Files or folders | [Project structure](project-structure.md) |
 | Scripts, environment variables, setup | [Local development](local-development.md) |
 | Build, hosting, CI | [Deployment and CI](deployment.md) |
+| The website | [The website](website.md) |
 | A significant product or technical decision | `DECISIONS.md`, plus the pages above |
 
 `AGENTS.md` at the repository root repeats this rule for coding agents.

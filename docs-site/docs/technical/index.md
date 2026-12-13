@@ -16,8 +16,8 @@ One Node.js process does everything:
 ```text
  Browser (React + Vite build)                    Node server (one process)
 ┌──────────────────────────────┐   GET /, /assets/*   ┌──────────────────────────────┐
-│ App                          │ ───────────────────▶ │ static files: dist/client    │
-│  ├─ InfiniteCanvas           │   GET /docs/*        │ static files: docs-site/build│
+│ App                          │ ───────────────────▶ │ static files: dist/client,   │
+│  ├─ InfiniteCanvas           │   GET /docs/*        │ docs-site/build, site/dist   │
 │  │   ├─ items (DOM + three)  │ ───────────────────▶ │                              │
 │  │   └─ CommentPins          │                      │ GET /api/threads, /healthz   │
 │  └─ CommentsPanel            │   WebSocket /ws      │                              │
@@ -49,6 +49,7 @@ One Node.js process does everything:
 | Lint | oxlint, with the React hooks rules as errors |
 | CI | GitHub Actions: typecheck, lint, formatting, tests, build (app and docs) |
 | Docs | Docusaurus, served by the app at `/docs` |
+| Website | Astro, served by the app at `/`. See [The website](website.md) |
 
 ## Design decisions
 

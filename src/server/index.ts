@@ -94,6 +94,8 @@ const VERSION = await clientVersion(CLIENT_DIR);
 const RELEASE = watchRelease(sourceFromEnv(process.env), (release) => broadcast({ type: "version", version: VERSION, release }, "everyone"));
 // Docusaurus build of docs-site/, served at /docs/.
 const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
+// Astro build of site/, the website: served at / and its pages, around the app's own addresses.
+const SITE_DIR = path.resolve(process.env.SITE_DIR ?? "site/dist");
 
 const store = new ThreadStore(THREADS_DIR);
 await store.load();
@@ -190,28 +192,32 @@ async function isFile(file: string): Promise<boolean> {
 }
 
 /**
- * Serves the documentation site. Docusaurus builds one index.html per page
- * folder (trailingSlash: true), so /docs/x/ maps to x/index.html, and /docs/x
- * redirects to /docs/x/.
+ * Serves a page or file of a static site built with one folder per page (Docusaurus and Astro,
+ * both with trailing slashes): `x/` maps to x/index.html, `x` to the file x, or redirects to `x/`
+ * when there's an x/index.html. `rel` is the path inside the site; files under `assets` (a folder
+ * name, such as "assets/") have hashed names and are cached for good. False if there's no such
+ * page or file, or the path leaves the site's folder.
  */
+async function serveStatic(res: http.ServerResponse, root: string, rel: string, pathname: string, assets: string): Promise<boolean> {
+  const target = path.join(root, path.normalize(rel || "."));
+  if (target !== root && !target.startsWith(root + path.sep)) return false;
+  if (pathname.endsWith("/")) return serveFile(res, path.join(target, "index.html"), false);
+  if (await serveFile(res, target, rel.startsWith(assets))) return true;
+  if (await isFile(path.join(target, "index.html"))) {
+    res.writeHead(301, { location: `${pathname}/` });
+    res.end();
+    return true;
+  }
+  return false;
+}
+
+/** Serves the documentation site at /docs/, with its own page for addresses it doesn't have. */
 async function serveDocs(res: http.ServerResponse, pathname: string): Promise<void> {
   if (pathname === "/docs") {
     res.writeHead(301, { location: "/docs/" });
     return void res.end();
   }
-  const rel = path.normalize(pathname.slice("/docs/".length) || ".");
-  const target = path.join(DOCS_DIR, rel);
-  if (target !== DOCS_DIR && !target.startsWith(DOCS_DIR + path.sep)) return sendJson(res, 400, { error: "Bad path" });
-
-  if (pathname.endsWith("/")) {
-    if (await serveFile(res, path.join(target, "index.html"), false)) return;
-  } else if (await serveFile(res, target, pathname.startsWith("/docs/assets/"))) {
-    return;
-  } else if (await isFile(path.join(target, "index.html"))) {
-    res.writeHead(301, { location: `${pathname}/` });
-    return void res.end();
-  }
-
+  if (await serveStatic(res, DOCS_DIR, pathname.slice("/docs/".length), pathname, "assets/")) return;
   if (await serveFile(res, path.join(DOCS_DIR, "404.html"), false, 404)) return;
   res.writeHead(404, { "content-type": "text/plain" });
   res.end("Docs not built. Run `npm run docs:build`, or `npm run docs:dev` for a live preview.");
@@ -276,11 +282,9 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 400, { error: "Bad path" });
   }
   if (pathname === "/docs" || pathname.startsWith("/docs/")) return serveDocs(res, pathname);
-  // The dashboard has its own address; / goes there (the client does the same under Vite).
-  if (pathname === "/") {
-    res.writeHead(302, { location: "/dashboard" + url.search });
-    return void res.end();
-  }
+  // The website: / and its pages. Addresses it doesn't have go on to the app. Without a build of
+  // the website, / gets the app, which goes to the dashboard (as it does under Vite).
+  if (await serveStatic(res, SITE_DIR, pathname.slice(1), pathname, "_astro/")) return;
   // The AsyncAPI document in AsyncAPI Studio: read-only, or ?edit for its editor.
   if (pathname === "/asyncapi") {
     const origin = originOf(req.headers);

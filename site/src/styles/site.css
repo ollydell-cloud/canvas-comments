@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* The app's colours and dark theme, so the website and the app look like one product. */
+@import "../../../src/client/tokens.css";
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+  }
+}

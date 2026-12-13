@@ -15,6 +15,7 @@ sidebar_label: Local development
 ```bash
 npm install                 # the app
 npm ci --prefix docs-site   # the documentation site (needed for npm run build)
+npm ci --prefix site        # the website (needed for npm run build)
 ```
 
 ## Run the app
@@ -42,6 +43,14 @@ npm run docs:dev
 
 Opens http://localhost:3000/docs/ with live reload. See [Maintaining the documentation](documentation.md).
 
+## Run the website
+
+```bash
+npm run site:dev
+```
+
+Opens the website at http://localhost:4321/ with live reload. Under `npm run dev`, `/` goes to the dashboard as before. See [The website](website.md).
+
 ## Checks
 
 ```bash
@@ -49,7 +58,7 @@ npm run typecheck   # client, server and test TypeScript projects
 npm run lint        # oxlint, including the React hooks rules; warnings fail it
 npm run format      # Prettier: formats the code (npm run format:check only checks, as CI does)
 npm test            # unit tests (Vitest); npm run test:watch reruns them as you edit
-npm run build       # client → dist/client, server → dist/node, docs → docs-site/build
+npm run build       # client → dist/client, server → dist/node, docs → docs-site/build, website → site/dist
 ```
 
 CI runs all four on every push and pull request. The docs build fails on broken links.
@@ -154,7 +163,7 @@ npm run build
 npm start           # serves everything on $PORT, default 3001
 ```
 
-Then open http://localhost:3001 for the app and http://localhost:3001/docs/ for the docs.
+Then open http://localhost:3001 for the website, http://localhost:3001/dashboard for the app and http://localhost:3001/docs/ for the docs.
 
 ## Environment variables
 
@@ -167,6 +176,7 @@ All are optional.
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
+| `SITE_DIR` | `site/dist` | Built website. Without it, `/` goes to the app |
 | `TRUST_PROXY` | Off | `1`: take the visitor's address for [rate limits](realtime-protocol.md#rate-limits) from `X-Forwarded-For`. Only set it behind a proxy that adds that header. Not needed on Railway, where `X-Real-IP` is used |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Not set | Turn on **Continue with GitHub** (see [Deployment](deployment.md#sign-in-with-google-and-github)). Both needed, and `SESSION_SECRET` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Not set | Turn on **Continue with Google**. Both needed, and `SESSION_SECRET` |

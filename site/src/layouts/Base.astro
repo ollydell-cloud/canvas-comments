@@ -1,0 +1,90 @@
+---
+/**
+ * Every page of the website: the head, the navigation and the footer. The colours follow the
+ * theme chosen in the app (the same localStorage key), or the browser's setting.
+ */
+import "../styles/site.css";
+import { APP, DOCS, GITHUB } from "../links";
+
+interface Props {
+  /** The page's own title; the site's name is added after it. Leave out on the home page. */
+  title?: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const fullTitle = title ? `${title} · Canvas Comments` : "Canvas Comments: comment on anything, together, in real time";
+const path = Astro.url.pathname;
+const pages = [
+  { href: "/features/", label: "Features" },
+  { href: "/build/", label: "How it's built" },
+  { href: "/changelog/", label: "Changelog" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={new URL(path, Astro.site)} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={new URL(path, Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#3a5bd9" />
+    <script is:inline>
+      // The theme before the first paint: the choice saved in the app, or the browser's setting.
+      try {
+        var saved = localStorage.getItem("canvas-comments:theme");
+        var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="flex min-h-screen flex-col">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:rounded focus:bg-card focus:px-3 focus:py-2">
+      Skip to content
+    </a>
+    <header class="border-b border-line">
+      <nav class="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-4" aria-label="Main">
+        <a href="/" class="mr-auto flex items-center gap-2 font-semibold" aria-current={path === "/" ? "page" : undefined}>
+          <img src="/favicon.svg" alt="" width="24" height="24" />
+          Canvas Comments
+        </a>
+        <!-- On phones the page links get a row of their own, under the name and Open the app. -->
+        <div class="order-last flex w-full gap-x-5 text-sm sm:order-none sm:w-auto sm:gap-x-6 sm:text-base">
+          {
+            pages.map((page) => (
+              <a
+                href={page.href}
+                class="text-muted hover:text-fg aria-[current=page]:text-fg"
+                aria-current={path === page.href ? "page" : undefined}
+              >
+                {page.label}
+              </a>
+            ))
+          }
+          <a href={DOCS} class="text-muted hover:text-fg">Docs</a>
+        </div>
+        <a href={APP} class="rounded-md bg-accent px-3 py-1.5 font-medium text-white dark:text-bg">Open the app</a>
+      </nav>
+    </header>
+    <main id="main" class="mx-auto w-full max-w-5xl flex-1 px-6 py-12">
+      <slot />
+    </main>
+    <footer class="border-t border-line text-sm text-muted">
+      <div class="mx-auto flex max-w-5xl flex-wrap gap-x-6 gap-y-2 px-6 py-6">
+        <span class="mr-auto">Built by Oliver Dell</span>
+        <a href={GITHUB} class="hover:text-fg">GitHub</a>
+        <a href={DOCS} class="hover:text-fg">Docs</a>
+        <a href={APP} class="hover:text-fg">Open the app</a>
+      </div>
+    </footer>
+  </body>
+</html>

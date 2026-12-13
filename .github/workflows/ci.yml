@@ -20,10 +20,12 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             docs-site/package-lock.json
+            site/package-lock.json
       - run: npm ci
       - run: npm ci --prefix docs-site
+      - run: npm ci --prefix site
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
-      - run: npm run build # app and docs; broken doc links fail it
+      - run: npm run build # app, docs and website; broken doc links fail it

@@ -61,7 +61,7 @@ sidebar_label: Project structure
 │       ├── connection.ts      Checking the connection: pings, retry delays, when to say it's lost
 │       ├── online.ts          useOnline(): navigator.onLine, with useSyncExternalStore
 │       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
-│       ├── route.tsx          Addresses (/dashboard, / redirecting there, and /c/<id>): useRoute, navigate, Link
+│       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
@@ -103,7 +103,8 @@ sidebar_label: Project structure
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting
-│       ├── styles.css         Tailwind import, colour tokens, light and dark palettes
+│       ├── styles.css         Tailwind import, the app's own styles and animations
+│       ├── tokens.css         Colour tokens, light and dark palettes; shared with the website
 │       └── canvas/
 │           ├── InfiniteCanvas.tsx  Camera, pointer/wheel/gesture/keyboard input, zoom controls
 │           ├── camera.ts           Pure pan and zoom maths
@@ -142,6 +143,12 @@ sidebar_label: Project structure
 ├── public/samples/mermaid/    Each sample diagram's thumbnail, for the editor's Start from a sample menu
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
+├── site/                      The website at / (Astro): see [The website](website.md)
+│   ├── src/pages/             One file per page: index.astro (/), features.astro, build.astro, changelog.astro
+│   ├── src/layouts/Base.astro The head, navigation and footer of every page
+│   ├── src/styles/site.css    Tailwind, with the app's colour tokens (src/client/tokens.css)
+│   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub
+│   └── astro.config.mjs       Astro: one folder per page, Tailwind
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, formatting, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
@@ -169,9 +176,10 @@ dist/
 ├── client/   Vite build of the React app
 └── node/     Compiled server (dist/node/server/index.js is the entry point)
 docs-site/build/  Docusaurus build, served at /docs
+site/dist/        Astro build of the website, served at /
 ```
 
-`dist/`, `docs-site/build/` and `data/` are git-ignored. The docs are built inside `docs-site/` rather than `dist/`, because the root `package.json` sets `"type": "module"`. That would make Node treat Docusaurus's CommonJS build files as ES modules, and the build would fail.
+`dist/`, `docs-site/build/`, `site/dist/` and `data/` are git-ignored. The docs are built inside `docs-site/` rather than `dist/`, because the root `package.json` sets `"type": "module"`. That would make Node treat Docusaurus's CommonJS build files as ES modules, and the build would fail.
 
 ## Where to make common changes
 
@@ -183,4 +191,5 @@ docs-site/build/  Docusaurus build, served at /docs
 | A canvas item | `src/client/canvas/items.tsx`. Changing items changes `ITEMS_KEY`, so thumbnails are recaptured |
 | Canvas input or camera behaviour | `src/client/canvas/InfiniteCanvas.tsx`, `src/client/canvas/camera.ts` |
 | Pins | `src/client/canvas/CommentPins.tsx` |
-| Colours | `src/client/styles.css` |
+| Colours | `src/client/tokens.css` (the app and the website) |
+| The website | `site/src/pages/`, `site/src/layouts/Base.astro` (see [The website](website.md)) |

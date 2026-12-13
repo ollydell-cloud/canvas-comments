@@ -1,0 +1,19 @@
+---
+import Base from "../layouts/Base.astro";
+import { APP } from "../links";
+---
+
+<Base description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: how it works, and how it was built.">
+  <section class="py-12 text-center">
+    <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">Comment on anything, together, in real time.</h1>
+    <p class="mx-auto mt-4 max-w-2xl text-lg text-muted">
+      Canvas Comments puts conversation where the work is: threads pinned to any spot on a pan-and-zoom canvas, with everyone's
+      changes, pointers and typing showing as they happen.
+    </p>
+    <div class="mt-8 flex flex-wrap justify-center gap-3">
+      <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+      <a href="/build/" class="rounded-md border border-line bg-card px-4 py-2 font-medium">See how it's built</a>
+    </div>
+  </section>
+  <!-- Step 2 of the website plan: the demo, feature tiles with screenshots, and figures from the repository. -->
+</Base>

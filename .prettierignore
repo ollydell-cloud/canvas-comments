@@ -2,9 +2,11 @@
 dist/
 docs-site/build/
 docs-site/.docusaurus/
+site/.astro/
 coverage/
 package-lock.json
 docs-site/package-lock.json
+site/package-lock.json
 
 # Data: the JSON files the server writes
 data/
