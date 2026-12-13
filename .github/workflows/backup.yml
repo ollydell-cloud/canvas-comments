@@ -1,7 +1,7 @@
 name: Backup
 
 # Every night, downloads all production data from /api/export, encrypts it, and keeps it as a
-# workflow artifact for 30 days. The repository is public, so anyone signed in to GitHub can
+# workflow artifact for 90 days (GitHub's longest for a public repository). The repository is public, so anyone signed in to GitHub can
 # download artifacts: the backup is only ever stored encrypted. See technical/deployment.md, Backups.
 on:
   schedule:
@@ -39,5 +39,5 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: ${{ env.NAME }}.json.gz.enc
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: error
