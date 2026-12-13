@@ -1,8 +1,299 @@
 ---
 import Base from "../layouts/Base.astro";
+import Architecture from "../components/Architecture.astro";
+import { decision, decisions, docsPages } from "../facts";
+import { APP, DECISIONS, DOCS, GITHUB, RELEASES } from "../links";
+
+const sections = [
+  { id: "afternoon", label: "The first afternoon" },
+  { id: "after", label: "What came after" },
+  { id: "architecture", label: "Architecture" },
+  { id: "decisions", label: "Decisions" },
+  { id: "engineering", label: "Engineering" },
+  { id: "method", label: "How I worked" },
+  { id: "next", label: "What I'd do next" },
+];
+
+/** The submitted version, tagged `submitted` (REVIEWERS.md). History: these don't change. */
+const submitted = [
+  { value: "4 h 15 min", label: "from an empty repository to public" },
+  { value: "36", label: "commits" },
+  { value: "77", label: "unit tests" },
+  { value: "29", label: "recorded decisions" },
+];
+
+const timeline = [
+  { time: "14:41", phase: "Foundation", built: "Realtime threaded comments over WebSockets, JSON file storage, hosting on Railway with CI, the decisions log" },
+  { time: "15:51", phase: "Canvas", built: "Pan-and-zoom canvas with 3D models, comments pinned at the commenter's zoom, the documentation site" },
+  { time: "16:57", phase: "Collaboration", built: "Faster canvas rendering with a benchmark, comment playback, “is typing”, threads beside their pin" },
+  { time: "18:26", phase: "Polish and accessibility", built: "Screen reader support, keyboard shortcuts, a test content generator" },
+  { time: "19:26", phase: "Quality and release", built: "Unit tests and linting, rate limits, resolve and reopen history, making the repository public" },
+];
+
+const after = [
+  "Many canvases: a dashboard with thumbnails, canvas types, owners who can lock or delete, link previews",
+  "Live pointers for everyone, and robot users who move, type and reply for demos",
+  "Undo and redo of your own changes, deleted comments included, after Figma's multiplayer model",
+  "Sticky notes, and diagrams written in Mermaid with a live preview",
+  "A canvas's history, what each person did, moving threads, a minimap, light and dark themes",
+  "Optional sign-in with Google or GitHub, which protects a name",
+  "Reconnecting and catching up after sleep or lost network, and a notice when a new version is out",
+  "A GitHub release for every deploy, nightly encrypted backups, an AsyncAPI document for the realtime API",
+  "This website",
+];
+
+const chosen = [
+  {
+    n: 8,
+    chose: "The server is the only source of truth. Browsers send requests; the server checks each one, saves it, and sends the whole updated thread to everyone on the canvas.",
+    because: "Whole threads mean no browser can drift out of sync, and nothing has to be rolled back when the server says no.",
+    cost: "Every action waits one round trip before it shows.",
+  },
+  {
+    n: 9,
+    chose: "No database: every thread in memory, each saved to its own JSON file, written to a temporary file and renamed into place.",
+    because: "Nothing to run or migrate, files anyone can read and fix, and a crash can't leave half a file.",
+    cost: "One instance only, and all the data has to fit in memory.",
+  },
+  {
+    n: 14,
+    chose: "No canvas library. Items are ordinary DOM in one layer, moved and scaled by a single CSS transform written outside React.",
+    because: "Text, checklists and buttons keep working as they do anywhere else, and panning never re-renders React.",
+    cost: "Every item stays in the page when it's off screen.",
+  },
+  {
+    n: 49,
+    chose: "Undo after Figma: each person undoes only their own changes, applied to the canvas as it is now. Deleted comments stay on the server for a day.",
+    because: "Undo never overwrites what others did, and only the person who deleted a comment can bring it back, so nobody can invent comments in someone else's name.",
+    cost: "Undo lists are lost on reload.",
+  },
+  {
+    n: 18,
+    chose: "The documentation lives in the repository, is served by the app, and every change updates it in the same commit.",
+    because: "Docs next to the code get reviewed with it, and a broken link fails the build.",
+    cost: "Extra build time, and the technical docs are public.",
+  },
+  {
+    n: 52,
+    chose: "Every Railway deploy becomes a GitHub release, numbered from the branch names, with notes from the pull requests.",
+    because: "A release then means “this is live”, and nobody has to decide a version or write notes twice.",
+    cost: "Quick merges share a release, because Railway deploys only the latest.",
+  },
+].map((d) => ({ ...d, ...decision(d.n) }));
+
+const engineering = [
+  {
+    title: "Smooth on a slow machine",
+    text: "Each frame writes only the transforms that changed, and layers stay on the GPU. With the CPU slowed 4×, a canvas of 311 items and 40 pins pans and zooms at 60 frames a second. A benchmark in Chrome measures every canvas change before and after.",
+    href: `${DOCS}technical/canvas/#performance`,
+  },
+  {
+    title: "Pins that stay sharp at 6,400%",
+    text: "Pins are placed with a transform rather than left and top, which Chrome rounds to whole pixels of the world: at 64× zoom that's 32 screen pixels off.",
+    href: decision(31).href,
+  },
+  {
+    title: "Stays connected",
+    text: "A page left open for days, on a laptop that slept or a train with no signal, checks its connection, reconnects when the network is back and catches up, without reloading.",
+    href: decision(57).href,
+  },
+  {
+    title: "Careful with what it's given",
+    text: "Every input is checked and limited on the server, with rate limits per visitor. Diagrams are drawn in Mermaid's strict mode. Sign-in keeps a name and a picture, never an email or a token.",
+    href: `${DOCS}technical/realtime-protocol/`,
+  },
+  {
+    title: "Keyboard and screen readers",
+    text: "Every action works without a mouse, with shortcuts behind ?. The canvas is a labelled region, focus moves into a thread and back, and animations respect reduced motion.",
+    href: `${DOCS}user-guide/shortcuts/`,
+  },
+  {
+    title: "Shipped with care",
+    text: "CI runs types, lint, formatting, tests and the full build on every push. Railway deploys only after it passes, waits for the health check, and the server saves pending writes before it stops.",
+    href: `${DOCS}technical/deployment/`,
+  },
+];
+
+const next = [
+  { title: "A database", text: "Postgres in place of the JSON files, so the app can run on more than one server." },
+  { title: "Your own content", text: "Images, PDFs and web pages on the canvas, not only notes, diagrams and the built-in items." },
+  { title: "Browser tests in CI", text: "The main flows with two people, in Playwright. Today the interface is checked by hand." },
+];
 ---
 
-<Base title="How it's built" description="How Canvas Comments was designed and built: the first afternoon, the architecture, the decisions and the engineering behind it.">
-  <h1 class="text-3xl font-semibold tracking-tight">How it's built</h1>
-  <p class="mt-4 text-muted">This page is on its way.</p>
+<Base title="How it's built" description="How Canvas Comments was designed and built: the first afternoon, the architecture, the decisions behind it, and the engineering.">
+  <header class="max-w-3xl">
+    <h1 class="text-4xl font-semibold tracking-tight text-balance">How it's built</h1>
+    <p class="mt-4 text-lg text-pretty text-muted">
+      Canvas Comments began as a one-afternoon interview assignment, and kept going as a showcase. This is how it was made: what came
+      first, how the pieces fit together, the decisions behind it and what they cost.
+    </p>
+  </header>
+
+  <nav aria-label="On this page" class="mt-8 flex flex-wrap gap-2 text-sm">
+    {
+      sections.map((section) => (
+        <a href={`#${section.id}`} class="rounded-full border border-line bg-card px-3 py-1 text-muted hover:text-fg">
+          {section.label}
+        </a>
+      ))
+    }
+  </nav>
+
+  <section id="afternoon" class="mt-16 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">The first afternoon</h2>
+    <p class="mt-3 max-w-3xl text-muted">
+      On 5 December 2026 I built the assignment in one afternoon: realtime comment threads pinned to a pan-and-zoom canvas, deployed,
+      documented and tested. Times (CET) come from the commit history. That version is tagged{" "}
+      <a href={`${GITHUB}/tree/submitted`} class="text-accent hover:underline"><code>submitted</code></a>.
+    </p>
+    <ul class="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+      {
+        submitted.map((figure) => (
+          <li class="bg-card p-5">
+            <span class="block text-2xl font-semibold tracking-tight whitespace-nowrap tabular-nums sm:text-3xl">{figure.value}</span>
+            <span class="mt-1 block text-sm text-muted">{figure.label}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <ol class="mt-10 space-y-6 border-l border-line pl-6">
+      {
+        timeline.map((step) => (
+          <li class="relative">
+            <span aria-hidden="true" class="absolute top-1.5 -left-[29px] size-2.5 rounded-full bg-accent" />
+            <p class="text-sm text-muted">
+              <time class="font-medium text-fg tabular-nums">{step.time}</time> · {step.phase}
+            </p>
+            <p class="mt-1">{step.built}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </section>
+
+  <section id="after" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">What came after</h2>
+    <p class="mt-3 max-w-3xl text-muted">
+      Then it kept going, one pull request at a time, each released when it deployed. It now has {decisions} recorded decisions and{" "}
+      {docsPages} pages of documentation.
+    </p>
+    <ul class="mt-6 grid gap-x-8 gap-y-3 md:grid-cols-2">
+      {
+        after.map((item) => (
+          <li class="flex gap-3">
+            <span aria-hidden="true" class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+            <span>{item}</span>
+          </li>
+        ))
+      }
+    </ul>
+    <p class="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium">
+      <a href={RELEASES} class="text-accent hover:underline">Every release →</a>
+      <a href={`${GITHUB}/compare/submitted...main`} class="text-accent hover:underline">The assignment compared with today →</a>
+    </p>
+  </section>
+
+  <section id="architecture" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">Architecture</h2>
+    <p class="mt-3 mb-8 max-w-3xl text-muted">
+      Deliberately small: one Node process serves everything, holds all the data in memory, and saves it as JSON files. Browsers ask
+      for changes; the server decides.
+    </p>
+    <Architecture />
+    <p class="mt-6 text-sm font-medium">
+      <a href={`${DOCS}technical/`} class="text-accent hover:underline">The technical docs →</a>
+    </p>
+  </section>
+
+  <section id="decisions" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">Decisions</h2>
+    <p class="mt-3 max-w-3xl text-muted">
+      Every significant choice is written down with why it was made, what it costs, and what would change it. Six of the{" "}
+      {decisions}:
+    </p>
+    <div class="mt-8 grid gap-4 md:grid-cols-2">
+      {
+        chosen.map((d) => (
+          <article class="flex flex-col rounded-xl border border-line bg-card p-5">
+            <h3 class="font-semibold">
+              <span class="text-muted tabular-nums">{d.n}.</span> {d.title}
+            </h3>
+            <p class="mt-3 text-sm">{d.chose}</p>
+            <p class="mt-2 text-sm text-muted">
+              <strong class="font-medium text-fg">Why:</strong> {d.because}
+            </p>
+            <p class="mt-2 text-sm text-muted">
+              <strong class="font-medium text-fg">Cost:</strong> {d.cost}
+            </p>
+            <a href={d.href} class="mt-auto pt-4 text-sm font-medium text-accent hover:underline">
+              The full decision →
+            </a>
+          </article>
+        ))
+      }
+    </div>
+    <p class="mt-6 text-sm font-medium">
+      <a href={DECISIONS} class="text-accent hover:underline">All {decisions} decisions →</a>
+    </p>
+  </section>
+
+  <section id="engineering" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">Engineering</h2>
+    <p class="mt-3 max-w-3xl text-muted">The details that don't show in a screenshot.</p>
+    <div class="mt-8 grid gap-x-8 gap-y-8 md:grid-cols-2 lg:grid-cols-3">
+      {
+        engineering.map((item) => (
+          <div>
+            <h3 class="font-semibold">{item.title}</h3>
+            <p class="mt-2 text-sm text-muted">{item.text}</p>
+            <a href={item.href} class="mt-2 inline-block text-sm font-medium text-accent hover:underline">
+              More →
+            </a>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section id="method" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">How I worked</h2>
+    <div class="mt-4 max-w-3xl space-y-4 text-pretty">
+      <p>
+        I built it with <a href="https://claude.com/claude-code" class="text-accent hover:underline">Claude Code</a> as a pair
+        programmer; every commit carries its co-author line. I set the direction and made the product and technical decisions,
+        reviewed the changes, and checked each feature in a real browser, usually with two or more people.
+      </p>
+      <p class="text-muted">
+        The rules that kept it consistent are in the repository: <a href={`${GITHUB}/blob/main/AGENTS.md`} class="text-accent hover:underline"
+          ><code>AGENTS.md</code></a
+        > says how to change the code, and that the docs change with it; <a href={DECISIONS} class="text-accent hover:underline"
+          ><code>DECISIONS.md</code></a
+        > says why things are the way they are.
+      </p>
+    </div>
+  </section>
+
+  <section id="next" class="mt-20 scroll-mt-6">
+    <h2 class="text-2xl font-semibold tracking-tight sm:text-3xl">What I'd do next</h2>
+    <div class="mt-8 grid gap-4 md:grid-cols-3">
+      {
+        next.map((item) => (
+          <div class="rounded-xl border border-line bg-card p-5">
+            <h3 class="font-semibold">{item.title}</h3>
+            <p class="mt-2 text-sm text-muted">{item.text}</p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="mt-20 rounded-xl border border-line bg-card px-6 py-10 text-center">
+    <h2 class="text-2xl font-semibold tracking-tight">See for yourself</h2>
+    <div class="mt-6 flex flex-wrap justify-center gap-3">
+      <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+      <a href={GITHUB} class="rounded-md border border-line bg-bg px-4 py-2 font-medium">Read the code</a>
+      <a href={`${GITHUB}/blob/main/REVIEWERS.md`} class="rounded-md border border-line bg-bg px-4 py-2 font-medium">Guide for reviewers</a>
+    </div>
+  </section>
 </Base>

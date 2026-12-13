@@ -15,7 +15,7 @@ It's an [Astro](https://astro.build/) site in `site/`, with its own `package.jso
 |---|---|---|
 | `/` | `site/src/pages/index.astro` | The demo video, figures, four features with screenshots, how it's built in brief, and links to the app |
 | `/features/` | `site/src/pages/features.astro` | Each feature, with screenshots and links to the user guide |
-| `/build/` | `site/src/pages/build.astro` | How it was built: the first afternoon, the architecture, chosen decisions, the engineering |
+| `/build/` | `site/src/pages/build.astro` | How it was built: the first afternoon (from `REVIEWERS.md`), what came after, the architecture (`site/src/components/Architecture.astro`), six decisions, the engineering, how I worked, what's next |
 | `/changelog/` | `site/src/pages/changelog.astro` | The GitHub releases |
 
 Every page uses `site/src/layouts/Base.astro`: the head (title, description, link preview), the navigation and the footer. Addresses the website links to (the app, the docs, GitHub) are in `site/src/links.ts`. A new page needs a link in the navigation in `Base.astro`.
@@ -31,8 +31,9 @@ The theme follows the one chosen in the app (`canvas-comments:theme` in `localSt
 - **Screenshots** come from the real app, with the same made-up review as the README's and the user guide's: `npm run site-images` (after `npm run build`) writes each one in light and dark to `site/src/assets/shots/<name>-<theme>.jpg`, cropped in 4:3 to the part of the screen it's about. `site/src/components/Shot.astro` puts both versions on the page and the theme shows one; Astro makes WebP versions at several widths. A new screenshot needs a block in `scripts/site-images.mjs`.
 - **The demo video** on the home page is the README's demo recording as an MP4 (`site/public/demo.mp4`, with its first frame as `demo-poster.jpg`), written by `npm run readme-demo`. It's a tenth of the GIF's size. It plays on its own without sound, and not at all for people who ask for reduced motion: they get its controls instead.
 - **Figures** on the home page are read from the repository when the website is built (`site/src/facts.ts`): the entries in `DECISIONS.md`, the pages in `docs-site/docs/`, and limits from `LIMITS` in `src/shared/protocol.ts`. `__REPO__`, defined in `astro.config.mjs`, is the repository's folder. Nothing may need git history: Railway's build doesn't have it.
+- **Decisions** are linked with `decision(n)` from `site/src/facts.ts`, which takes the title from `DECISIONS.md` and makes the link to its heading on GitHub. A number that isn't in `DECISIONS.md` fails the build. The short summaries on the build page are written by hand: update them if a decision changes.
 
-Rerun `npm run site-images` after a visible change to the screens the website shows: the canvas, a thread, notes and diagrams, History.
+Rerun `npm run site-images` after a visible change to the screens the website shows: the canvas, a thread, notes and diagrams, History. The build page's architecture matches the [technical overview](index.md#architecture): change both together.
 
 ## How it's served
 
