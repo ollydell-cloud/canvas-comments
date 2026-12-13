@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { Arrange } from "../shared/layers.js";
+import { MAC } from "./UndoButtons.js";
 import { type Diagram, NOTE_COLORS, type Note, type NoteColor } from "../shared/protocol.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { useDragCursor } from "./dragCursor.js";
@@ -17,6 +19,9 @@ interface Props {
   onDelete: () => void;
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
+  /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
+  arrange: Record<Arrange, boolean> | null;
+  onArrange: (to: Arrange) => void;
   disabled: boolean;
   /**
    * Adds a note or comment: where a tool was dragged to and dropped (client coordinates), or in
@@ -93,6 +98,8 @@ export function CanvasToolbar({
   onDelete,
   onEditDiagram,
   onDownloadDiagram,
+  arrange,
+  onArrange,
   disabled,
   onPlace,
 }: Props) {
@@ -213,6 +220,7 @@ export function CanvasToolbar({
         )}
       </div>
       <span className="mx-1 h-6 w-px bg-line" />
+      <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={button} />
       <Tooltip
         label={selectedDiagram ? "Delete diagram" : "Delete note"}
         keys={["Delete"]}
@@ -260,5 +268,98 @@ export function overCanvas(x: number, y: number): boolean {
   const el = document.elementFromPoint(x, y);
   return (
     !!el?.closest('[role="region"][aria-label="Canvas"]') && !el.closest('[role="toolbar"], [role="group"][aria-label="Canvas controls"], canvas[role="img"]')
+  );
+}
+
+/** The keys for each way to arrange: ⌘/Ctrl with ] or [, and ⌥ (Mac) or Shift for all the way. */
+export const ARRANGE_KEYS: Record<Arrange, string[]> = MAC
+  ? { front: ["⌥", "⌘", "]"], forward: ["⌘", "]"], backward: ["⌘", "["], back: ["⌥", "⌘", "["] }
+  : { front: ["Ctrl", "Shift", "]"], forward: ["Ctrl", "]"], backward: ["Ctrl", "["], back: ["Ctrl", "Shift", "["] };
+
+const ARRANGE_LABELS: Record<Arrange, string> = { front: "Bring to front", forward: "Bring forward", backward: "Send backward", back: "Send to back" };
+const ARRANGE_ORDER: Arrange[] = ["front", "forward", "backward", "back"];
+
+/**
+ * **Arrange** in the toolbar: a menu, opening upwards, that moves the selected note or diagram in
+ * the stack. Each item shows its keys and is disabled when the item can't go that way. Opening it
+ * focuses the first item that can be used; Escape closes it (and is stopped there, so the
+ * selection stays), as does a press outside.
+ */
+function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, boolean> | null; onArrange: (to: Arrange) => void; button: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const shown = open && arrange !== null;
+
+  useEffect(() => {
+    if (!shown) return;
+    root.current?.querySelector<HTMLButtonElement>("[role=menuitem]:not(:disabled)")?.focus();
+    const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [shown]);
+
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+
+  return (
+    <div ref={root} className="relative">
+      <Tooltip label="Arrange" detail={arrange ? "Bring the selected item forward or send it back" : "Select a note or diagram first"}>
+        <button
+          ref={trigger}
+          className={button}
+          disabled={arrange === null}
+          aria-haspopup="menu"
+          aria-expanded={shown}
+          aria-controls={shown ? menuId : undefined}
+          aria-label="Arrange"
+          onClick={() => setOpen(!open)}
+        >
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8l8-4 8 4-8 4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            <path d="M4 12l8 4 8-4M4 16l8 4 8-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </Tooltip>
+      {shown && (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label="Arrange"
+          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              close();
+            } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
+              const i = items.indexOf(document.activeElement as HTMLButtonElement);
+              items.at((i + (e.key === "ArrowDown" ? 1 : -1)) % items.length)?.focus();
+            }
+          }}
+        >
+          {ARRANGE_ORDER.map((to) => (
+            <button
+              key={to}
+              role="menuitem"
+              disabled={!arrange[to]}
+              onClick={() => {
+                onArrange(to);
+                close();
+              }}
+              className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-default disabled:opacity-40"
+            >
+              {ARRANGE_LABELS[to]}
+              <kbd className="font-sans text-xs text-muted">{ARRANGE_KEYS[to].join(MAC ? "" : "+")}</kbd>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

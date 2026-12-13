@@ -18,7 +18,7 @@ The toolbar at the bottom of the canvas chooses what a click on the canvas does.
 | **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
-Beside the tools are the six note colours, and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**.
+Beside the tools are the six note colours, **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**.
 
 ![Two sticky notes beside 3D vases, one selected, and the toolbar at the bottom with Select chosen, the six colours and Delete note](img/sticky-notes.jpg)
 
@@ -44,6 +44,17 @@ A note holds up to 400 characters. The more you write, the smaller the text gets
 - **Delete it:** select it, then select **Delete note** in the toolbar, or press **Delete**.
 
 Anyone can change, move or delete any note, not only the person who added it. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes: undo takes back a whole piece of writing at once, and brings back a note you deleted.
+
+## Which is on top
+
+Where notes and diagrams overlap, the one added last is on top. To change that, select one with the **Select** tool, then select **Arrange** in the toolbar and choose:
+
+- **Bring to front** (**⌥ + ⌘ + ]** on a Mac, **Ctrl + Shift + ]** elsewhere)
+- **Bring forward**, one step up (**⌘ + ]** or **Ctrl + ]**)
+- **Send backward**, one step down (**⌘ + [** or **Ctrl + [**)
+- **Send to back** (**⌥ + ⌘ + [** or **Ctrl + Shift + [**)
+
+Everyone sees the new order straight away, and you can undo it. Comments always stay on top of notes and diagrams.
 
 ## Comment on a note
 

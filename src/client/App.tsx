@@ -28,6 +28,7 @@ import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
+import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
 import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
 
 const STORAGE_KEY = "canvas-comments:author";
@@ -384,6 +385,23 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     },
     [deleteDiagram],
   );
+  // ---------- Layer order ----------
+  // One stack for notes and diagrams (shared/layers.ts): each one's z-index, and moving the selected one.
+  const layers = useMemo(() => layerRanks([...rt.notes, ...rt.diagrams]), [rt.notes, rt.diagrams]);
+  const selectedItem = selectedNote ?? selectedDiagram;
+  const selectedItemId = selectedItem?.id;
+  const arrangeable = useMemo(
+    () => (selectedItemId && !notesReadOnly ? arrangeOptions([...rt.notes, ...rt.diagrams], selectedItemId) : null),
+    [selectedItemId, notesReadOnly, rt.notes, rt.diagrams],
+  );
+  const arrangeSelected = (to: Arrange) => {
+    if (!selectedItem || notesReadOnly) return;
+    const z = arrangedZ([...rt.notes, ...rt.diagrams], selectedItem.id, to);
+    if (z === null) return;
+    if (selectedNote) void updateNote(selectedNote.id, { z });
+    else if (selectedDiagram) void updateDiagram(selectedDiagram.id, { z });
+  };
+
   /** Delete in the toolbar or on the keyboard: the selected note or diagram. */
   const removeSelected = () => (selectedDiagram ? removeDiagram(selectedDiagram.id) : removeSelectedNote());
 
@@ -452,7 +470,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   const onToolKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as Element;
-    if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
     if (readOnly || playback || !rt.canvas) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key === "v") {
@@ -487,6 +505,21 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   useEffect(() => {
     window.addEventListener("keydown", onToolKey, true);
     return () => window.removeEventListener("keydown", onToolKey, true);
+  }, []);
+
+  // ⌘/Ctrl + ] or [: bring forward or send backward; with ⌥ (Mac) or Shift, all the way. By code: ⌥ changes the character.
+  const onArrangeKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || (e.code !== "BracketRight" && e.code !== "BracketLeft")) return;
+    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if (!arrangeable || playback) return;
+    const all = e.altKey || e.shiftKey;
+    arrangeSelected(e.code === "BracketRight" ? (all ? "front" : "forward") : all ? "back" : "backward");
+    e.preventDefault(); // ⌘[ is also the browser's Back
+  });
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onArrangeKey(e);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
   }, []);
 
   /** Not while typing, in a dialog, or with text selected on the page: then copy and paste are the browser's. */
@@ -763,6 +796,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                         diagrams={rt.diagrams}
                         tool={tool}
                         selectedId={selectedDiagramId}
+                        layers={layers}
                         readOnly={notesReadOnly}
                         onSelect={selectDiagram}
                         onEdit={editDiagram}
@@ -773,6 +807,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                         notes={rt.notes}
                         tool={tool}
                         selectedId={selectedNoteId}
+                        layers={layers}
                         editing={editing}
                         readOnly={notesReadOnly}
                         onSelect={selectNote}
@@ -875,6 +910,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
                       selectedNote={selectedNote}
                       selectedDiagram={selectedDiagram}
                       onDelete={removeSelected}
+                      arrange={arrangeable}
+                      onArrange={arrangeSelected}
                       onEditDiagram={editDiagram}
                       onDownloadDiagram={downloadDiagram}
                       onPlace={placeFromToolbar}

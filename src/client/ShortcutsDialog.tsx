@@ -47,6 +47,16 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     ],
   },
   {
+    title: "Arrange",
+    note: "With a note or diagram selected: which is on top where they overlap.",
+    keys: [
+      [[MAC ? "⌘" : "Ctrl", "]"], "Bring forward"],
+      [[MAC ? "⌘" : "Ctrl", "["], "Send backward"],
+      [MAC ? ["⌥", "⌘", "]"] : ["Ctrl", "Shift", "]"], "Bring to front"],
+      [MAC ? ["⌥", "⌘", "["] : ["Ctrl", "Shift", "["], "Send to back"],
+    ],
+  },
+  {
     title: "Playback",
     keys: [
       [["Space"], "Play or pause"],

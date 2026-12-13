@@ -732,8 +732,9 @@ components:
       name: note.update
       title: note.update
       summary: >-
-        Change any of a note's text, colour or position; x and y come together. Comments pinned to
-        the note move with it (threads.upsert). A change that changes nothing is answered with ok.
+        Change any of a note's text, colour, position or layer order (z); x and y come together.
+        Comments pinned to the note move with it (threads.upsert). A change that changes nothing is
+        answered with ok.
       payload:
         type: object
         additionalProperties: false
@@ -746,6 +747,7 @@ components:
           color: { $ref: "#/components/schemas/NoteColor" }
           x: { $ref: "#/components/schemas/Coordinate" }
           y: { $ref: "#/components/schemas/Coordinate" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     noteDelete:
       name: note.delete
@@ -794,7 +796,7 @@ components:
       name: diagram.update
       title: diagram.update
       summary: >-
-        Change any of a diagram's Mermaid text, position or size; x with y, w with h. Comments
+        Change any of a diagram's Mermaid text, position, size or layer order (z); x with y, w with h. Comments
         pinned to the diagram move with it (threads.upsert). A change that changes nothing is
         answered with ok.
       payload:
@@ -810,6 +812,7 @@ components:
           y: { $ref: "#/components/schemas/Coordinate" }
           w: { $ref: "#/components/schemas/DiagramSize" }
           h: { $ref: "#/components/schemas/DiagramSize" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     diagramDelete:
       name: diagram.delete
@@ -1179,7 +1182,7 @@ components:
     Note:
       type: object
       description: A sticky note, 200 by 200 world units, its top left corner at x, y.
-      required: [id, canvasId, x, y, text, color, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, text, color, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -1187,6 +1190,7 @@ components:
         y: { $ref: "#/components/schemas/Coordinate" }
         text: { $ref: "#/components/schemas/NoteText" }
         color: { $ref: "#/components/schemas/NoteColor" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
@@ -1197,11 +1201,19 @@ components:
       description: >-
         Mermaid text, as in a .mmd file; new lines kept, Windows line ends made plain. The server
         doesn't check it's valid Mermaid: browsers draw it (securityLevel strict) and show errors.
+    LayerOrder:
+      type: number
+      minimum: -1000000000000000
+      maximum: 1000000000000000
+      description: >-
+        Stacking order among a canvas's notes and diagrams: higher is drawn on top; ties go by
+        createdAt, then id. Only the order matters, not the values, so gaps are fine. New items
+        go on top; Bring forward picks a value between the next two items.
     DiagramSize: { type: number, minimum: 80, maximum: 4000, description: World units, rounded. }
     Diagram:
       type: object
       description: A Mermaid diagram in a frame w by h world units, its top left corner at x, y.
-      required: [id, canvasId, x, y, w, h, source, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, source, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -1210,6 +1222,7 @@ components:
         w: { $ref: "#/components/schemas/DiagramSize" }
         h: { $ref: "#/components/schemas/DiagramSize" }
         source: { $ref: "#/components/schemas/DiagramSource" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }

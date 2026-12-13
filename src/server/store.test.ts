@@ -334,6 +334,17 @@ describe("NoteStore", () => {
   });
 });
 
+describe("layer order", () => {
+  it("defaults to when an item was added, for items saved before layers", async () => {
+    const note = { ...createNote("demo", "Ann", 0, 0, "yellow"), createdAt: "2026-12-01T10:00:00.000Z" } as Partial<ReturnType<typeof createNote>>;
+    delete note.z;
+    await writeFile(path.join(dir, "demo.json"), JSON.stringify({ id: "demo", notes: [note] }));
+    const store = new NoteStore(dir);
+    await store.load();
+    expect(store.live("demo")[0]?.z).toBe(Date.parse("2026-12-01T10:00:00.000Z"));
+  });
+});
+
 describe("DiagramStore", () => {
   it("keeps a canvas's diagrams in one file, and loads them back without deleted ones", async () => {
     const store = new DiagramStore(dir);

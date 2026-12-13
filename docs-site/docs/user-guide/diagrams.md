@@ -43,6 +43,7 @@ Point at the text, or click in it, and a copy button appears at its top right. S
 - **Copy its text:** open it, then select the copy button at the top right of the text.
 - **Download it:** select it, then select **Download .mmd** in the toolbar, or in the editor. You get its text as a `.mmd` file, named after its title.
 - **Delete it:** select it, then select **Delete diagram** in the toolbar, or press **Delete**. You can also select **Delete diagram** in the editor.
+- **Put it in front of or behind notes and other diagrams:** select it, then select **Arrange** in the toolbar (see [Which is on top](sticky-notes.md#which-is-on-top)).
 
 Anyone can change, move or delete any diagram. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes: undo takes back a whole editing session at once, and brings back a diagram you deleted.
 

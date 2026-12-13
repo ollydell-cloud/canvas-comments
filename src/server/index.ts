@@ -435,6 +435,14 @@ function publishNote(ws: WebSocket, msg: Extract<ServerMessage, { type: "note.up
   if (requestId) send(ws, { ...msg, requestId });
 }
 
+/**
+ * A `z` above every note and diagram on the canvas, for a new one. At least the time now, so it's
+ * above items from before layers, whose `z` defaults to when they were added.
+ */
+function topZ(canvasId: string): number {
+  return Math.max(Date.now(), ...notes.live(canvasId).map((n) => n.z + 1), ...diagrams.live(canvasId).map((d) => d.z + 1));
+}
+
 /** A note on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
 function requireNote(ws: WebSocket, noteId: unknown) {
   const canvas = currentCanvas(ws);
@@ -452,6 +460,7 @@ const noteSubject = (note: { text: string }) => excerpt(note.text);
  */
 const NOTE_EDIT_WINDOW_MS = 2 * 60_000;
 async function recordNoteChange(note: StoredNote, change: NoteChange, author: string): Promise<void> {
+  if (change === "order") return; // bringing forward or sending back isn't recorded, like a diagram's size
   // Typing is saved as it goes, so an edit's text would be half written: edits name no text.
   const fields = change === "text" ? { noteId: note.id } : { noteId: note.id, subject: noteSubject(note) };
   if (change === "text") {
@@ -492,7 +501,7 @@ const diagramSubject = (diagram: { source: string }) => excerpt(diagramTitle(dia
  * NOTE_EDIT_WINDOW_MS of the last entry are one entry. A new size isn't recorded: it follows the drawing.
  */
 async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange, author: string): Promise<void> {
-  if (change === "size") return;
+  if (change === "size" || change === "order") return;
   const fields = { diagramId: diagram.id, subject: diagramSubject(diagram) };
   if (change === "source") {
     const last = (await history.read(diagram.canvasId)).at(-1);
@@ -838,6 +847,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
       const text = msg.text === undefined ? "" : cleanNoteText(msg.text);
       const note = createNote(canvas.id, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color), text);
+      note.z = topZ(canvas.id);
       await notes.put(note);
       publishNote(ws, { type: "note.upsert", note: publicNote(note) }, cleanRequestId(msg.requestId));
       await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
@@ -894,6 +904,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const canvas = currentCanvas(ws);
       if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
       const diagram = createDiagram(canvas.id, author, cleanDiagramFields(msg));
+      diagram.z = topZ(canvas.id);
       await diagrams.put(diagram);
       publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, cleanRequestId(msg.requestId));
       await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);

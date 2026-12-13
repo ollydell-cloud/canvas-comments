@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { LIMITS, NOTE_COLORS, type Note, type NoteColor, type Thread } from "../shared/protocol.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
+import { Z_MAX } from "../shared/layers.js";
 
 /** A note as saved: deleted ones are kept for LIMITS.trashTtlMs, for note.restore (undo). */
 export type StoredNote = Note & { deletedAt: string | null; deletedBy: string | null };
 
 /** What a note.update changed, for History: one entry per kind of change. */
-export type NoteChange = "text" | "color" | "position";
+export type NoteChange = "text" | "color" | "position" | "order";
 
 /** A note's text: control characters removed (new lines kept), at most LIMITS.noteTextMax characters. May be empty. */
 export function cleanNoteText(value: unknown): string {
@@ -39,6 +40,7 @@ export function createNote(canvasId: string, author: string, x: number, y: numbe
     y,
     text,
     color,
+    z: Date.parse(at), // the server puts a new note on top (topZ in index.ts)
     createdBy: author,
     createdAt: at,
     updatedBy: author,
@@ -54,10 +56,18 @@ export interface NoteFields {
   color?: NoteColor;
   x?: number;
   y?: number;
+  z?: number;
 }
 
-export function cleanNoteFields(msg: { text?: unknown; color?: unknown; x?: unknown; y?: unknown }): NoteFields {
+/** A stacking order (`z`) for a note or diagram: any finite number up to Z_MAX either way. */
+export function cleanZ(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > Z_MAX) throw new UserError("Invalid layer order.");
+  return value;
+}
+
+export function cleanNoteFields(msg: { text?: unknown; color?: unknown; x?: unknown; y?: unknown; z?: unknown }): NoteFields {
   const fields: NoteFields = {};
+  if (msg.z !== undefined) fields.z = cleanZ(msg.z);
   if (msg.text !== undefined) fields.text = cleanNoteText(msg.text);
   if (msg.color !== undefined) fields.color = cleanNoteColor(msg.color);
   if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a note with both x and y.");
@@ -83,6 +93,10 @@ export function updateNote(note: StoredNote, fields: NoteFields, author: string,
     note.x = fields.x;
     note.y = fields.y;
     changes.push("position");
+  }
+  if (fields.z !== undefined && fields.z !== note.z) {
+    note.z = fields.z;
+    changes.push("order");
   }
   if (changes.length > 0) {
     note.updatedBy = author;

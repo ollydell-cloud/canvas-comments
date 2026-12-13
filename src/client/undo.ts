@@ -28,9 +28,9 @@ export type Step =
   | { kind: "diagramRestore"; diagramId: string };
 
 /** The parts of a sticky note a step can set. */
-export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y">>;
+export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
 /** The parts of a diagram a step can set. */
-export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h">>;
+export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -239,7 +239,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
     case "note.update": {
       const { type: _type, noteId, ...fields } = msg;
       const step = inverse({ kind: "note", noteId, fields }, state);
-      const label = "text" in fields ? "note text" : "color" in fields ? "note colour" : "move note";
+      const label = "text" in fields ? "note text" : "color" in fields ? "note colour" : "z" in fields ? "layer order" : "move note";
       return step && { step, label };
     }
     case "note.delete":
@@ -247,7 +247,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
     case "diagram.update": {
       const { type: _type, diagramId, ...fields } = msg;
       const step = inverse({ kind: "diagram", diagramId, fields }, state);
-      const label = "source" in fields ? "diagram text" : "x" in fields ? "move diagram" : "resize diagram";
+      const label = "source" in fields ? "diagram text" : "x" in fields ? "move diagram" : "z" in fields ? "layer order" : "resize diagram";
       return step && { step, label };
     }
     case "diagram.delete":

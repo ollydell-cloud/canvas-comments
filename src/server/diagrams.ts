@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { DIAGRAM_DEFAULT_SIZE, type Diagram, LIMITS } from "../shared/protocol.js";
-import { cleanNoteCoordinate } from "./notes.js";
+import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A diagram as saved: deleted ones are kept for LIMITS.trashTtlMs, for diagram.restore (undo). */
 export type StoredDiagram = Diagram & { deletedAt: string | null; deletedBy: string | null };
 
 /** What a diagram.update changed, for History. A new size alone isn't recorded: it follows the drawing. */
-export type DiagramChange = "source" | "position" | "size";
+export type DiagramChange = "source" | "position" | "size" | "order";
 
 /**
  * A diagram's Mermaid source: control characters removed (new lines and tabs kept), Windows line
@@ -36,10 +36,12 @@ export interface DiagramFields {
   y?: number;
   w?: number;
   h?: number;
+  z?: number;
 }
 
-export function cleanDiagramFields(msg: { source?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown }): DiagramFields {
+export function cleanDiagramFields(msg: { source?: unknown; x?: unknown; y?: unknown; w?: unknown; h?: unknown; z?: unknown }): DiagramFields {
   const fields: DiagramFields = {};
+  if (msg.z !== undefined) fields.z = cleanZ(msg.z);
   if (msg.source !== undefined) fields.source = cleanDiagramSource(msg.source);
   if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a diagram with both x and y.");
   if (msg.x !== undefined) {
@@ -65,6 +67,7 @@ export function createDiagram(canvasId: string, author: string, fields: DiagramF
     w: fields.w ?? DIAGRAM_DEFAULT_SIZE.w,
     h: fields.h ?? DIAGRAM_DEFAULT_SIZE.h,
     source: fields.source,
+    z: Date.parse(at), // the server puts a new diagram on top (topZ in index.ts)
     createdBy: author,
     createdAt: at,
     updatedBy: author,
@@ -90,6 +93,10 @@ export function updateDiagram(diagram: StoredDiagram, fields: DiagramFields, aut
     diagram.w = fields.w;
     diagram.h = fields.h;
     changes.push("size");
+  }
+  if (fields.z !== undefined && fields.z !== diagram.z) {
+    diagram.z = fields.z;
+    changes.push("order");
   }
   if (changes.length > 0) {
     diagram.updatedBy = author;

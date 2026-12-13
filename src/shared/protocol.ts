@@ -66,6 +66,8 @@ export interface Diagram {
   w: number;
   h: number;
   source: string;
+  /** Stacking order among the canvas's notes and diagrams: higher is on top (see shared/layers.ts). */
+  z: number;
   createdBy: string;
   createdAt: string;
   updatedBy: string;
@@ -88,6 +90,8 @@ export interface Note {
   y: number;
   text: string;
   color: NoteColor;
+  /** Stacking order among the canvas's notes and diagrams: higher is on top (see shared/layers.ts). */
+  z: number;
   createdBy: string;
   createdAt: string;
   updatedBy: string;
@@ -367,7 +371,7 @@ export type ClientMessage =
   /** `text`: only for a pasted copy, so it arrives with its words instead of empty and then filled. */
   | { type: "note.create"; x: number; y: number; color: NoteColor; text?: string; requestId?: string }
   /** Changes a note's text, colour or position (any of them). Answered with note.upsert. Comments pinned to the note move with it. */
-  | { type: "note.update"; noteId: string; text?: string; color?: NoteColor; x?: number; y?: number; requestId?: string }
+  | { type: "note.update"; noteId: string; text?: string; color?: NoteColor; x?: number; y?: number; z?: number; requestId?: string }
   /** Deletes a note; the server keeps it for LIMITS.trashTtlMs, for note.restore. Answered with note.remove. */
   | { type: "note.delete"; noteId: string; requestId?: string }
   /** Brings back a note deleted in the last LIMITS.trashTtlMs (undo). Answered with note.upsert. */
@@ -378,7 +382,7 @@ export type ClientMessage =
    */
   | { type: "diagram.create"; x: number; y: number; source: string; w?: number; h?: number; requestId?: string }
   /** Changes a diagram's source, position or size (any of them). Answered with diagram.upsert. Comments pinned to it move with it. */
-  | { type: "diagram.update"; diagramId: string; source?: string; x?: number; y?: number; w?: number; h?: number; requestId?: string }
+  | { type: "diagram.update"; diagramId: string; source?: string; x?: number; y?: number; w?: number; h?: number; z?: number; requestId?: string }
   /** Deletes a diagram; the server keeps it for LIMITS.trashTtlMs, for diagram.restore. Answered with diagram.remove. */
   | { type: "diagram.delete"; diagramId: string; requestId?: string }
   /** Brings back a diagram deleted in the last LIMITS.trashTtlMs (undo). Answered with diagram.upsert. */

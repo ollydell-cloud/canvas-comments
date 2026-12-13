@@ -45,6 +45,7 @@ interface Note {
   y: number;
   text: string;            // up to 400 characters (LIMITS.noteTextMax); may be empty
   color: NoteColor;        // "yellow" | "orange" | "pink" | "purple" | "blue" | "green" (NOTE_COLORS)
+  z: number;               // layer order among the canvas's notes and diagrams: higher is on top
   createdBy: string;
   createdAt: string;
   updatedBy: string;       // who last changed it
@@ -56,7 +57,8 @@ Rules, in `src/server/notes.ts`:
 
 - **Anyone** who can comment can add, write on, recolour, move or delete any note: a note is shared, like a whiteboard. On a locked canvas, only the owner (`currentCanvas()` refuses everyone else).
 - **Cleaning:** text keeps new lines (CRLF becomes LF), loses control characters, and is refused over 400 characters (`cleanNoteText()`). A colour must be one of the six (`cleanNoteColor()`). Coordinates must be finite, within ±1,000,000 (`LIMITS.noteRange`), and are rounded to 0.1 (`cleanNoteCoordinate()`); `x` and `y` come together (`cleanNoteFields()`).
-- **Changes:** `updateNote()` applies the fields that differ and says what changed (`text`, `color`, `position`). Nothing changed: nothing is saved or recorded, and the sender gets `ok`.
+- **Layer order (`z`):** notes and diagrams share one stacking order, sorted by `z`, then `createdAt`, then `id` (`byLayer()` in `src/shared/layers.ts`). Only the order matters, never the values: deleting an item leaves a gap and nothing else changes, and moving one changes only its own `z`. A new item gets `max(now, highest z + 1)` (`topZ()` in `index.ts`), so it's on top. **Bring forward** and **Send backward** pick the midpoint between the next two items (`arrangedZ()`), **Bring to front** and **Send to back** one past the end. `cleanZ()` refuses anything not finite or beyond ±10^15 (`Z_MAX`). Files saved before `z` existed load with `z = Date.parse(createdAt)`, in `CanvasItemStore`'s load, which keeps the old order (oldest at the bottom). A new order alone isn't recorded in History.
+- **Changes:** `updateNote()` applies the fields that differ and says what changed (`text`, `color`, `position`, `order`). Nothing changed: nothing is saved or recorded, and the sender gets `ok`.
 - **Comments on a note:** a thread whose `anchor.objectId` is the note's id moves with it (`moveNoteThreads()`), and every client gets the moved threads in one `threads.upsert`.
 - **Deleting** marks the note deleted (`deletedAt`, `deletedBy`, kept on the server only) for a day (`LIMITS.trashTtlMs`), so undo can bring it back (`note.restore`, by anyone). Comments pinned to it stay where they are.
 - **Limit:** 500 notes a canvas (`LIMITS.notesMax`), counting only notes that aren't deleted.
@@ -72,6 +74,7 @@ interface Diagram {
   w: number;               // the frame's size, 80–4,000 (LIMITS.diagramSizeMin/Max); new ones 480 × 320
   h: number;
   source: string;          // Mermaid text, as in a .mmd file; up to 20,000 characters
+  z: number;               // layer order, shared with notes (see Sticky note)
   createdBy: string;
   createdAt: string;
   updatedBy: string;
@@ -85,7 +88,7 @@ Rules, in `src/server/diagrams.ts`, the same as sticky notes where they overlap:
 - **Cleaning:** `cleanDiagramSource()` drops a byte order mark and control characters (keeping new lines and tabs), makes CRLF plain LF, and refuses text over 20,000 characters (`LIMITS.diagramSourceMax`). Coordinates are cleaned like a note's; `x` with `y`, `w` with `h` (`cleanDiagramFields()`), sizes rounded within 80–4,000 (`cleanDiagramSize()`).
 - **Not checked:** whether the text is valid Mermaid. The server never parses or draws it: browsers do, with `securityLevel: "strict"`, and show Mermaid's error for text it can't draw. Saving text that doesn't draw is allowed, so a half-written diagram isn't lost.
 - **Size:** the client sends the frame's size with each edit, from the drawing (`frameSize()` in `canvas/mermaid.ts`). The server only checks it's in range.
-- **Changes:** `updateDiagram()` says what changed (`source`, `position`, `size`); nothing changed means nothing saved and `ok`. Comments pinned to a diagram move with it (`moveNoteThreads()`).
+- **Changes:** `updateDiagram()` says what changed (`source`, `position`, `size`, `order`; `z` as for notes); nothing changed means nothing saved and `ok`. Comments pinned to a diagram move with it (`moveNoteThreads()`).
 - **Deleting** keeps the diagram for a day for `diagram.restore`, like notes.
 - **Limit:** 200 diagrams a canvas (`LIMITS.diagramsMax`), not counting deleted ones.
 - **Its name:** `diagramTitle()` (`src/shared/diagramTitle.ts`) takes a `title` from front matter or a `title` line, otherwise the first line that isn't front matter or a `%%` comment. The canvas shows it above the frame; History, the editor and the `.mmd` download's file name use it.
@@ -269,7 +272,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

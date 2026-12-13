@@ -41,7 +41,7 @@ const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", no
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
   const at = "2026-01-01T00:00:00.000Z";
-  return { id, canvasId: "c1", x: 0, y: 0, text: "", color: "yellow", createdBy: "Ann", createdAt: at, updatedBy: "Ann", updatedAt: at, ...extra };
+  return { id, canvasId: "c1", x: 0, y: 0, text: "", color: "yellow", z: 0, createdBy: "Ann", createdAt: at, updatedBy: "Ann", updatedAt: at, ...extra };
 }
 
 describe("undoFor", () => {
@@ -224,11 +224,20 @@ describe("sticky notes", () => {
   });
 });
 
+describe("layer order", () => {
+  it("undoes bringing a note forward, labelled as such", () => {
+    const n = note("n1", { z: 1 });
+    const entry = undoFor({ type: "note.update", noteId: "n1", z: 5 }, state([], CANVAS, "Ann", [n]));
+    expect(entry).toMatchObject({ label: "layer order", step: { kind: "note", noteId: "n1", fields: { z: 1 } } });
+  });
+});
+
 describe("diagrams", () => {
   const at = "2026-01-01T00:00:00.000Z";
   const d1: Diagram = {
     id: "d1",
     canvasId: "demo",
+    z: 0,
     x: 10,
     y: 20,
     w: 480,
