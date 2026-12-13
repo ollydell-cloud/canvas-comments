@@ -41,7 +41,8 @@ export interface Undo {
    * Adds a sticky note; resolves with it. `merge` makes the first text typed into it part of the
    * same step (see Entry.merge): undoing removes the note with its text.
    */
-  createNote: (x: number, y: number, color: NoteColor, merge?: string) => Promise<Note> | null;
+  /** Adds a note; `text` only for a pasted copy, which arrives with its words. */
+  createNote: (x: number, y: number, color: NoteColor, merge?: string, text?: string) => Promise<Note> | null;
   /** Changes a note; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
   updateNote: (noteId: string, fields: NoteFields, merge?: string) => Promise<Answer> | null;
   deleteNote: (noteId: string) => boolean;
@@ -135,7 +136,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const renameCanvas = useCallback((canvasId: string, name: string) => change({ type: "canvas.rename", canvasId, name }) !== null, [change]);
   const lockCanvas = useCallback((canvasId: string, locked: boolean) => change({ type: "canvas.lock", canvasId, locked }) !== null, [change]);
   const createNote = useCallback(
-    (x: number, y: number, color: NoteColor, merge?: string) => change({ type: "note.create", x, y, color }, merge) as Promise<Note> | null,
+    (x: number, y: number, color: NoteColor, merge?: string, text?: string) =>
+      change({ type: "note.create", x, y, color, ...(text ? { text } : {}) }, merge) as Promise<Note> | null,
     [change],
   );
   const updateNote = useCallback((noteId: string, fields: NoteFields, merge?: string) => change({ type: "note.update", noteId, ...fields }, merge), [change]);

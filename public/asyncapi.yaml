@@ -716,7 +716,7 @@ components:
     noteCreate:
       name: note.create
       title: note.create
-      summary: Add an empty sticky note with its top left corner at a world point. At most 500 notes a canvas.
+      summary: Add a sticky note with its top left corner at a world point, empty unless `text` is given (a pasted copy). At most 500 notes a canvas.
       payload:
         type: object
         additionalProperties: false
@@ -726,6 +726,7 @@ components:
           x: { $ref: "#/components/schemas/Coordinate" }
           y: { $ref: "#/components/schemas/Coordinate" }
           color: { $ref: "#/components/schemas/NoteColor" }
+          text: { $ref: "#/components/schemas/NoteText", description: "Optional: a pasted copy's words, so it arrives filled in. Cleaned like note.update's." }
           requestId: { $ref: "#/components/schemas/RequestId" }
     noteUpdate:
       name: note.update
