@@ -28,7 +28,7 @@ const iconButton =
 /** Controls for comment playback, shown at the bottom centre of the canvas. */
 export function PlaybackBar({ step, position, total, playing, ended, run, onToggle, onPrev, onNext, onClose, onElapsed }: Props) {
   const label = ended ? "Replay from the first comment" : playing ? "Pause" : "Play";
-  // The Play comments button that started playback is gone; keep keyboard focus in the bar.
+  // Start with keyboard focus in the bar, on its play and pause button.
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (document.activeElement === document.body || !document.activeElement) toggle.current?.focus({ preventScroll: true });

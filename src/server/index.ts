@@ -28,7 +28,19 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import {
+  type NoteChange,
+  type StoredNote,
+  cleanNoteColor,
+  cleanNoteCoordinate,
+  cleanNoteFields,
+  createNote,
+  moveNoteThreads,
+  publicNote,
+  restorable,
+  updateNote,
+} from "./notes.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import { studioUrl } from "./studio.js";
@@ -59,6 +71,7 @@ const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
 const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
 const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
 const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
+const NOTES_DIR = path.resolve(DATA_ROOT, "notes");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -79,6 +92,9 @@ await history.init();
 /** Deleted comments, kept for a day so whoever deleted them can restore them (undo). */
 const trash = new TrashStore(TRASH_DIR);
 await trash.load();
+/** Sticky notes, per canvas; deleted ones kept for a day, for undo. */
+const notes = new NoteStore(NOTES_DIR);
+await notes.load();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -303,6 +319,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "canvas.thumbnail": "actions", // sent once the items have stayed the same for a while, and only when they've changed
   cursor: "cursors", // over the limit, positions are dropped without an error
   ping: "pings", // over the limit, the error still answers it, which is all a ping needs
+  "note.create": "notes",
+  "note.update": "notes", // typing saves a note's text about once a second
+  "note.delete": "notes",
+  "note.restore": "notes",
 };
 const authors = new Map<WebSocket, string>();
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
@@ -384,6 +404,43 @@ async function record(canvasId: string, type: HistoryType, by: string | null, fi
   const entry = newEntry(type, by, fields, at);
   await history.add(canvasId, entry);
   broadcast({ type: "history.add", entry }, canvasId);
+}
+
+/** Sends a note change to the canvas's clients; the sender's copy carries the request id. */
+function publishNote(ws: WebSocket, msg: Extract<ServerMessage, { type: "note.upsert" | "note.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A note on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireNote(ws: WebSocket, noteId: unknown) {
+  const canvas = currentCanvas(ws);
+  const note = typeof noteId === "string" ? notes.find(canvas.id, noteId) : undefined;
+  if (!note || note.deletedAt !== null) throw new UserError("That note no longer exists.");
+  return note;
+}
+
+/** A note's first words, to recognise it in History. */
+/** A note's first words, for History; empty for an empty note. */
+const noteSubject = (note: { text: string }) => excerpt(note.text);
+
+/**
+ * Records a change to a note. Typing saves the text every second or so, so text changes by the
+ * same person to the same note within NOTE_EDIT_WINDOW_MS of the last entry are one entry.
+ */
+const NOTE_EDIT_WINDOW_MS = 2 * 60_000;
+async function recordNoteChange(note: StoredNote, change: NoteChange, author: string): Promise<void> {
+  // Typing is saved as it goes, so an edit's text would be half written: edits name no text.
+  const fields = change === "text" ? { noteId: note.id } : { noteId: note.id, subject: noteSubject(note) };
+  if (change === "text") {
+    const last = (await history.read(note.canvasId)).at(-1);
+    if (last?.type === "note.edited" && last.noteId === note.id && last.by === author && Date.parse(note.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS) {
+      return;
+    }
+  }
+  const type = change === "text" ? "note.edited" : change === "color" ? "note.recoloured" : "note.moved";
+  await record(note.canvasId, type, author, fields, note.updatedAt);
 }
 
 /** History fields for a thread: its id and first words. */
@@ -556,7 +613,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     else send(ws, { type: "avatars", avatars: avatars.all() });
     if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
     if (canvas) {
-      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id) });
+      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id), notes: notes.live(canvas.id) });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, { type: "cursors", cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id)] });
@@ -609,6 +666,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       if (canvas.thumbnail) await thumbnails.remove(canvas.id, canvas.thumbnail.type);
       await history.remove(canvas.id);
       await trash.removeCanvas(canvas.id);
+      await notes.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -689,6 +747,62 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       } else if (requestId) {
         send(ws, { type: "thread.upsert", thread, requestId }); // nothing changed for the others
       }
+      return;
+    }
+    case "note.create": {
+      const canvas = currentCanvas(ws);
+      if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
+      const note = createNote(canvas.id, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color));
+      await notes.put(note);
+      publishNote(ws, { type: "note.upsert", note: publicNote(note) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
+      return;
+    }
+    case "note.update": {
+      const note = requireNote(ws, msg.noteId);
+      const fields = cleanNoteFields(msg);
+      const from = { x: note.x, y: note.y };
+      const changes = updateNote(note, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "note.upsert", note: publicNote(note), requestId });
+        return;
+      }
+      await notes.put(note);
+      publishNote(ws, { type: "note.upsert", note: publicNote(note) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the note go with it.
+        const moved = moveNoteThreads(store.list(note.canvasId), note.id, note.x - from.x, note.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, note.canvasId);
+      }
+      for (const change of changes) await recordNoteChange(note, change, author);
+      return;
+    }
+    case "note.delete": {
+      const note = requireNote(ws, msg.noteId);
+      note.deletedAt = new Date().toISOString();
+      note.deletedBy = author;
+      await notes.put(note);
+      publishNote(ws, { type: "note.remove", noteId: note.id, by: author }, cleanRequestId(msg.requestId));
+      await record(note.canvasId, "note.deleted", author, { noteId: note.id, subject: noteSubject(note) }, note.deletedAt);
+      return;
+    }
+    case "note.restore": {
+      const canvas = currentCanvas(ws);
+      const note = typeof msg.noteId === "string" ? notes.find(canvas.id, msg.noteId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (note && note.deletedAt === null) {
+        if (requestId) send(ws, { type: "note.upsert", note: publicNote(note), requestId }); // already back
+        return;
+      }
+      if (!note || !restorable(note)) throw new UserError("That note was deleted too long ago to bring back.");
+      if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
+      note.deletedAt = null;
+      note.deletedBy = null;
+      await notes.put(note);
+      publishNote(ws, { type: "note.upsert", note: publicNote(note) }, requestId);
+      await record(canvas.id, "note.restored", author, { noteId: note.id, subject: noteSubject(note) });
       return;
     }
     case "history.get": {
@@ -855,6 +969,7 @@ const heartbeat = setInterval(() => {
   }
   limiter.sweep();
   void trash.prune();
+  void notes.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

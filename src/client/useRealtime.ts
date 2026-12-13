@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
 import { appVersion } from "./appVersion.js";
 import { CursorStore, cursorSender } from "./cursors.js";
@@ -13,6 +13,7 @@ import {
   type ClientMessage,
   type CanvasRef,
   type HistoryEntry,
+  type Note,
   type PersonEntry,
   LIMITS,
   type Point,
@@ -46,6 +47,8 @@ export interface Realtime {
   /** The list of canvases, on the index (no canvas asked for). */
   canvases: CanvasSummary[] | null;
   threads: Thread[];
+  /** The canvas's sticky notes, oldest first (later ones on top). */
+  notes: Note[];
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
   avatars: Avatars;
@@ -96,12 +99,13 @@ export interface Realtime {
    * changed). Null if not connected; rejects like createThread.
    */
   request: (msg: WithoutId<Request>) => Promise<Answer> | null;
-  /** The threads and canvas as the latest message left them, even before React re-renders (for undo). */
+  /** The threads, notes and canvas as the latest message left them, even before React re-renders (for undo). */
   now: () => Now;
 }
 
 export interface Now {
   threads: ReadonlyMap<string, Thread>;
+  notes: ReadonlyMap<string, Note>;
   canvas: Canvas | null;
 }
 
@@ -118,7 +122,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -148,7 +152,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [canvases, setCanvases] = useState<CanvasSummary[] | null>(null);
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   // The same threads and canvas, updated as each message arrives, so undo can read them at once.
-  const latest = useRef<{ threads: Map<string, Thread>; canvas: Canvas | null }>({ threads: new Map(), canvas: null });
+  const [notes, setNotes] = useState<Map<string, Note>>(new Map());
+  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; canvas: Canvas | null }>({ threads: new Map(), notes: new Map(), canvas: null });
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [typing, setTyping] = useState<Typing>({});
@@ -279,9 +284,10 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             appVersion.note(msg.version, msg.release);
             break;
           case "snapshot":
-            latest.current = { threads: new Map(msg.threads.map((t) => [t.id, t])), canvas: msg.canvas };
+            latest.current = { threads: new Map(msg.threads.map((t) => [t.id, t])), notes: new Map((msg.notes ?? []).map((n) => [n.id, n])), canvas: msg.canvas };
             setCanvas(msg.canvas);
             setThreads(latest.current.threads);
+            setNotes(latest.current.notes);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -316,6 +322,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             latest.current.threads = next;
             setThreads(next);
             setRemovedBy((prev) => ({ ...prev, [msg.threadId]: msg.by }));
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "note.upsert":
+            latest.current.notes = new Map(latest.current.notes).set(msg.note.id, msg.note);
+            setNotes(latest.current.notes);
+            if (msg.requestId) settle(msg.requestId, msg.note);
+            break;
+          case "note.remove": {
+            const next = new Map(latest.current.notes);
+            next.delete(msg.noteId);
+            latest.current.notes = next;
+            setNotes(next);
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
@@ -500,6 +519,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const reconnect = useCallback(() => retryNow.current(), []);
 
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const noteList = useMemo(() => [...notes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
     status: status !== "open" && !isOnline ? "offline" : status,
@@ -512,6 +532,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     deletedBy,
     canvases,
     threads: sorted,
+    notes: noteList,
     online,
     avatars,
     typing,

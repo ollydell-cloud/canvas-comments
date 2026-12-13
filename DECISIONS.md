@@ -613,6 +613,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Some server CPU, and memory for each connection's compression context. Fine at this app's scale; `ws` can drop the context (`serverNoContextTakeover`) or lower its window if memory ever matters. Messages under 1 KB aren't compressed.
 
+### 59. Sticky notes anyone can change, stored per canvas on the server
+
+**Decision:** Sticky notes are the first content people add to a canvas. Anyone who can comment can add, write on, recolour, move or delete any note; on a locked canvas, only the owner. A canvas's notes are one file (`notes/<canvasId>.json`), and every change is a message the server checks, saves, broadcasts (`note.upsert`, `note.remove`) and records in History. Text is saved as it's typed, and one editing session is one undo step. Deleted notes are kept a day so undo can bring them back. Comments pinned to a note move with it. A toolbar picks the tool (Select V, Sticky note N, Comment C) and the colour (1–6); Comment stays the default, so clicking still comments. **Sticky note** and **Comment** can also be dragged from the toolbar onto the canvas. The **+** (Add comment) button at the top left is gone: choosing **Comment** or **Sticky note** in the toolbar with Enter adds one in the centre of the view, as **+** did, and C and N still work. The mouse cursor shows what a click or drag will do (a hand, a closed hand while dragging, a crosshair to add, and "not allowed" where a dragged tool can't be dropped), and the toolbar and canvas controls have formatted tooltips with each control's name and shortcut key, instead of the browser's plain `title` text.
+
+**Why:** A note is shared material, like a whiteboard, not something one person says, so restricting it to its author (as with comments) would get in the way. History and per-person undo make changes accountable and reversible. Notes are few and small, so one file per canvas keeps them together and loads fast. Last write wins, as for everything else; for short text that's rarely noticed, and the server stays the source of truth.
+
+**Cost:** Two people writing in the same note at once overwrite each other's text (no merging, unlike a collaborative editor). Fixed size: no resizing yet. Notes aren't on the robots' list of things to do.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
@@ -624,4 +632,5 @@ These were left out deliberately for the demo. Each is the next step if its trig
 | Backups of the Railway volume | Comments need to be kept |
 | Edit history | Readers need to see what an edited comment said before |
 | Pins that follow items | Items can be moved. Use the saved item ID. |
-| Moving, adding or saving canvas items | The canvas needs real content. The items are hard-coded in `src/client/canvas/items.tsx`. |
+| Moving, adding or saving canvas items | The canvas needs more content than sticky notes (decision 59). The template items are hard-coded in `src/client/canvas/items.tsx`. |
+| Resizing notes, and merging two people's typing in one note | People need bigger notes, or write in the same note at the same time |

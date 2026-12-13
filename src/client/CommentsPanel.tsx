@@ -10,6 +10,7 @@ import { type RemovedBy, useNewArrivals, waitingLabel } from "./newArrivals.js";
 import { timeAgo } from "./time.js";
 import { TypingIndicator } from "./typing.js";
 import { btnLink, btnSecondary, hint } from "./ui.js";
+import { Tooltip } from "./Tooltip.js";
 
 export type Filter = "open" | "resolved" | "all";
 
@@ -45,6 +46,26 @@ interface Props {
   owner?: string | null;
   /** Starts moving a thread's pin: the next click on the canvas places it. Shows **Move** to those allowed. */
   onStartMove?: (threadId: string) => void;
+  /** Plays the comments in the list, oldest first; null when there are none. Shows **Play comments** in the header. */
+  onPlay?: (() => void) | null;
+}
+
+/** **Play comments**, beside the filters: always shown (disabled with nothing to play), so the header never shifts. */
+export function PlayButton({ onPlay }: { onPlay: (() => void) | null }) {
+  return (
+    <Tooltip side="bottom" label={onPlay ? "Play comments" : "No comments to play"} detail={onPlay ? "Go through the comments in the list, oldest first" : undefined}>
+      <button
+        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-accent hover:bg-card disabled:cursor-default disabled:text-muted disabled:opacity-50 disabled:hover:bg-transparent"
+        onClick={onPlay ?? undefined}
+        disabled={!onPlay}
+        aria-label="Play comments"
+      >
+        <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5l11 7-11 7z" fill="currentColor" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
 }
 
 /** If focus was lost (its element went away), put it on `selector` instead. */
@@ -104,7 +125,7 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy, onPlay }: Props) {
   // Changes other people make to which threads are in this list wait for a button, so they
   // don't move the list under you: joining threads stay out, leaving ones stay in their place.
   const { pending, reveal } = useNewArrivals(threads, me, filter, removedBy);
@@ -137,7 +158,9 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
       {!headerless && (
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Comments</h2>
+          <span className="ml-auto" />
           <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
+          {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
         </div>
       )}
       <div className="flex items-center justify-between gap-3">

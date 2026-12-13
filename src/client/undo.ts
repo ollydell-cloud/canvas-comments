@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Note, Thread } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -19,18 +19,30 @@ export type Step =
   | { kind: "move"; threadId: string; anchor: Anchor }
   | { kind: "like"; threadId: string; commentId: string; liked: boolean }
   | { kind: "rename"; canvasId: string; name: string }
-  | { kind: "lock"; canvasId: string; locked: boolean };
+  | { kind: "lock"; canvasId: string; locked: boolean }
+  | { kind: "note"; noteId: string; fields: NoteFields }
+  | { kind: "noteDelete"; noteId: string }
+  | { kind: "noteRestore"; noteId: string };
+
+/** The parts of a sticky note a step can set. */
+export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
   step: Step;
   label: string;
+  /**
+   * Entries with the same key in a row are one step: the first is kept (it takes things back to
+   * before them all). Used for typing in a sticky note, saved as you go.
+   */
+  merge?: string;
 }
 
 /** The canvas now, and who's asking. */
 export interface State {
   me: string;
   threads: ReadonlyMap<string, Thread>;
+  notes: ReadonlyMap<string, Note>;
   canvas: Canvas | null;
 }
 
@@ -38,6 +50,14 @@ export interface State {
 export type Change = WithoutId<Request>;
 
 const commentIn = (state: State, threadId: string, commentId: string) => state.threads.get(threadId)?.comments.find((c) => c.id === commentId);
+/** The fields of `fields` that differ from the note's. */
+const differing = (note: Note, fields: NoteFields): NoteFields =>
+  Object.fromEntries(Object.entries(fields).filter(([key, value]) => note[key as keyof NoteFields] !== value)) as NoteFields;
+/** The note's current values of the fields given. */
+const currentOf = (note: Note, fields: NoteFields): NoteFields => Object.fromEntries(Object.keys(fields).map((key) => [key, note[key as keyof NoteFields]])) as NoteFields;
+/** x and y go together in note.update. */
+const withBothCoordinates = (note: Note, fields: NoteFields): NoteFields =>
+  "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? note.x, y: fields.y ?? note.y } : fields;
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
 
 /**
@@ -86,6 +106,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "lock":
       if (state.canvas?.id === step.canvasId && state.canvas.locked === step.locked) return "unchanged";
       return { type: "canvas.lock", canvasId: step.canvasId, locked: step.locked };
+    case "note": {
+      const note = state.notes.get(step.noteId);
+      if (!note) return { type: "note.update", noteId: step.noteId, ...step.fields }; // gone: the server says so
+      const fields = differing(note, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "note.update", noteId: step.noteId, ...withBothCoordinates(note, fields) };
+    }
+    case "noteDelete":
+      if (!state.notes.has(step.noteId)) return "unchanged";
+      return { type: "note.delete", noteId: step.noteId };
+    case "noteRestore":
+      if (state.notes.has(step.noteId)) return "unchanged";
+      return { type: "note.restore", noteId: step.noteId };
   }
 }
 
@@ -120,6 +153,14 @@ export function inverse(step: Step, state: State): Step | null {
       return state.canvas?.id === step.canvasId ? { ...step, name: state.canvas.name } : null;
     case "lock":
       return state.canvas?.id === step.canvasId ? { ...step, locked: state.canvas.locked } : null;
+    case "note": {
+      const note = state.notes.get(step.noteId);
+      return note ? { ...step, fields: currentOf(note, withBothCoordinates(note, step.fields)) } : null;
+    }
+    case "noteDelete":
+      return { kind: "noteRestore", noteId: step.noteId };
+    case "noteRestore":
+      return { kind: "noteDelete", noteId: step.noteId };
   }
 }
 
@@ -163,6 +204,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const step = inverse({ kind: "lock", canvasId: msg.canvasId, locked: msg.locked }, state);
       return step && { step, label: msg.locked ? "lock" : "unlock" };
     }
+    case "note.update": {
+      const { type: _type, noteId, ...fields } = msg;
+      const step = inverse({ kind: "note", noteId, fields }, state);
+      const label = "text" in fields ? "note text" : "color" in fields ? "note colour" : "move note";
+      return step && { step, label };
+    }
+    case "note.delete":
+      return state.notes.has(msg.noteId) ? { step: { kind: "noteRestore", noteId: msg.noteId }, label: "delete note" } : null;
     default:
       return null;
   }
@@ -179,7 +228,8 @@ export function addedStep(after: Thread, before: Thread | undefined, me: string)
   return { step: { kind: "delete", threadId: after.id, commentId: added.id }, label: before ? "reply" : "new comment" };
 }
 
-/** Adds an entry to the end of a list, keeping the latest `max`. */
+/** Adds an entry to the end of a list, keeping the latest `max`; one with the last entry's merge key is already covered by it. */
 export function pushEntry(list: Entry[], entry: Entry, max: number): Entry[] {
+  if (entry.merge !== undefined && list.at(-1)?.merge === entry.merge) return list;
   return [...list, entry].slice(-max);
 }

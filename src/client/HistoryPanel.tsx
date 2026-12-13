@@ -213,6 +213,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a comment in{subject}</>;
     case "comment.restored":
       return <>brought back a comment in{subject}</>;
+    case "note.added":
+      return "added a sticky note";
+    case "note.edited":
+      return "wrote on a sticky note";
+    case "note.recoloured":
+      return <>changed the colour of a sticky note{subject && <>:{subject}</>}</>;
+    case "note.moved":
+      return <>moved a sticky note{subject && <>:{subject}</>}</>;
+    case "note.deleted":
+      return <>deleted a sticky note{subject && <>:{subject}</>}</>;
+    case "note.restored":
+      return <>brought back a sticky note{subject && <>:{subject}</>}</>;
   }
 }
 

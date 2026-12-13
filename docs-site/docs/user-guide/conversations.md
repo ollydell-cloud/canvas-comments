@@ -56,7 +56,7 @@ Changed your mind? Use [undo](#undo-and-redo) to bring the comment back, while y
 
 ## Undo and redo
 
-You can undo and redo your own changes on a canvas: new comments and replies, edits, likes, deletes, resolving and reopening (including **Resolve all**), moving a thread, and renaming or locking the canvas.
+You can undo and redo your own changes on a canvas: new comments and replies, edits, likes, deletes, resolving and reopening (including **Resolve all**), moving a thread, renaming or locking the canvas, and adding, writing on, colouring, moving or deleting [sticky notes](sticky-notes.md).
 
 - **Undo:** select the curved arrow at the top left of the canvas, or press **⌘ + Z** on a Mac or **Ctrl + Z** on Windows. Hover over the button to see what it will undo.
 - **Redo:** select the arrow beside it, or press **Shift + ⌘ + Z** on a Mac, or **Ctrl + Y** on Windows.
@@ -66,7 +66,7 @@ A message at the top of the canvas says what was undone or redone. Things to kno
 
 - **Only your own changes.** Undo never takes back what other people did.
 - **Other people's changes are kept.** Undo works on the canvas as it is now. If someone else has already changed something back, there's nothing to undo, and the message says so. If you undo something and then redo it, everything is as it was, including what other people changed in between.
-- **Deleted comments can be brought back for a day.** If you delete a comment, or a whole thread, undo brings it back as it was, for everyone.
+- **Deleted comments and notes can be brought back for a day.** If you delete a comment, a whole thread or a sticky note, undo brings it back as it was, for everyone.
 - **Undo lasts while you're on the page.** If you reload the page or open another canvas, there's nothing to undo.
 - Creating or deleting a canvas can't be undone.
 

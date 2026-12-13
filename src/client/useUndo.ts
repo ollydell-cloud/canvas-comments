@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { type Anchor, type ClientMessage, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Anchor, type ClientMessage, LIMITS, type Note, type NoteColor, type Thread } from "../shared/protocol.js";
 import type { Answer, Realtime } from "./useRealtime.js";
-import { type Change, type Entry, type State, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
+import { type Change, type Entry, type NoteFields, type State, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 /** Changes that can be undone: sending one through the hook records how to undo it. */
 const UNDOABLE = new Set<ClientMessage["type"]>([
@@ -15,6 +15,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "thread.move",
   "canvas.rename",
   "canvas.lock",
+  "note.create",
+  "note.update",
+  "note.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -31,6 +34,14 @@ export interface Undo {
   moveThread: (threadId: string, anchor: Anchor) => Promise<Thread> | null;
   renameCanvas: (canvasId: string, name: string) => boolean;
   lockCanvas: (canvasId: string, locked: boolean) => boolean;
+  /**
+   * Adds a sticky note; resolves with it. `merge` makes the first text typed into it part of the
+   * same step (see Entry.merge): undoing removes the note with its text.
+   */
+  createNote: (x: number, y: number, color: NoteColor, merge?: string) => Promise<Note> | null;
+  /** Changes a note; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
+  updateNote: (noteId: string, fields: NoteFields, merge?: string) => Promise<Answer> | null;
+  deleteNote: (noteId: string) => boolean;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -41,6 +52,7 @@ export interface Undo {
 
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
+const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
  * Undo and redo for one canvas page: the person's own changes, LIMITS.undoMax steps each way,
@@ -74,13 +86,18 @@ export function useUndo(rt: Realtime, me: string): Undo {
 
   /** Sends a change; once the server has it, records how to undo it. */
   const change = useCallback(
-    (msg: Change): Promise<Answer> | null => {
+    (msg: Change, merge?: string): Promise<Answer> | null => {
       const before = state();
-      const entry = undoFor(msg, before);
+      const found = undoFor(msg, before);
+      const entry = found && merge !== undefined ? { ...found, merge } : found;
       const sent = request(msg);
       sent?.then(
         (answer) => {
-          if (msg.type === "thread.create" || msg.type === "comment.add") {
+          if (msg.type === "note.create") {
+            if (isNote(answer)) record({ step: { kind: "noteDelete", noteId: answer.id }, label: "new note", ...(merge !== undefined && { merge }) });
+          } else if (msg.type === "note.update" && answer === null) {
+            // Nothing changed ("ok"): nothing to undo.
+          } else if (msg.type === "thread.create" || msg.type === "comment.add") {
             if (isThread(answer)) record(addedStep(answer, before.threads.get(answer.id), me));
           } else if (msg.type === "threads.resolve") {
             // Exactly the threads the server changed (it skips ones already that way).
@@ -102,6 +119,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const moveThread = useCallback((threadId: string, anchor: Anchor) => change({ type: "thread.move", threadId, anchor }) as Promise<Thread> | null, [change]);
   const renameCanvas = useCallback((canvasId: string, name: string) => change({ type: "canvas.rename", canvasId, name }) !== null, [change]);
   const lockCanvas = useCallback((canvasId: string, locked: boolean) => change({ type: "canvas.lock", canvasId, locked }) !== null, [change]);
+  const createNote = useCallback(
+    (x: number, y: number, color: NoteColor, merge?: string) => change({ type: "note.create", x, y, color }, merge) as Promise<Note> | null,
+    [change],
+  );
+  const updateNote = useCallback((noteId: string, fields: NoteFields, merge?: string) => change({ type: "note.update", noteId, ...fields }, merge), [change]);
+  const deleteNote = useCallback((noteId: string) => change({ type: "note.delete", noteId }) !== null, [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -155,5 +178,5 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const undo = useCallback(() => travel("undo"), [travel]);
   const redo = useCallback(() => travel("redo"), [travel]);
 
-  return { send, createThread, resolveThreads, moveThread, renameCanvas, lockCanvas, undo, redo, undoLabel: labels.undo, redoLabel: labels.redo, notice };
+  return { send, createThread, resolveThreads, moveThread, renameCanvas, lockCanvas, createNote, updateNote, deleteNote, undo, redo, undoLabel: labels.undo, redoLabel: labels.redo, notice };
 }

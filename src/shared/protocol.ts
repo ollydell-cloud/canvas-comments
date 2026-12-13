@@ -37,7 +37,34 @@ export const LIMITS = {
   trashTtlMs: 24 * 60 * 60 * 1000,
   /** Steps kept in each of a page's undo and redo lists. */
   undoMax: 100,
+  /** Sticky notes on one canvas, and the length of a note's text. */
+  notesMax: 500,
+  noteTextMax: 400,
+  /** Sticky note positions beyond this far from the origin, in world units, are refused. */
+  noteRange: 1_000_000,
 } as const;
+
+/** Sticky note colours, in toolbar order: keys 1 to 6 pick them. */
+export const NOTE_COLORS = ["yellow", "orange", "pink", "purple", "blue", "green"] as const;
+export type NoteColor = (typeof NOTE_COLORS)[number];
+
+/** A sticky note's width and height, in world units: a fixed square. */
+export const NOTE_SIZE = 200;
+
+/** A sticky note someone added to a canvas. Anyone who can comment can change or delete it. */
+export interface Note {
+  id: string;
+  canvasId: string;
+  /** Top left corner, in world coordinates; the note is NOTE_SIZE square. */
+  x: number;
+  y: number;
+  text: string;
+  color: NoteColor;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
 
 /**
  * Where a thread is pinned, in canvas (world) coordinates, so the pin stays put
@@ -198,7 +225,13 @@ export type HistoryType =
   | "comment.added"
   | "comment.edited"
   | "comment.deleted"
-  | "comment.restored";
+  | "comment.restored"
+  | "note.added"
+  | "note.edited"
+  | "note.recoloured"
+  | "note.moved"
+  | "note.deleted"
+  | "note.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -231,6 +264,8 @@ export interface HistoryEntry {
   by: string | null;
   /** The thread it's about, if any (it may since have been deleted). */
   threadId?: string;
+  /** The sticky note it's about, if any (note.*). `subject` is then the note's first words. */
+  noteId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -290,6 +325,14 @@ export type ClientMessage =
    * owner only. Answered with thread.upsert, which carries `requestId` to the sender.
    */
   | { type: "thread.move"; threadId: string; anchor: Anchor; requestId?: string }
+  /** A new sticky note, top left at (x, y), empty. Answered with note.upsert. */
+  | { type: "note.create"; x: number; y: number; color: NoteColor; requestId?: string }
+  /** Changes a note's text, colour or position (any of them). Answered with note.upsert. Comments pinned to the note move with it. */
+  | { type: "note.update"; noteId: string; text?: string; color?: NoteColor; x?: number; y?: number; requestId?: string }
+  /** Deletes a note; the server keeps it for LIMITS.trashTtlMs, for note.restore. Answered with note.remove. */
+  | { type: "note.delete"; noteId: string; requestId?: string }
+  /** Brings back a note deleted in the last LIMITS.trashTtlMs (undo). Answered with note.upsert. */
+  | { type: "note.restore"; noteId: string; requestId?: string }
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
   /** One person: where they're online, and what they did (on a canvas, there; on the dashboard, everywhere); answered with `person`. */
@@ -306,7 +349,11 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
-  | { type: "snapshot"; canvas: Canvas; threads: Thread[] }
+  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[] }
+  /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "note.upsert"; note: Note; requestId?: string }
+  /** A sticky note was deleted, by `by`. */
+  | { type: "note.remove"; noteId: string; by: string; requestId?: string }
   /** After a hello without a canvas, and whenever the list changes: every canvas, oldest first. */
   | { type: "canvases"; canvases: CanvasSummary[] }
   /** A canvas was created or renamed. To the canvas's own clients; the creator's copy carries `requestId`. */

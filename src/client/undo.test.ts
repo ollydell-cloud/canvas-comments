@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, Comment, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Comment, Note, Thread } from "../shared/protocol.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 0, y: 0, zoom: 1 };
@@ -23,7 +23,16 @@ function thread(id: string, comments: Comment[], extra: Partial<Thread> = {}): T
     ...extra,
   };
 }
-const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann"): State => ({ me, threads: new Map(threads.map((t) => [t.id, t])), canvas });
+const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = []): State => ({
+  me,
+  threads: new Map(threads.map((t) => [t.id, t])),
+  notes: new Map(notes.map((n) => [n.id, n])),
+  canvas,
+});
+function note(id: string, extra: Partial<Note> = {}): Note {
+  const at = "2026-01-01T00:00:00.000Z";
+  return { id, canvasId: "c1", x: 0, y: 0, text: "", color: "yellow", createdBy: "Ann", createdAt: at, updatedBy: "Ann", updatedAt: at, ...extra };
+}
 
 describe("undoFor", () => {
   const t1 = thread("t1", [comment("a", "Ann", "Hello", { likes: ["Bob"] })]);
@@ -134,5 +143,35 @@ describe("pushEntry", () => {
   it("keeps the latest entries", () => {
     const e = (n: number) => ({ step: { kind: "lock" as const, canvasId: "c1", locked: n % 2 === 0 }, label: String(n) });
     expect(pushEntry([e(1), e(2)], e(3), 2).map((x) => x.label)).toEqual(["2", "3"]);
+  });
+});
+
+describe("sticky notes", () => {
+  const n1 = note("n1", { text: "Idea", color: "pink", x: 10, y: 20 });
+  const withNote = (n: Note | null) => state([], CANVAS, "Ann", n ? [n] : []);
+
+  it("undo a change by setting the changed fields back", () => {
+    expect(undoFor({ type: "note.update", noteId: "n1", text: "Better idea" }, withNote(n1))).toEqual({ step: { kind: "note", noteId: "n1", fields: { text: "Idea" } }, label: "note text" });
+    expect(undoFor({ type: "note.update", noteId: "n1", color: "blue" }, withNote(n1))).toMatchObject({ step: { fields: { color: "pink" } }, label: "note colour" });
+    expect(undoFor({ type: "note.update", noteId: "n1", x: 50, y: 60 }, withNote(n1))).toMatchObject({ step: { fields: { x: 10, y: 20 } }, label: "move note" });
+  });
+
+  it("undo deleting by restoring, and restoring by deleting", () => {
+    expect(undoFor({ type: "note.delete", noteId: "n1" }, withNote(n1))).toEqual({ step: { kind: "noteRestore", noteId: "n1" }, label: "delete note" });
+    expect(inverse({ kind: "noteRestore", noteId: "n1" }, withNote(null))).toEqual({ kind: "noteDelete", noteId: "n1" });
+  });
+
+  it("send only the fields that differ, with x and y together", () => {
+    expect(messageFor({ kind: "note", noteId: "n1", fields: { text: "Idea", x: 99 } }, withNote(n1))).toEqual({ type: "note.update", noteId: "n1", x: 99, y: 20 });
+    expect(messageFor({ kind: "note", noteId: "n1", fields: { text: "Idea" } }, withNote(n1))).toBe("unchanged");
+    expect(messageFor({ kind: "noteRestore", noteId: "n1" }, withNote(n1))).toBe("unchanged");
+    expect(messageFor({ kind: "noteDelete", noteId: "n1" }, withNote(null))).toBe("unchanged");
+  });
+
+  it("make typing in a note one step", () => {
+    const typed = (text: string) => ({ step: { kind: "note" as const, noteId: "n1", fields: { text } }, label: "note text", merge: "n1:s1" });
+    const list = pushEntry(pushEntry(pushEntry([], typed(""), 10), typed("I"), 10), typed("Id"), 10);
+    expect(list).toEqual([typed("")]);
+    expect(pushEntry(list, { ...typed("x"), merge: "n1:s2" }, 10)).toHaveLength(2); // a new editing session
   });
 });

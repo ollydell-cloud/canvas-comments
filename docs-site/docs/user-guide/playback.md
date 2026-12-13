@@ -9,7 +9,7 @@ Playback takes you through the conversation in the order it happened, one commen
 
 ## Start playback
 
-Select **Play comments** at the bottom of the canvas. It appears once there's at least one comment.
+Select **Play comments**, the play button beside **Open**, **Resolved** and **All** at the top of the comments list. It works once there's at least one comment in the list.
 
 Playback starts with the oldest comment and moves to the next one every 3 seconds. For each comment:
 

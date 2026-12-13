@@ -17,8 +17,10 @@ sidebar_label: Project structure
 │   │   ├── threads.test.ts    Tests for the comment rules, including keeping and restoring deleted comments
 │   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
 │   │   ├── canvases.test.ts   Tests for the canvas rules
-│   │   ├── store.ts           ThreadStore, CanvasStore and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
-│   │   ├── store.test.ts      Tests for saving and loading thread, canvas and deleted-comment files
+│   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note
+│   │   ├── notes.test.ts      Tests for the sticky note rules
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore (sticky notes, a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note and deleted-comment files
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
@@ -62,6 +64,9 @@ sidebar_label: Project structure
 │       ├── undo.test.ts       Tests for the undo rules
 │       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
+│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, comment), note colours and Delete note
+│       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
+│       ├── dragCursor.ts      The cursor for the whole page while something is dragged
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
@@ -98,6 +103,8 @@ sidebar_label: Project structure
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
+│           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
+│           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas
 │           ├── minimap.ts          The minimap's maths (frame, layout, view) and drawing
 │           ├── minimap.test.ts     Tests for the minimap's maths
 │           └── assets/             Images used by items

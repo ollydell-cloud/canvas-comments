@@ -18,7 +18,9 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
 
 ![A new comment box open beside the round vase, with a comment being typed](img/add-comment.jpg)
 
-With the keyboard, press **C**, or the **+** button at the top left of the canvas, to open the new comment box in the centre of the view.
+You can also drag **Comment** from the toolbar at the bottom of the canvas and drop it where the comment should go.
+
+With the keyboard, press **C**, or choose **Comment** in the toolbar with **Enter**, to open the new comment box in the centre of the view.
 
 Your comment appears as a pin, and the thread opens in the comments panel so you can see it.
 
