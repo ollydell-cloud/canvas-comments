@@ -364,7 +364,8 @@ export type ClientMessage =
    */
   | { type: "thread.move"; threadId: string; anchor: Anchor; requestId?: string }
   /** A new sticky note, top left at (x, y), empty. Answered with note.upsert. */
-  | { type: "note.create"; x: number; y: number; color: NoteColor; requestId?: string }
+  /** `text`: only for a pasted copy, so it arrives with its words instead of empty and then filled. */
+  | { type: "note.create"; x: number; y: number; color: NoteColor; text?: string; requestId?: string }
   /** Changes a note's text, colour or position (any of them). Answered with note.upsert. Comments pinned to the note move with it. */
   | { type: "note.update"; noteId: string; text?: string; color?: NoteColor; x?: number; y?: number; requestId?: string }
   /** Deletes a note; the server keeps it for LIMITS.trashTtlMs, for note.restore. Answered with note.remove. */

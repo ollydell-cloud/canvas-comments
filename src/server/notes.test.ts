@@ -44,12 +44,16 @@ describe("cleaning note fields", () => {
 
 describe("notes", () => {
   it("start empty, by their creator", () => {
-    const note = createNote("demo", "Ann", 10, 20, "yellow", NOW);
+    const note = createNote("demo", "Ann", 10, 20, "yellow", "", NOW);
     expect(note).toMatchObject({ canvasId: "demo", x: 10, y: 20, text: "", color: "yellow", createdBy: "Ann", updatedBy: "Ann", deletedAt: null });
   });
 
+  it("can start with text, for a pasted copy", () => {
+    expect(createNote("demo", "Ann", 0, 0, "pink", "Ship it", NOW)).toMatchObject({ text: "Ship it", color: "pink" });
+  });
+
   it("say what changed, and who changed it last", () => {
-    const note = createNote("demo", "Ann", 0, 0, "yellow", NOW);
+    const note = createNote("demo", "Ann", 0, 0, "yellow", "", NOW);
     const later = new Date("2026-12-13T12:05:00.000Z");
     expect(updateNote(note, { text: "Idea", color: "yellow", x: 0, y: 0 }, "Bob", later)).toEqual(["text"]);
     expect(note).toMatchObject({ text: "Idea", updatedBy: "Bob", updatedAt: later.toISOString() });
@@ -59,13 +63,13 @@ describe("notes", () => {
   });
 
   it("are sent to clients without their deleted fields", () => {
-    const note = createNote("demo", "Ann", 0, 0, "yellow", NOW);
+    const note = createNote("demo", "Ann", 0, 0, "yellow", "", NOW);
     expect(publicNote(note)).not.toHaveProperty("deletedAt");
     expect(publicNote(note)).not.toHaveProperty("deletedBy");
   });
 
   it("can be restored for a day after deleting", () => {
-    const note = { ...createNote("demo", "Ann", 0, 0, "yellow", NOW), deletedAt: NOW.toISOString(), deletedBy: "Ann" };
+    const note = { ...createNote("demo", "Ann", 0, 0, "yellow", "", NOW), deletedAt: NOW.toISOString(), deletedBy: "Ann" };
     expect(restorable(note, NOW.getTime() + LIMITS.trashTtlMs)).toBe(true);
     expect(restorable(note, NOW.getTime() + LIMITS.trashTtlMs + 1)).toBe(false);
     expect(restorable({ ...note, deletedAt: null }, NOW.getTime())).toBe(false);

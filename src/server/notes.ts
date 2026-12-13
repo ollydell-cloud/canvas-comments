@@ -29,14 +29,15 @@ export function cleanNoteCoordinate(value: unknown): number {
   return Math.round(value * 10) / 10;
 }
 
-export function createNote(canvasId: string, author: string, x: number, y: number, color: NoteColor, now = new Date()): StoredNote {
+/** A new note; `text` (already cleaned) is empty unless it's a pasted copy, which arrives with its words in one message. */
+export function createNote(canvasId: string, author: string, x: number, y: number, color: NoteColor, text = "", now = new Date()): StoredNote {
   const at = now.toISOString();
   return {
     id: randomUUID(),
     canvasId,
     x,
     y,
-    text: "",
+    text,
     color,
     createdBy: author,
     createdAt: at,

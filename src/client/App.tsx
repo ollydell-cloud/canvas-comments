@@ -518,12 +518,9 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
       );
       return;
     }
-    const session = `n${++sessions.current}`;
-    createNote(item.x, item.y, item.color, session)?.then(
-      (note) => {
-        if (item.text) void updateNote(note.id, { text: item.text }, session);
-        selectNote(note.id);
-      },
+    // The words go with the note, so it never shows empty (with its placeholder) first.
+    createNote(item.x, item.y, item.color, undefined, item.text)?.then(
+      (note) => selectNote(note.id),
       () => {},
     );
   };

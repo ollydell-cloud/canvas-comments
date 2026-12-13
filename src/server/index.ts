@@ -46,6 +46,7 @@ import {
   cleanNoteColor,
   cleanNoteCoordinate,
   cleanNoteFields,
+  cleanNoteText,
   createNote,
   moveNoteThreads,
   publicNote,
@@ -835,7 +836,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "note.create": {
       const canvas = currentCanvas(ws);
       if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
-      const note = createNote(canvas.id, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color));
+      const text = msg.text === undefined ? "" : cleanNoteText(msg.text);
+      const note = createNote(canvas.id, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color), text);
       await notes.put(note);
       publishNote(ws, { type: "note.upsert", note: publicNote(note) }, cleanRequestId(msg.requestId));
       await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
