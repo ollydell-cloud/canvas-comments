@@ -41,11 +41,11 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
@@ -53,7 +53,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "oxlint": "^1.97.0",
-    "playwright-core": "^1.65.2",
+    "playwright-core": "^1.66.0",
     "prettier": "3.10.2",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
