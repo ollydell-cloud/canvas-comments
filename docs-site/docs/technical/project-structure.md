@@ -151,12 +151,16 @@ sidebar_label: Project structure
 │   ├── src/layouts/Base.astro The head, navigation and footer of every page
 │   ├── src/components/Shot.astro A screenshot in the page's theme (light and dark versions)
 │   ├── src/components/Architecture.astro The architecture as boxes and arrows, on the build page
+│   ├── src/components/canvas/ The home page's canvas: Item.astro (an item), Pin.astro (a pin and its thread), Comment.astro
+│   ├── src/scripts/canvas.ts  The home page's canvas: camera, panning and zooming, map, threads, tour, pointers
+│   ├── src/landing.ts         The home page's people, scripted threads and tour stops
 │   ├── src/features.ts        The features page's text
 │   ├── src/releases.ts        The GitHub releases, fetched at build time, for the changelog (releases.test.ts)
 │   ├── src/assets/shots/      The screenshots (npm run site-images)
 │   ├── src/facts.ts           Read from the repository at build time: figures, limits, and decision(n) for links to DECISIONS.md
 │   ├── public/                The demo video and its poster (npm run readme-demo), copied as they are
 │   ├── src/styles/site.css    Tailwind, with the app's colour tokens (src/client/tokens.css)
+│   ├── src/styles/canvas.css  The home page's canvas, and its page view
 │   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub
 │   └── astro.config.mjs       Astro: one folder per page, Tailwind, the app's icons under astro dev
 ├── docs-site/                 Docusaurus documentation (this site)

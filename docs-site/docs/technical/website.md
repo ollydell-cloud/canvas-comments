@@ -7,22 +7,34 @@ sidebar_label: Website
 
 The website introduces Canvas Comments as a portfolio project: what it does, and how it was designed and built. It's served at `/` on the same server as the app (`/dashboard`, `/c/<id>`) and the docs (`/docs/`).
 
-It's an [Astro](https://astro.build/) site in `site/`, with its own `package.json` like `docs-site/`. Astro builds plain HTML and CSS into `site/dist/`. The only JavaScript is two small inline scripts: the theme, and stopping the demo video for people who ask for reduced motion.
+It's an [Astro](https://astro.build/) site in `site/`, with its own `package.json` like `docs-site/`. Astro builds plain HTML and CSS into `site/dist/`. The home page's canvas has one script, `site/src/scripts/canvas.ts`; the other pages only have two small inline scripts in `Base.astro`: the theme, and whether the home page shows as a canvas or a page.
 
 ## Pages
 
 | Address | File | Contents |
 |---|---|---|
-| `/` | `site/src/pages/index.astro` | The demo video, figures, four features with screenshots, how it's built in brief, and links to the app |
+| `/` | `site/src/pages/index.astro` | A canvas, like the app's, with everything on it as items: the welcome, the demo video, figures as sticky notes, six features with screenshots, the architecture, decisions, the latest releases. Pinned threads talk about the features (see [The home page's canvas](#the-home-pages-canvas)) |
 | `/features/` | `site/src/pages/features.astro` | Each feature, with screenshots and links to the user guide. The text is in `site/src/features.ts` |
 | `/build/` | `site/src/pages/build.astro` | How it was built: the first afternoon (from `REVIEWERS.md`), what came after, the architecture (`site/src/components/Architecture.astro`), six decisions, the engineering, how I worked, what's next |
 | `/changelog/` | `site/src/pages/changelog.astro` | The GitHub releases, by day, with their notes (`site/src/releases.ts`) |
 
 Every page uses `site/src/layouts/Base.astro`: the head (title, description, link preview), the navigation and the footer. Addresses the website links to (the app, the docs, GitHub) are in `site/src/links.ts`. A new page needs a link in the navigation in `Base.astro`.
 
+## The home page's canvas
+
+The home page shows its content the way the app shows a review: as items on a canvas you can pan and zoom, with comment pins on them. It's not the app: nothing is saved or sent, and it doesn't use React.
+
+- **Items** are placed in world coordinates in `index.astro`, each with `site/src/components/canvas/Item.astro` (position, width, a slight tilt, the label above it as in the app).
+- **Threads** are written for the page in `site/src/landing.ts` (`THREADS`, with the made-up people in `PEOPLE`), and shown with `Pin.astro` and `Comment.astro`. Each says so at its foot and links to the app to start a real one. They're scripted rather than live so that nobody's first view of the portfolio is whatever a stranger wrote last.
+- **The tour** (`TOUR` in `landing.ts`) flies from one item to the next and opens its thread. Each stop names the items to frame and the thread to open.
+- **`site/src/scripts/canvas.ts`** does the camera with the app's maths (`zoomAt()`, `fitBounds()`, `interpolate()` from `src/client/canvas/camera.ts`), batched into one `render()` per animation frame as in `InfiniteCanvas.tsx`. Pins and open threads stay the same size on screen with `scale: calc(1 / var(--zoom))`. Dragging pans (and doesn't select text, except in an open thread); pinching, Ctrl/⌘ + scroll and **+** / **−** zoom; **0** is 100% and **1** fits everything; the map at the bottom left moves the view. Tabbing to a link moves the canvas to it. Reduced motion jumps instead of flying.
+- **Two pretend pointers** (Maya and Jonas) wander between items, as other people's do in the app.
+
+**Read as a page** turns the same content into an ordinary page (`data-view="page"` on `<html>`, set before the first paint in `Base.astro`): items one after another, pins hidden, threads not shown. It's the default below 768 px wide, where a canvas is hard work, and the choice is kept in `localStorage` (`canvas-comments:site-view`). Search engines and screen readers get the content in a sensible order either way, because the items are in that order in the HTML. Styles are in `site/src/styles/canvas.css`; `.cc-canvas-only` and `.cc-page-only` show something in one view only.
+
 ## The changelog
 
-`site/src/releases.ts` fetches the repository's GitHub releases when the website is built, and turns each release's notes into HTML with [marked](https://marked.js.org/). The notes' HTML is escaped and only `http`, `https` and `mailto` links are kept. If the fetch fails (no network, rate limit), the build goes on and the page links to the releases on GitHub. `GITHUB_TOKEN`, when set, raises GitHub's limit; CI sets it. So the changelog is as new as the last deploy: the release for a deploy appears with the next one. `releases.test.ts` covers the parsing.
+`site/src/releases.ts` fetches the repository's GitHub releases when the website is built, and turns each release's notes into HTML with [marked](https://marked.js.org/). The notes' HTML is escaped and only `http`, `https` and `mailto` links are kept. The home page shows the latest three. If the fetch fails (no network, rate limit), the build goes on and the page links to the releases on GitHub. `GITHUB_TOKEN`, when set, raises GitHub's limit; CI sets it. So the changelog is as new as the last deploy: the release for a deploy appears with the next one. `releases.test.ts` covers the parsing.
 
 ## Styling
 

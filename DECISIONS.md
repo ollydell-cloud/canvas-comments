@@ -681,6 +681,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** The website needs to change on a different schedule from the app, or the app moves to more than one instance behind a CDN, where the website would be better served from the CDN.
 
+### 67. The website's home page is a canvas, with scripted threads
+
+**Decision:** The home page shows everything as items on a canvas that pans and zooms like the app's: the welcome, the demo, figures on sticky notes, features with screenshots, the architecture, decisions and releases. Comment pins on them open threads, written for the page, in which made-up reviewers talk about the features. A tour flies from item to item. **Read as a page** shows the same content as an ordinary page, and is the default on phones. The canvas is a small script that reuses the app's camera maths, not the app itself.
+
+**Why:** A page about a canvas tool that is itself a canvas shows what the app does before anyone reads about it, and the threads say what a feature is for in the way people would use it. Scripted threads keep the first view of a portfolio in the author's hands: live ones would show whatever a stranger last wrote, and need moderation. Reusing `camera.ts` keeps the feel the same as the app without loading React or the realtime client. The page view keeps it readable on small screens, for keyboards and screen readers, and for anyone who'd rather scroll.
+
+**Cost:** About 450 lines of script and 380 of CSS that copy, in small, some of the app's canvas behaviour, and can drift from it. Items are placed by hand in world coordinates, so a new item means finding room for it. The threads are made up, and say so.
+
+**Revisit when:** The app gets an embeddable read-only canvas, which could show the home page instead, or the page view turns out to be what most people use.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

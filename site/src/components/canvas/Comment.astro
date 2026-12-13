@@ -1,0 +1,37 @@
+---
+/** One comment in a scripted thread, with its replies below it, as the app shows them. */
+import type { Comment } from "../../landing";
+import { PEOPLE } from "../../landing";
+import { inline } from "../../features";
+
+interface Props {
+  comment: Comment;
+}
+const { comment } = Astro.props;
+const likes = comment.likes ?? [];
+---
+
+<div class="cc-comment">
+  <p class="flex items-center gap-1.5">
+    <span class="cc-avatar" style={`background: ${PEOPLE[comment.by]}`} aria-hidden="true">{comment.by[0]}</span>
+    <strong class="text-sm font-semibold">{comment.by}</strong>
+  </p>
+  <p class="mt-1 text-sm" set:html={inline(comment.text)} />
+  {
+    likes.length > 0 && (
+      <p class="mt-1 text-xs text-like" title={`Liked by ${likes.join(", ")}`}>
+        <span aria-hidden="true">♥</span> {likes.length}
+        <span class="sr-only">{likes.length === 1 ? "like" : "likes"}</span>
+      </p>
+    )
+  }
+  {
+    comment.replies?.length ? (
+      <div class="mt-2 space-y-3 border-l-2 border-line pl-3">
+        {comment.replies.map((reply) => (
+          <Astro.self comment={reply} />
+        ))}
+      </div>
+    ) : null
+  }
+</div>
