@@ -10,7 +10,16 @@ import { createThread, deleteCommentKeeping } from "./threads.js";
 
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
+const DEMO: Canvas = {
+  id: "demo",
+  name: "Demo canvas",
+  template: "demo",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: null,
+  locked: false,
+  thumbnail: null,
+  robots: 0,
+};
 
 let dir: string;
 beforeEach(async () => {
@@ -133,10 +142,19 @@ describe("ThreadStore", () => {
 });
 
 describe("old robot names", () => {
-  const old = (id: string, author: string, extra: object = {}) =>
-    ({ id, parentId: null, author, body: "Hi", createdAt: "2026-01-01T00:00:00.000Z", editedAt: null, likes: [], deleted: false, ...extra });
+  const old = (id: string, author: string, extra: object = {}) => ({
+    id,
+    parentId: null,
+    author,
+    body: "Hi",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    editedAt: null,
+    likes: [],
+    deleted: false,
+    ...extra,
+  });
 
-  it("renames \"Robot Ada\" to \"🤖 Ada\" in threads, and saves the file", async () => {
+  it('renames "Robot Ada" to "🤖 Ada" in threads, and saves the file', async () => {
     await writeJson(`${ID_A}.json`, {
       id: ID_A,
       canvasId: "demo",

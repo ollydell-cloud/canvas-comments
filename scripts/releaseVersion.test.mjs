@@ -56,7 +56,12 @@ describe("titles and notes", () => {
       subject: "Tell open pages",
       deployedAt: "2026-12-12T17:14:05Z",
       environment: "app / production",
-      prs: [{ ...pr(25, "feature/update-notice", [], "Tell open pages when a new version is deployed"), body: "## Summary\n\n- The notice, thanks to @someone\n\n## Checks\nok" }],
+      prs: [
+        {
+          ...pr(25, "feature/update-notice", [], "Tell open pages when a new version is deployed"),
+          body: "## Summary\n\n- The notice, thanks to @someone\n\n## Checks\nok",
+        },
+      ],
       repo: "o/r",
     });
     expect(notes).toContain("Deployed to Railway (app / production) at 2026-12-12 17:14 UTC.");
@@ -70,7 +75,16 @@ describe("titles and notes", () => {
 
 describe("notes without a deployment", () => {
   it("says so, without calling the commit a Railway deployment", () => {
-    const notes = notesOf({ version: "v1.0.4", previous: "v1.0.3", sha: "e353b66aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", subject: "Bump x", deployedAt: null, environment: "", prs: [], repo: "o/r" });
+    const notes = notesOf({
+      version: "v1.0.4",
+      previous: "v1.0.3",
+      sha: "e353b66aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      subject: "Bump x",
+      deployedAt: null,
+      environment: "",
+      prs: [],
+      repo: "o/r",
+    });
     expect(notes).toContain("Railway didn't record a deployment of this commit");
     expect(notes).toContain("Its commit is `e353b66`");
     expect(notes).not.toContain("this is the deployment");

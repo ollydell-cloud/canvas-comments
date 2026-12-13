@@ -41,8 +41,7 @@ function upgrade(thread: Thread): Thread {
   thread.resolvedAt ??= null;
   for (const c of thread.comments) c.editedAt ??= null;
   // Threads resolved before events were recorded: their current resolution is the one event known.
-  thread.events ??=
-    thread.resolved && thread.resolvedBy && thread.resolvedAt ? [{ type: "resolved", by: thread.resolvedBy, at: thread.resolvedAt }] : [];
+  thread.events ??= thread.resolved && thread.resolvedBy && thread.resolvedAt ? [{ type: "resolved", by: thread.resolvedBy, at: thread.resolvedAt }] : [];
   return thread;
 }
 
@@ -193,7 +192,16 @@ export class CanvasStore extends JsonStore<Canvas> {
       this.items.set(canvas.id, canvas);
     }
     if (!this.items.has(DEFAULT_CANVAS_ID)) {
-      await this.save({ id: DEFAULT_CANVAS_ID, name: "Demo canvas", template: "demo", createdAt: since, createdBy: null, locked: false, thumbnail: null, robots: 0 });
+      await this.save({
+        id: DEFAULT_CANVAS_ID,
+        name: "Demo canvas",
+        template: "demo",
+        createdAt: since,
+        createdBy: null,
+        locked: false,
+        thumbnail: null,
+        robots: 0,
+      });
     }
   }
 

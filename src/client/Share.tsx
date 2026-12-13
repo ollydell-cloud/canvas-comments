@@ -78,14 +78,14 @@ function ShareDialog({ open, url, name, locked, onClose }: { open: boolean; url:
             label="Link"
             value={url}
             copyLabel="Copy link"
-            note={locked ? "Anyone with the link can open the canvas and read its comments. It's locked, so only you can change it." : "Anyone with the link can open the canvas, read its comments and add their own."}
+            note={
+              locked
+                ? "Anyone with the link can open the canvas and read its comments. It's locked, so only you can change it."
+                : "Anyone with the link can open the canvas, read its comments and add their own."
+            }
             extra={
               typeof navigator.share === "function" && (
-                <button
-                  type="button"
-                  className={btnSecondary}
-                  onClick={() => navigator.share({ title: name, url }).catch(() => {})}
-                >
+                <button type="button" className={btnSecondary} onClick={() => navigator.share({ title: name, url }).catch(() => {})}>
                   Share via…
                 </button>
               )

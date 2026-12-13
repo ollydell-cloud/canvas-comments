@@ -17,8 +17,7 @@ function readChoice(): ThemeChoice {
   return saved === "light" || saved === "dark" ? saved : "system";
 }
 
-export const resolveTheme = (choice: ThemeChoice, systemDark: boolean): Theme =>
-  choice === "system" ? (systemDark ? "dark" : "light") : choice;
+export const resolveTheme = (choice: ThemeChoice, systemDark: boolean): Theme => (choice === "system" ? (systemDark ? "dark" : "light") : choice);
 
 let choice: ThemeChoice = readChoice();
 const listeners = new Set<() => void>();

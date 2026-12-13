@@ -52,18 +52,36 @@ async function waitForServer() {
 function seed() {
   // The default canvas ("demo"), as the chosen kind; the server would otherwise make it a demo.
   mkdirSync(join(dataDir, "canvases"), { recursive: true });
-  const canvas = { id: "demo", name: "Bench", template: TEMPLATE, createdAt: new Date().toISOString(), createdBy: null, locked: false, thumbnail: null, robots: 0 };
+  const canvas = {
+    id: "demo",
+    name: "Bench",
+    template: TEMPLATE,
+    createdAt: new Date().toISOString(),
+    createdBy: null,
+    locked: false,
+    thumbnail: null,
+    robots: 0,
+  };
   writeFileSync(join(dataDir, "canvases", "demo.json"), JSON.stringify(canvas));
   const dir = join(dataDir, "threads");
   mkdirSync(dir, { recursive: true });
   // Deterministic spread over the placeholder items.
   let s = 1;
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const rand = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const at = new Date().toISOString();
   for (let i = 0; i < PINS; i++) {
     const anchor = { objectId: null, x: -460 + rand() * 1060, y: -260 + rand() * 520, zoom: 1 };
     const id = randomUUID();
-    const comment = { id: randomUUID(), parentId: null, author: "Bench Seeder", body: `Benchmark pin ${i + 1}`, createdAt: at, editedAt: null, likes: [], deleted: false };
+    const comment = {
+      id: randomUUID(),
+      parentId: null,
+      author: "Bench Seeder",
+      body: `Benchmark pin ${i + 1}`,
+      createdAt: at,
+      editedAt: null,
+      likes: [],
+      deleted: false,
+    };
     const thread = { id, createdAt: at, updatedAt: at, anchor, resolved: false, resolvedBy: null, resolvedAt: null, comments: [comment], events: [] };
     writeFileSync(join(dir, `${id}.json`), JSON.stringify(thread));
   }
@@ -114,9 +132,7 @@ const SCENARIOS = {
 // --- Trace analysis ---------------------------------------------------------------------------
 
 function analyse(events) {
-  const mainIds = new Set(
-    events.filter((e) => e.name === "thread_name" && e.args?.name === "CrRendererMain").map((e) => `${e.pid}:${e.tid}`),
-  );
+  const mainIds = new Set(events.filter((e) => e.name === "thread_name" && e.args?.name === "CrRendererMain").map((e) => `${e.pid}:${e.tid}`));
   const onMain = (e) => mainIds.has(`${e.pid}:${e.tid}`);
   const complete = (name) => events.filter((e) => e.name === name && e.ph === "X");
   const ms = (list) => list.reduce((a, e) => a + (e.dur ?? 0) / 1000, 0);
@@ -172,7 +188,10 @@ for (let run = 0; run < RUNS; run++) {
       cancelAnimationFrame(window.__raf);
       return window.__frames;
     });
-    const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+    const gaps = frames
+      .slice(1)
+      .map((t, i) => t - frames[i])
+      .sort((a, b) => a - b);
     (results[name] ??= []).push({
       ...analyse(trace),
       p95FrameMs: gaps[Math.floor(gaps.length * 0.95)] ?? 0,

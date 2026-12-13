@@ -27,7 +27,12 @@ const TEMPLATES: { value: CanvasTemplate; label: string; description: string; pr
   { value: "shapes", label: "Shape study", description: "Six 3D shapes in different colours and finishes", preview: "/templates/shapes.webp" },
   { value: "planets", label: "Solar system", description: "A glowing sun, Earth, Mars and a ringed Saturn, in 3D", preview: "/templates/planets.webp" },
   { value: "ceramics", label: "Ceramics range", description: "Three 3D vases, a brief and a sign-off checklist", preview: "/templates/ceramics.webp" },
-  { value: "workshop", label: "Ideas workshop", description: "A large wall: over 300 sticky notes in eight themes, with checklists and 3D prototypes", preview: "/templates/workshop.webp" },
+  {
+    value: "workshop",
+    label: "Ideas workshop",
+    description: "A large wall: over 300 sticky notes in eight themes, with checklists and 3D prototypes",
+    preview: "/templates/workshop.webp",
+  },
 ];
 const templateOf = (value: CanvasTemplate) => TEMPLATES.find((t) => t.value === value)!;
 
@@ -39,7 +44,9 @@ const GRID =
 export function StatusLabel({ status }: { status: ConnectionStatus }) {
   return (
     <span role="status" aria-label="Connection" title={`Connection: ${status}`}>
-      <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">●</span>
+      <span className={`mr-1 ${STATUS_DOT[status]}`} aria-hidden="true">
+        ●
+      </span>
       {STATUS_TEXT[status]}
     </span>
   );
@@ -123,83 +130,94 @@ export function CanvasIndex({ author, color, onChange }: User) {
 
   return (
     <AvatarContext value={avatars}>
-    <PersonContext value={setPerson}>
-      <div className="min-h-dvh">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
-          <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
-            <StatusLabel status={rt.status} />
-            <span className="flex items-center gap-1.5 whitespace-nowrap">
-              <Avatar name={author} size="sm" />
-              {author} · <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>change</button>
-            </span>
-            <ThemeButton />
-            <a className="text-muted hover:text-accent" href="/docs/user-guide/canvases" target="_blank" rel="noopener">
-              Help<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          </div>
-        </header>
-
-        <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
-          <TemplateStrip onPick={setCreating} />
-
-          <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 id="canvases-heading" className="text-xl font-semibold">
-                Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
-              </h2>
-              <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
-                <span aria-hidden="true">+ </span>Create new
-              </button>
+      <PersonContext value={setPerson}>
+        <div className="min-h-dvh">
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
+            <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
+              <StatusLabel status={rt.status} />
+              <span className="flex items-center gap-1.5 whitespace-nowrap">
+                <Avatar name={author} size="sm" />
+                {author} ·{" "}
+                <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
+                  change
+                </button>
+              </span>
+              <ThemeButton />
+              <a className="text-muted hover:text-accent" href="/docs/user-guide/canvases" target="_blank" rel="noopener">
+                Help<span className="sr-only"> (opens in a new tab)</span>
+              </a>
             </div>
+          </header>
 
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
-              <Choice label="Filter by" value={owner} options={OWNERS} onChange={setOwner} />
-              <Choice label="Sort by" value={prefs.sort} options={SORTS} onChange={(sort) => updatePrefs({ sort })} />
-              <div className="ml-auto flex rounded-md border border-line" role="group" aria-label="Show as">
-                {(["grid", "list"] as const).map((v) => (
-                  <button
-                    key={v}
-                    aria-pressed={prefs.view === v}
-                    onClick={() => updatePrefs({ view: v })}
-                    className="cursor-pointer px-2.5 py-1 text-muted first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent/10 aria-pressed:text-accent"
-                  >
-                    {v === "grid" ? "Grid" : "List"}
-                  </button>
-                ))}
+          <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
+            <TemplateStrip onPick={setCreating} />
+
+            <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 id="canvases-heading" className="text-xl font-semibold">
+                  Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
+                </h2>
+                <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
+                  <span aria-hidden="true">+ </span>Create new
+                </button>
               </div>
-            </div>
 
-            {rt.canvases === null ? (
-              <p className="text-muted">{rt.status === "offline" ? "Offline. Waiting for the connection…" : rt.status === "closed" ? "Can't reach the server. Retrying…" : "Loading…"}</p>
-            ) : shown.length === 0 ? (
-              <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
-                {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
-              </p>
-            ) : prefs.view === "list" ? (
-              <CanvasTable canvases={shown} actions={actions} />
-            ) : (
-              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {shown.map((c) => (
-                  <li key={c.id}>
-                    <CanvasCard canvas={c} actions={actions} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-          <ReleaseLine />
-        </main>
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+                <Choice label="Filter by" value={owner} options={OWNERS} onChange={setOwner} />
+                <Choice label="Sort by" value={prefs.sort} options={SORTS} onChange={(sort) => updatePrefs({ sort })} />
+                <div className="ml-auto flex rounded-md border border-line" role="group" aria-label="Show as">
+                  {(["grid", "list"] as const).map((v) => (
+                    <button
+                      key={v}
+                      aria-pressed={prefs.view === v}
+                      onClick={() => updatePrefs({ view: v })}
+                      className="cursor-pointer px-2.5 py-1 text-muted first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                    >
+                      {v === "grid" ? "Grid" : "List"}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-        <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
-        {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
-        <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
-          {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
-        </p>
-        <ConnectionBanner status={rt.status} disconnectedAt={rt.disconnectedAt} resynced={rt.resynced} needsReload={rt.needsReload} reconnect={rt.reconnect} />
-        <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} resyncedAt={rt.resynced?.at ?? null} />
-      </div>
-    </PersonContext>
+              {rt.canvases === null ? (
+                <p className="text-muted">
+                  {rt.status === "offline" ? "Offline. Waiting for the connection…" : rt.status === "closed" ? "Can't reach the server. Retrying…" : "Loading…"}
+                </p>
+              ) : shown.length === 0 ? (
+                <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
+                  {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
+                </p>
+              ) : prefs.view === "list" ? (
+                <CanvasTable canvases={shown} actions={actions} />
+              ) : (
+                <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {shown.map((c) => (
+                    <li key={c.id}>
+                      <CanvasCard canvas={c} actions={actions} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <ReleaseLine />
+          </main>
+
+          <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
+          {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
+          <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
+            {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
+          </p>
+          <ConnectionBanner
+            status={rt.status}
+            disconnectedAt={rt.disconnectedAt}
+            resynced={rt.resynced}
+            needsReload={rt.needsReload}
+            reconnect={rt.reconnect}
+          />
+          <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} resyncedAt={rt.resynced?.at ?? null} />
+        </div>
+      </PersonContext>
     </AvatarContext>
   );
 }
@@ -213,12 +231,7 @@ function Choice<K extends string>({ label, value, options, onChange }: { label: 
       </label>
       {/* The browser's own arrow sits against the edge: draw one with room around it instead. */}
       <span className="relative inline-flex">
-        <select
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value as K)}
-          className={`${field} w-auto cursor-pointer appearance-none py-1 pr-9`}
-        >
+        <select id={id} value={value} onChange={(e) => onChange(e.target.value as K)} className={`${field} w-auto cursor-pointer appearance-none py-1 pr-9`}>
           {(Object.keys(options) as K[]).map((k) => (
             <option key={k} value={k}>
               {options[k]}
@@ -258,8 +271,15 @@ function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void 
               title={t.description}
               className="group flex w-36 cursor-pointer flex-col gap-1.5 text-left sm:w-40"
             >
-              <span aria-hidden="true" className={`${GRID} grid h-[84px] w-full place-items-center bg-card group-hover:border-accent group-focus-visible:outline-2 group-focus-visible:outline-accent`}>
-                {t.preview ? <img src={t.preview} alt="" className="size-full object-contain p-1" /> : <span className="text-3xl font-light text-muted">+</span>}
+              <span
+                aria-hidden="true"
+                className={`${GRID} grid h-[84px] w-full place-items-center bg-card group-hover:border-accent group-focus-visible:outline-2 group-focus-visible:outline-accent`}
+              >
+                {t.preview ? (
+                  <img src={t.preview} alt="" className="size-full object-contain p-1" />
+                ) : (
+                  <span className="text-3xl font-light text-muted">+</span>
+                )}
               </span>
               <span className="truncate text-[13px]">{t.value === "blank" ? "Blank canvas" : t.label}</span>
             </button>
@@ -431,10 +451,18 @@ function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions
     <table className="w-full table-fixed border-collapse text-[13px]">
       <thead>
         <tr className="border-b border-line">
-          <th scope="col" className={`${th} w-auto`}>Name</th>
-          <th scope="col" className={`${th} hidden w-44 md:table-cell`}>Online users</th>
-          <th scope="col" className={`${th} hidden w-32 sm:table-cell`}>Last active</th>
-          <th scope="col" className={`${th} hidden w-36 lg:table-cell`}>Owner</th>
+          <th scope="col" className={`${th} w-auto`}>
+            Name
+          </th>
+          <th scope="col" className={`${th} hidden w-44 md:table-cell`}>
+            Online users
+          </th>
+          <th scope="col" className={`${th} hidden w-32 sm:table-cell`}>
+            Last active
+          </th>
+          <th scope="col" className={`${th} hidden w-36 lg:table-cell`}>
+            Owner
+          </th>
           <th scope="col" className={`${th} w-12`}>
             <span className="sr-only">Actions</span>
           </th>
@@ -442,7 +470,10 @@ function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions
       </thead>
       <tbody>
         {canvases.map((c) => (
-          <tr key={c.id} className="relative border-b border-line has-[a:hover]:bg-card has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-accent">
+          <tr
+            key={c.id}
+            className="relative border-b border-line has-[a:hover]:bg-card has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-accent"
+          >
             <td className="px-3 py-2.5">
               <span className="flex items-center gap-3">
                 <Thumbnail canvas={c} className="h-9 w-16" />
@@ -481,7 +512,10 @@ function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
       <Thumbnail canvas={canvas} className="aspect-[2/1] w-full" />
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <Link href={canvasPath(canvas.id)} className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none">
+          <Link
+            href={canvasPath(canvas.id)}
+            className="truncate font-semibold text-fg no-underline after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none"
+          >
             {canvas.name}
           </Link>
           <span className="truncate text-xs text-muted">
@@ -512,7 +546,13 @@ function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
 function ReleaseLine() {
   const release = useRelease();
   const what = !release ? null : release.version && release.url ? (
-    <a href={release.url} target="_blank" rel="noopener" className="text-muted underline-offset-2 hover:text-accent hover:underline" title={release.commit ? `Commit ${release.commit}` : undefined}>
+    <a
+      href={release.url}
+      target="_blank"
+      rel="noopener"
+      className="text-muted underline-offset-2 hover:text-accent hover:underline"
+      title={release.commit ? `Commit ${release.commit}` : undefined}
+    >
       {release.version}
       <span className="sr-only"> release notes (opens in a new tab)</span>
     </a>
@@ -551,7 +591,11 @@ function OnlineUsers({ canvas, me, compact = false }: { canvas: CanvasSummary; m
   return (
     <span className="flex h-6 min-w-0 items-center gap-1.5 text-[13px] text-muted">
       {online.length === 0 ? (
-        compact ? <span aria-label="No one here now">–</span> : "No one here now"
+        compact ? (
+          <span aria-label="No one here now">–</span>
+        ) : (
+          "No one here now"
+        )
       ) : (
         <>
           <span className="flex shrink-0 -space-x-1">
@@ -746,7 +790,12 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
         </span>
       )}
       {canvas && !readOnly && (
-        <button className={`${btnLink} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setEditing(canvas.name)} aria-label={`Rename canvas ${canvas.name}`}>
+        <button
+          className={`${btnLink} shrink-0 text-[13px]`}
+          disabled={disabled}
+          onClick={() => setEditing(canvas.name)}
+          aria-label={`Rename canvas ${canvas.name}`}
+        >
           rename
         </button>
       )}

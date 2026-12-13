@@ -119,14 +119,54 @@ const CERAMICS: CanvasItem[] = [
 
 /** The themes of the ideas workshop: a colour for its notes, what it's about, and six things to work on. */
 const THEMES: { name: string; about: string; color: string; subjects: string[] }[] = [
-  { name: "Onboarding", about: "Getting new people to their first comment", color: "#ffe58a", subjects: ["the sign-up form", "the welcome tour", "the first canvas", "invites", "the empty state", "sample comments"] },
-  { name: "Search", about: "Finding a comment, a canvas or a person", color: "#ffc2d1", subjects: ["search results", "filters", "recent canvases", "people search", "saved searches", "search speed"] },
-  { name: "Sharing", about: "Getting a canvas in front of the right people", color: "#b9dcff", subjects: ["share links", "link previews", "embeds", "permissions", "guest access", "the share dialog"] },
-  { name: "Notifications", about: "Knowing when something needs you", color: "#c3f0c8", subjects: ["mentions", "email digests", "reply alerts", "quiet hours", "the inbox", "push alerts"] },
-  { name: "Mobile", about: "Commenting from a phone", color: "#ffd3a8", subjects: ["pinch zoom", "the comment box", "pin targets", "offline mode", "the home screen icon", "touch dragging"] },
-  { name: "Performance", about: "Large canvases that stay smooth", color: "#dccbff", subjects: ["load time", "panning", "3D models", "big canvases", "thumbnails", "the minimap"] },
-  { name: "Accessibility", about: "Usable by keyboard and screen reader", color: "#aee8e0", subjects: ["keyboard shortcuts", "focus order", "screen reader labels", "colour contrast", "reduced motion", "zoom controls"] },
-  { name: "Pricing", about: "What people pay for, and why", color: "#f5d0f0", subjects: ["the free plan", "team plans", "the upgrade prompt", "trials", "invoices", "usage limits"] },
+  {
+    name: "Onboarding",
+    about: "Getting new people to their first comment",
+    color: "#ffe58a",
+    subjects: ["the sign-up form", "the welcome tour", "the first canvas", "invites", "the empty state", "sample comments"],
+  },
+  {
+    name: "Search",
+    about: "Finding a comment, a canvas or a person",
+    color: "#ffc2d1",
+    subjects: ["search results", "filters", "recent canvases", "people search", "saved searches", "search speed"],
+  },
+  {
+    name: "Sharing",
+    about: "Getting a canvas in front of the right people",
+    color: "#b9dcff",
+    subjects: ["share links", "link previews", "embeds", "permissions", "guest access", "the share dialog"],
+  },
+  {
+    name: "Notifications",
+    about: "Knowing when something needs you",
+    color: "#c3f0c8",
+    subjects: ["mentions", "email digests", "reply alerts", "quiet hours", "the inbox", "push alerts"],
+  },
+  {
+    name: "Mobile",
+    about: "Commenting from a phone",
+    color: "#ffd3a8",
+    subjects: ["pinch zoom", "the comment box", "pin targets", "offline mode", "the home screen icon", "touch dragging"],
+  },
+  {
+    name: "Performance",
+    about: "Large canvases that stay smooth",
+    color: "#dccbff",
+    subjects: ["load time", "panning", "3D models", "big canvases", "thumbnails", "the minimap"],
+  },
+  {
+    name: "Accessibility",
+    about: "Usable by keyboard and screen reader",
+    color: "#aee8e0",
+    subjects: ["keyboard shortcuts", "focus order", "screen reader labels", "colour contrast", "reduced motion", "zoom controls"],
+  },
+  {
+    name: "Pricing",
+    about: "What people pay for, and why",
+    color: "#f5d0f0",
+    subjects: ["the free plan", "team plans", "the upgrade prompt", "trials", "invoices", "usage limits"],
+  },
 ];
 const ACTIONS = ["Simplify", "Speed up", "Explain", "Test", "Redesign", "Measure"];
 
@@ -153,9 +193,7 @@ const WORKSHOP_ITEMS: CanvasItem[] = [
     text: "Ideas workshop\n\nEight themes, 36 ideas each. Comment on the ideas worth doing, and tick the top picks.",
   }),
   placed(ws("moodboard"), { kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" }),
-  ...PROTOTYPES.map(([kind, color, finish], i) =>
-    model(ws(`prototype-${i + 1}`), kind, `Prototype ${String.fromCharCode(65 + i)}`, color, finish),
-  ),
+  ...PROTOTYPES.map(([kind, color, finish], i) => model(ws(`prototype-${i + 1}`), kind, `Prototype ${String.fromCharCode(65 + i)}`, color, finish)),
   ...THEMES.flatMap((theme, t) => [
     placed(ws(`theme-${t + 1}`), { kind: "note", label: `Theme ${t + 1}`, text: `${theme.name}\n${theme.about}`, color: theme.color }),
     ...Array.from({ length: WORKSHOP.cols * WORKSHOP.rows }, (_, i) =>
@@ -198,14 +236,8 @@ export const ItemsLayer = memo(function ItemsLayer({ items, zoom }: { items: Can
   return (
     <>
       {items.map((item) => (
-        <div
-          key={item.id}
-          className="absolute"
-          style={{ left: item.x, top: item.y, width: item.w, height: item.h }}
-        >
-          <div className="absolute -top-6 left-0 truncate text-xs font-medium whitespace-nowrap text-muted">
-            {item.label}
-          </div>
+        <div key={item.id} className="absolute" style={{ left: item.x, top: item.y, width: item.w, height: item.h }}>
+          <div className="absolute -top-6 left-0 truncate text-xs font-medium whitespace-nowrap text-muted">{item.label}</div>
           <ItemBody item={item} zoom={zoom} />
         </div>
       ))}
@@ -220,7 +252,13 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
     case "model":
       return (
         <div className={`${frame} bg-card`}>
-          <Suspense fallback={<div data-loading className="grid size-full place-items-center text-sm text-muted">Loading 3D…</div>}>
+          <Suspense
+            fallback={
+              <div data-loading className="grid size-full place-items-center text-sm text-muted">
+                Loading 3D…
+              </div>
+            }
+          >
             <Model3D kind={item.model} color={item.color} finish={item.finish} size={item.w} zoom={zoom} />
           </Suspense>
         </div>
@@ -270,12 +308,7 @@ function Checklist({ title, tasks }: { title: string; tasks: { text: string; don
         {TASKS.map((task, i) => (
           <li key={task}>
             <label className="flex cursor-pointer items-center gap-2" data-no-pan>
-              <input
-                type="checkbox"
-                className="size-4 accent-accent"
-                checked={done[i]}
-                onChange={() => setDone((d) => d.map((v, j) => (j === i ? !v : v)))}
-              />
+              <input type="checkbox" className="size-4 accent-accent" checked={done[i]} onChange={() => setDone((d) => d.map((v, j) => (j === i ? !v : v)))} />
               <span className={done[i] ? "text-muted line-through" : ""}>{task}</span>
             </label>
           </li>

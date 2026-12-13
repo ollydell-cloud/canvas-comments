@@ -47,6 +47,7 @@ Opens http://localhost:3000/docs/ with live reload. See [Maintaining the documen
 ```bash
 npm run typecheck   # client, server and test TypeScript projects
 npm run lint        # oxlint, including the React hooks rules; warnings fail it
+npm run format      # Prettier: formats the code (npm run format:check only checks, as CI does)
 npm test            # unit tests (Vitest); npm run test:watch reruns them as you edit
 npm run build       # client → dist/client, server → dist/node, docs → docs-site/build
 ```
@@ -164,7 +165,7 @@ All are optional.
 
 Before pushing:
 
-1. Run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`.
+1. Run `npm run format`, then `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`.
 2. Test in a browser, with two users when the change affects realtime behaviour.
 3. For canvas changes, check panning, zooming (wheel, pinch, buttons, keys), and that pins stay on their points.
 
@@ -197,6 +198,10 @@ useEffect(() => focusThread(thread.id), [thread.id]);
 ```
 
 To allow one exception, put `// oxlint-disable-next-line <rule>` above the line, with a comment saying why.
+
+### Formatting
+
+[Prettier](https://prettier.io) formats the code: `npm run format` rewrites files, `npm run format:check` (run in CI) fails if any file would change. The settings are in `.prettierrc.json`: Prettier's defaults with lines up to 160 characters, the width the code was already written to. `.prettierignore` leaves out built files, data, Markdown (Prettier would re-pad every table in the docs) and YAML (the workflows and the hand-written AsyncAPI document). Most editors can format on save with the Prettier extension, which reads the same files.
 
 ## Editor setup
 

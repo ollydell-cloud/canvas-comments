@@ -40,7 +40,13 @@ describe("public/asyncapi.yaml", () => {
   });
 
   it("has the same limits as LIMITS", () => {
-    for (const [name, value] of [["authorMax", 40], ["bodyMax", 4000], ["canvasNameMax", 60], ["robotsMax", 50], ["batchMax", 500]] as const) {
+    for (const [name, value] of [
+      ["authorMax", 40],
+      ["bodyMax", 4000],
+      ["canvasNameMax", 60],
+      ["robotsMax", 50],
+      ["batchMax", 500],
+    ] as const) {
       expect(protocol).toMatch(new RegExp(`${name}: ${value},`));
     }
     expect(spec).toContain("maxLength: 40, description: A username");

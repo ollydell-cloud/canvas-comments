@@ -54,7 +54,8 @@ const commentIn = (state: State, threadId: string, commentId: string) => state.t
 const differing = (note: Note, fields: NoteFields): NoteFields =>
   Object.fromEntries(Object.entries(fields).filter(([key, value]) => note[key as keyof NoteFields] !== value)) as NoteFields;
 /** The note's current values of the fields given. */
-const currentOf = (note: Note, fields: NoteFields): NoteFields => Object.fromEntries(Object.keys(fields).map((key) => [key, note[key as keyof NoteFields]])) as NoteFields;
+const currentOf = (note: Note, fields: NoteFields): NoteFields =>
+  Object.fromEntries(Object.keys(fields).map((key) => [key, note[key as keyof NoteFields]])) as NoteFields;
 /** x and y go together in note.update. */
 const withBothCoordinates = (note: Note, fields: NoteFields): NoteFields =>
   "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? note.x, y: fields.y ?? note.y } : fields;

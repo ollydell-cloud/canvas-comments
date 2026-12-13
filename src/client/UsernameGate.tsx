@@ -34,7 +34,9 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
 
         <div className="mb-1 flex items-center gap-3">
           <Avatar name={trimmed || "?"} color={color} size="lg" />
-          <p id={nameHelpId} className={hint}>This is how others will see you next to your comments.</p>
+          <p id={nameHelpId} className={hint}>
+            This is how others will see you next to your comments.
+          </p>
         </div>
 
         <label htmlFor="username">Choose a username</label>
@@ -103,7 +105,9 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
             Continue
           </button>
         </div>
-        <p id={demoId} className={hint}>Demo only: there are no passwords, so anyone can use any name.</p>
+        <p id={demoId} className={hint}>
+          Demo only: there are no passwords, so anyone can use any name.
+        </p>
       </form>
     </div>
   );

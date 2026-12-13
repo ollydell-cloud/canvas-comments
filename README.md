@@ -76,7 +76,7 @@ Open http://localhost:5173 in two browser windows with different names to see it
 - **Storage:** one JSON file per thread, per canvas and per canvas's sticky notes, held in memory, on a Railway volume.
 
 ```sh
-npm run typecheck && npm run lint && npm test && npm run build   # what CI runs
+npm run typecheck && npm run lint && npm run format:check && npm test && npm run build   # what CI runs
 ```
 
 The realtime API is described in [AsyncAPI 3.0](public/asyncapi.yaml); [browse it in AsyncAPI Studio](https://canvas-comments-production.up.railway.app/asyncapi). The [technical docs](docs-site/docs/technical/index.md) cover the architecture, data model, realtime protocol, canvas, client, local development and deployment. [`DECISIONS.md`](DECISIONS.md) records why things are the way they are, and [`AGENTS.md`](AGENTS.md) is the guide for contributors and coding agents.

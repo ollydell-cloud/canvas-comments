@@ -1,0 +1,16 @@
+# Built and generated files
+dist/
+docs-site/build/
+docs-site/.docusaurus/
+coverage/
+package-lock.json
+docs-site/package-lock.json
+
+# Data: the JSON files the server writes
+data/
+
+# Prose and hand-written specifications keep their own layout (Prettier would re-pad every Markdown table)
+*.md
+*.mdx
+*.yaml
+*.yml

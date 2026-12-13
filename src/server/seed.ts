@@ -55,20 +55,91 @@ const pick = <T>(rand: Rand, list: readonly T[]): T => list[Math.floor(rand() * 
 // ---------- Names and text ----------
 
 const FIRST = [
-  "Ada", "Ben", "Chloé", "Dev", "Elena", "Femi", "Grace", "Hiro", "Ines", "Jonas", "Kai", "Lena", "Mateo", "Nina",
-  "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tariq", "Uma", "Viktor", "Wen", "Yara", "Zoe", "Aiden", "Bea", "Carlos",
-  "Dana", "Emil", "Freya", "Gus", "Hana", "Ivan", "Julia", "Kofi", "Leo", "Mia", "Noah", "Olga",
+  "Ada",
+  "Ben",
+  "Chloé",
+  "Dev",
+  "Elena",
+  "Femi",
+  "Grace",
+  "Hiro",
+  "Ines",
+  "Jonas",
+  "Kai",
+  "Lena",
+  "Mateo",
+  "Nina",
+  "Omar",
+  "Priya",
+  "Quinn",
+  "Rosa",
+  "Sam",
+  "Tariq",
+  "Uma",
+  "Viktor",
+  "Wen",
+  "Yara",
+  "Zoe",
+  "Aiden",
+  "Bea",
+  "Carlos",
+  "Dana",
+  "Emil",
+  "Freya",
+  "Gus",
+  "Hana",
+  "Ivan",
+  "Julia",
+  "Kofi",
+  "Leo",
+  "Mia",
+  "Noah",
+  "Olga",
 ];
 const LAST = [
-  "Andersson", "Baker", "Chen", "Diallo", "Evans", "Fischer", "García", "Hansen", "Ito", "Jensen", "Kowalski", "Lindqvist",
-  "Martin", "Nakamura", "O'Brien", "Patel", "Quintero", "Rossi", "Silva", "Tanaka", "Ueda", "Varga", "Weber", "Xu",
-  "Yilmaz", "Zhang", "Berg", "Costa", "Dubois", "Ek",
+  "Andersson",
+  "Baker",
+  "Chen",
+  "Diallo",
+  "Evans",
+  "Fischer",
+  "García",
+  "Hansen",
+  "Ito",
+  "Jensen",
+  "Kowalski",
+  "Lindqvist",
+  "Martin",
+  "Nakamura",
+  "O'Brien",
+  "Patel",
+  "Quintero",
+  "Rossi",
+  "Silva",
+  "Tanaka",
+  "Ueda",
+  "Varga",
+  "Weber",
+  "Xu",
+  "Yilmaz",
+  "Zhang",
+  "Berg",
+  "Costa",
+  "Dubois",
+  "Ek",
 ];
 
 /** Things to comment on: some for any item, some for the kind of item the pin is on. */
 const SUBJECTS = [
-  "the spacing here", "this colour", "the contrast", "this shadow", "the alignment", "the corner radius",
-  "the visual hierarchy", "the margins", "this edge",
+  "the spacing here",
+  "this colour",
+  "the contrast",
+  "this shadow",
+  "the alignment",
+  "the corner radius",
+  "the visual hierarchy",
+  "the margins",
+  "this edge",
 ];
 const ITEM_SUBJECTS: Record<ItemId, string[]> = {
   knot: ["the lighting on the model", "the rotation speed", "the blue of the knot", "the reflections", "the model's size"],
@@ -78,20 +149,47 @@ const ITEM_SUBJECTS: Record<ItemId, string[]> = {
   checklist: ["the progress bar", "the checkbox size", "the strikethrough", "the item order", "the list title", "the counter"],
 };
 const OBSERVATIONS = [
-  "feels a bit off", "works really well", "is hard to read on small screens", "doesn't match the style guide",
-  "could be more consistent", "draws the eye too much", "looks great", "is slightly too tight", "needs more breathing room",
-  "is confusing for new users", "is much better than the last version", "might not pass accessibility checks",
+  "feels a bit off",
+  "works really well",
+  "is hard to read on small screens",
+  "doesn't match the style guide",
+  "could be more consistent",
+  "draws the eye too much",
+  "looks great",
+  "is slightly too tight",
+  "needs more breathing room",
+  "is confusing for new users",
+  "is much better than the last version",
+  "might not pass accessibility checks",
 ];
 const SUGGESTIONS = [
-  "Could we try a lighter shade?", "Maybe increase it by 4 px?", "What if we align it to the grid?",
-  "Let's test it with a few users.", "Can we check this in dark mode too?", "I'd reduce it a little.",
-  "Should we follow the pattern from the settings page?", "Worth a quick A/B test.", "Let's discuss in the next review.",
+  "Could we try a lighter shade?",
+  "Maybe increase it by 4 px?",
+  "What if we align it to the grid?",
+  "Let's test it with a few users.",
+  "Can we check this in dark mode too?",
+  "I'd reduce it a little.",
+  "Should we follow the pattern from the settings page?",
+  "Worth a quick A/B test.",
+  "Let's discuss in the next review.",
 ];
 const REPLIES = [
-  "Agreed.", "Good catch!", "I'm not sure about this one.", "Done, updated in the latest version.", "+1",
-  "Can you share a screenshot?", "I think it's fine as it is.", "Let's keep it for now and revisit next sprint.",
-  "Updated, have a look.", "Same issue on mobile.", "That's intentional, see the brief.", "Nice, much clearer now.",
-  "I'll pick this up.", "Could we get a second opinion?", "Not convinced, it was clearer before.", "Fixed.",
+  "Agreed.",
+  "Good catch!",
+  "I'm not sure about this one.",
+  "Done, updated in the latest version.",
+  "+1",
+  "Can you share a screenshot?",
+  "I think it's fine as it is.",
+  "Let's keep it for now and revisit next sprint.",
+  "Updated, have a look.",
+  "Same issue on mobile.",
+  "That's intentional, see the brief.",
+  "Nice, much clearer now.",
+  "I'll pick this up.",
+  "Could we get a second opinion?",
+  "Not convinced, it was clearer before.",
+  "Fixed.",
 ];
 
 /** `count` distinct names; about 1 in 6 is a single name. */
@@ -296,7 +394,10 @@ async function main(): Promise<void> {
   const comments = threads.reduce((n, t) => n + t.comments.length, 0);
   const perUser = new Map<string, number>();
   for (const c of threads.flatMap((t) => t.comments)) perUser.set(c.author, (perUser.get(c.author) ?? 0) + 1);
-  const top = [...perUser].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([u, n]) => `${u} (${n})`);
+  const top = [...perUser]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([u, n]) => `${u} (${n})`);
   const most = Math.max(...threads.map((t) => t.comments.length - 1));
   console.log(
     `Added ${threads.length} threads, ${comments} comments (${comments - threads.length} replies, up to ${most} in one thread) ` +

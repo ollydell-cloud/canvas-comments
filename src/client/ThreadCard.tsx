@@ -125,115 +125,108 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
         aria-current={highlighted || undefined}
         className={`-mx-2 rounded-md px-2 transition-colors duration-300 ${highlighted ? "bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] ring-1 ring-accent/40" : ""}`}
       >
-      {comment.deleted ? (
-        <p className="my-1 text-sm text-muted italic">Comment deleted</p>
-      ) : (
-        <>
-          <div className="flex items-center gap-2 text-[13px]">
-            <Avatar name={comment.author} size="xs" />
-            <PersonButton name={comment.author} className="font-semibold" />
-            <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
-              {timeAgo(comment.createdAt)}
-            </time>
-            {comment.editedAt && (
-              <span className="text-xs text-muted" title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}>
-                (edited)
-              </span>
-            )}
-          </div>
-          {editing ? (
-            <div className="mt-1 mb-2">
-              <Composer
-                autoFocus
-                initialValue={comment.body}
-                action="save"
-                placeholder="Edit comment…"
-                label="Edit your comment"
-                disabled={disabled}
-                onCancel={() => setEditing(false)}
-                onSubmit={(body) => {
-                  const ok = body === comment.body || send({ type: "comment.edit", threadId: thread.id, commentId: comment.id, body });
-                  if (ok) setEditing(false);
-                  return ok;
-                }}
-              />
+        {comment.deleted ? (
+          <p className="my-1 text-sm text-muted italic">Comment deleted</p>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 text-[13px]">
+              <Avatar name={comment.author} size="xs" />
+              <PersonButton name={comment.author} className="font-semibold" />
+              <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
+                {timeAgo(comment.createdAt)}
+              </time>
+              {comment.editedAt && (
+                <span className="text-xs text-muted" title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}>
+                  (edited)
+                </span>
+              )}
             </div>
-          ) : (
-            <p className="mt-0.5 mb-1 text-sm leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
-          )}
-          <div className="mb-1 flex items-center gap-3.5 text-[13px]">
-            <button
-              className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
-              disabled={disabled}
-              title={comment.likes.join(", ") || "Like"}
-              aria-pressed={liked}
-              aria-label={`Like${comment.likes.length ? `, ${comment.likes.length} ${comment.likes.length === 1 ? "like" : "likes"}: ${comment.likes.join(", ")}` : ""}`}
-              onClick={() => send({ type: "comment.like", threadId: thread.id, commentId: comment.id })}
-            >
-              <span aria-hidden="true">
-                {liked ? "♥" : "♡"} {comment.likes.length || ""}
-              </span>
-            </button>
-            <button
-              className={btnLink}
-              disabled={disabled}
-              aria-expanded={replying}
-              aria-label={`Reply to ${comment.author}`}
-              onClick={() => setReplying((r) => !r)}
-            >
-              Reply
-            </button>
-            {comment.author === me && (
-              <button className={btnLink} disabled={disabled} aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
-                Edit
-              </button>
+            {editing ? (
+              <div className="mt-1 mb-2">
+                <Composer
+                  autoFocus
+                  initialValue={comment.body}
+                  action="save"
+                  placeholder="Edit comment…"
+                  label="Edit your comment"
+                  disabled={disabled}
+                  onCancel={() => setEditing(false)}
+                  onSubmit={(body) => {
+                    const ok = body === comment.body || send({ type: "comment.edit", threadId: thread.id, commentId: comment.id, body });
+                    if (ok) setEditing(false);
+                    return ok;
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="mt-0.5 mb-1 text-sm leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
             )}
-            {comment.author === me && (
+            <div className="mb-1 flex items-center gap-3.5 text-[13px]">
               <button
-                className={btnLinkDanger}
+                className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
                 disabled={disabled}
-                onClick={() => setConfirmingDelete(true)}
-                aria-haspopup="dialog"
+                title={comment.likes.join(", ") || "Like"}
+                aria-pressed={liked}
+                aria-label={`Like${comment.likes.length ? `, ${comment.likes.length} ${comment.likes.length === 1 ? "like" : "likes"}: ${comment.likes.join(", ")}` : ""}`}
+                onClick={() => send({ type: "comment.like", threadId: thread.id, commentId: comment.id })}
               >
-                Delete
+                <span aria-hidden="true">
+                  {liked ? "♥" : "♡"} {comment.likes.length || ""}
+                </span>
               </button>
-            )}
-            <ConfirmDialog
-              open={confirmingDelete}
-              title="Delete this comment?"
-              confirmLabel="Delete"
-              onCancel={() => setConfirmingDelete(false)}
-              onConfirm={() => {
-                setConfirmingDelete(false);
-                send({ type: "comment.delete", threadId: thread.id, commentId: comment.id });
-              }}
-            >
-              <blockquote className="line-clamp-3 border-l-2 border-line pl-3 whitespace-pre-wrap text-fg wrap-anywhere">
-                {comment.body}
-              </blockquote>
-              <p>
-                {deleteOutcome(thread, comment, replies.length > 0)} Until you leave this page, you can bring it back with <b>Undo</b>.
-              </p>
-            </ConfirmDialog>
-          </div>
-        </>
-      )}
+              <button
+                className={btnLink}
+                disabled={disabled}
+                aria-expanded={replying}
+                aria-label={`Reply to ${comment.author}`}
+                onClick={() => setReplying((r) => !r)}
+              >
+                Reply
+              </button>
+              {comment.author === me && (
+                <button className={btnLink} disabled={disabled} aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+                  Edit
+                </button>
+              )}
+              {comment.author === me && (
+                <button className={btnLinkDanger} disabled={disabled} onClick={() => setConfirmingDelete(true)} aria-haspopup="dialog">
+                  Delete
+                </button>
+              )}
+              <ConfirmDialog
+                open={confirmingDelete}
+                title="Delete this comment?"
+                confirmLabel="Delete"
+                onCancel={() => setConfirmingDelete(false)}
+                onConfirm={() => {
+                  setConfirmingDelete(false);
+                  send({ type: "comment.delete", threadId: thread.id, commentId: comment.id });
+                }}
+              >
+                <blockquote className="line-clamp-3 border-l-2 border-line pl-3 whitespace-pre-wrap text-fg wrap-anywhere">{comment.body}</blockquote>
+                <p>
+                  {deleteOutcome(thread, comment, replies.length > 0)} Until you leave this page, you can bring it back with <b>Undo</b>.
+                </p>
+              </ConfirmDialog>
+            </div>
+          </>
+        )}
       </div>
 
       {replying && !comment.deleted && (
         <div className="mb-1 mt-1.5">
-        <Composer
-          autoFocus
-          placeholder={`Reply to ${comment.author}…`}
-          disabled={disabled}
-          onTyping={ctx.onTyping}
-          onCancel={() => setReplying(false)}
-          onSubmit={(body) => {
-            const ok = send({ type: "comment.add", threadId: thread.id, parentId: comment.id, body });
-            if (ok) setReplying(false);
-            return ok;
-          }}
-        />
+          <Composer
+            autoFocus
+            placeholder={`Reply to ${comment.author}…`}
+            disabled={disabled}
+            onTyping={ctx.onTyping}
+            onCancel={() => setReplying(false)}
+            onSubmit={(body) => {
+              const ok = send({ type: "comment.add", threadId: thread.id, parentId: comment.id, body });
+              if (ok) setReplying(false);
+              return ok;
+            }}
+          />
         </div>
       )}
 

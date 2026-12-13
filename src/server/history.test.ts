@@ -5,7 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, rebuiltHistory, subjectOf } from "./history.js";
 
-const CANVAS: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
+const CANVAS: Canvas = {
+  id: "demo",
+  name: "Demo canvas",
+  template: "demo",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: null,
+  locked: false,
+  thumbnail: null,
+  robots: 0,
+};
 
 const comment = (id: string, author: string, body: string, createdAt: string, extra: object = {}) => ({
   id,
@@ -79,7 +88,10 @@ describe("personHistory", () => {
   const OTHER: Canvas = { ...CANVAS, id: "other", name: "Other", createdAt: "2026-01-05T00:00:00.000Z", createdBy: "Ann" };
 
   it("keeps only that person's entries, recorded and rebuilt, with their canvas, latest first", () => {
-    const recorded = [newEntry("canvas.renamed", "Ann", { from: "Old", to: "Other" }, "2026-03-01T00:00:00.000Z"), newEntry("canvas.locked", "Bob", {}, "2026-03-02T00:00:00.000Z")];
+    const recorded = [
+      newEntry("canvas.renamed", "Ann", { from: "Old", to: "Other" }, "2026-03-01T00:00:00.000Z"),
+      newEntry("canvas.locked", "Bob", {}, "2026-03-02T00:00:00.000Z"),
+    ];
     const entries = personHistory("Ann", [
       { canvas: CANVAS, threads: [THREAD], recorded: [] },
       { canvas: OTHER, threads: [], recorded },
@@ -100,10 +112,16 @@ describe("personHistory", () => {
   });
 
   it("filters before cutting to LIMITS.historyMax, so others' activity doesn't crowd theirs out", () => {
-    const busy = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) => newEntry("canvas.locked", "Bob", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()));
+    const busy = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) =>
+      newEntry("canvas.locked", "Bob", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()),
+    );
     const mine = newEntry("canvas.unlocked", "Ann", {}, "2026-03-01T00:00:00.000Z");
-    expect(personHistory("Ann", [{ canvas: CANVAS, threads: [], recorded: [mine, ...busy] }])).toEqual([{ ...mine, canvasId: "demo", canvasName: "Demo canvas" }]);
-    const many = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) => newEntry("canvas.locked", "Ann", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()));
+    expect(personHistory("Ann", [{ canvas: CANVAS, threads: [], recorded: [mine, ...busy] }])).toEqual([
+      { ...mine, canvasId: "demo", canvasName: "Demo canvas" },
+    ]);
+    const many = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) =>
+      newEntry("canvas.locked", "Ann", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()),
+    );
     expect(personHistory("Ann", [{ canvas: CANVAS, threads: [], recorded: many }])).toHaveLength(LIMITS.historyMax);
   });
 });
@@ -126,7 +144,9 @@ describe("historyOf", () => {
   });
 
   it("sends at most the latest LIMITS.historyMax entries", () => {
-    const recorded = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) => newEntry("canvas.locked", "Ann", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()));
+    const recorded = Array.from({ length: LIMITS.historyMax + 5 }, (_, i) =>
+      newEntry("canvas.locked", "Ann", {}, new Date(Date.UTC(2026, 3, 1, 0, 0, i)).toISOString()),
+    );
     const { entries } = historyOf(CANVAS, [], recorded);
     expect(entries).toHaveLength(LIMITS.historyMax);
     expect(entries[0]).toBe(recorded.at(-1));
@@ -153,7 +173,7 @@ describe("HistoryStore", () => {
     expect(await new HistoryStore(dir).read("demo")).toEqual([a, b]);
   });
 
-  it("renames old robot names (\"Robot Ada\" → \"🤖 Ada\") when read, and saves the log", async () => {
+  it('renames old robot names ("Robot Ada" → "🤖 Ada") when read, and saves the log', async () => {
     const file = path.join(dir, "demo.jsonl");
     const robot = { ...newEntry("comment.added", "Robot Ada"), threadId: "t1", to: "Nice" };
     const person = newEntry("canvas.locked", "Ann");

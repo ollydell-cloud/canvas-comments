@@ -47,7 +47,21 @@ export function canMoveThread(thread: Thread, me: string, owner: string | null, 
  * Pins in world space. Each pin's tip sits on its anchor point, and the pin is
  * scaled by 1 / zoom so it stays the same size on screen at every zoom level.
  */
-export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDraftSubmit, onDraftCancel, disabled, onReveal, me, owner, readOnly, onMove }: Props) {
+export function CommentPins({
+  threads,
+  selectedId,
+  typing,
+  onSelect,
+  draft,
+  onDraftSubmit,
+  onDraftCancel,
+  disabled,
+  onReveal,
+  me,
+  owner,
+  readOnly,
+  onMove,
+}: Props) {
   const newComment = useRef<HTMLDivElement>(null);
   // Only when a new box opens or moves (its position is the trigger), not on every re-render.
   const revealDraft = useEffectEvent((_x?: number, _y?: number) => {
@@ -86,11 +100,7 @@ export function CommentPins({ threads, selectedId, typing, onSelect, draft, onDr
             <span className="grid size-8 place-items-center rounded-full rounded-bl-none border-2 border-dashed border-accent bg-card text-lg leading-none text-accent shadow-md">
               +
             </span>
-            <div
-              className="absolute top-0 left-10 w-72 rounded-xl border border-line bg-card p-3 shadow-lg"
-              role="dialog"
-              aria-label="New comment"
-            >
+            <div className="absolute top-0 left-10 w-72 rounded-xl border border-line bg-card p-3 shadow-lg" role="dialog" aria-label="New comment">
               <Composer
                 autoFocus
                 placeholder="Add a comment…"

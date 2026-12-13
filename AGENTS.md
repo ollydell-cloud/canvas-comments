@@ -34,6 +34,7 @@ npm install && npm ci --prefix docs-site   # install the app and the docs site
 npm run dev          # server :3001 + Vite :5173 (open 5173)
 npm run typecheck    # client, server and tests
 npm run lint         # oxlint (.oxlintrc.json), React hooks rules included; warnings fail it
+npm run format       # Prettier (.prettierrc.json): formats the code; npm run format:check only checks
 npm test             # unit tests (Vitest), *.test.ts next to the code; npm run test:watch while editing
 npm run build        # client → dist/client, server → dist/node, docs → docs-site/build
 npm start            # production server on $PORT (default 3001), serves /docs too
@@ -48,7 +49,7 @@ npm run docs-images  # the user guide's screenshots, docs-site/docs/user-guide/i
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 
-Before finishing a change, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. CI runs all four on every push and pull request.
+Before finishing a change, run `npm run format`, then `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`. CI runs these on every push and pull request, with `npm run format:check`, which fails on code Prettier would change. Prettier formats the code (TypeScript, JavaScript, JSON, CSS, HTML), not Markdown or YAML (`.prettierignore`).
 
 ## Layout
 

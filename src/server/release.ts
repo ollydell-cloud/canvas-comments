@@ -8,7 +8,6 @@ import type { Release } from "../shared/protocol.js";
  * (local development) there's no release.
  */
 
-
 /** Where to look: from Railway's variables for GitHub deploys. */
 export interface Source {
   owner: string;

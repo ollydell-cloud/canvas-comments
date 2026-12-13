@@ -43,7 +43,10 @@ for (const theme of ["light", "dark"]) {
   const d = await page(theme, { width: 1440, height: 820 });
   await d.goto(`${BASE}/dashboard`);
   await d.getByText("Spring ceramics review").first().waitFor();
-  await d.locator("footer[aria-label=Release] a").waitFor({ timeout: 10_000 }).catch(() => {}); // the release, if tagged
+  await d
+    .locator("footer[aria-label=Release] a")
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {}); // the release, if tagged
   await wait(1000);
   writeFileSync(join(OUT, `dashboard-${theme}.jpg`), await d.screenshot({ type: "jpeg", quality: QUALITY }));
   await d.context().close();

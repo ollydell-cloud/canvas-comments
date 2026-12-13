@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, type Thread } from "../shared/protocol.js";
-import { cleanNoteColor, cleanNoteCoordinate, cleanNoteFields, cleanNoteText, createNote, moveNoteThreads, publicNote, restorable, updateNote } from "./notes.js";
+import {
+  cleanNoteColor,
+  cleanNoteCoordinate,
+  cleanNoteFields,
+  cleanNoteText,
+  createNote,
+  moveNoteThreads,
+  publicNote,
+  restorable,
+  updateNote,
+} from "./notes.js";
 import { UserError } from "./threads.js";
 
 const NOW = new Date("2026-12-13T12:00:00.000Z");
@@ -65,6 +75,10 @@ describe("notes", () => {
     const thread = (id: string, objectId: string | null) => ({ id, anchor: { objectId, x: 10, y: 10, zoom: 1 } }) as Thread;
     const threads = [thread("a", "n1"), thread("b", "n2"), thread("c", null)];
     expect(moveNoteThreads(threads, "n1", 5, -2.25).map((t) => t.id)).toEqual(["a"]);
-    expect(threads.map((t) => [t.anchor.x, t.anchor.y])).toEqual([[15, 7.8], [10, 10], [10, 10]]);
+    expect(threads.map((t) => [t.anchor.x, t.anchor.y])).toEqual([
+      [15, 7.8],
+      [10, 10],
+      [10, 10],
+    ]);
   });
 });

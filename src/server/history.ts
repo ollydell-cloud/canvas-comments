@@ -150,7 +150,8 @@ export class HistoryStore {
 export function rebuiltHistory(canvas: Canvas, threads: Thread[], before: string | null): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
   const add = (type: HistoryType, at: string, by: string | null, fields: Partial<HistoryEntry> = {}) => {
-    if (before === null || at < before) entries.push({ id: `rebuilt:${type}:${fields.threadId ?? canvas.id}:${at}:${entries.length}`, type, at, by, ...fields, recorded: false });
+    if (before === null || at < before)
+      entries.push({ id: `rebuilt:${type}:${fields.threadId ?? canvas.id}:${at}:${entries.length}`, type, at, by, ...fields, recorded: false });
   };
   add("canvas.created", canvas.createdAt, canvas.createdBy);
   for (const thread of threads) {

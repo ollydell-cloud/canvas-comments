@@ -15,7 +15,16 @@ import {
 } from "./canvases.js";
 import { UserError, createThread } from "./threads.js";
 
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
+const DEMO: Canvas = {
+  id: "demo",
+  name: "Demo canvas",
+  template: "demo",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: null,
+  locked: false,
+  thumbnail: null,
+  robots: 0,
+};
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };
 
 describe("cleanCanvasName", () => {

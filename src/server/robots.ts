@@ -14,11 +14,56 @@ import { cleanCursorPoint } from "./cursors.js";
 export const ROBOT_MARK = "🤖";
 
 const FIRST_NAMES = [
-  "Ada", "Bo", "Cleo", "Dex", "Eve", "Finn", "Gus", "Ivy", "Jo", "Kai",
-  "Lena", "Max", "Nia", "Otto", "Pia", "Quinn", "Rex", "Sol", "Tia", "Uma",
-  "Vic", "Wren", "Xia", "Yuri", "Zoe", "Abe", "Bea", "Cal", "Dot", "Eli",
-  "Fay", "Gil", "Hal", "Ida", "Jay", "Kit", "Lou", "Mae", "Ned", "Ola",
-  "Pip", "Ray", "Sue", "Ted", "Una", "Val", "Wes", "Yan", "Zed", "Hana",
+  "Ada",
+  "Bo",
+  "Cleo",
+  "Dex",
+  "Eve",
+  "Finn",
+  "Gus",
+  "Ivy",
+  "Jo",
+  "Kai",
+  "Lena",
+  "Max",
+  "Nia",
+  "Otto",
+  "Pia",
+  "Quinn",
+  "Rex",
+  "Sol",
+  "Tia",
+  "Uma",
+  "Vic",
+  "Wren",
+  "Xia",
+  "Yuri",
+  "Zoe",
+  "Abe",
+  "Bea",
+  "Cal",
+  "Dot",
+  "Eli",
+  "Fay",
+  "Gil",
+  "Hal",
+  "Ida",
+  "Jay",
+  "Kit",
+  "Lou",
+  "Mae",
+  "Ned",
+  "Ola",
+  "Pip",
+  "Ray",
+  "Sue",
+  "Ted",
+  "Una",
+  "Val",
+  "Wes",
+  "Yan",
+  "Zed",
+  "Hana",
 ];
 
 /** Robot names, in order: a canvas with 3 robots has the first 3. One for each of LIMITS.robotsMax. */
@@ -313,7 +358,11 @@ export class Robots {
     const now = this.now();
     const random = this.options.random ?? Math.random;
     const hands = Array.from({ length: want }, () => new RobotHand(random, () => this.options.area(canvasId), now));
-    this.sessions.set(canvasId, { hands, sent: hands.map(() => null), talk: { phase: "idle", nextAt: now + between(random, FIRST_COMMENT.min, FIRST_COMMENT.max) } });
+    this.sessions.set(canvasId, {
+      hands,
+      sent: hands.map(() => null),
+      talk: { phase: "idle", nextAt: now + between(random, FIRST_COMMENT.min, FIRST_COMMENT.max) },
+    });
     this.timer ??= setInterval(() => this.tick(), LIMITS.cursorIntervalMs);
     this.timer.unref?.();
     return true;

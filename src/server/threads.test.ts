@@ -21,7 +21,16 @@ import {
 } from "./threads.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 10, y: 20, zoom: 1 };
-const DEMO: Canvas = { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2026-01-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 };
+const DEMO: Canvas = {
+  id: "demo",
+  name: "Demo canvas",
+  template: "demo",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: null,
+  locked: false,
+  thumbnail: null,
+  robots: 0,
+};
 
 /** A thread by Ann, with comments added in order. Returns the thread and its comment ids, starter first. */
 function threadWith(...replies: [author: string, parentIndex: number | null][]): { thread: Thread; ids: string[] } {
@@ -156,7 +165,7 @@ describe("addComment", () => {
     expect(() => addComment(thread, "Bob", "One too many", null)).toThrow(/This thread is full/);
   });
 
-    it("rejects a reply to a comment that doesn't exist", () => {
+  it("rejects a reply to a comment that doesn't exist", () => {
     const { thread } = threadWith();
     expect(() => addComment(thread, "Bob", "Hi", "missing")).toThrow("That comment no longer exists.");
   });
@@ -244,7 +253,7 @@ describe("setResolved", () => {
     expect(thread.events).toHaveLength(1);
   });
 
-    it("keeps the original resolver when resolved again", () => {
+  it("keeps the original resolver when resolved again", () => {
     const { thread } = threadWith();
     setResolved(thread, "Bob", true);
     setResolved(thread, "Cat", true);

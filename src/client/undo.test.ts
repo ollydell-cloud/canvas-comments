@@ -3,7 +3,16 @@ import type { Anchor, Canvas, Comment, Note, Thread } from "../shared/protocol.j
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 0, y: 0, zoom: 1 };
-const CANVAS: Canvas = { id: "c1", name: "Plan", template: "blank", createdAt: "2026-01-01T00:00:00.000Z", createdBy: "Ann", locked: false, thumbnail: null, robots: 0 };
+const CANVAS: Canvas = {
+  id: "c1",
+  name: "Plan",
+  template: "blank",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  createdBy: "Ann",
+  locked: false,
+  thumbnail: null,
+  robots: 0,
+};
 
 function comment(id: string, author: string, body: string, extra: Partial<Comment> = {}): Comment {
   return { id, parentId: null, author, body, createdAt: "2026-01-01T00:00:00.000Z", editedAt: null, likes: [], deleted: false, ...extra };
@@ -46,7 +55,10 @@ describe("undoFor", () => {
 
   it("undoes a like by setting it back to not liked, and an unlike the other way", () => {
     expect(undoFor({ type: "comment.like", threadId: "t1", commentId: "a" }, state([t1]))).toMatchObject({ step: { liked: false }, label: "like" });
-    expect(undoFor({ type: "comment.like", threadId: "t1", commentId: "a" }, state([t1], CANVAS, "Bob"))).toMatchObject({ step: { liked: true }, label: "unlike" });
+    expect(undoFor({ type: "comment.like", threadId: "t1", commentId: "a" }, state([t1], CANVAS, "Bob"))).toMatchObject({
+      step: { liked: true },
+      label: "unlike",
+    });
   });
 
   it("undoes a delete by restoring", () => {
@@ -59,10 +71,22 @@ describe("undoFor", () => {
   it("undoes resolving, resolve all (only the threads it changes), moving, renaming and locking", () => {
     const done = thread("t2", [comment("b", "Bob", "Done")], { resolved: true });
     const s = state([t1, done]);
-    expect(undoFor({ type: "thread.resolve", threadId: "t1", resolved: true }, s)).toEqual({ step: { kind: "resolve", threadIds: ["t1"], resolved: false }, label: "resolve" });
-    expect(undoFor({ type: "threads.resolve", threadIds: ["t1", "t2"] }, s)).toEqual({ step: { kind: "resolve", threadIds: ["t1"], resolved: false }, label: "resolve all" });
-    expect(undoFor({ type: "thread.move", threadId: "t1", anchor: { ...ANCHOR, x: 5 } }, s)).toEqual({ step: { kind: "move", threadId: "t1", anchor: ANCHOR }, label: "move" });
-    expect(undoFor({ type: "canvas.rename", canvasId: "c1", name: "New" }, s)).toEqual({ step: { kind: "rename", canvasId: "c1", name: "Plan" }, label: "rename" });
+    expect(undoFor({ type: "thread.resolve", threadId: "t1", resolved: true }, s)).toEqual({
+      step: { kind: "resolve", threadIds: ["t1"], resolved: false },
+      label: "resolve",
+    });
+    expect(undoFor({ type: "threads.resolve", threadIds: ["t1", "t2"] }, s)).toEqual({
+      step: { kind: "resolve", threadIds: ["t1"], resolved: false },
+      label: "resolve all",
+    });
+    expect(undoFor({ type: "thread.move", threadId: "t1", anchor: { ...ANCHOR, x: 5 } }, s)).toEqual({
+      step: { kind: "move", threadId: "t1", anchor: ANCHOR },
+      label: "move",
+    });
+    expect(undoFor({ type: "canvas.rename", canvasId: "c1", name: "New" }, s)).toEqual({
+      step: { kind: "rename", canvasId: "c1", name: "Plan" },
+      label: "rename",
+    });
     expect(undoFor({ type: "canvas.lock", canvasId: "c1", locked: true }, s)).toEqual({ step: { kind: "lock", canvasId: "c1", locked: false }, label: "lock" });
   });
 
@@ -86,7 +110,12 @@ describe("messageFor", () => {
 
   it("sends the change when it's needed", () => {
     const s = state([t1]);
-    expect(messageFor({ kind: "edit", threadId: "t1", commentId: "a", body: "Hi" }, s)).toEqual({ type: "comment.edit", threadId: "t1", commentId: "a", body: "Hi" });
+    expect(messageFor({ kind: "edit", threadId: "t1", commentId: "a", body: "Hi" }, s)).toEqual({
+      type: "comment.edit",
+      threadId: "t1",
+      commentId: "a",
+      body: "Hi",
+    });
     expect(messageFor({ kind: "delete", threadId: "t1", commentId: "a" }, s)).toEqual({ type: "comment.delete", threadId: "t1", commentId: "a" });
     expect(messageFor({ kind: "like", threadId: "t1", commentId: "a", liked: true }, s)).toEqual({ type: "comment.like", threadId: "t1", commentId: "a" });
   });
@@ -110,7 +139,11 @@ describe("messageFor", () => {
   it("reopens several threads with one message, skipping those already open", () => {
     const r = (id: string, resolved: boolean) => thread(id, [comment(`${id}c`, "Ann", "x")], { resolved });
     const s = state([r("t1", true), r("t2", false), r("t3", true)]);
-    expect(messageFor({ kind: "resolve", threadIds: ["t1", "t2", "t3"], resolved: false }, s)).toEqual({ type: "threads.resolve", threadIds: ["t1", "t3"], resolved: false });
+    expect(messageFor({ kind: "resolve", threadIds: ["t1", "t2", "t3"], resolved: false }, s)).toEqual({
+      type: "threads.resolve",
+      threadIds: ["t1", "t3"],
+      resolved: false,
+    });
   });
 
   it("still sends a step about a thread that has gone, so the server says why", () => {
@@ -151,9 +184,18 @@ describe("sticky notes", () => {
   const withNote = (n: Note | null) => state([], CANVAS, "Ann", n ? [n] : []);
 
   it("undo a change by setting the changed fields back", () => {
-    expect(undoFor({ type: "note.update", noteId: "n1", text: "Better idea" }, withNote(n1))).toEqual({ step: { kind: "note", noteId: "n1", fields: { text: "Idea" } }, label: "note text" });
-    expect(undoFor({ type: "note.update", noteId: "n1", color: "blue" }, withNote(n1))).toMatchObject({ step: { fields: { color: "pink" } }, label: "note colour" });
-    expect(undoFor({ type: "note.update", noteId: "n1", x: 50, y: 60 }, withNote(n1))).toMatchObject({ step: { fields: { x: 10, y: 20 } }, label: "move note" });
+    expect(undoFor({ type: "note.update", noteId: "n1", text: "Better idea" }, withNote(n1))).toEqual({
+      step: { kind: "note", noteId: "n1", fields: { text: "Idea" } },
+      label: "note text",
+    });
+    expect(undoFor({ type: "note.update", noteId: "n1", color: "blue" }, withNote(n1))).toMatchObject({
+      step: { fields: { color: "pink" } },
+      label: "note colour",
+    });
+    expect(undoFor({ type: "note.update", noteId: "n1", x: 50, y: 60 }, withNote(n1))).toMatchObject({
+      step: { fields: { x: 10, y: 20 } },
+      label: "move note",
+    });
   });
 
   it("undo deleting by restoring, and restoring by deleting", () => {
@@ -162,7 +204,12 @@ describe("sticky notes", () => {
   });
 
   it("send only the fields that differ, with x and y together", () => {
-    expect(messageFor({ kind: "note", noteId: "n1", fields: { text: "Idea", x: 99 } }, withNote(n1))).toEqual({ type: "note.update", noteId: "n1", x: 99, y: 20 });
+    expect(messageFor({ kind: "note", noteId: "n1", fields: { text: "Idea", x: 99 } }, withNote(n1))).toEqual({
+      type: "note.update",
+      noteId: "n1",
+      x: 99,
+      y: 20,
+    });
     expect(messageFor({ kind: "note", noteId: "n1", fields: { text: "Idea" } }, withNote(n1))).toBe("unchanged");
     expect(messageFor({ kind: "noteRestore", noteId: "n1" }, withNote(n1))).toBe("unchanged");
     expect(messageFor({ kind: "noteDelete", noteId: "n1" }, withNote(null))).toBe("unchanged");

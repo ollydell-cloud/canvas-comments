@@ -102,7 +102,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
           } else if (msg.type === "threads.resolve") {
             // Exactly the threads the server changed (it skips ones already that way).
             const changed = Array.isArray(answer) ? answer : [];
-            if (changed.length > 0) record({ step: { kind: "resolve", threadIds: changed.map((t) => t.id), resolved: msg.resolved === false }, label: entry?.label ?? "resolve all" });
+            if (changed.length > 0)
+              record({
+                step: { kind: "resolve", threadIds: changed.map((t) => t.id), resolved: msg.resolved === false },
+                label: entry?.label ?? "resolve all",
+              });
           } else {
             record(entry);
           }
@@ -178,5 +182,20 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const undo = useCallback(() => travel("undo"), [travel]);
   const redo = useCallback(() => travel("redo"), [travel]);
 
-  return { send, createThread, resolveThreads, moveThread, renameCanvas, lockCanvas, createNote, updateNote, deleteNote, undo, redo, undoLabel: labels.undo, redoLabel: labels.redo, notice };
+  return {
+    send,
+    createThread,
+    resolveThreads,
+    moveThread,
+    renameCanvas,
+    lockCanvas,
+    createNote,
+    updateNote,
+    deleteNote,
+    undo,
+    redo,
+    undoLabel: labels.undo,
+    redoLabel: labels.redo,
+    notice,
+  };
 }

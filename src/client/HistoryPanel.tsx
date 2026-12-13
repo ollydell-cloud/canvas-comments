@@ -67,9 +67,7 @@ export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onSh
   const entries = useMemo(() => {
     if (loaded.state !== "loaded") return [];
     const seen = new Set<string>();
-    return [...added, ...loaded.entries]
-      .filter((e) => !seen.has(e.id) && seen.add(e.id))
-      .sort((a, b) => b.at.localeCompare(a.at));
+    return [...added, ...loaded.entries].filter((e) => !seen.has(e.id) && seen.add(e.id)).sort((a, b) => b.at.localeCompare(a.at));
   }, [loaded, added]);
   const since = loaded.state === "loaded" ? (loaded.since ?? added[0]?.at ?? null) : null;
 
@@ -100,7 +98,10 @@ export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onSh
               <p className="text-muted">Loading…</p>
             ) : loaded.state === "failed" ? (
               <p className="text-muted">
-                Couldn't load the history. <button className={btnLink} onClick={load}>Try again</button>
+                Couldn't load the history.{" "}
+                <button className={btnLink} onClick={load}>
+                  Try again
+                </button>
               </p>
             ) : (
               <HistoryList entries={entries} since={since} threadIds={threadIds} onShowThread={onShowThread} />
@@ -112,7 +113,17 @@ export function HistoryPanel({ open, onClose, getHistory, added, threadIds, onSh
   );
 }
 
-function HistoryList({ entries, since, threadIds, onShowThread }: { entries: HistoryEntry[]; since: string | null; threadIds: ReadonlySet<string>; onShowThread: (id: string) => void }) {
+function HistoryList({
+  entries,
+  since,
+  threadIds,
+  onShowThread,
+}: {
+  entries: HistoryEntry[];
+  since: string | null;
+  threadIds: ReadonlySet<string>;
+  onShowThread: (id: string) => void;
+}) {
   const items: ReactNode[] = [];
   let day = "";
   let markedSince = false;
@@ -143,7 +154,17 @@ function HistoryList({ entries, since, threadIds, onShowThread }: { entries: His
 }
 
 /** One entry: who did what, and when. `where`: the canvas it happened on (a person's panel on the dashboard). */
-export function HistoryItem({ entry, canShow, onShowThread, where }: { entry: HistoryEntry; canShow: boolean; onShowThread: (id: string) => void; where?: ReactNode }) {
+export function HistoryItem({
+  entry,
+  canShow,
+  onShowThread,
+  where,
+}: {
+  entry: HistoryEntry;
+  canShow: boolean;
+  onShowThread: (id: string) => void;
+  where?: ReactNode;
+}) {
   const subject = entry.subject && (
     <>
       {" "}
@@ -184,7 +205,11 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
     case "canvas.created":
       return entry.by ? "created the canvas" : "The canvas was created";
     case "canvas.renamed":
-      return <>renamed the canvas from {quote(entry.from)} to {quote(entry.to)}</>;
+      return (
+        <>
+          renamed the canvas from {quote(entry.from)} to {quote(entry.to)}
+        </>
+      );
     case "canvas.locked":
       return "locked the canvas";
     case "canvas.unlocked":
@@ -206,9 +231,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
     case "thread.restored":
       return <>brought back the thread{subject}</>;
     case "comment.added":
-      return <>replied to{subject}: {quote(entry.to)}</>;
+      return (
+        <>
+          replied to{subject}: {quote(entry.to)}
+        </>
+      );
     case "comment.edited":
-      return <>edited a comment in{subject}{entry.to && <>, now {quote(entry.to)}</>}</>;
+      return (
+        <>
+          edited a comment in{subject}
+          {entry.to && <>, now {quote(entry.to)}</>}
+        </>
+      );
     case "comment.deleted":
       return <>deleted a comment in{subject}</>;
     case "comment.restored":
@@ -236,5 +270,10 @@ export function dayLabel(at: string): string {
   yesterday.setDate(today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return "Today";
   if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: date.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+  return date.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+  });
 }
