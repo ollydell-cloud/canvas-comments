@@ -20,11 +20,7 @@ interface Props {
 export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled }: Props) {
   const button = "grid size-9 cursor-pointer place-items-center text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
-    <div
-      role="group"
-      aria-label="Undo and redo"
-      className="absolute top-4 left-4 z-10 flex overflow-hidden rounded-lg border border-line bg-card shadow-sm"
-    >
+    <div role="group" aria-label="Undo and redo" className="absolute top-4 left-4 z-10 flex overflow-hidden rounded-lg border border-line bg-card shadow-sm">
       <Tooltip side="bottom" label={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} keys={UNDO_KEYS}>
         <button className={button} onClick={onUndo} disabled={disabled || !undoLabel} aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}>
           <ArrowIcon />

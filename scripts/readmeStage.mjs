@@ -25,7 +25,16 @@ export async function stage(port) {
     ["Shape study", "shapes", "Jonas", 30],
     ["Spring ceramics review", "ceramics", "Maya", 20],
   ].map(([name, template, createdBy, minutesAgo]) => {
-    const canvas = { id: randomUUID(), name, template, createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), createdBy, locked: false, thumbnail: null, robots: 0 };
+    const canvas = {
+      id: randomUUID(),
+      name,
+      template,
+      createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+      createdBy,
+      locked: false,
+      thumbnail: null,
+      robots: 0,
+    };
     writeFileSync(join(dataDir, "canvases", `${canvas.id}.json`), JSON.stringify(canvas));
     return canvas;
   });

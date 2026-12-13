@@ -22,11 +22,9 @@ const reopenedBy = (by: string): ThreadEvent[] => [
   { type: "reopened", by, at: "2" },
 ];
 /** What the list knew: open or resolved threads by Bob. */
-const known = (entries: [string, boolean][]): Known =>
-  knownFrom(entries.map(([id, resolved]) => thread(id, "Bob", resolved ? { resolvedBy: "Ann" } : {})));
+const known = (entries: [string, boolean][]): Known => knownFrom(entries.map(([id, resolved]) => thread(id, "Bob", resolved ? { resolvedBy: "Ann" } : {})));
 /** The pending changes as id → "change" or "change, leaving". */
-const summary = (pending: Map<string, Pending>) =>
-  Object.fromEntries([...pending].map(([id, p]) => [id, p.leaving ? `${p.change}, leaving` : p.change]));
+const summary = (pending: Map<string, Pending>) => Object.fromEntries([...pending].map(([id, p]) => [id, p.leaving ? `${p.change}, leaving` : p.change]));
 
 describe("pendingChanges: new threads", () => {
   it("holds other people's threads the list doesn't know", () => {
@@ -91,7 +89,10 @@ describe("pendingChanges: status changes", () => {
 
 describe("pendingChanges: deleted threads", () => {
   it("keeps a thread someone else deleted in place, as it was last shown", () => {
-    const before = known([["gone", false], ["kept", false]]);
+    const before = known([
+      ["gone", false],
+      ["kept", false],
+    ]);
     const pending = pendingChanges([thread("kept", "Bob")], before, "Ann", "open", { gone: "Cat" });
     expect(summary(pending)).toEqual({ gone: "deleted, leaving" });
     expect(pending.get("gone")!.thread).toBe(before.get("gone"));
@@ -115,7 +116,10 @@ describe("syncKnown", () => {
     const shown = thread("shown", "Bob", { resolvedBy: "Ann" });
     const held = thread("held", "Bob", { events: reopenedBy("Cat") });
     const fresh = thread("fresh", "Ann");
-    const before = known([["shown", false], ["held", true]]);
+    const before = known([
+      ["shown", false],
+      ["held", true],
+    ]);
     const pending = new Map<string, Pending>([["held", { change: "reopened", leaving: false, thread: held }]]);
     const next = syncKnown(before, [shown, held, fresh], pending);
     expect(next.get("shown")).toBe(shown);

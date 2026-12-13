@@ -21,7 +21,17 @@ export type Tool = "comment" | "select" | "note";
 
 /** Notes as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function noteItems(notes: readonly Note[]): CanvasItem[] {
-  return notes.map((n) => ({ id: n.id, kind: "note", label: "Sticky note", text: n.text, color: NOTE_HEX[n.color], x: n.x, y: n.y, w: NOTE_SIZE, h: NOTE_SIZE }));
+  return notes.map((n) => ({
+    id: n.id,
+    kind: "note",
+    label: "Sticky note",
+    text: n.text,
+    color: NOTE_HEX[n.color],
+    x: n.x,
+    y: n.y,
+    w: NOTE_SIZE,
+    h: NOTE_SIZE,
+  }));
 }
 
 /** Smaller text the more there is, so the most a note can hold still fits in it. */
@@ -59,13 +69,7 @@ export function NotesLayer({ notes, selectedId, editing, ...rest }: LayerProps) 
   return (
     <>
       {notes.map((note) => (
-        <NoteView
-          key={note.id}
-          note={note}
-          selected={note.id === selectedId}
-          session={editing?.noteId === note.id ? editing.session : null}
-          {...rest}
-        />
+        <NoteView key={note.id} note={note} selected={note.id === selectedId} session={editing?.noteId === note.id ? editing.session : null} {...rest} />
       ))}
     </>
   );

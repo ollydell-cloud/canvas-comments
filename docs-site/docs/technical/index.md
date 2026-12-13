@@ -47,7 +47,7 @@ One Node.js process does everything:
 | Hosting | Railway, with a volume mounted at `/data` |
 | Tests | Vitest unit tests for the comment rules, file storage and playback order. See [Local development](local-development.md#unit-tests) |
 | Lint | oxlint, with the React hooks rules as errors |
-| CI | GitHub Actions: typecheck, lint, tests, build (app and docs) |
+| CI | GitHub Actions: typecheck, lint, formatting, tests, build (app and docs) |
 | Docs | Docusaurus, served by the app at `/docs` |
 
 ## Design decisions

@@ -50,9 +50,7 @@ export function ConnectionBanner({ status, disconnectedAt, resynced, needsReload
     const since = sinceLabel(disconnectedAt);
     content =
       status === "offline" ? (
-        <span>
-          You're offline (since {since}). You can keep reading and writing; sending works again when you're back online.
-        </span>
+        <span>You're offline (since {since}). You can keep reading and writing; sending works again when you're back online.</span>
       ) : (
         <>
           <span>Can't reach the server (since {since}). Trying again…</span>

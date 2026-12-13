@@ -28,7 +28,8 @@ const started = Date.now();
 await page.addInitScript(() => {
   addEventListener("DOMContentLoaded", () => {
     const arrow = document.createElement("div");
-    arrow.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-8.1L21 10z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+    arrow.innerHTML =
+      '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M3 2l7 19 2.6-8.1L21 10z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
     Object.assign(arrow.style, { position: "fixed", left: "0", top: "0", zIndex: "2147483647", pointerEvents: "none", transform: "translate(-100px,-100px)" });
     document.body.append(arrow);
     addEventListener("mousemove", (e) => (arrow.style.transform = `translate(${e.clientX - 3}px,${e.clientY - 2}px)`), true);
@@ -105,7 +106,19 @@ const webm = await video.path();
 // Trim to the scene, then a two-pass GIF with its own palette: 12 frames a second, 960 wide.
 mkdirSync("assets/readme", { recursive: true });
 const filters = "fps=12,scale=960:-1:flags=lanczos";
-execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", startAt.toFixed(2), "-t", length.toFixed(2), "-i", webm,
-  "-filter_complex", `${filters},split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, OUT]);
+execFileSync("ffmpeg", [
+  "-y",
+  "-loglevel",
+  "error",
+  "-ss",
+  startAt.toFixed(2),
+  "-t",
+  length.toFixed(2),
+  "-i",
+  webm,
+  "-filter_complex",
+  `${filters},split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
+  OUT,
+]);
 console.log(`Wrote ${OUT} (${length.toFixed(1)} s)`);
 process.exit(0);

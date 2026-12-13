@@ -23,7 +23,20 @@ const repo = process.env.GITHUB_REPOSITORY ?? gh("repo", "view", "--json", "name
 
 // Every PR merged into main, oldest first.
 const merged = JSON.parse(
-  gh("pr", "list", "--repo", repo, "--state", "merged", "--base", "main", "--limit", "1000", "--json", "number,title,body,headRefName,labels,mergeCommit,mergedAt"),
+  gh(
+    "pr",
+    "list",
+    "--repo",
+    repo,
+    "--state",
+    "merged",
+    "--base",
+    "main",
+    "--limit",
+    "1000",
+    "--json",
+    "number,title,body,headRefName,labels,mergeCommit,mergedAt",
+  ),
 )
   .filter((pr) => pr.mergeCommit)
   .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt));
@@ -67,7 +80,11 @@ function release(ref) {
   const last = latestVersion(tags);
   const previous = last ? `v${last.join(".")}` : null;
   const from = previous && (planned.get(previous) ?? previous); // a dry run's tags exist only here
-  const range = new Set(git("rev-list", from ? `${from}..${sha}` : sha).split("\n").filter(Boolean));
+  const range = new Set(
+    git("rev-list", from ? `${from}..${sha}` : sha)
+      .split("\n")
+      .filter(Boolean),
+  );
   const prs = merged.filter((pr) => range.has(pr.mergeCommit.oid));
   const version = nextVersion(last, prs);
   if (git("tag", "--list", version) || planned.has(version)) throw new Error(`${version} already exists on another commit`);

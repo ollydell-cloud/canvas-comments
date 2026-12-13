@@ -31,9 +31,7 @@ export function zoomAt(cam: Camera, factor: number, sx: number, sy: number): Cam
 
 /** The camera that fits `bounds` inside a viewport of the given size, with padding. */
 export function fitBounds(bounds: Rect, viewW: number, viewH: number, padding = 64): Camera {
-  const zoom = clampZoom(
-    Math.min((viewW - padding * 2) / bounds.w, (viewH - padding * 2) / bounds.h, 1),
-  );
+  const zoom = clampZoom(Math.min((viewW - padding * 2) / bounds.w, (viewH - padding * 2) / bounds.h, 1));
   return {
     zoom,
     x: viewW / 2 - (bounds.x + bounds.w / 2) * zoom,

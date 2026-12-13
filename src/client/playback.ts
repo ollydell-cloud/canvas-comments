@@ -21,12 +21,8 @@ export interface PlaybackState {
 
 /** Every comment in the given threads, oldest first. Deleted comments are skipped. */
 export function playbackSteps(threads: Thread[]): PlaybackStep[] {
-  const steps = threads.flatMap((thread) =>
-    thread.comments.filter((c) => !c.deleted).map((comment) => ({ thread, comment })),
-  );
-  return steps.sort(
-    (a, b) => a.comment.createdAt.localeCompare(b.comment.createdAt) || a.comment.id.localeCompare(b.comment.id),
-  );
+  const steps = threads.flatMap((thread) => thread.comments.filter((c) => !c.deleted).map((comment) => ({ thread, comment })));
+  return steps.sort((a, b) => a.comment.createdAt.localeCompare(b.comment.createdAt) || a.comment.id.localeCompare(b.comment.id));
 }
 
 /**

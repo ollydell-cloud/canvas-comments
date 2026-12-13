@@ -67,11 +67,7 @@ export function notesOf({ version, previous, sha, subject, deployedAt, environme
       : "Railway didn't record a deployment of this commit: it went out with a later one, or hasn't been deployed yet.",
   );
   lines.push("");
-  lines.push(
-    deployedAt
-      ? `In Railway, this is the deployment of commit \`${short}\` (“${subject}”).`
-      : `Its commit is \`${short}\` (“${subject}”).`,
-  );
+  lines.push(deployedAt ? `In Railway, this is the deployment of commit \`${short}\` (“${subject}”).` : `Its commit is \`${short}\` (“${subject}”).`);
   lines.push("");
   lines.push("## Changes");
   lines.push("");

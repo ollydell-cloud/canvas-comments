@@ -153,7 +153,11 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   // The same threads and canvas, updated as each message arrives, so undo can read them at once.
   const [notes, setNotes] = useState<Map<string, Note>>(new Map());
-  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; canvas: Canvas | null }>({ threads: new Map(), notes: new Map(), canvas: null });
+  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; canvas: Canvas | null }>({
+    threads: new Map(),
+    notes: new Map(),
+    canvas: null,
+  });
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [typing, setTyping] = useState<Typing>({});
@@ -270,7 +274,10 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         if (current?.ws !== ws) return;
         clearTimeout(current.openTimer);
         current.opened = true;
-        current.live = new Liveness(() => ping(ws), () => drop(ws));
+        current.live = new Liveness(
+          () => ping(ws),
+          () => drop(ws),
+        );
         current.live.start();
         ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
       };
@@ -284,7 +291,11 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             appVersion.note(msg.version, msg.release);
             break;
           case "snapshot":
-            latest.current = { threads: new Map(msg.threads.map((t) => [t.id, t])), notes: new Map((msg.notes ?? []).map((n) => [n.id, n])), canvas: msg.canvas };
+            latest.current = {
+              threads: new Map(msg.threads.map((t) => [t.id, t])),
+              notes: new Map((msg.notes ?? []).map((n) => [n.id, n])),
+              canvas: msg.canvas,
+            };
             setCanvas(msg.canvas);
             setThreads(latest.current.threads);
             setNotes(latest.current.notes);
@@ -411,7 +422,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         }
       },
       gone: () => {
-        if (current?.live) current.live.check(); // it may still work (the browser can be wrong); the ping tells
+        if (current?.live)
+          current.live.check(); // it may still work (the browser can be wrong); the ping tells
         else if (!current) later();
       },
     };
@@ -480,10 +492,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [send],
   );
 
-  const createThread = useCallback(
-    (body: string, anchor: Anchor) => request<Thread>({ type: "thread.create", body, anchor }),
-    [request],
-  );
+  const createThread = useCallback((body: string, anchor: Anchor) => request<Thread>({ type: "thread.create", body, anchor }), [request]);
 
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
@@ -503,10 +512,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [request],
   );
 
-  const moveThread = useCallback(
-    (threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }),
-    [request],
-  );
+  const moveThread = useCallback((threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }), [request]);
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
   const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
   const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);

@@ -16,9 +16,8 @@ describe("cleanCursorPoint", () => {
     expect(cleanCursorPoint({ x: 1, y: 2, author: "Mallory" })).toEqual({ x: 1, y: 2 });
   });
 
-  it.each([null, undefined, 3, "1,2", [], {}, { x: 1 }, { x: "1", y: 2 }, { x: NaN, y: 0 }, { x: 0, y: Infinity }])(
-    "is null for %j",
-    (value) => expect(cleanCursorPoint(value)).toBeNull(),
+  it.each([null, undefined, 3, "1,2", [], {}, { x: 1 }, { x: "1", y: 2 }, { x: NaN, y: 0 }, { x: 0, y: Infinity }])("is null for %j", (value) =>
+    expect(cleanCursorPoint(value)).toBeNull(),
   );
 
   it("is null beyond the range", () => {

@@ -49,7 +49,10 @@ const dialog = (page) => page.locator("dialog[open]");
   const name = page.getByRole("textbox").first();
   await name.waitFor();
   await name.fill("Priya");
-  await page.getByRole("radio", { name: "Green" }).check().catch(() => {});
+  await page
+    .getByRole("radio", { name: "Green" })
+    .check()
+    .catch(() => {});
   await wait(500);
   await save("pick-a-name", page.locator("form").first(), { omitBackground: false });
   await ctx.close();
@@ -95,9 +98,12 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.getByRole("button", { name: "Share", exact: true }).click();
   await dialog(page).waitFor();
   // Show the address people will see, not this temporary server's.
-  await page.evaluate(([from, to]) => {
-    for (const field of document.querySelectorAll("dialog[open] input, dialog[open] textarea")) field.value = field.value.replaceAll(from, to);
-  }, [base, "https://canvas-comments-production.up.railway.app"]);
+  await page.evaluate(
+    ([from, to]) => {
+      for (const field of document.querySelectorAll("dialog[open] input, dialog[open] textarea")) field.value = field.value.replaceAll(from, to);
+    },
+    [base, "https://canvas-comments-production.up.railway.app"],
+  );
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await wait(400);
   await save("share", dialog(page));
@@ -107,7 +113,10 @@ const dialog = (page) => page.locator("dialog[open]");
 // Moving around: zoomed in, with the map and others' pointers.
 {
   const page = await onCanvas();
-  await page.getByRole("button", { name: "Hide comments" }).click().catch(() => {});
+  await page
+    .getByRole("button", { name: "Hide comments" })
+    .click()
+    .catch(() => {});
   for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Zoom in" }).click();
   await wait(1500);
   jonas.send({ type: "cursor", at: { x: -40, y: -140 } });
@@ -171,12 +180,12 @@ const dialog = (page) => page.locator("dialog[open]");
 // Sticky notes: two notes beside the vases, one selected, with the toolbar.
 {
   const { Maya: maya } = people;
-  await maya.ask({ type: "note.create", x: 560, y: -260, color: "yellow" }).then(({ note }) =>
-    maya.ask({ type: "note.update", noteId: note.id, text: "Shortlist: the speckled bowl and the round vase." }),
-  );
-  await leo.ask({ type: "note.create", x: 560, y: -20, color: "blue" }).then(({ note }) =>
-    leo.ask({ type: "note.update", noteId: note.id, text: "New photos by Friday" }),
-  );
+  await maya
+    .ask({ type: "note.create", x: 560, y: -260, color: "yellow" })
+    .then(({ note }) => maya.ask({ type: "note.update", noteId: note.id, text: "Shortlist: the speckled bowl and the round vase." }));
+  await leo
+    .ask({ type: "note.create", x: 560, y: -20, color: "blue" })
+    .then(({ note }) => leo.ask({ type: "note.update", noteId: note.id, text: "New photos by Friday" }));
   const page = await onCanvas();
   const note = page.locator("[data-note]").filter({ hasText: "New photos" });
   await note.waitFor();

@@ -1,4 +1,16 @@
-import { type ReactNode, type Ref, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
@@ -6,7 +18,19 @@ import { captureItems } from "./thumbnail.js";
 import { type World, WorldContext } from "./world.js";
 import { useDragCursor } from "../dragCursor.js";
 import { Tooltip } from "../Tooltip.js";
-import { type MapColors, type MapLayout, type MapMarker, centredOn, contentBounds, drawContent, layoutFor, nextFrame, toWorld, viewBox, viewInWorld } from "./minimap.js";
+import {
+  type MapColors,
+  type MapLayout,
+  type MapMarker,
+  centredOn,
+  contentBounds,
+  drawContent,
+  layoutFor,
+  nextFrame,
+  toWorld,
+  viewBox,
+  viewInWorld,
+} from "./minimap.js";
 
 /** The map's size in CSS pixels, and where its shown/hidden choice is kept. */
 const MAP_W = 176;
@@ -190,7 +214,14 @@ export function InfiniteCanvas({
   /** The map's layout as last drawn, to turn a press on it into a world point. */
   const mapLayout = useRef<MapLayout | null>(null);
   /** What the map's canvas was last drawn for: it's drawn again only when one of these changes, not every frame. */
-  const mapDrawn = useRef<{ canvas: HTMLCanvasElement; layout: MapLayout; markers: readonly MapMarker[]; colors: MapColors; width: number; items: CanvasItem[] } | null>(null);
+  const mapDrawn = useRef<{
+    canvas: HTMLCanvasElement;
+    layout: MapLayout;
+    markers: readonly MapMarker[];
+    colors: MapColors;
+    width: number;
+    items: CanvasItem[];
+  } | null>(null);
   /** The view's rectangle on the map: an element moved with a transform, so panning doesn't repaint the canvas. */
   const mapViewRef = useRef<HTMLDivElement>(null);
   const mapViewSize = useRef({ w: NaN, h: NaN });
@@ -220,7 +251,15 @@ export function InfiniteCanvas({
     mapLayout.current = layout;
     const drawn = mapDrawn.current;
     // A new canvas element (the map hidden and shown again) or pixel ratio also needs drawing.
-    if (!drawn || drawn.canvas !== canvas || drawn.width !== canvas.width || drawn.layout !== layout || drawn.markers !== markers || drawn.colors !== colors || drawn.items !== items) {
+    if (
+      !drawn ||
+      drawn.canvas !== canvas ||
+      drawn.width !== canvas.width ||
+      drawn.layout !== layout ||
+      drawn.markers !== markers ||
+      drawn.colors !== colors ||
+      drawn.items !== items
+    ) {
       drawContent(ctx, MAP_W, MAP_H, dpr, layout, items, markers, colors);
       mapDrawn.current = { canvas, layout, markers, colors, width: canvas.width, items };
     }
@@ -390,7 +429,6 @@ export function InfiniteCanvas({
     [apply, stopAnimation],
   );
 
-
   /** Zooms about the viewport centre. Repeated presses build on the zoom being animated to. */
   const zoomBy = useCallback(
     (factor: number) => {
@@ -455,7 +493,6 @@ export function InfiniteCanvas({
     }),
     [animateTo, items, world],
   );
-
 
   // Start with every item in view: once, not each time a note is added or moved (adding one
   // changes the items, so `apply` and the effect below run again).
@@ -747,8 +784,9 @@ export function InfiniteCanvas({
         aria-describedby={helpId}
       >
         <p id={helpId} className="sr-only">
-          Comment pins and items are listed in order. To add a comment, press C, or choose Comment in the canvas tools with Enter: it goes in the
-          centre of the view. N, or Sticky note in the tools, adds a sticky note the same way. Plus and minus zoom, 0 goes to 100%, 1 fits everything, question mark lists every shortcut. Drag or scroll to move.
+          Comment pins and items are listed in order. To add a comment, press C, or choose Comment in the canvas tools with Enter: it goes in the centre of the
+          view. N, or Sticky note in the tools, adds a sticky note the same way. Plus and minus zoom, 0 goes to 100%, 1 fits everything, question mark lists
+          every shortcut. Drag or scroll to move.
         </p>
         <div
           ref={gridRef}
@@ -770,14 +808,9 @@ export function InfiniteCanvas({
       </div>
 
       {/* Outside the viewport, so pointer and wheel events on it don't pan or zoom the canvas. */}
-      <div
-        ref={anchoredRef}
-        className="group/anchored pointer-events-none absolute top-0 left-0 size-0 will-change-transform"
-        hidden={!anchor}
-      >
+      <div ref={anchoredRef} className="group/anchored pointer-events-none absolute top-0 left-0 size-0 will-change-transform" hidden={!anchor}>
         {anchor && anchored}
       </div>
-
 
       {showMap && (
         <div className="absolute bottom-[58px] left-4 overflow-hidden rounded-lg border border-line bg-card shadow-sm">
@@ -802,7 +835,11 @@ export function InfiniteCanvas({
         </div>
       )}
 
-      <div role="group" aria-label="Canvas controls" className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm">
+      <div
+        role="group"
+        aria-label="Canvas controls"
+        className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm"
+      >
         <Tooltip label="Zoom out" keys={["−"]}>
           <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out">
             −
@@ -810,7 +847,11 @@ export function InfiniteCanvas({
         </Tooltip>
         {/* Text and label are written by render(), so zooming doesn't re-render React. */}
         <Tooltip label="Reset to 100%" keys={["0"]}>
-          <button ref={zoomLabelRef} className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`} onClick={resetZoom} />
+          <button
+            ref={zoomLabelRef}
+            className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`}
+            onClick={resetZoom}
+          />
         </Tooltip>
         <Tooltip label="Zoom in" keys={["+"]}>
           <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in">

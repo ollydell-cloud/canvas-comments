@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { type Area, type Conversation, type OpenThread, ROBOT_NAMES, RobotHand, Robots, bezier, boundsOf, minimumJerk, moveDuration, pickLine, pickTarget, typingTime } from "./robots.js";
+import {
+  type Area,
+  type Conversation,
+  type OpenThread,
+  ROBOT_NAMES,
+  RobotHand,
+  Robots,
+  bezier,
+  boundsOf,
+  minimumJerk,
+  moveDuration,
+  pickLine,
+  pickTarget,
+  typingTime,
+} from "./robots.js";
 import { robotLines } from "./robotLines.js";
 import { CANVAS_TEMPLATES, LIMITS } from "../shared/protocol.js";
 

@@ -138,12 +138,17 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: 
               <p className="text-muted">Loading…</p>
             ) : loaded.state === "failed" ? (
               <p className="text-muted">
-                Couldn't load their activity. <button className={btnLink} onClick={() => retry(name)}>Try again</button>
+                Couldn't load their activity.{" "}
+                <button className={btnLink} onClick={() => retry(name)}>
+                  Try again
+                </button>
               </p>
             ) : (
               <>
                 <Online online={loaded.online} canvasId={canvasId ?? null} />
-                <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">{here ? "Activity on this canvas" : "Activity on every canvas"}</h3>
+                <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">
+                  {here ? "Activity on this canvas" : "Activity on every canvas"}
+                </h3>
                 <ActivityList entries={entries} name={name} here={here} />
               </>
             )}
@@ -187,7 +192,12 @@ function Online({ online, canvasId }: { online: Person["online"]; canvasId: stri
 }
 
 function ActivityList({ entries, name, here }: { entries: PersonEntry[]; name: string; here: Props["here"] }) {
-  if (entries.length === 0) return <p className="mt-2 text-[13px] text-muted">{name} hasn't done anything {here ? "here" : "on any canvas"} yet.</p>;
+  if (entries.length === 0)
+    return (
+      <p className="mt-2 text-[13px] text-muted">
+        {name} hasn't done anything {here ? "here" : "on any canvas"} yet.
+      </p>
+    );
   const items: ReactNode[] = [];
   let day = "";
   for (const entry of entries) {

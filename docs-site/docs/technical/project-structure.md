@@ -126,11 +126,12 @@ sidebar_label: Project structure
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── docs-site/                 Docusaurus documentation (this site)
-├── .github/workflows/ci.yml   CI: typecheck, lint, test, build (app and docs)
+├── .github/workflows/ci.yml   CI: typecheck, lint, formatting, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
 ├── .github/workflows/backup.yml  A nightly encrypted copy of the production data, kept 30 days
 ├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)
 ├── .oxlintrc.json             Lint rules (npm run lint)
+├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)

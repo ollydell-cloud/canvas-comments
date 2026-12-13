@@ -35,11 +35,7 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
   }, []);
 
   return (
-    <div
-      role="region"
-      aria-label="Comment playback"
-      className="flex items-center gap-1 rounded-full border border-line bg-card py-1 pr-2 pl-1 shadow-lg"
-    >
+    <div role="region" aria-label="Comment playback" className="flex items-center gap-1 rounded-full border border-line bg-card py-1 pr-2 pl-1 shadow-lg">
       <button className={iconButton} onClick={onPrev} disabled={position <= 1} aria-label="Previous comment" title="Previous comment (←)">
         <Icon d="M6 6h2.5v12H6zM19 6l-9 6 9 6z" />
       </button>
@@ -68,13 +64,7 @@ export function PlaybackBar({ step, position, total, playing, ended, run, onTogg
             />
           )}
         </svg>
-        {ended ? (
-          <Icon d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5" stroke />
-        ) : playing ? (
-          <Icon d="M8 6h3v12H8zM13 6h3v12h-3z" />
-        ) : (
-          <Icon d="M9 6l9 6-9 6z" />
-        )}
+        {ended ? <Icon d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4.5h4.5" stroke /> : playing ? <Icon d="M8 6h3v12H8zM13 6h3v12h-3z" /> : <Icon d="M9 6l9 6-9 6z" />}
       </button>
 
       <button className={iconButton} onClick={onNext} disabled={position >= total} aria-label="Next comment" title="Next comment (→)">

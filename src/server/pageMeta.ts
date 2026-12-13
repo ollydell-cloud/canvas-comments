@@ -11,9 +11,13 @@ export function escapeHtml(text: string): string {
  * Null if the Host header isn't a plain host name.
  */
 export function originOf(headers: Record<string, string | string[] | undefined>): string | null {
-  const host = String(headers["x-forwarded-host"] ?? headers.host ?? "").split(",")[0]!.trim();
+  const host = String(headers["x-forwarded-host"] ?? headers.host ?? "")
+    .split(",")[0]!
+    .trim();
   if (!/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(host)) return null;
-  const proto = String(headers["x-forwarded-proto"] ?? "http").split(",")[0]!.trim();
+  const proto = String(headers["x-forwarded-proto"] ?? "http")
+    .split(",")[0]!
+    .trim();
   return `${proto === "https" ? "https" : "http"}://${host}`;
 }
 
@@ -33,10 +37,7 @@ export const ICON_PATH = "/icon-512.png";
 
 /** The link preview of a canvas: its name, its comments, and its thumbnail, or the app's icon without one. */
 export function canvasMeta(canvas: CanvasSummary, origin: string): PageMeta {
-  const comments =
-    canvas.threads === 0
-      ? "No comments yet."
-      : `${canvas.open} open ${canvas.open === 1 ? "thread" : "threads"}, ${canvas.threads} in all.`;
+  const comments = canvas.threads === 0 ? "No comments yet." : `${canvas.open} open ${canvas.open === 1 ? "thread" : "threads"}, ${canvas.threads} in all.`;
   return {
     title: `${canvas.name} · Canvas Comments`,
     description: `A canvas on Canvas Comments. ${comments}${canvas.locked ? " Locked." : ""}`,
@@ -63,7 +64,5 @@ export function withPageMeta(html: string, meta: PageMeta): string {
     tag("name", "twitter:card", meta.large ? "summary_large_image" : "summary"),
     tag("name", "twitter:image", meta.image),
   ];
-  return html
-    .replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`)
-    .replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+  return html.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`).replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
 }

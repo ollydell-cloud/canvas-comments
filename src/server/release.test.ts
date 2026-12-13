@@ -5,7 +5,11 @@ const SHA = "cd9098cff32db003195f576aee45dd719a087aa5";
 
 describe("sourceFromEnv", () => {
   it("reads Railway's git variables, and nothing without them", () => {
-    expect(sourceFromEnv({ RAILWAY_GIT_REPO_OWNER: "o", RAILWAY_GIT_REPO_NAME: "r", RAILWAY_GIT_COMMIT_SHA: SHA })).toEqual({ owner: "o", repo: "r", sha: SHA });
+    expect(sourceFromEnv({ RAILWAY_GIT_REPO_OWNER: "o", RAILWAY_GIT_REPO_NAME: "r", RAILWAY_GIT_COMMIT_SHA: SHA })).toEqual({
+      owner: "o",
+      repo: "r",
+      sha: SHA,
+    });
     expect(sourceFromEnv({})).toBeNull();
     expect(sourceFromEnv({ RAILWAY_GIT_REPO_OWNER: "o", RAILWAY_GIT_REPO_NAME: "r", RAILWAY_GIT_COMMIT_SHA: "nope" })).toBeNull();
   });

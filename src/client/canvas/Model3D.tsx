@@ -2,19 +2,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import * as THREE from "three";
 import { registerSnapshot } from "./thumbnail.js";
 
-export type ModelKind =
-  | "knot"
-  | "crystal"
-  | "sphere"
-  | "cube"
-  | "torus"
-  | "cone"
-  | "cylinder"
-  | "octahedron"
-  | "ringed"
-  | "tall-vase"
-  | "round-vase"
-  | "bowl";
+export type ModelKind = "knot" | "crystal" | "sphere" | "cube" | "torus" | "cone" | "cylinder" | "octahedron" | "ringed" | "tall-vase" | "round-vase" | "bowl";
 
 /** How the surface looks. Without one, the model's own default (as the original demo models had). */
 export type Finish = "glossy" | "matte" | "faceted" | "glow";
@@ -67,11 +55,38 @@ function geometryFor(kind: ModelKind): THREE.BufferGeometry {
     case "octahedron":
       return new THREE.OctahedronGeometry(1.35, 0);
     case "tall-vase":
-      return turned([[0, 0], [0.55, 0], [0.62, 0.15], [0.75, 0.7], [0.6, 1.5], [0.32, 2.1], [0.36, 2.4], [0.3, 2.4]]);
+      return turned([
+        [0, 0],
+        [0.55, 0],
+        [0.62, 0.15],
+        [0.75, 0.7],
+        [0.6, 1.5],
+        [0.32, 2.1],
+        [0.36, 2.4],
+        [0.3, 2.4],
+      ]);
     case "round-vase":
-      return turned([[0, 0], [0.5, 0], [0.95, 0.5], [1.05, 0.95], [0.8, 1.55], [0.38, 1.85], [0.42, 2.05], [0.36, 2.05]]);
+      return turned([
+        [0, 0],
+        [0.5, 0],
+        [0.95, 0.5],
+        [1.05, 0.95],
+        [0.8, 1.55],
+        [0.38, 1.85],
+        [0.42, 2.05],
+        [0.36, 2.05],
+      ]);
     case "bowl":
-      return turned([[0, 0], [0.55, 0], [0.6, 0.08], [1.05, 0.5], [1.35, 1.05], [1.3, 1.05], [0.98, 0.55], [0, 0.2]]);
+      return turned([
+        [0, 0],
+        [0.55, 0],
+        [0.6, 0.08],
+        [1.05, 0.5],
+        [1.35, 1.05],
+        [1.3, 1.05],
+        [0.98, 0.55],
+        [0, 0.2],
+      ]);
   }
 }
 

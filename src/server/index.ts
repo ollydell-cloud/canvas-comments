@@ -5,7 +5,16 @@ import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
-import { type Canvas, type ClientMessage, type HistoryEntry, type HistoryType, LIMITS, type ServerMessage, type Thread, type Typing } from "../shared/protocol.js";
+import {
+  type Canvas,
+  type ClientMessage,
+  type HistoryEntry,
+  type HistoryType,
+  LIMITS,
+  type ServerMessage,
+  type Thread,
+  type Typing,
+} from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
 import { MIN_TOKEN_LENGTH, exportAuthorized, exportData } from "./backup.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
@@ -199,7 +208,8 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
 
-  if (url.pathname === "/healthz") return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
+  if (url.pathname === "/healthz")
+    return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   // Backups: every data file as one gzipped JSON bundle, for whoever holds EXPORT_TOKEN. Without the
@@ -293,8 +303,7 @@ const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024, pe
 
 // Rate limits, per visitor (IP address). On Railway (RAILWAY_PROJECT_ID is always set there) the
 // address comes from X-Real-IP. Elsewhere set TRUST_PROXY=1 only behind a proxy that adds X-Forwarded-For.
-const ADDRESS_SOURCE: AddressSource =
-  process.env.TRUST_PROXY === "1" ? "forwarded" : process.env.RAILWAY_PROJECT_ID ? "railway" : "socket";
+const ADDRESS_SOURCE: AddressSource = process.env.TRUST_PROXY === "1" ? "forwarded" : process.env.RAILWAY_PROJECT_ID ? "railway" : "socket";
 const limiter = new RateLimiter();
 const visitors = new Map<WebSocket, string>();
 const connectionsFrom = (visitor: string) => [...visitors.values()].filter((v) => v === visitor).length;
@@ -435,7 +444,12 @@ async function recordNoteChange(note: StoredNote, change: NoteChange, author: st
   const fields = change === "text" ? { noteId: note.id } : { noteId: note.id, subject: noteSubject(note) };
   if (change === "text") {
     const last = (await history.read(note.canvasId)).at(-1);
-    if (last?.type === "note.edited" && last.noteId === note.id && last.by === author && Date.parse(note.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS) {
+    if (
+      last?.type === "note.edited" &&
+      last.noteId === note.id &&
+      last.by === author &&
+      Date.parse(note.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+    ) {
       return;
     }
   }
@@ -821,7 +835,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const scope = canvasId ? [requireCanvas(canvasId)] : canvases.list();
       const sources = await Promise.all(scope.map(async (canvas) => ({ canvas, threads: store.list(canvas.id), recorded: await history.read(canvas.id) })));
       const here = onlineByCanvas();
-      const online = canvases.list().filter((c) => here.get(c.id)?.includes(name)).map((c) => ({ id: c.id, name: c.name }));
+      const online = canvases
+        .list()
+        .filter((c) => here.get(c.id)?.includes(name))
+        .map((c) => ({ id: c.id, name: c.name }));
       send(ws, { type: "person", name, online, entries: personHistory(name, sources), requestId: cleanRequestId(msg.requestId) });
       return;
     }
@@ -842,8 +859,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         const at = changed[0]!.events.at(-1)!.at;
         if (changed.length === 1) await record(canvas.id, resolved ? "thread.resolved" : "thread.reopened", author, about(changed[0]!), at);
         else await record(canvas.id, resolved ? "threads.resolved" : "threads.reopened", author, { count: changed.length }, at);
-      }
-      else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
+      } else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
       return;
     }
     case "comment.like": {

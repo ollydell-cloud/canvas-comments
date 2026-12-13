@@ -45,13 +45,7 @@ function mine(thread: Thread, change: Arrival, me: string, removedBy: RemovedBy)
  * the entries. My own changes are never pending: they come from my own click. A status change
  * that keeps a thread in the list (All) isn't either.
  */
-export function pendingChanges(
-  threads: Thread[],
-  known: Known | null,
-  me: string,
-  filter: Filter,
-  removedBy: RemovedBy = {},
-): Map<string, Pending> {
+export function pendingChanges(threads: Thread[], known: Known | null, me: string, filter: Filter, removedBy: RemovedBy = {}): Map<string, Pending> {
   const pending = new Map<string, Pending>();
   if (!known) return pending;
   const current = new Set<string>();

@@ -31,7 +31,20 @@ export function cleanNoteCoordinate(value: unknown): number {
 
 export function createNote(canvasId: string, author: string, x: number, y: number, color: NoteColor, now = new Date()): StoredNote {
   const at = now.toISOString();
-  return { id: randomUUID(), canvasId, x, y, text: "", color, createdBy: author, createdAt: at, updatedBy: author, updatedAt: at, deletedAt: null, deletedBy: null };
+  return {
+    id: randomUUID(),
+    canvasId,
+    x,
+    y,
+    text: "",
+    color,
+    createdBy: author,
+    createdAt: at,
+    updatedBy: author,
+    updatedAt: at,
+    deletedAt: null,
+    deletedBy: null,
+  };
 }
 
 /** The fields of a note.update, cleaned; only the ones given. */

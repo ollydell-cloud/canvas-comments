@@ -53,7 +53,11 @@ interface Props {
 /** **Play comments**, beside the filters: always shown (disabled with nothing to play), so the header never shifts. */
 export function PlayButton({ onPlay }: { onPlay: (() => void) | null }) {
   return (
-    <Tooltip side="bottom" label={onPlay ? "Play comments" : "No comments to play"} detail={onPlay ? "Go through the comments in the list, oldest first" : undefined}>
+    <Tooltip
+      side="bottom"
+      label={onPlay ? "Play comments" : "No comments to play"}
+      detail={onPlay ? "Go through the comments in the list, oldest first" : undefined}
+    >
       <button
         className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-accent hover:bg-card disabled:cursor-default disabled:text-muted disabled:opacity-50 disabled:hover:bg-transparent"
         onClick={onPlay ?? undefined}
@@ -89,11 +93,7 @@ export function CommentsPanel(props: Props) {
   }, [selectedId]);
   // Keyed, so another thread (playback moving on) replaces the view instead of moving its
   // composer and buttons to new heights, which counts as layout shift.
-  return props.selected ? (
-    <ThreadView key={props.selected.id} {...props} thread={props.selected} />
-  ) : (
-    <ListView {...props} />
-  );
+  return props.selected ? <ThreadView key={props.selected.id} {...props} thread={props.selected} /> : <ListView {...props} />;
 }
 
 /** Open / Resolved / All, with counts. */
@@ -132,9 +132,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
   // Deleted threads are gone from `threads`: put their last known version back, in date order.
   const deleted = [...pending.values()].filter((p) => p.change === "deleted").map((p) => p.thread);
   const rows = deleted.length ? [...threads, ...deleted].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : threads;
-  const shown = rows.filter((t) =>
-    pending.has(t.id) ? pending.get(t.id)!.leaving : filter === "all" || t.resolved === (filter === "resolved"),
-  );
+  const shown = rows.filter((t) => (pending.has(t.id) ? pending.get(t.id)!.leaving : filter === "all" || t.resolved === (filter === "resolved")));
   const waiting = rows.filter((t) => pending.has(t.id));
   const joining = waiting.filter((t) => !pending.get(t.id)!.leaving);
 
@@ -145,8 +143,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
   const showNew = () => {
     const firstLeaving = shown.findIndex((t) => pending.get(t.id)?.leaving);
     const staying = shown.filter((t) => !pending.get(t.id)?.leaving);
-    const target =
-      joining[0]?.id ?? (firstLeaving >= 0 ? (shown.slice(firstLeaving).find((t) => !pending.has(t.id)) ?? staying.at(-1))?.id : undefined);
+    const target = joining[0]?.id ?? (firstLeaving >= 0 ? (shown.slice(firstLeaving).find((t) => !pending.has(t.id)) ?? staying.at(-1))?.id : undefined);
     flushSync(reveal); // render the change now, so the entry exists to focus
     const entry = target ? document.querySelector<HTMLElement>(`[data-thread-entry="${target}"]`) : null;
     entry?.focus({ preventScroll: true });
@@ -211,15 +208,7 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
  * **Resolve all**: after asking, resolves every open thread, whatever the filter, in one
  * threads.resolve request. The server skips any resolved or deleted in the meantime.
  */
-function ResolveAll({
-  threads,
-  disabled,
-  onResolveAll,
-}: {
-  threads: Thread[];
-  disabled: boolean;
-  onResolveAll: NonNullable<Props["onResolveAll"]>;
-}) {
+function ResolveAll({ threads, disabled, onResolveAll }: { threads: Thread[]; disabled: boolean; onResolveAll: NonNullable<Props["onResolveAll"]> }) {
   const open = threads.filter((t) => !t.resolved);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -245,12 +234,7 @@ function ResolveAll({
         {result}
       </span>
       {(open.length > 0 || busy) && (
-        <button
-          className={`${btnLink} shrink-0 text-xs`}
-          disabled={disabled || busy}
-          onClick={() => setConfirming(true)}
-          aria-haspopup="dialog"
-        >
+        <button className={`${btnLink} shrink-0 text-xs`} disabled={disabled || busy} onClick={() => setConfirming(true)} aria-haspopup="dialog">
           {busy ? "Resolving…" : `Resolve all (${open.length})`}
         </button>
       )}
@@ -303,20 +287,14 @@ const ThreadSummary = memo(function ThreadSummary({
         <time className="text-xs text-muted" dateTime={thread.updatedAt}>
           {timeAgo(thread.updatedAt)}
         </time>
-        <span className="ml-auto">
-          {deleted ? <StatusPill deleted /> : <StatusPill resolved={thread.resolved} />}
-        </span>
+        <span className="ml-auto">{deleted ? <StatusPill deleted /> : <StatusPill resolved={thread.resolved} />}</span>
       </div>
-      <p className={`line-clamp-2 text-sm wrap-anywhere ${first?.deleted ? "text-muted italic" : ""}`}>
-        {first?.deleted ? "Comment deleted" : first?.body}
-      </p>
+      <p className={`line-clamp-2 text-sm wrap-anywhere ${first?.deleted ? "text-muted italic" : ""}`}>{first?.deleted ? "Comment deleted" : first?.body}</p>
       {/* Typing shows on the replies line, so the entry doesn't grow and push the list down. */}
       {typing.length > 0 ? (
         <TypingIndicator names={typing} className="w-full" />
       ) : (
-        <p className="text-xs text-muted">
-          {replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}
-        </p>
+        <p className="text-xs text-muted">{replies > 0 ? `${replies} ${replies === 1 ? "reply" : "replies"}` : "No replies"}</p>
       )}
     </button>
   );
@@ -329,9 +307,7 @@ function StatusPill({ resolved = false, deleted = false }: { resolved?: boolean;
   return resolved ? (
     <span className="rounded-full bg-line px-2 py-0.5 text-[11px] font-medium text-muted">Resolved</span>
   ) : (
-    <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-[11px] font-medium text-accent">
-      Open
-    </span>
+    <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] px-2 py-0.5 text-[11px] font-medium text-accent">Open</span>
   );
 }
 

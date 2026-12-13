@@ -621,6 +621,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Two people writing in the same note at once overwrite each other's text (no merging, unlike a collaborative editor). Fixed size: no resizing yet. Notes aren't on the robots' list of things to do.
 
+### 60. Prettier formats the code, checked in CI
+
+**Decision:** [Prettier](https://prettier.io) formats the TypeScript, JavaScript, JSON, CSS and HTML: `npm run format`, with `npm run format:check` in CI. Its defaults, except lines up to 160 characters, the width the code was already written to. Markdown and YAML are left out.
+
+**Why:** Formatting was by hand, so it drifted between files and changes mixed layout with substance. A formatter ends that, and a CI check keeps it ended. The 160-character width kept the one-off reformat small (55 files, mostly long calls and JSX split over lines), rather than rewrapping everything at Prettier's 80. Prettier re-pads every Markdown table, which would make each docs change touch whole tables, and the hand-written YAML has its own layout.
+
+**Cost:** One large formatting commit, which shows up in `git blame`. Another dependency, and one more CI step (a few seconds).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
