@@ -26,6 +26,8 @@ sidebar_label: Project structure
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore and DiagramStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note and deleted-comment files
+│   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)
+│   │   ├── range.test.ts      Tests for Range headers
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
@@ -131,8 +133,9 @@ sidebar_label: Project structure
 │   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
-│   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif (npm run readme-demo; needs ffmpeg)
+│   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif and the website's site/public/demo.mp4 (npm run readme-demo; needs ffmpeg)
 │   ├── docs-images.mjs        The user guide's screenshots, into docs-site/docs/user-guide/img/ (npm run docs-images)
+│   ├── site-images.mjs        The website's screenshots, light and dark, cropped, into site/src/assets/shots/ (npm run site-images)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
@@ -146,6 +149,10 @@ sidebar_label: Project structure
 ├── site/                      The website at / (Astro): see [The website](website.md)
 │   ├── src/pages/             One file per page: index.astro (/), features.astro, build.astro, changelog.astro
 │   ├── src/layouts/Base.astro The head, navigation and footer of every page
+│   ├── src/components/Shot.astro A screenshot in the page's theme (light and dark versions)
+│   ├── src/assets/shots/      The screenshots (npm run site-images)
+│   ├── src/facts.ts           Figures read from the repository at build time: decisions, docs pages, limits
+│   ├── public/                The demo video and its poster (npm run readme-demo), copied as they are
 │   ├── src/styles/site.css    Tailwind, with the app's colour tokens (src/client/tokens.css)
 │   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub
 │   └── astro.config.mjs       Astro: one folder per page, Tailwind

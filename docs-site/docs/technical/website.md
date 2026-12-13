@@ -7,13 +7,13 @@ sidebar_label: Website
 
 The website introduces Canvas Comments as a portfolio project: what it does, and how it was designed and built. It's served at `/` on the same server as the app (`/dashboard`, `/c/<id>`) and the docs (`/docs/`).
 
-It's an [Astro](https://astro.build/) site in `site/`, with its own `package.json` like `docs-site/`. Astro builds plain HTML and CSS, with no JavaScript beyond the one-line theme script, into `site/dist/`.
+It's an [Astro](https://astro.build/) site in `site/`, with its own `package.json` like `docs-site/`. Astro builds plain HTML and CSS into `site/dist/`. The only JavaScript is two small inline scripts: the theme, and stopping the demo video for people who ask for reduced motion.
 
 ## Pages
 
 | Address | File | Contents |
 |---|---|---|
-| `/` | `site/src/pages/index.astro` | What the app does, with links to the app and to how it's built |
+| `/` | `site/src/pages/index.astro` | The demo video, figures, four features with screenshots, how it's built in brief, and links to the app |
 | `/features/` | `site/src/pages/features.astro` | Each feature, with screenshots and links to the user guide |
 | `/build/` | `site/src/pages/build.astro` | How it was built: the first afternoon, the architecture, chosen decisions, the engineering |
 | `/changelog/` | `site/src/pages/changelog.astro` | The GitHub releases |
@@ -26,9 +26,17 @@ The website uses Tailwind CSS v4 and the app's colour tokens, so it looks like t
 
 The theme follows the one chosen in the app (`canvas-comments:theme` in `localStorage`), or the browser's setting, set before the first paint by the script in `Base.astro`. The website has no theme switch of its own.
 
+## Pictures and figures
+
+- **Screenshots** come from the real app, with the same made-up review as the README's and the user guide's: `npm run site-images` (after `npm run build`) writes each one in light and dark to `site/src/assets/shots/<name>-<theme>.jpg`, cropped in 4:3 to the part of the screen it's about. `site/src/components/Shot.astro` puts both versions on the page and the theme shows one; Astro makes WebP versions at several widths. A new screenshot needs a block in `scripts/site-images.mjs`.
+- **The demo video** on the home page is the README's demo recording as an MP4 (`site/public/demo.mp4`, with its first frame as `demo-poster.jpg`), written by `npm run readme-demo`. It's a tenth of the GIF's size. It plays on its own without sound, and not at all for people who ask for reduced motion: they get its controls instead.
+- **Figures** on the home page are read from the repository when the website is built (`site/src/facts.ts`): the entries in `DECISIONS.md`, the pages in `docs-site/docs/`, and limits from `LIMITS` in `src/shared/protocol.ts`. `__REPO__`, defined in `astro.config.mjs`, is the repository's folder. Nothing may need git history: Railway's build doesn't have it.
+
+Rerun `npm run site-images` after a visible change to the screens the website shows: the canvas, a thread, notes and diagrams, History.
+
 ## How it's served
 
-`serveStatic()` in `src/server/index.ts` serves both the website and the docs. Each page is a folder with an `index.html`, so `/features/` is `features/index.html` and `/features` redirects to `/features/`. Files in `site/dist/_astro/` have hashed names and are cached for a year.
+`serveStatic()` in `src/server/index.ts` serves both the website and the docs. Each page is a folder with an `index.html`, so `/features/` is `features/index.html` and `/features` redirects to `/features/`. Files in `site/dist/_astro/` have hashed names and are cached for a year. `serveFile()` answers Range requests (`parseRange()` in `src/server/range.ts`), which Safari needs to play the video.
 
 The server tries the website before the app's own files. Any address the website doesn't have goes on to the app as before: `/dashboard`, `/c/<id>`, `/assets/…`, the icons, and the app's own page for anything else. So the website must not have a page at an address the app uses, such as `dashboard` or `c`.
 

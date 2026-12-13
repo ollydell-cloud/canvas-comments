@@ -198,6 +198,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 |---|---|
 | `GET /`, `/features/`, `/build/`, `/changelog/`, `/_astro/*` | The [website](website.md), from `site/dist` |
 | `GET /dashboard`, `/c/<id>` | The app |
+| `GET /demo.mp4`, `/demo-poster.jpg` | The website's demo video and its poster. Static files answer `Range` requests with `206 Partial Content` |
 | `GET /favicon.svg`, `/favicon.ico`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-512.png` | The app's icon (from `public/`) |
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count>, "release": "v1.16.0" or null, "commit": "cd9098c" or null }`. Railway uses it as the health check. `release` is null until GitHub has the release (see [Deployment](deployment.md#releases)); both are null locally |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
