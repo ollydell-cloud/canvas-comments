@@ -95,10 +95,10 @@ Thread files stay on the volume across deploys. New fields are added to old file
 
 ## Backups
 
-The volume holds the only copy of the data, so there are two kinds of backup:
+The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:
 
-1. **Railway volume backups:** in Railway, open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Set this up in the dashboard; nothing in the repository controls it.
-2. **A nightly copy outside Railway:** `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export`, encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 30 days. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
+1. **Railway volume backups** need Railway's **Pro** plan. On other plans, the volume's **Backups** tab says "Upgrade to Pro to create new backups, set up automated schedules, or enable point-in-time recovery", and can only show backups made before. On Pro: open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Nothing in the repository controls it.
+2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export`, encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
 
 **Setting up the nightly copy**, once:
 
@@ -112,7 +112,7 @@ TOKEN=$(openssl rand -hex 32); gh secret set EXPORT_TOKEN --body "$TOKEN"; print
 gh secret set BACKUP_PASSPHRASE
 ```
 
-Then run **Actions → Backup → Run workflow** once to check it. Without `EXPORT_TOKEN` on the server, `/api/export` answers 404; with it, a request without the token gets 401.
+A new variable reaches the server only with a new deployment. If Railway shows the variable change as staged, deploy it; a deploy from GitHub (merging to `main`) also picks it up. Then run **Actions → Backup → Run workflow** once to check it. Without `EXPORT_TOKEN` on the server, `/api/export` answers 404; with it, a request without the token gets 401.
 
 **Restoring from a nightly copy:**
 
@@ -122,7 +122,7 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in canvas-comments-2026-12-12.
 npm run build && node scripts/restore-backup.mjs backup.json.gz restored-data
 ```
 
-`restore-backup.mjs` writes the files into the folder given; check them locally (`DATA_DIR=restored-data npm start`). To put them back in production, prefer restoring a Railway volume backup; otherwise copy the folder onto the volume with the service stopped, since the server holds the data in memory and would write over restored files.
+`restore-backup.mjs` writes the files into the folder given; check them locally (`DATA_DIR=restored-data npm start`). To put them back in production, restore a Railway volume backup if there is one (Pro plan); otherwise copy the folder onto the volume with the service stopped, since the server holds the data in memory and would write over restored files.
 
 ## Dependency updates
 
