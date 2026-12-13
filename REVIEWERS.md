@@ -38,19 +38,22 @@ I built it with [Claude Code](https://claude.com/claude-code) as a pair programm
 
 ## What came after
 
-After the assignment, the project kept going as a showcase: 33 more commits in 27 pull requests, each released automatically on deploy (see [Releases](https://github.com/ollydell-cloud/canvas-comments/releases)). The main additions:
+After the assignment, the project kept going as a showcase, one pull request at a time, each released automatically on deploy (see [Releases](https://github.com/ollydell-cloud/canvas-comments/releases)). The main additions:
 
 - multiple canvases with a dashboard, thumbnails, owners, locking and link previews;
 - live cursors, and robot users for demos;
 - undo and redo, including deleted comments, after Figma's multiplayer model;
 - canvas history, a panel per person, moving threads, a minimap, and light and dark themes;
-- a notice when a new version is deployed, and automatic GitHub releases.
+- sticky notes, and Mermaid diagrams with a live preview;
+- optional sign-in with Google or GitHub, which protects a name;
+- reconnecting and catching up after sleep or lost network, and a notice when a new version is deployed;
+- automatic GitHub releases, nightly encrypted backups, and an AsyncAPI document for the realtime API;
+- a [website](https://canvas-comments-production.up.railway.app) about the project, served at `/`.
 
 [Compare the submitted version with today](https://github.com/ollydell-cloud/canvas-comments/compare/submitted...main).
 
 ## What I'd do next
 
-- **Accounts:** names are honour-system today, so authorship and ownership aren't security.
 - **A database** in place of JSON files, so it can run on more than one server.
 - **Bring your own content:** images, PDFs and web pages on the canvas, not only the built-in items.
 - **Automated browser tests** for the main flows; today the interface is checked by hand.

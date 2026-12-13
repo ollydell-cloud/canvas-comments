@@ -150,8 +150,9 @@ sidebar_label: Project structure
 │   ├── src/pages/             One file per page: index.astro (/), features.astro, build.astro, changelog.astro
 │   ├── src/layouts/Base.astro The head, navigation and footer of every page
 │   ├── src/components/Shot.astro A screenshot in the page's theme (light and dark versions)
+│   ├── src/components/Architecture.astro The architecture as boxes and arrows, on the build page
 │   ├── src/assets/shots/      The screenshots (npm run site-images)
-│   ├── src/facts.ts           Figures read from the repository at build time: decisions, docs pages, limits
+│   ├── src/facts.ts           Read from the repository at build time: figures, limits, and decision(n) for links to DECISIONS.md
 │   ├── public/                The demo video and its poster (npm run readme-demo), copied as they are
 │   ├── src/styles/site.css    Tailwind, with the app's colour tokens (src/client/tokens.css)
 │   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub

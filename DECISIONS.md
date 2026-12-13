@@ -688,7 +688,6 @@ These were left out deliberately for the demo. Each is the next step if its trig
 | Not done | Add when |
 |---|---|
 | Automated UI tests (Playwright in CI) | A UI regression reaches production, or more than one person works on the client |
-| Backups of the Railway volume | Comments need to be kept |
 | Edit history | Readers need to see what an edited comment said before |
 | Pins that follow items | Items can be moved. Use the saved item ID. |
 | Moving, adding or saving canvas items | The canvas needs more content than sticky notes (decision 59). The template items are hard-coded in `src/client/canvas/items.tsx`. |

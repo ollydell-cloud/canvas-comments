@@ -1,0 +1,62 @@
+---
+/**
+ * The architecture as boxes and arrows, in HTML so it follows the theme and reflows on phones
+ * (the boxes stack, and the arrows point down). Matches docs-site/docs/technical/index.md.
+ */
+const boxes = {
+  browser: {
+    title: "Each browser",
+    items: ["React app: dashboard and canvas pages", "Canvas: plain DOM moved by one transform", "three.js for 3D models, Mermaid for diagrams", "Undo lists for your own changes"],
+  },
+  server: {
+    title: "One Node process",
+    items: [
+      "Rules: every change checked here",
+      "Rooms: one per canvas, plus the dashboard",
+      "All data in memory, saved as it changes",
+      "Rate limits, robot users, live pointers",
+      "Static files: the website, the app, the docs",
+    ],
+  },
+  volume: {
+    title: "Railway volume",
+    items: ["A JSON file per thread and per canvas", "Notes and diagrams, a file per canvas", "History logs, thumbnails, accounts"],
+  },
+};
+const links = [
+  { label: "WebSocket", detail: "Requests in; whole updated threads, pointers and typing out" },
+  { label: "Files", detail: "Written to a temporary file, then renamed into place" },
+];
+---
+
+<figure>
+  <div class="grid items-stretch gap-3 md:grid-cols-[1fr_9rem_1fr_9rem_1fr]">
+    {
+      [boxes.browser, links[0], boxes.server, links[1], boxes.volume].map((part) =>
+        "title" in part ? (
+          <div class="rounded-xl border border-line bg-card p-4">
+            <h3 class="font-semibold">{part.title}</h3>
+            <ul class="mt-2 space-y-1.5 text-sm text-muted">
+              {part.items.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div class="flex flex-col items-center justify-center px-1 py-1 text-center" aria-label={`${part.label}: ${part.detail}`}>
+            <span class="text-sm font-medium text-accent">{part.label}</span>
+            <span aria-hidden="true" class="text-2xl leading-none text-accent">
+              <span class="md:hidden">⇅</span>
+              <span class="hidden md:inline">⇄</span>
+            </span>
+            <span class="mt-1 text-xs text-muted">{part.detail}</span>
+          </div>
+        ),
+      )
+    }
+  </div>
+  <figcaption class="mt-4 text-sm text-muted">
+    The whole app is one Node service on Railway. Pushing to GitHub runs CI; Railway deploys only after it passes, and each deploy
+    publishes a release. A nightly job keeps an encrypted copy of the data.
+  </figcaption>
+</figure>
