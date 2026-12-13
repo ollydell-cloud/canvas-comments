@@ -29,6 +29,19 @@ export function createCanvas(author: string, name: string, template: CanvasTempl
   return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null, robots };
 }
 
+/** "Copy of <name>", cut to fit LIMITS.canvasNameMax. */
+export function copyName(name: string): string {
+  return `Copy of ${name}`.slice(0, LIMITS.canvasNameMax).trim();
+}
+
+/**
+ * A new canvas copying `from`: its type and robots, named "Copy of …", owned by `author`, unlocked
+ * and with no thumbnail yet. Anyone can copy any canvas, locked or not, since anyone can see it.
+ */
+export function copyCanvas(from: Canvas, author: string): Canvas {
+  return createCanvas(author, copyName(from.name), from.template, from.robots);
+}
+
 /** Only the owner can lock or delete a canvas. The default canvas has no owner. */
 export function requireOwner(canvas: Canvas, author: string): void {
   if (canvas.createdBy === null) throw new UserError("This canvas has no owner, so it can't be locked or deleted.");

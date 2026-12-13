@@ -645,6 +645,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Mermaid is large (about 170 kB gzipped), though only canvases with diagrams load it. Drawings can differ slightly between browsers and fonts. Two people editing the same diagram overwrite each other. No resizing by hand: the frame follows the drawing, scaled down to 1,600 at most. Text that doesn't draw is saved anyway, so a half-written diagram isn't lost, and shows Mermaid's error until fixed.
 
+### 63. One ⋯ menu for a canvas, and copying a canvas without its comments
+
+**Decision:** A canvas's actions are in one **⋯** menu, the same component on the dashboard and beside the name on the canvas page: **Rename…**, **Share…**, **Copy this canvas**, and for the owner **Lock**/**Unlock** and **Delete…**; the dashboard adds **Open in new tab** and **Copy link**. The canvas header's separate **Share** button and its **rename**, **lock** and **delete** links are gone. **Copy this canvas** (`canvas.copy`) makes a new canvas owned by whoever copies it, named "Copy of …", unlocked, with the original's type, robot users, thumbnail, sticky notes and diagrams, but not its comments or history. Anyone can copy any canvas, locked or not.
+
+**Why:** The same actions in the same place on both pages, and a quieter header. A copy is for starting again from the same content: the comments are a conversation about the original, and copying them would put words in the new owner's canvas that its authors didn't write there. A locked canvas can still be copied, since anyone can already see everything on it.
+
+**Cost:** Share is one more click on the canvas page. Copies share nothing afterwards: changes to the original don't reach them. A copy can't bring its comments along if someone does want them.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

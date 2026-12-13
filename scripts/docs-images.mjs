@@ -95,7 +95,8 @@ const dialog = (page) => page.locator("dialog[open]");
   await wait(800);
   await save("person", page);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
+  await page.getByRole("menuitem", { name: "Share…" }).click();
   await dialog(page).waitFor();
   // Show the address people will see, not this temporary server's.
   await page.evaluate(

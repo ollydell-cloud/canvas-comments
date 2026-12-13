@@ -37,7 +37,7 @@ info:
     ## Rate limits
 
     Per visitor (IP address): 10 open connections; `thread.create` bursts of 5 then 5 a minute;
-    `canvas.create` bursts of 3 then 3 a minute; `hello` and other changes bursts of 30 then 30 a
+    `canvas.create` and `canvas.copy` bursts of 3 then 3 a minute (together); `hello` and other changes bursts of 30 then 30 a
     minute (a `threads.resolve` counts once); `cursor` 60 a second, dropped silently beyond that;
     `typing` unlimited. Exceeding a limit returns `error` ("… Try again in N s."), except too many
     connections, which closes the socket with code 1008.
@@ -85,6 +85,7 @@ channels:
       # Client → server
       hello: { $ref: "#/components/messages/hello" }
       canvasCreate: { $ref: "#/components/messages/canvasCreate" }
+      canvasCopy: { $ref: "#/components/messages/canvasCopy" }
       canvasRename: { $ref: "#/components/messages/canvasRename" }
       canvasLock: { $ref: "#/components/messages/canvasLock" }
       canvasDelete: { $ref: "#/components/messages/canvasDelete" }
@@ -155,6 +156,16 @@ operations:
     title: Create a canvas
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/canvasCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/canvasUpsert"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCanvasCopy:
+    action: receive
+    title: Copy a canvas
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasCopy" }]
     reply:
       channel: { $ref: "#/channels/socket" }
       messages:
@@ -521,6 +532,24 @@ components:
           requestId: { $ref: "#/components/schemas/RequestId" }
       examples:
         - payload: { type: canvas.create, name: Untitled, template: ceramics, robots: 3, requestId: r1 }
+    canvasCopy:
+      name: canvas.copy
+      title: canvas.copy
+      summary: Copy a canvas. Anyone, locked or not; the sender owns the copy.
+      description: >-
+        The copy is named "Copy of …", unlocked, with the same type, robot users, thumbnail, sticky
+        notes and diagrams (with new ids). Comments and history aren't copied. Answered with
+        canvas.upsert for the new canvas; its history starts with canvas.copied.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId]
+        properties:
+          type: { const: canvas.copy }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+      examples:
+        - payload: { type: canvas.copy, canvasId: demo, requestId: r1 }
     canvasRename:
       name: canvas.rename
       title: canvas.rename
@@ -1289,6 +1318,7 @@ components:
       type: string
       enum:
         - canvas.created
+        - canvas.copied
         - canvas.renamed
         - canvas.locked
         - canvas.unlocked

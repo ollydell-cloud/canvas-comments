@@ -239,6 +239,7 @@ export type Typing = Record<string, string[]>;
 /** What a history entry records. */
 export type HistoryType =
   | "canvas.created"
+  | "canvas.copied"
   | "canvas.renamed"
   | "canvas.locked"
   | "canvas.unlocked"
@@ -324,6 +325,8 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
+  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes and diagrams, not its comments. Answered with canvas.upsert. */
+  | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /** Owner only. */
   | { type: "canvas.lock"; canvasId: string; locked: boolean; requestId?: string }

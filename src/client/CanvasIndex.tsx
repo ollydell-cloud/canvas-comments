@@ -8,11 +8,12 @@ import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
 import { DASHBOARD, Link, canvasPath, navigate } from "./route.js";
 import { timeAgo } from "./time.js";
-import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
+import { btn, btnLink, btnSecondary, field, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
+import { ShareDialog, shareCanvas } from "./Share.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger", offline: "text-danger" } as const;
 const STATUS_TEXT = { open: "Live", connecting: "Connecting…", closed: "Reconnecting…", offline: "Offline" } as const;
@@ -130,13 +131,21 @@ export function CanvasIndex({ author, color, onChange }: User) {
   }
   const shown = ids.map((id) => byId.get(id)).filter((c) => c !== undefined);
 
-  const copyLink = (canvas: CanvasSummary) => {
+  const copyLink = (canvas: MenuCanvas) => {
     navigator.clipboard.writeText(new URL(canvasPath(canvas.id), location.origin).href).then(
       () => setNotice(`Link to “${canvas.name}” copied`),
       () => setNotice("Couldn't copy the link"),
     );
   };
-  const actions: EntryActions = { me: author, disabled: rt.status !== "open", onLock: rt.lockCanvas, onDelete: rt.deleteCanvas, onCopyLink: copyLink };
+  const actions: EntryActions = {
+    me: author,
+    disabled: rt.status !== "open",
+    onRename: rt.renameCanvas,
+    onLock: rt.lockCanvas,
+    onDelete: rt.deleteCanvas,
+    onCopy: (id) => openCopy(rt.copyCanvas(id)),
+    onCopyLink: copyLink,
+  };
 
   return (
     <AvatarContext value={avatars}>
@@ -331,6 +340,14 @@ function clampRobots(value: number | ""): number {
 /** What a new canvas is called until its owner renames it (**rename** on the canvas page). */
 const NEW_CANVAS_NAME = "Untitled";
 
+/** Opens a copy of a canvas once the server has made it; a refusal shows as the page's error. */
+export function openCopy(copy: Promise<Canvas> | null): void {
+  copy?.then(
+    (canvas) => navigate(canvasPath(canvas.id)),
+    () => {},
+  );
+}
+
 function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: ReturnType<typeof useRealtime>; onCancel: () => void }) {
   const [template, setTemplate] = useState<CanvasTemplate>(initial);
   const [withRobots, setWithRobots] = useState(false);
@@ -442,10 +459,17 @@ interface EntryActions {
   me: string;
   /** Not connected: the owner's controls are shown but disabled. */
   disabled: boolean;
+  onRename: (canvasId: string, name: string) => boolean;
   onLock: (canvasId: string, locked: boolean) => boolean;
-  onDelete: (canvasId: string) => boolean;
-  onCopyLink: (canvas: CanvasSummary) => void;
+  onDelete: (canvasId: string) => unknown;
+  /** **Copy this canvas**: the copy is opened once the server has made it. */
+  onCopy: (canvasId: string) => unknown;
+  /** Only on the dashboard: **Copy link** (the canvas page has **Share**). */
+  onCopyLink?: (canvas: MenuCanvas) => void;
 }
+
+/** What the ⋯ menu needs of a canvas: a summary on the dashboard, the canvas itself on its page. */
+type MenuCanvas = Pick<Canvas, "id" | "name" | "locked" | "createdBy">;
 
 const countsOf = (c: CanvasSummary) => `${c.open} open · ${c.threads} ${c.threads === 1 ? "thread" : "threads"}`;
 
@@ -501,7 +525,7 @@ function CanvasTable({ canvases, actions }: { canvases: CanvasSummary[]; actions
               <OwnerName canvas={c} />
             </td>
             <td className="px-3 py-2.5 text-right">
-              <CanvasMenu canvas={c} actions={actions} />
+              <CanvasMenu canvas={c} threads={c.threads} actions={actions} />
             </td>
           </tr>
         ))}
@@ -528,7 +552,7 @@ function CanvasCard({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
             {templateOf(canvas.template).label}
           </span>
         </div>
-        <CanvasMenu canvas={canvas} actions={actions} />
+        <CanvasMenu canvas={canvas} threads={canvas.threads} actions={actions} />
       </div>
       <p className="text-[13px] text-muted">
         {countsOf(canvas)} · active {timeAgo(canvas.updatedAt)}
@@ -621,13 +645,30 @@ function OnlineUsers({ canvas, me, compact = false }: { canvas: CanvasSummary; m
   );
 }
 
+interface CanvasMenuProps {
+  canvas: MenuCanvas;
+  /** How many threads deleting it takes with it. */
+  threads: number;
+  actions: EntryActions;
+  /** On the canvas's own page: **Rename…** edits the name in place, and there's no **Open in new tab**. */
+  onRenameHere?: () => void;
+}
+
 /**
- * The ⋯ menu on a canvas: copy its link, and for its owner, lock or unlock and delete. It sits
- * above the stretched link, so clicking it doesn't open the canvas.
+ * The ⋯ menu on a canvas, on the dashboard and next to the name on the canvas's page: open it in
+ * a new tab (dashboard), rename it, share it, copy its link (dashboard), and for its owner, lock
+ * or unlock and delete it. On the dashboard it sits above the stretched link, so clicking it
+ * doesn't open the canvas.
  */
-function CanvasMenu({ canvas, actions }: { canvas: CanvasSummary; actions: EntryActions }) {
+export function CanvasMenu({ canvas, threads, actions, onRenameHere }: CanvasMenuProps) {
+  const here = onRenameHere !== undefined;
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [dialog, setDialog] = useState<"rename" | "share" | "delete" | null>(null);
+  const url = new URL(canvasPath(canvas.id), location.origin).href;
+  const readOnly = canvas.locked && canvas.createdBy !== actions.me;
+  // Back to ⋯ once the dialog has closed: closing a modal returns focus to what had it before,
+  // the menu item, which is gone by then.
+  const refocus = () => requestAnimationFrame(() => button.current?.focus());
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const owner = canvas.createdBy === actions.me;
@@ -665,44 +706,138 @@ function CanvasMenu({ canvas, actions }: { canvas: CanvasSummary; actions: Entry
   );
 
   return (
-    <span ref={root} className="relative z-10 inline-block shrink-0">
-      <button
-        ref={button}
-        aria-label={`Actions for ${canvas.name}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
-        className={`${btnLink} rounded-md px-2 text-lg leading-6 hover:bg-fg/5`}
-      >
-        ⋯
-      </button>
+    <span ref={root} className={`relative inline-block shrink-0 ${open ? "z-30" : "z-10"}`}>
+      <Tooltip side="bottom" label="Canvas actions" detail={owner ? "Rename, share, lock or delete" : readOnly ? "Share" : "Rename or share"}>
+        <button
+          ref={button}
+          aria-label={`Actions for ${canvas.name}`}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen(!open)}
+          className={`${btnLink} rounded-md px-2 text-lg leading-6 hover:bg-fg/5`}
+        >
+          ⋯
+        </button>
+      </Tooltip>
       {open && (
         <span
           id={menuId}
           role="menu"
-          className="absolute top-full right-0 z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg"
+          className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg`}
         >
-          {item("Copy link", () => actions.onCopyLink(canvas))}
+          {!here && item("Open in new tab", () => window.open(url, "_blank", "noopener"))}
+          {!readOnly && item("Rename…", () => (onRenameHere ? onRenameHere() : setDialog("rename")), false, actions.disabled)}
+          {item("Share…", () => shareCanvas(canvas.name, url, () => setDialog("share")))}
+          {actions.onCopyLink && item("Copy link", () => actions.onCopyLink?.(canvas))}
+          {item("Copy this canvas", () => actions.onCopy(canvas.id), false, actions.disabled)}
           {owner && item(canvas.locked ? "Unlock" : "Lock", () => actions.onLock(canvas.id, !canvas.locked), false, actions.disabled)}
-          {owner && item("Delete…", () => setConfirming(true), true, actions.disabled)}
+          {owner && item("Delete…", () => setDialog("delete"), true, actions.disabled)}
         </span>
       )}
+      <RenameDialog
+        open={dialog === "rename"}
+        name={canvas.name}
+        onRename={(name) => actions.onRename(canvas.id, name)}
+        onClose={() => {
+          setDialog(null);
+          refocus();
+        }}
+      />
+      <ShareDialog
+        open={dialog === "share"}
+        url={url}
+        name={canvas.name}
+        locked={canvas.locked}
+        onClose={() => {
+          setDialog(null);
+          refocus();
+        }}
+      />
       {owner && (
         <ConfirmDialog
-          open={confirming}
+          open={dialog === "delete"}
           title={`Delete “${canvas.name}”?`}
           confirmLabel="Delete canvas"
           onConfirm={() => {
-            setConfirming(false);
+            setDialog(null);
             actions.onDelete(canvas.id);
           }}
-          onCancel={() => setConfirming(false)}
+          onCancel={() => setDialog(null)}
         >
-          {deleteWarning(canvas.threads)}
+          {deleteWarning(threads)}
         </ConfirmDialog>
       )}
     </span>
+  );
+}
+
+/**
+ * **Rename…** from a canvas's ⋯ menu: a modal with the name to change. Enter or **Rename**
+ * saves; Escape, a click outside or **Cancel** leaves it. A name that wasn't sent (not
+ * connected) keeps the dialog open.
+ */
+function RenameDialog({ open, name, onRename, onClose }: { open: boolean; name: string; onRename: (name: string) => boolean; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    else if (!open && el.open) el.close();
+  }, [open]);
+
+  const save = (value: string) => {
+    const next = value.trim();
+    if (next && next !== name && !onRename(next)) return;
+    onClose();
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-line bg-card p-5 text-fg shadow-2xl backdrop:bg-black/40"
+      onKeyDown={(e) => e.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClose={() => open && onClose()}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      {open && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(String(new FormData(e.currentTarget).get("name") ?? ""));
+          }}
+        >
+          <h2 id={titleId} className="text-base font-semibold">
+            Rename canvas
+          </h2>
+          <input
+            name="name"
+            aria-label="Canvas name"
+            autoFocus
+            required
+            maxLength={LIMITS.canvasNameMax}
+            defaultValue={name}
+            onFocus={(e) => e.currentTarget.select()}
+            className={`${field} mt-3 w-full`}
+          />
+          <p className={`${hint} mt-1.5`}>The new name is shown to everyone.</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button type="button" className={btnSecondary} onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className={btn}>
+              Rename
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
   );
 }
 
@@ -730,6 +865,7 @@ function deleteWarning(threads: number): string {
 interface CanvasNameProps {
   canvas: Canvas | null;
   me: string;
+  onCopy: (canvasId: string) => unknown;
   /** Not connected: the controls are shown but disabled. */
   disabled: boolean;
   threadCount: number;
@@ -739,12 +875,12 @@ interface CanvasNameProps {
 }
 
 /**
- * The canvas's name in the board's header, and what can be done to it: rename (anyone, unless
- * it's locked), and lock or delete (its owner). On a locked canvas, others see "Locked".
+ * The canvas's name in the board's header, renamed in place, with its ⋯ menu (`CanvasMenu`):
+ * rename (anyone, unless it's locked), share, and lock or delete (its owner). On a locked
+ * canvas it shows "Locked".
  */
-export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onDelete }: CanvasNameProps) {
+export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onDelete, onCopy }: CanvasNameProps) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const owner = canvas !== null && canvas.createdBy === me;
   const readOnly = canvas !== null && canvas.locked && !owner;
 
@@ -793,47 +929,13 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
           </span>
         </Tooltip>
       )}
-      {canvas && !readOnly && (
-        <Tooltip side="bottom" label="Rename this canvas" detail="For everyone">
-          <button
-            className={`${btnLink} shrink-0 text-[13px]`}
-            disabled={disabled}
-            onClick={() => setEditing(canvas.name)}
-            aria-label={`Rename canvas ${canvas.name}`}
-          >
-            rename
-          </button>
-        </Tooltip>
-      )}
-      {canvas && owner && (
-        <>
-          <Tooltip
-            side="bottom"
-            label={canvas.locked ? "Unlock this canvas" : "Lock this canvas"}
-            detail={canvas.locked ? "Let everyone comment again" : "Make it read-only for everyone but you"}
-          >
-            <button className={`${btnLink} shrink-0 text-[13px]`} disabled={disabled} onClick={() => onLock(canvas.id, !canvas.locked)}>
-              {canvas.locked ? "unlock" : "lock"}
-            </button>
-          </Tooltip>
-          <Tooltip side="bottom" label="Delete this canvas" detail="With its comments, for everyone. You'll be asked first">
-            <button className={`${btnLinkDanger} shrink-0 text-[13px]`} disabled={disabled} onClick={() => setConfirming(true)} aria-haspopup="dialog">
-              delete
-            </button>
-          </Tooltip>
-          <ConfirmDialog
-            open={confirming}
-            title={`Delete “${canvas.name}”?`}
-            confirmLabel="Delete canvas"
-            onConfirm={() => {
-              setConfirming(false);
-              onDelete(canvas.id);
-            }}
-            onCancel={() => setConfirming(false)}
-          >
-            {deleteWarning(threadCount)}
-          </ConfirmDialog>
-        </>
+      {canvas && (
+        <CanvasMenu
+          canvas={canvas}
+          threads={threadCount}
+          actions={{ me, disabled, onRename, onLock, onDelete, onCopy }}
+          onRenameHere={() => setEditing(canvas.name)}
+        />
       )}
     </span>
   );

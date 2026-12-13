@@ -203,6 +203,8 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
   switch (entry.type) {
     case "canvas.created":
       return entry.by ? "created the canvas" : "The canvas was created";
+    case "canvas.copied":
+      return <>made this canvas as a copy of {quote(entry.from)}</>;
     case "canvas.renamed":
       return (
         <>

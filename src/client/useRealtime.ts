@@ -82,6 +82,8 @@ export interface Realtime {
   resolveThreads: (threadIds: string[]) => Promise<Thread[]> | null;
   /** Sends canvas.create and resolves with the new canvas; null if not connected; rejects like createThread. */
   createCanvas: (name: string, template: CanvasTemplate, robots?: number) => Promise<Canvas> | null;
+  /** A copy of the canvas, owned by me: resolves with the new canvas. */
+  copyCanvas: (canvasId: string) => Promise<Canvas> | null;
   /** Renames a canvas; false if not connected. */
   renameCanvas: (canvasId: string, name: string) => boolean;
   /** Locks or unlocks a canvas (owner only); false if not connected. */
@@ -533,6 +535,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     [request],
   );
 
+  const copyCanvas = useCallback((canvasId: string) => request<Canvas>({ type: "canvas.copy", canvasId }), [request]);
+
   const moveThread = useCallback((threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }), [request]);
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
   const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
@@ -575,6 +579,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     createThread,
     resolveThreads,
     createCanvas,
+    copyCanvas,
     renameCanvas,
     lockCanvas,
     deleteCanvas,
