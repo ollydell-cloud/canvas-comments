@@ -39,6 +39,7 @@ Point at the text, or click in it, and a copy button appears at its top right. S
 
 - **Edit it:** double-click it, or select it and press **Enter**, or select **Edit diagram** in the toolbar.
 - **Move it:** drag it to where you want it. Comments pinned to the diagram move with it.
+- **Copy it:** with the **Select** tool, select it and press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V** to paste a copy of the same size a little down and to the right. Paste again for another, each a step further. You can paste it on another canvas too. Its Mermaid text is copied for other apps as well.
 - **Copy its text:** open it, then select the copy button at the top right of the text.
 - **Download it:** select it, then select **Download .mmd** in the toolbar, or in the editor. You get its text as a `.mmd` file, named after its title.
 - **Delete it:** select it, then select **Delete diagram** in the toolbar, or press **Delete**. You can also select **Delete diagram** in the editor.

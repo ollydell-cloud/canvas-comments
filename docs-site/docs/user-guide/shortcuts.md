@@ -24,7 +24,7 @@ These work when you're not typing in a comment box.
 | **V** | Choose the **Select** tool, to select and move [sticky notes](sticky-notes.md) and [diagrams](diagrams.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
-| **⌘ + V** (Mac) or **Ctrl + V** | With Mermaid text copied, add it as a [diagram](diagrams.md) in the centre of the view |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a note or diagram you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
 | **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
 | **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
 | **?** | Show the keyboard shortcuts |
@@ -36,6 +36,8 @@ With the **Sticky note** tool, or a note selected:
 |---|---|
 | **1** to **6** | Colour: yellow, orange, pink, purple, blue, green |
 | **Enter** | Write in the selected note (or double-click it) |
+| **⌘ + C** (Mac) or **Ctrl + C** | Copy the selected note |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected note |
 | **Escape** | Stop writing, then deselect the note, then go back to the **Comment** tool |
 
@@ -44,6 +46,8 @@ With a diagram selected:
 | Key | Action |
 |---|---|
 | **Enter** | Open the selected diagram in the editor (or double-click it) |
+| **⌘ + C** (Mac) or **Ctrl + C** | Copy the selected diagram |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected diagram |
 | **Escape** | Close the editor, or the samples menu in it; then deselect the diagram |
 
