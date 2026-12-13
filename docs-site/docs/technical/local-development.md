@@ -143,18 +143,19 @@ npm run sample-previews   # writes public/samples/mermaid/<sample>.webp
 
 Commit what it writes. It needs Google Chrome, but not a build: it draws each sample with the installed Mermaid, as the app does in the light theme. A test in `mermaid.test.ts` fails until every offered sample has its thumbnail.
 
-## Update the README and user guide pictures
+## Update the README, user guide and website pictures
 
 The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:
 
 ```bash
 npm run build
 npm run readme-images       # writes hero, canvas and dashboard JPEGs to assets/readme/
-npm run readme-demo         # records the demo: assets/readme/demo.gif (needs ffmpeg)
+npm run readme-demo         # records the demo: assets/readme/demo.gif, and site/public/demo.mp4 for the website (needs ffmpeg)
 npm run docs-images         # the user guide's screenshots: docs-site/docs/user-guide/img/
+npm run site-images         # the website's screenshots, light and dark: site/src/assets/shots/
 ```
 
-Commit what they write. Like the canvas type pictures, they need Google Chrome and use their own server and temporary data (`scripts/readmeStage.mjs`). Each pretend person connects from its own made-up address, so the rate limits treat them as separate visitors.
+Commit what they write. `readme-demo` records video with Playwright's own ffmpeg: if it says it's missing, run `npx playwright-core install ffmpeg` once. The recording's length depends on how fast the computer runs the scene, so check the GIF before committing it. Like the canvas type pictures, they need Google Chrome and use their own server and temporary data (`scripts/readmeStage.mjs`). Each pretend person connects from its own made-up address, so the rate limits treat them as separate visitors.
 
 ## Run a production build locally
 

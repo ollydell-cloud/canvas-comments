@@ -17,7 +17,7 @@ Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One
 
 | If you change… | Update |
 |---|---|
-| Anything a user sees or does (UI text, controls, shortcuts, limits) | `docs-site/docs/user-guide/`, and its screenshots (`npm run docs-images`) |
+| Anything a user sees or does (UI text, controls, shortcuts, limits) | `docs-site/docs/user-guide/`, and its screenshots (`npm run docs-images`); the website's text and screenshots (`npm run site-images`) if it shows it |
 | Messages or fields in `src/shared/protocol.ts` | `docs-site/docs/technical/realtime-protocol.md`, `data-model.md`, and `public/asyncapi.yaml` (the AsyncAPI document; `asyncapi.test.ts` checks its message list) |
 | Rules in `src/server/threads.ts` | `technical/data-model.md` (Rules), and the user guide |
 | Canvas behaviour | `technical/canvas.md`, `user-guide/canvas.md`, `user-guide/shortcuts.md` |
@@ -47,9 +47,10 @@ npm run profile:renders # which components re-render per interaction (after npm 
 npm run icons        # the app icon's sizes from public/favicon.svg
 npm run template-previews # pictures of each canvas type into public/templates/ (after npm run build; rerun after changing TEMPLATE_ITEMS)
 npm run readme-images # the README's hero and screenshots into assets/readme/ (after npm run build; rerun after visible UI changes)
-npm run readme-demo  # the README's demo GIF, assets/readme/demo.gif (after npm run build; needs ffmpeg)
+npm run readme-demo  # the README's demo GIF, assets/readme/demo.gif, and the website's site/public/demo.mp4 (after npm run build; needs ffmpeg)
 npm run sample-previews # thumbnails of samples/mermaid/*.mmd into public/samples/mermaid/ (rerun after changing a sample or updating Mermaid)
 npm run docs-images  # the user guide's screenshots, docs-site/docs/user-guide/img/ (after npm run build)
+npm run site-images  # the website's screenshots, light and dark, site/src/assets/shots/ (after npm run build)
 npm run seed         # generate test users, threads and replies into ./data (then restart the server); --help for options
 ```
 

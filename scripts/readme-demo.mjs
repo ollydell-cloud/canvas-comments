@@ -1,10 +1,12 @@
-// The README's demo: a short recording of people commenting together, as an animated GIF.
+// The README's demo: a short recording of people commenting together, as an animated GIF, and the
+// same recording as a video for the website.
 //
 //   npm run build && npm run readme-demo
 //
 // Records the review set up by readmeStage.mjs in the system Chrome: Priya pins a new thread,
 // Jonas types and replies, Leo likes it, while their pointers move. Converts the recording with
-// ffmpeg (which must be installed) into assets/readme/demo.gif. Never touches real data.
+// ffmpeg (which must be installed) into assets/readme/demo.gif, and into site/public/demo.mp4 with
+// its first frame as site/public/demo-poster.jpg. Never touches real data.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +15,8 @@ import { chromium } from "playwright-core";
 import { priyaPage, stage, wait } from "./readmeStage.mjs";
 
 const OUT = "assets/readme/demo.gif";
+const VIDEO = "site/public/demo.mp4";
+const POSTER = "site/public/demo-poster.jpg";
 const SIZE = { width: 1280, height: 760 };
 
 const { base, review, people, threads, reply, like, close } = await stage(3193);
@@ -120,5 +124,29 @@ execFileSync("ffmpeg", [
   `${filters},split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
   OUT,
 ]);
-console.log(`Wrote ${OUT} (${length.toFixed(1)} s)`);
+
+// The website's video: H.264 at the recorded size and frame rate, no sound, playable as it downloads.
+// A fraction of the GIF's size, and sharper. The poster shows until it plays.
+mkdirSync("site/public", { recursive: true });
+const trim = ["-ss", startAt.toFixed(2), "-t", length.toFixed(2), "-i", webm];
+execFileSync("ffmpeg", [
+  "-y",
+  "-loglevel",
+  "error",
+  ...trim,
+  "-an",
+  "-c:v",
+  "libx264",
+  "-preset",
+  "slow",
+  "-crf",
+  "28",
+  "-pix_fmt",
+  "yuv420p",
+  "-movflags",
+  "+faststart",
+  VIDEO,
+]);
+execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...trim, "-frames:v", "1", "-q:v", "3", POSTER]);
+console.log(`Wrote ${OUT}, ${VIDEO} and ${POSTER} (${length.toFixed(1)} s)`);
 process.exit(0);

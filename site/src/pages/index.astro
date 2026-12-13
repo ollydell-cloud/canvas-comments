@@ -1,12 +1,67 @@
 ---
 import Base from "../layouts/Base.astro";
-import { APP } from "../links";
+import Shot from "../components/Shot.astro";
+import { decisions, docsPages, robots, zoom } from "../facts";
+import { APP, DECISIONS, DOCS, GITHUB } from "../links";
+
+const features = [
+  {
+    shot: "threads",
+    title: "Comments pinned in place",
+    text: "Click any spot to start a conversation. A pin remembers what's under it and how far you'd zoomed in, and its thread opens beside it.",
+    alt: "A conversation open beside its pin on a bowl, with replies from Maya, Jonas and Priya",
+    href: `${DOCS}user-guide/adding-comments/`,
+  },
+  {
+    shot: "together",
+    title: "Together, live",
+    text: "Everyone's pointer, name and colour, who's online and who's typing. Every reply, like and resolve shows up for everyone at once.",
+    alt: "The canvas with Jonas's and Leo's pointers, four people online, and Jonas typing a reply in the comments panel",
+    href: `${DOCS}user-guide/conversations/`,
+  },
+  {
+    shot: "notes-diagrams",
+    title: "Notes and diagrams",
+    text: "Sticky notes in six colours, and flowcharts, sequence diagrams and mind maps written in Mermaid, with a live preview.",
+    alt: "A canvas with 3D vases, sticky notes, a checklist and a flowchart",
+    href: `${DOCS}user-guide/sticky-notes/`,
+  },
+  {
+    shot: "history",
+    title: "History and undo",
+    text: "Every change to a canvas, and everything one person did, with links back to the thread. Undo and redo your own changes, even deletes.",
+    alt: "The History panel: who added notes, diagrams, threads and replies, newest first",
+    href: `${DOCS}user-guide/canvases/#see-a-canvass-history`,
+  },
+];
+
+const figures = [
+  { value: String(decisions), label: "decisions recorded, each with its reasons and costs", href: DECISIONS },
+  { value: String(docsPages), label: "pages of documentation, updated with every change", href: DOCS },
+  { value: `${zoom.max.toLocaleString("en")}%`, label: `zoom at the closest (${zoom.min}% at the farthest), with pins that stay sharp` },
+  { value: String(robots), label: "robot users per canvas, who move, type and reply for demos" },
+];
+
+const engineering = [
+  {
+    title: "The server decides",
+    text: "Browsers only ask. The server checks each change against the rules, saves it and sends the result to everyone on the canvas.",
+  },
+  {
+    title: "Smooth at any zoom",
+    text: "Panning and zooming skip React: one transform per frame, written straight to the page, and measured by a benchmark in Chrome.",
+  },
+  {
+    title: "Documented as it goes",
+    text: "Every change updates the docs in the same commit, every decision is written down, and every deploy publishes a release.",
+  },
+];
 ---
 
-<Base description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: how it works, and how it was built.">
-  <section class="py-12 text-center">
-    <h1 class="text-4xl font-semibold tracking-tight sm:text-5xl">Comment on anything, together, in real time.</h1>
-    <p class="mx-auto mt-4 max-w-2xl text-lg text-muted">
+<Base description="Realtime comment threads pinned to any spot on an infinite canvas. A portfolio project by Oliver Dell: what it does, and how it was built.">
+  <section class="pt-4 text-center sm:pt-8">
+    <h1 class="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">Comment on anything, together, in real time.</h1>
+    <p class="mx-auto mt-4 max-w-2xl text-lg text-pretty text-muted">
       Canvas Comments puts conversation where the work is: threads pinned to any spot on a pan-and-zoom canvas, with everyone's
       changes, pointers and typing showing as they happen.
     </p>
@@ -15,5 +70,106 @@ import { APP } from "../links";
       <a href="/build/" class="rounded-md border border-line bg-card px-4 py-2 font-medium">See how it's built</a>
     </div>
   </section>
-  <!-- Step 2 of the website plan: the demo, feature tiles with screenshots, and figures from the repository. -->
+
+  <figure class="mt-12">
+    <div class="overflow-hidden rounded-xl border border-line bg-card shadow-lg">
+      <!-- Recorded by npm run readme-demo. Plays on its own, without sound; reduced motion keeps it still. -->
+      <video
+        id="demo"
+        class="block aspect-[1280/760] w-full"
+        autoplay
+        muted
+        loop
+        playsinline
+        preload="metadata"
+        poster="/demo-poster.jpg"
+        aria-describedby="demo-caption"
+      >
+        <source src="/demo.mp4" type="video/mp4" />
+      </video>
+    </div>
+    <figcaption id="demo-caption" class="mt-3 text-center text-sm text-muted">
+      Priya pins a comment on a vase. Jonas's pointer comes over, he types and replies, and Leo likes it, all live.
+    </figcaption>
+  </figure>
+  <script is:inline>
+    // Reduced motion: no autoplay. The controls let people play it when they choose.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      var demo = document.getElementById("demo");
+      demo.removeAttribute("autoplay");
+      demo.pause();
+      demo.controls = true;
+    }
+  </script>
+
+  <section aria-label="In numbers" class="mt-16 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+    {
+      figures.map((figure) => {
+        const body = (
+          <>
+            <span class="block text-3xl font-semibold tracking-tight tabular-nums">{figure.value}</span>
+            <span class="mt-1 block text-sm text-muted">{figure.label}</span>
+          </>
+        );
+        return figure.href ? (
+          <a href={figure.href} class="block bg-card p-5 hover:bg-bg">
+            {body}
+          </a>
+        ) : (
+          <div class="bg-card p-5">{body}</div>
+        );
+      })
+    }
+  </section>
+
+  <section class="mt-24" aria-labelledby="features">
+    <h2 id="features" class="text-2xl font-semibold tracking-tight sm:text-3xl">What it does</h2>
+    <p class="mt-2 max-w-2xl text-muted">The essentials of a design review tool, built from scratch.</p>
+    <div class="mt-8 grid gap-10 md:grid-cols-2">
+      {
+        features.map((feature) => (
+          <article>
+            <Shot name={feature.shot} alt={feature.alt} sizes="(min-width: 1024px) 460px, (min-width: 768px) 45vw, 90vw" />
+            <h3 class="mt-4 text-lg font-semibold">{feature.title}</h3>
+            <p class="mt-1 text-muted">{feature.text}</p>
+            <a href={feature.href} class="mt-2 inline-block text-sm font-medium text-accent hover:underline">
+              In the user guide →
+            </a>
+          </article>
+        ))
+      }
+    </div>
+    <p class="mt-10">
+      <a href="/features/" class="font-medium text-accent hover:underline">Every feature →</a>
+    </p>
+  </section>
+
+  <section class="mt-24" aria-labelledby="engineering">
+    <h2 id="engineering" class="text-2xl font-semibold tracking-tight sm:text-3xl">How it's built</h2>
+    <p class="mt-2 max-w-2xl text-muted">One small Node service, JSON files instead of a database, and every choice written down.</p>
+    <div class="mt-8 grid gap-4 md:grid-cols-3">
+      {
+        engineering.map((item) => (
+          <div class="rounded-xl border border-line bg-card p-5">
+            <h3 class="font-semibold">{item.title}</h3>
+            <p class="mt-2 text-sm text-muted">{item.text}</p>
+          </div>
+        ))
+      }
+    </div>
+    <p class="mt-8">
+      <a href="/build/" class="font-medium text-accent hover:underline">The full story, from the first afternoon →</a>
+    </p>
+  </section>
+
+  <section class="mt-24 rounded-xl border border-line bg-card px-6 py-12 text-center">
+    <h2 class="text-2xl font-semibold tracking-tight">Try it with someone</h2>
+    <p class="mx-auto mt-2 max-w-xl text-muted">
+      Open a canvas in two windows, or send the link to a friend, and comment together. No account needed: just type a name.
+    </p>
+    <div class="mt-6 flex flex-wrap justify-center gap-3">
+      <a href={APP} class="rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+      <a href={GITHUB} class="rounded-md border border-line bg-bg px-4 py-2 font-medium">Read the code</a>
+    </div>
+  </section>
 </Base>

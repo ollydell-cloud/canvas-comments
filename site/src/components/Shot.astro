@@ -1,0 +1,34 @@
+---
+/**
+ * A screenshot of the app from scripts/site-images.mjs, in the page's theme: both versions are on
+ * the page, and the theme shows one. Astro makes WebP versions at the sizes `sizes` asks for.
+ */
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  /** The picture's name in src/assets/shots/, without -light.jpg or -dark.jpg. */
+  name: string;
+  alt: string;
+  /** How wide it shows, for the browser to pick a size (an HTML sizes attribute). */
+  sizes: string;
+  /** Loaded at once: for a picture in the first screen. */
+  eager?: boolean;
+  class?: string;
+}
+
+const { name, alt, sizes, eager = false, class: className = "" } = Astro.props;
+const shots = import.meta.glob<{ default: ImageMetadata }>("../assets/shots/*.jpg", { eager: true });
+const shot = (theme: string) => {
+  const found = shots[`../assets/shots/${name}-${theme}.jpg`];
+  if (!found) throw new Error(`No screenshot ${name}-${theme}.jpg: run npm run site-images`);
+  return found.default;
+};
+const widths = [480, 800, 1200, 1800, 2400];
+const loading = eager ? "eager" : "lazy";
+---
+
+<div class:list={["overflow-hidden rounded-lg border border-line bg-card shadow-sm", className]}>
+  <Image src={shot("light")} alt={alt} widths={widths} sizes={sizes} format="webp" quality={80} loading={loading} class="block w-full dark:hidden" />
+  <Image src={shot("dark")} alt={alt} widths={widths} sizes={sizes} format="webp" quality={80} loading={loading} class="hidden w-full dark:block" />
+</div>

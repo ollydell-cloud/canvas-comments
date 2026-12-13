@@ -17,6 +17,7 @@ import {
   type Typing,
 } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
+import { parseRange } from "./range.js";
 import { MIN_TOKEN_LENGTH, exportAuthorized, exportData } from "./backup.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
@@ -156,6 +157,7 @@ const MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
+  ".mp4": "video/mp4",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
@@ -165,17 +167,32 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(JSON.stringify(body));
 }
 
+/**
+ * Sends a file, or the part of it a Range header asks for (range.ts: the website's video needs
+ * it). False if there's no such file.
+ */
 async function serveFile(res: http.ServerResponse, file: string, immutable: boolean, status = 200): Promise<boolean> {
   try {
     const info = await stat(file);
     if (!info.isFile()) return false;
-    res.writeHead(status, {
+    const headers = {
       "content-type": MIME[path.extname(file)] ?? "application/octet-stream",
-      "content-length": info.size,
       "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+      "accept-ranges": "bytes",
       // The AsyncAPI document is public: let tools such as AsyncAPI Studio fetch it from other sites.
       ...(path.basename(file) === "asyncapi.yaml" ? { "access-control-allow-origin": "*" } : {}),
-    });
+    };
+    const range = status === 200 ? parseRange(res.req.headers.range, info.size) : null;
+    if (range === "unsatisfiable") {
+      res.writeHead(416, { ...headers, "content-range": `bytes */${info.size}` });
+      return (res.end(), true);
+    }
+    if (range) {
+      res.writeHead(206, { ...headers, "content-length": range.end - range.start + 1, "content-range": `bytes ${range.start}-${range.end}/${info.size}` });
+      createReadStream(file, range).pipe(res);
+      return true;
+    }
+    res.writeHead(status, { ...headers, "content-length": info.size });
     createReadStream(file).pipe(res);
     return true;
   } catch {
