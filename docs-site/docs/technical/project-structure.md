@@ -151,6 +151,7 @@ sidebar_label: Project structure
 │   ├── src/layouts/Base.astro The head, navigation and footer of every page
 │   ├── src/components/Shot.astro A screenshot in the page's theme (light and dark versions)
 │   ├── src/components/Architecture.astro The architecture as boxes and arrows, on the build page
+│   ├── src/components/Pair.astro Who built it: my GitHub avatar and Claude's mark (src/assets/oliver.jpg, claude.svg)
 │   ├── src/components/canvas/ The home page's canvas: Item.astro (an item), Pin.astro (a pin and its thread), Comment.astro
 │   ├── src/scripts/canvas.ts  The home page's canvas: camera, panning and zooming, map, threads, tour, pointers
 │   ├── src/landing.ts         The home page's people, scripted threads and tour stops
