@@ -40,6 +40,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
+│   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
+│   │   ├── auth.test.ts       Tests for signing, names, profiles and the sign-in flow
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
 │   │   ├── studio.ts          The AsyncAPI Studio address for /asyncapi
 │   │   ├── asyncapi.test.ts   Checks public/asyncapi.yaml describes every message in protocol.ts, and the Studio address
@@ -96,7 +98,8 @@ sidebar_label: Project structure
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
 │       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
 │       ├── cursors.test.ts    Tests for the cursor store and throttling
-│       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext
+│       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
+│       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── time.ts            "5 minutes ago" formatting

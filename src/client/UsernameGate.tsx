@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
-import { LIMITS } from "../shared/protocol.js";
+import { type AuthProvider, LIMITS } from "../shared/protocol.js";
+import { PROVIDER_LABELS, nameTaken, signInHref } from "./auth.js";
 import { AVATAR_COLORS, Avatar, fallbackColor } from "./avatar.js";
-import { btn, field, hint } from "./ui.js";
+import { btn, btnSecondary, field, hint } from "./ui.js";
 import { CloseButton } from "./CloseButton.js";
 
 interface Props {
@@ -10,10 +11,24 @@ interface Props {
   onSubmit: (name: string, color: string) => void;
   /** Shown when changing an existing name, to go back without changes. */
   onCancel?: () => void;
+  /** Sign-in buttons to show; none when the server has no provider set up. */
+  providers?: AuthProvider[];
+  /** Why the screen is shown again: the saved name is an account's, or signing in didn't work. */
+  error?: "taken" | "signin-failed" | null;
+  /** The typed name belongs to a signed-in account. */
+  onTaken?: (name: string) => void;
 }
 
-export function UsernameGate({ initialName = "", initialColor = null, onSubmit, onCancel }: Props) {
+const ERRORS = {
+  taken: "That name belongs to someone who signed in. Sign in to use it, or choose another name.",
+  "signin-failed": "Signing in didn't work. Try again, or type a name instead.",
+};
+
+export function UsernameGate({ initialName = "", initialColor = null, onSubmit, onCancel, providers = [], error = null, onTaken }: Props) {
   const [name, setName] = useState(initialName);
+  const [problem, setProblem] = useState<keyof typeof ERRORS | null>(error);
+  const [checking, setChecking] = useState(false);
+  const errorId = useId();
   // Until a colour is picked, suggest one based on the name.
   const [picked, setPicked] = useState<string | null>(initialColor);
   const trimmed = name.trim();
@@ -26,15 +41,43 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
     <div className="grid min-h-screen place-items-center p-4">
       <form
         className="flex w-full max-w-[380px] flex-col gap-2.5 rounded-[10px] border border-line bg-card p-6"
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          if (trimmed) onSubmit(trimmed, color);
+          if (!trimmed || checking) return;
+          setChecking(true);
+          const taken = await nameTaken(trimmed);
+          setChecking(false);
+          if (taken) {
+            setProblem("taken");
+            onTaken?.(trimmed);
+          } else onSubmit(trimmed, color);
         }}
       >
         <div className="mb-2 flex items-center justify-between gap-3">
           <h1 className="text-xl font-bold">Canvas Comments</h1>
           {onCancel && <CloseButton label="Keep your current name and colour" tip="Keep your current name" onClick={onCancel} className="-mr-2" />}
         </div>
+
+        {problem && (
+          <p id={errorId} role="alert" className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[13px] text-danger">
+            {ERRORS[problem]}
+          </p>
+        )}
+
+        {providers.length > 0 && (
+          <>
+            <div className="flex flex-col gap-2">
+              {providers.map((p) => (
+                <a key={p} href={signInHref(p)} className={`${btnSecondary} flex justify-center`}>
+                  Continue with {PROVIDER_LABELS[p]}
+                </a>
+              ))}
+            </div>
+            <p className="my-1 flex items-center gap-3 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+              or type a name
+            </p>
+          </>
+        )}
 
         <div className="mb-1 flex items-center gap-3">
           <Avatar name={trimmed || "?"} color={color} size="lg" />
@@ -50,10 +93,14 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           className={field}
           required
           autoComplete="nickname"
-          aria-describedby={`${nameHelpId} ${demoId}`}
+          aria-describedby={`${problem ? `${errorId} ` : ""}${nameHelpId} ${demoId}`}
+          aria-invalid={problem === "taken" || undefined}
           maxLength={LIMITS.authorMax}
           value={name}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (problem === "taken") setProblem(null);
+          }}
           placeholder="e.g. Ada Lovelace"
         />
 
@@ -99,11 +146,13 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           </div>
         </fieldset>
 
-        <button type="submit" className={`${btn} mt-2`} disabled={!trimmed}>
+        <button type="submit" className={`${btn} mt-2`} disabled={!trimmed || checking}>
           Continue
         </button>
         <p id={demoId} className={hint}>
-          Demo only: there are no passwords, so anyone can use any name.
+          {providers.length > 0
+            ? "No account needed. A typed name isn't protected: anyone can type it too. Signing in keeps your name yours."
+            : "Demo only: there are no passwords, so anyone can use any name."}
         </p>
       </form>
     </div>

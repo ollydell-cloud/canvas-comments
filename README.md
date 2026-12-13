@@ -22,7 +22,7 @@
   <a href="REVIEWERS.md">For reviewers</a>
 </p>
 
-Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, no accounts. Built by Oliver Dell.
+Canvas Comments puts conversation where the work is. Drop a thread on any spot of a pan-and-zoom canvas, reply, like and resolve, and everyone on the canvas sees each change, pointer and keystroke as it happens. One small Node service, one JSON file per thread, and accounts only if you want them: sign in with Google or GitHub, or just type a name. Built by Oliver Dell.
 
 <p align="center">
   <img alt="Demo: Priya pins a comment on a vase; Jonas's pointer comes over, he types and replies, and Leo likes the comment, all live" src="assets/readme/demo.gif" width="100%">
@@ -95,7 +95,7 @@ Keep it at **one replica**: state lives in memory and on one volume. Each succes
 
 This is a demo, by design:
 
-- No accounts. Names are honour-system, so "only the author" and "only the owner" aren't security.
+- Signing in is optional. Signed-in names are protected; typed names are honour-system, so for them "only the author" and "only the owner" aren't security.
 - One instance, with everything in memory.
 - Rate limits and caps keep the public demo usable; they're not a defence against a determined attacker.
 - Canvas items come from the canvas type; they can't be added or edited yet.

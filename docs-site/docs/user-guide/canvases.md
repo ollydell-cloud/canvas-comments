@@ -95,7 +95,7 @@ The copy has the same items, sticky notes, diagrams and robot users as the origi
 The person who creates a canvas is its owner. The owner can lock and delete it from its **⋯** menu, on the canvas or on the dashboard. **Demo canvas** has no owner, so it can't be locked or deleted.
 
 :::note[Owners go by name]
-There are no accounts, so the app knows the owner by their username. Anyone who picks the same name can act as the owner.
+The app knows the owner by their name. If the owner signed in with Google or GitHub, nobody else can use that name, so only they can lock or delete their canvases. With a typed name, anyone who types the same name can act as the owner.
 :::
 
 ### Lock a canvas

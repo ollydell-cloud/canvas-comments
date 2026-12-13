@@ -19,8 +19,8 @@ info:
     1. Open `wss://<host>/ws`. The server's first message is `version`.
     2. Send `hello` with a username and the canvas to join (`canvasId`), or no canvas for the
        index (the list of canvases).
-    3. On a canvas the server answers with `avatars`, a `snapshot`, `typing` and `cursors`, and
-       broadcasts `presence`. On the index it answers with `avatars` and `canvases`.
+    3. On a canvas the server answers with `avatars`, `accounts`, a `snapshot`, `typing` and `cursors`, and
+       broadcasts `presence`. On the index it answers with `avatars`, `accounts` and `canvases`.
     4. From then on, send intents and receive updates. The server is the source of truth: it
        checks every change, saves it, and only then broadcasts the result. Clients never apply
        a change ahead of the server.
@@ -130,6 +130,7 @@ channels:
       person: { $ref: "#/components/messages/person" }
       presence: { $ref: "#/components/messages/presence" }
       avatars: { $ref: "#/components/messages/avatars" }
+      accounts: { $ref: "#/components/messages/accounts" }
       typing: { $ref: "#/components/messages/typing" }
       cursors: { $ref: "#/components/messages/cursors" }
       cursor: { $ref: "#/components/messages/cursor" }
@@ -148,6 +149,7 @@ operations:
       channel: { $ref: "#/channels/socket" }
       messages:
         - $ref: "#/channels/socket/messages/avatars"
+        - $ref: "#/channels/socket/messages/accounts"
         - $ref: "#/channels/socket/messages/snapshot"
         - $ref: "#/channels/socket/messages/canvases"
         - $ref: "#/channels/socket/messages/error"
@@ -464,6 +466,11 @@ operations:
     title: Everyone's avatar colours
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/avatars" }]
+  sendAccounts:
+    action: send
+    title: Signed-in accounts
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/accounts" }]
   sendTyping:
     action: send
     title: Who's writing in which thread
@@ -1093,6 +1100,27 @@ components:
         properties:
           type: { const: avatars }
           avatars: { type: object, additionalProperties: { $ref: "#/components/schemas/Color" } }
+    accounts:
+      name: accounts
+      title: accounts
+      summary: >-
+        Everyone who has signed in with Google or GitHub, by name: after hello, and to everyone when
+        someone signs in. A signed-in person's name is theirs alone: a hello that types it is refused.
+        Signing in itself is over HTTP (/auth/google, /auth/github, /auth/me, /auth/signout), and the
+        WebSocket reads the session cookie when it connects.
+      payload:
+        type: object
+        required: [type, accounts]
+        properties:
+          type: { const: accounts }
+          accounts:
+            type: object
+            additionalProperties:
+              type: object
+              required: [provider, picture]
+              properties:
+                provider: { enum: [google, github] }
+                picture: { oneOf: [{ type: string, format: uri }, { type: "null" }], description: An https picture from the provider. }
     typing:
       name: typing
       title: typing (server)

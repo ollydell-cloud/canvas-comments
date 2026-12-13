@@ -6,6 +6,7 @@ import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } fr
 import { useOnline } from "./online.js";
 import {
   type Anchor,
+  type Accounts,
   type Avatars,
   type Canvas,
   type CanvasSummary,
@@ -55,6 +56,8 @@ export interface Realtime {
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
   avatars: Avatars;
+  /** Signed-in accounts by name: their pictures, and that their names are theirs. */
+  accounts: Accounts;
   /** Who is writing in which thread, everyone included. */
   typing: Typing;
   /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
@@ -168,6 +171,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   });
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
+  const [accounts, setAccounts] = useState<Accounts>({});
   const [typing, setTyping] = useState<Typing>({});
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
   const [historyAdded, setHistoryAdded] = useState<HistoryEntry[]>([]);
@@ -391,6 +395,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "avatars":
             setAvatars(msg.avatars);
             break;
+          case "accounts":
+            setAccounts(msg.accounts);
+            break;
           case "typing":
             setTyping((prev) => othersTyping(prev, msg.typing, author));
             break;
@@ -568,6 +575,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     diagrams: diagramList,
     online,
     avatars,
+    accounts,
     typing,
     removedBy,
     cursors,
