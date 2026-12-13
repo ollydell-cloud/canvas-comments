@@ -32,7 +32,7 @@ Your avatar is a coloured circle with your initials. It appears next to your nam
 Canvas Comments is a demo without accounts. Someone else could pick the same name as you, and the app can't tell you apart. Don't share anything private in it.
 :::
 
-To change your name or avatar colour later, select **change** next to your name at the top right. The screen opens with your current choices; select **Cancel** to keep them. Others see your new colour straight away.
+To change your name or avatar colour later, select **change** next to your name at the top right. The screen opens with your current choices; select **×** at the top right to keep them. Others see your new colour straight away.
 
 ## What's on the screen
 
@@ -60,7 +60,7 @@ To change your name or avatar colour later, select **change** next to your name 
 If the app is updated while you have it open, a message at the bottom of the screen says **A new version of Canvas Comments is available.**
 
 - **Reload** loads the new version. Anything you've typed but not sent is lost, so send or copy it first.
-- **Later** hides the message until you next reload the page. You can keep working, but new features and fixes only arrive when you reload.
+- **×** hides the message until you next reload the page. You can keep working, but new features and fixes only arrive when you reload.
 
 ## Next steps
 

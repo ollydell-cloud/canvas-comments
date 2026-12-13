@@ -629,6 +629,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** One large formatting commit, which shows up in `git blame`. Another dependency, and one more CI step (a few seconds).
 
+### 61. One way to close things: an × at the top right, and formatted tooltips everywhere
+
+**Decision:** Every panel, dialog, open thread and notice closes with the same × (`CloseButton`) at its top right, with a "Close · Esc" tooltip, and Escape. **Close**, **Done** and close-only **Cancel** buttons are gone; confirmations and the reply and edit boxes keep **Cancel**, because there it's one of two choices beside the main action. Controls in the top bars, toolbar, canvas controls and playback bar have formatted tooltips (`Tooltip`: name, keys, a hint) instead of the browser's `title`.
+
+**Why:** The app had grown four ways to close things (**Close**, **Done**, **Cancel**, a text ×), in different places. One control in one place is quicker to find and learn, and matches what people know from other apps. The browser's tooltips appear late, can't show keys clearly, and look different in each browser.
+
+**Cost:** Close-only actions are now icons, so they rely on their accessible name and tooltip to be understood; each `CloseButton` is named for what it closes. Tooltips are hidden from screen readers, so each control's `aria-label` must say the same.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

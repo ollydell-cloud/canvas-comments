@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import { btnSecondary } from "./ui.js";
 import { MAC } from "./UndoButtons.js";
+import { CloseButton } from "./CloseButton.js";
 
 /** Every keyboard shortcut, by where it works. Keep in step with docs-site/docs/user-guide/shortcuts.md. */
 const GROUPS: { title: string; note?: string; keys: [keys: string[], action: string][] }[] = [
@@ -86,9 +86,12 @@ export function ShortcutsDialog({ open, onClose }: Props) {
     >
       {open && (
         <>
-          <h2 id={titleId} className="text-base font-semibold">
-            Keyboard shortcuts
-          </h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={titleId} className="text-base font-semibold">
+              Keyboard shortcuts
+            </h2>
+            <CloseButton label="Close shortcuts" onClick={onClose} ref={close} className="-mr-2" />
+          </div>
           {GROUPS.map((group) => (
             <section key={group.title} className="mt-4">
               <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{group.title}</h3>
@@ -114,14 +117,11 @@ export function ShortcutsDialog({ open, onClose }: Props) {
               </table>
             </section>
           ))}
-          <div className="mt-5 flex items-center justify-between gap-3">
+          <p className="mt-5">
             <a className="text-sm text-muted hover:text-accent" href="/docs/user-guide/shortcuts/" target="_blank" rel="noopener">
               Mouse, trackpad and touch<span className="sr-only"> (opens in a new tab)</span>
             </a>
-            <button type="button" className={btnSecondary} onClick={onClose} ref={close}>
-              Close
-            </button>
-          </div>
+          </p>
         </>
       )}
     </dialog>

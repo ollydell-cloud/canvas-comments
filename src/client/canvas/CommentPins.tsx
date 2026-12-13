@@ -1,10 +1,11 @@
-import { type PointerEvent, type ReactNode, memo, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { Anchor, Thread, Typing } from "../../shared/protocol.js";
 import { Composer } from "../Composer.js";
 import { initials, textColorFor, useAvatarColor } from "../avatar.js";
 import { TypingDots, typingText } from "../typing.js";
 import { NOT_TYPING } from "../typingState.js";
 import { useDragCursor } from "../dragCursor.js";
+import { timeAgo } from "../time.js";
 
 export interface Draft {
   x: number;
@@ -37,6 +38,8 @@ interface Props {
 
 /** Pixels a pointer must travel before a press on a pin becomes a drag, rather than a click. */
 const DRAG_THRESHOLD = 4;
+/** How long the mouse rests on a pin before its preview opens, so moving across the canvas doesn't flash previews. */
+const PREVIEW_DELAY = 250;
 
 /** Can `me` move this thread's pin? Its starter or the canvas's owner, unless the canvas is read-only for them. */
 export function canMoveThread(thread: Thread, me: string, owner: string | null, readOnly: boolean): boolean {
@@ -138,12 +141,108 @@ const PinAt = memo(function PinAt({
   onMove: Props["onMove"];
 }) {
   const drag = useDrag(thread, movable, onMove);
+  const preview = usePreview();
+  // Not while it's open (its card shows it all) or being moved.
+  const previewing = preview.shown && !selected && !drag.active;
   return (
-    <Pinned x={thread.anchor.x} y={thread.anchor.y} z={drag.active ? 40 : selected ? 20 : thread.resolved ? 1 : 10}>
-      <Pin thread={thread} selected={selected} typing={typing} onClick={() => drag.endedClick() || onSelect(thread.id)} drag={drag} />
+    <Pinned x={thread.anchor.x} y={thread.anchor.y} z={drag.active ? 40 : previewing ? 35 : selected ? 20 : thread.resolved ? 1 : 10}>
+      <Pin
+        thread={thread}
+        selected={selected}
+        typing={typing}
+        onClick={() => {
+          preview.hide();
+          if (!drag.endedClick()) onSelect(thread.id);
+        }}
+        drag={drag}
+        preview={preview.handlers}
+      />
+      {previewing && <PinPreview thread={thread} typing={typing} />}
     </Pinned>
   );
 });
+
+interface Preview {
+  shown: boolean;
+  hide: () => void;
+  handlers: {
+    onPointerEnter: (e: PointerEvent<HTMLButtonElement>) => void;
+    onPointerLeave: () => void;
+    onFocus: (e: React.FocusEvent<HTMLButtonElement>) => void;
+    onBlur: () => void;
+  };
+}
+
+/** Whether a pin's preview is open: after the mouse rests on it, or at once with keyboard focus; never on touch. */
+function usePreview(): Preview {
+  const [shown, setShown] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const hide = () => {
+    clearTimeout(timer.current);
+    setShown(false);
+  };
+  return {
+    shown,
+    hide,
+    handlers: {
+      onPointerEnter: (e) => {
+        if (e.pointerType !== "mouse" || e.buttons) return;
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setShown(true), PREVIEW_DELAY);
+      },
+      onPointerLeave: hide,
+      onFocus: (e) => {
+        if (e.currentTarget.matches(":focus-visible")) setShown(true);
+      },
+      onBlur: hide,
+    },
+  };
+}
+
+/**
+ * A pin's hover preview: the pin grows into a card from its tip, with who started the thread,
+ * when, the start of the comment and how many replies. It covers the pin but lets the pointer
+ * through, so the pin stays hovered and a click still opens the thread. Hidden from screen
+ * readers: the pin's name says the same.
+ */
+function PinPreview({ thread, typing }: { thread: Thread; typing: string[] }) {
+  const first = thread.comments[0];
+  const deleted = !first || first.deleted;
+  const author = deleted ? "" : first.author;
+  const color = useAvatarColor(author);
+  const replies = thread.comments.length - 1;
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute bottom-0 left-0 w-64 origin-bottom-left rounded-2xl rounded-bl-none border border-line bg-card p-3 text-left text-[13px] text-fg shadow-xl motion-safe:animate-[pin-preview_140ms_ease-out]"
+    >
+      <div className="flex items-center gap-2">
+        <span
+          className={`grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${author ? "" : "bg-muted text-white"}`}
+          style={author ? { backgroundColor: color, color: textColorFor(color) } : undefined}
+        >
+          {author ? initials(author) : "•"}
+        </span>
+        <span className="min-w-0 truncate font-semibold">{author || "Comment deleted"}</span>
+        {first && <span className="shrink-0 text-xs text-muted">{timeAgo(first.createdAt)}</span>}
+        {thread.resolved && <span className="ml-auto shrink-0 rounded-full bg-bg px-1.5 text-[11px] text-muted">✓ Resolved</span>}
+      </div>
+      {!deleted && <p className="mt-1.5 line-clamp-3 break-words whitespace-pre-line">{first.body}</p>}
+      {(replies > 0 || typing.length > 0) && (
+        <p className="mt-1.5 flex items-center gap-2 text-xs text-muted">
+          {replies > 0 && <span>{replies === 1 ? "1 reply" : `${replies} replies`}</span>}
+          {typing.length > 0 && (
+            <span className="flex min-w-0 items-center gap-1.5 text-accent">
+              <TypingDots />
+              <span className="truncate">{typingText(typing)}</span>
+            </span>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
 
 interface Drag {
   /** Being dragged, or dropped and waiting for the server. */
@@ -244,11 +343,25 @@ function Pinned({ x, y, z, children }: { x: number; y: number; z: number; childr
   );
 }
 
-function Pin({ thread, selected, typing, onClick, drag }: { thread: Thread; selected: boolean; typing: string[]; onClick: () => void; drag: Drag }) {
+function Pin({
+  thread,
+  selected,
+  typing,
+  onClick,
+  drag,
+  preview,
+}: {
+  thread: Thread;
+  selected: boolean;
+  typing: string[];
+  onClick: () => void;
+  drag: Drag;
+  preview: Preview["handlers"];
+}) {
   const first = thread.comments[0];
   const author = first?.deleted ? "" : (first?.author ?? "");
   const replies = thread.comments.length - 1;
-  const preview = first && !first.deleted ? `${first.author}: ${first.body}` : "Comment thread";
+  const summary = first && !first.deleted ? `${first.author}: ${first.body}` : "Comment thread";
   // Open pins wear the starter's avatar; resolved pins are grey with a tick.
   const avatarColor = useAvatarColor(author);
   const background = thread.resolved ? undefined : author ? avatarColor : undefined;
@@ -258,10 +371,14 @@ function Pin({ thread, selected, typing, onClick, drag }: { thread: Thread; sele
       type="button"
       data-pin={thread.id}
       onClick={onClick}
-      title={`${preview}${thread.resolved ? " (resolved)" : ""}${typing.length ? `\n${typingText(typing)}` : ""}`}
-      aria-label={`Open thread. ${preview}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
+      aria-label={`Open thread. ${summary}${thread.resolved ? ". Resolved" : ""}${typing.length ? `. ${typingText(typing)}` : ""}`}
       aria-pressed={selected}
       {...drag.handlers}
+      {...preview}
+      onPointerDown={(e) => {
+        preview.onPointerLeave(); // pressing starts a click or a drag: no preview
+        drag.handlers.onPointerDown(e);
+      }}
       className={[
         "relative grid size-8 origin-bottom-left cursor-pointer place-items-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold tracking-tight text-white shadow-md transition-[scale] hover:scale-110",
         thread.resolved ? "bg-muted opacity-75" : background ? "" : "bg-muted",

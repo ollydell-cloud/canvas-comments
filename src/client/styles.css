@@ -43,6 +43,14 @@
 }
 
 /* The comment playback countdown ring (PlaybackBar.tsx). */
+/* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
+@keyframes pin-preview {
+  from {
+    opacity: 0;
+    scale: 0.35;
+  }
+}
+
 @keyframes playback-countdown {
   from {
     stroke-dashoffset: 100;

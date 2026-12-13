@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { AVATAR_COLORS, Avatar, fallbackColor } from "./avatar.js";
-import { btn, btnSecondary, field, hint } from "./ui.js";
+import { btn, field, hint } from "./ui.js";
+import { CloseButton } from "./CloseButton.js";
 
 interface Props {
   initialName?: string;
@@ -30,7 +31,10 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           if (trimmed) onSubmit(trimmed, color);
         }}
       >
-        <h1 className="mb-2 text-xl font-bold">Canvas Comments</h1>
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h1 className="text-xl font-bold">Canvas Comments</h1>
+          {onCancel && <CloseButton label="Keep your current name and colour" tip="Keep your current name" onClick={onCancel} className="-mr-2" />}
+        </div>
 
         <div className="mb-1 flex items-center gap-3">
           <Avatar name={trimmed || "?"} color={color} size="lg" />
@@ -95,16 +99,9 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
           </div>
         </fieldset>
 
-        <div className="mt-2 flex gap-2">
-          {onCancel && (
-            <button type="button" className={`${btnSecondary} flex-1`} onClick={onCancel}>
-              Cancel
-            </button>
-          )}
-          <button type="submit" className={`${btn} flex-1`} disabled={!trimmed}>
-            Continue
-          </button>
-        </div>
+        <button type="submit" className={`${btn} mt-2`} disabled={!trimmed}>
+          Continue
+        </button>
         <p id={demoId} className={hint}>
           Demo only: there are no passwords, so anyone can use any name.
         </p>

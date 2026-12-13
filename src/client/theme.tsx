@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { Tooltip } from "./Tooltip.js";
 
 /**
  * Light or dark: the browser's setting ("system"), or the person's own choice, kept in
@@ -59,16 +60,17 @@ export function ThemeButton() {
   const current = useSyncExternalStore(subscribeTheme, getChoice);
   const next = NEXT[current];
   return (
-    <button
-      type="button"
-      className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-accent"
-      onClick={() => setThemeChoice(next)}
-      aria-label={`Theme: ${LABEL[current]}. Switch to ${LABEL[next]}`}
-      title={`Theme: ${LABEL[current]}. Click for ${LABEL[next]}`}
-    >
-      <ThemeIcon choice={current} />
-      {LABEL[current]}
-    </button>
+    <Tooltip side="bottom" label={`Theme: ${LABEL[current]}`} detail={`${current === "system" ? "Follows your device. " : ""}Click for ${LABEL[next]}`}>
+      <button
+        type="button"
+        className="inline-flex cursor-pointer items-center gap-1.5 text-muted hover:text-accent"
+        onClick={() => setThemeChoice(next)}
+        aria-label={`Theme: ${LABEL[current]}. Switch to ${LABEL[next]}`}
+      >
+        <ThemeIcon choice={current} />
+        {LABEL[current]}
+      </button>
+    </Tooltip>
   );
 }
 

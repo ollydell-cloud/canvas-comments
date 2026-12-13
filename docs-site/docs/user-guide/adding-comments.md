@@ -41,14 +41,14 @@ Your comment appears as a pin, and the thread opens in the comments panel so you
 
 Pins stay the same size on screen whatever the zoom, so they're always easy to click.
 
-Hover over a pin to see who started the thread and the first comment. Click a pin to open the whole thread in the comments panel.
+Rest the mouse on a pin and it opens into a preview: who started the thread and when, the start of the first comment (up to three lines), how many replies it has, and who is typing. Move the mouse away to close it. Click the pin to open the whole thread. With the keyboard, the preview opens as **Tab** reaches the pin.
 
 ## Move a thread
 
 If a pin ends up in the wrong place, you can move it, if you started the thread or own the canvas. On a locked canvas, only its owner can.
 
 - **Drag the pin** to its new place and let go. A plain click still opens the thread.
-- Or open the thread and select **Move**, next to **Resolve**. A bar says **Click where the thread should go**. Click or tap the new spot. Select **Cancel**, or press **Escape**, to leave it where it was.
+- Or open the thread and select **Move**, next to **Resolve**. A bar says **Click where the thread should go**. Click or tap the new spot. Select **×** on the bar, or press **Escape**, to leave it where it was.
 
 The thread takes the item under its new place, and the zoom you're using, so people opening it see what you see. Everyone sees the pin move straight away, and the conversation says who moved it, for example "Ann moved this thread".
 
