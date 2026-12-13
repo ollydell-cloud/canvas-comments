@@ -62,14 +62,23 @@ interface LayerProps extends NoteHandlers {
   editing: { noteId: string; session: string } | null;
   /** Locked by someone else, or not connected: notes can't be changed. */
   readOnly: boolean;
+  /** Each note's and diagram's place in the stack (layerRanks()), its z-index. */
+  layers: ReadonlyMap<string, number>;
 }
 
-/** The canvas's sticky notes, in world space, above the template's items and below the pins. */
-export function NotesLayer({ notes, selectedId, editing, ...rest }: LayerProps) {
+/** The canvas's sticky notes, in world space, above the template's items and below the pins; stacked with the diagrams by `layers`. */
+export function NotesLayer({ notes, selectedId, editing, layers, ...rest }: LayerProps) {
   return (
     <>
       {notes.map((note) => (
-        <NoteView key={note.id} note={note} selected={note.id === selectedId} session={editing?.noteId === note.id ? editing.session : null} {...rest} />
+        <NoteView
+          key={note.id}
+          note={note}
+          selected={note.id === selectedId}
+          session={editing?.noteId === note.id ? editing.session : null}
+          layer={layers.get(note.id) ?? 0}
+          {...rest}
+        />
       ))}
     </>
   );
@@ -77,6 +86,7 @@ export function NotesLayer({ notes, selectedId, editing, ...rest }: LayerProps) 
 
 interface ViewProps extends NoteHandlers {
   note: Note;
+  layer: number;
   selected: boolean;
   /** Set while the note is being edited. */
   session: string | null;
@@ -84,7 +94,20 @@ interface ViewProps extends NoteHandlers {
   readOnly: boolean;
 }
 
-const NoteView = memo(function NoteView({ note, selected, session, tool, readOnly, onSelect, onEdit, onStopEdit, onMove, onText, onComment }: ViewProps) {
+const NoteView = memo(function NoteView({
+  note,
+  layer,
+  selected,
+  session,
+  tool,
+  readOnly,
+  onSelect,
+  onEdit,
+  onStopEdit,
+  onMove,
+  onText,
+  onComment,
+}: ViewProps) {
   const world = use(WorldContext);
   /** Where the note is shown while it's dragged, and until the server has the move. */
   const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
@@ -141,7 +164,7 @@ const NoteView = memo(function NoteView({ note, selected, session, tool, readOnl
       className={`absolute top-0 left-0 flex touch-none flex-col rounded-md p-4 text-[#2b2b2b] shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
         selected || editing ? "ring-2 ring-accent" : ""
       } ${dragAt ? "shadow-xl" : ""} ${editing || readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
-      style={{ width: NOTE_SIZE, height: NOTE_SIZE, backgroundColor: NOTE_HEX[note.color], transform: `translate(${x}px, ${y}px)` }}
+      style={{ width: NOTE_SIZE, height: NOTE_SIZE, backgroundColor: NOTE_HEX[note.color], transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

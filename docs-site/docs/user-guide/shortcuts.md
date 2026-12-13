@@ -51,6 +51,15 @@ With a diagram selected:
 | **Delete** | Delete the selected diagram |
 | **Escape** | Close the editor, or the samples menu in it; then deselect the diagram |
 
+With a note or diagram selected, to choose [which is on top](sticky-notes.md#which-is-on-top):
+
+| Key | Action |
+|---|---|
+| **⌘ + ]** (Mac) or **Ctrl + ]** | Bring forward |
+| **⌘ + [** (Mac) or **Ctrl + [** | Send backward |
+| **⌥ + ⌘ + ]** (Mac) or **Ctrl + Shift + ]** | Bring to front |
+| **⌥ + ⌘ + [** (Mac) or **Ctrl + Shift + [** | Send to back |
+
 During [playback](playback.md):
 
 | Key | Action |

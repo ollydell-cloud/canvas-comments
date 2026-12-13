@@ -72,15 +72,17 @@ interface LayerProps extends DiagramHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: diagrams can't be changed. */
   readOnly: boolean;
+  /** Each note's and diagram's place in the stack (layerRanks()), its z-index. */
+  layers: ReadonlyMap<string, number>;
 }
 
-/** The canvas's Mermaid diagrams, in world space, above the template's items and below the notes and pins. */
-export function DiagramsLayer({ diagrams, selectedId, ...rest }: LayerProps) {
+/** The canvas's Mermaid diagrams, in world space, above the template's items and below the pins; stacked with the notes by `layers`. */
+export function DiagramsLayer({ diagrams, selectedId, layers, ...rest }: LayerProps) {
   const theme = useTheme();
   return (
     <>
       {diagrams.map((diagram) => (
-        <DiagramView key={diagram.id} diagram={diagram} selected={diagram.id === selectedId} theme={theme} {...rest} />
+        <DiagramView key={diagram.id} diagram={diagram} layer={layers.get(diagram.id) ?? 0} selected={diagram.id === selectedId} theme={theme} {...rest} />
       ))}
     </>
   );
@@ -88,13 +90,14 @@ export function DiagramsLayer({ diagrams, selectedId, ...rest }: LayerProps) {
 
 interface ViewProps extends DiagramHandlers {
   diagram: Diagram;
+  layer: number;
   selected: boolean;
   theme: Theme;
   tool: Tool;
   readOnly: boolean;
 }
 
-const DiagramView = memo(function DiagramView({ diagram, selected, theme, tool, readOnly, onSelect, onEdit, onMove, onComment }: ViewProps) {
+const DiagramView = memo(function DiagramView({ diagram, layer, selected, theme, tool, readOnly, onSelect, onEdit, onMove, onComment }: ViewProps) {
   const world = use(WorldContext);
   const drawn = useDrawn(diagram.source, theme);
   /** Where the diagram is shown while it's dragged, and until the server has the move. */
@@ -151,7 +154,7 @@ const DiagramView = memo(function DiagramView({ diagram, selected, theme, tool, 
       className={`absolute top-0 left-0 touch-none rounded-xl border border-line bg-card shadow-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
         selected ? "ring-2 ring-accent" : ""
       } ${dragAt ? "shadow-xl" : ""} ${readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
-      style={{ width: diagram.w, height: diagram.h, padding: DIAGRAM_PADDING, transform: `translate(${x}px, ${y}px)` }}
+      style={{ width: diagram.w, height: diagram.h, padding: DIAGRAM_PADDING, transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

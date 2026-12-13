@@ -653,6 +653,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Share is one more click on the canvas page. Copies share nothing afterwards: changes to the original don't reach them. A copy can't bring its comments along if someone does want them.
 
+### 64. Layer order as a number per item, compared, never renumbered
+
+**Decision:** Each note and diagram has a `z`; higher is on top, ties by `createdAt` then `id`. New items get the highest `z` plus one (at least the current time); **Bring to front** and **Send to back** go one past the end; **Bring forward** and **Send backward** take the midpoint between the next two items. Clients draw ranks (1..n) as `z-index`, never the stored values. Reordering is an ordinary `note.update` or `diagram.update`, undoable and not recorded in History. Comments always stay above notes and diagrams.
+
+**Why:** Changing one item's order changes only that item: one message, one file write, no conflict with someone reordering another item at the same time. Deleting leaves a gap, which doesn't matter because only the order is compared. Existing items get `z` from their creation time, so their order doesn't change.
+
+**Cost:** Repeated moves between the same two items halve the gap; about 50 in a row would run out of precision and the move would stop having an effect. Renumbering the canvas would fix it, but isn't worth building for a case that doesn't happen in practice. Two people moving items at the same moment can land on the same `z`; the tie then goes by creation time.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

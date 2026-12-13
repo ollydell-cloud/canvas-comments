@@ -263,6 +263,8 @@ type CanvasItems<K extends string, S> = { id: string } & { [key in K]: S[] };
 interface DeletableItem {
   id: string;
   canvasId: string;
+  createdAt: string;
+  z: number;
   deletedAt: string | null;
 }
 
@@ -297,6 +299,8 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
       Array.isArray((value as Record<string, unknown>)[key]);
     for (const entry of await this.readAll(accept)) {
       const all = entry[key];
+      // Saved before layers: stacked in the order they were added.
+      for (const item of all) if (typeof item.z !== "number") item.z = Date.parse(item.createdAt) || 0;
       const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
       this.items.set(entry.id, this.entry(entry.id, kept));
       if (kept.length !== all.length) await this.save(this.items.get(entry.id)!);

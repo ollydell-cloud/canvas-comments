@@ -38,6 +38,8 @@ describe("cleaning note fields", () => {
   it("takes only the fields given, and needs x and y together", () => {
     expect(cleanNoteFields({ text: "Hi" })).toEqual({ text: "Hi" });
     expect(cleanNoteFields({ x: 1, y: 2, color: "blue" })).toEqual({ color: "blue", x: 1, y: 2 });
+    expect(cleanNoteFields({ z: -2.5 })).toEqual({ z: -2.5 });
+    for (const z of [Infinity, Number.NaN, "1", 2e15]) expect(() => cleanNoteFields({ z })).toThrow(UserError);
     expect(() => cleanNoteFields({ x: 1 })).toThrow(UserError);
   });
 });
@@ -50,6 +52,12 @@ describe("notes", () => {
 
   it("can start with text, for a pasted copy", () => {
     expect(createNote("demo", "Ann", 0, 0, "pink", "Ship it", NOW)).toMatchObject({ text: "Ship it", color: "pink" });
+  });
+
+  it("say when only their layer order changed", () => {
+    const note = createNote("demo", "Ann", 0, 0, "yellow", "", NOW);
+    expect(updateNote(note, { z: note.z + 1 }, "Bob", NOW)).toEqual(["order"]);
+    expect(updateNote(note, { z: note.z }, "Bob", NOW)).toEqual([]);
   });
 
   it("say what changed, and who changed it last", () => {

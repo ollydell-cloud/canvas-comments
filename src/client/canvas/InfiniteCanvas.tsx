@@ -796,7 +796,8 @@ export function InfiniteCanvas({
         />
         <WorldContext value={world}>
           <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
-            <div ref={itemsRef} className="absolute top-0 left-0">
+            {/* isolate: notes' and diagrams' z-index (their layer order) stays below the pins. */}
+            <div ref={itemsRef} className="absolute top-0 left-0 isolate">
               {templateItems.length > 0 && <ItemsLayer items={templateItems} zoom={settledZoom} />}
               {notes}
             </div>

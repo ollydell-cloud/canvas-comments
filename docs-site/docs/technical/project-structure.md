@@ -11,7 +11,9 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
-│   │   └── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
+│   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
+│   │   ├── layers.ts          Layer order of notes and diagrams: sorting, ranks for z-index, Bring forward/Send backward
+│   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
