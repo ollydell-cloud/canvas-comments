@@ -110,6 +110,7 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
+│           ├── clipboard.ts        Copying and pasting a selected note or diagram (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
 │           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas

@@ -40,6 +40,7 @@ A note holds up to 400 characters. The more you write, the smaller the text gets
 - **Write in it:** double-click it, or select it and press **Enter**.
 - **Change its colour:** select it, then pick a colour in the toolbar, or press **1** to **6** (yellow, orange, pink, purple, blue, green). With the **Sticky note** tool, the colour you pick is used for your next notes.
 - **Move it:** drag it to where you want it. Comments pinned to the note move with it.
+- **Copy it:** with the **Select** tool, select it and press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V** to paste a copy, with the same colour and words, a little down and to the right. Paste again for another, each a step further. You can paste it on another canvas too. Its words are copied for other apps as well.
 - **Delete it:** select it, then select **Delete note** in the toolbar, or press **Delete**.
 
 Anyone can change, move or delete any note, not only the person who added it. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes: undo takes back a whole piece of writing at once, and brings back a note you deleted.

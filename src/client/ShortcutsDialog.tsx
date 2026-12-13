@@ -29,6 +29,8 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     keys: [
       [["1–6"], "Colour: yellow, orange, pink, purple, blue, green"],
       [["Enter"], "Write in the selected note (or double-click it)"],
+      [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected note"],
+      [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
       [["Delete"], "Delete the selected note"],
       [["Esc"], "Stop writing, deselect the note, then go back to the comment tool"],
     ],
@@ -38,6 +40,8 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     note: "With a diagram selected. Paste Mermaid text to add one in the centre.",
     keys: [
       [["Enter"], "Edit the selected diagram (or double-click it)"],
+      [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected diagram (its Mermaid text, for other apps too)"],
+      [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
       [["Delete"], "Delete the selected diagram"],
       [["Esc"], "Close the editor, deselect the diagram"],
     ],

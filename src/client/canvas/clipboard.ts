@@ -1,0 +1,46 @@
+import type { NoteColor } from "../../shared/protocol.js";
+
+/** What copying a sticky note or diagram keeps: enough to make another one like it. */
+export type CopiedItem =
+  { kind: "note"; x: number; y: number; text: string; color: NoteColor } | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string };
+
+/** How far each paste lands from the one before, in screen pixels at the zoom when pasting. */
+export const PASTE_OFFSET = 24;
+
+/** The clipboard type that marks a copy as this app's, so pasting it makes the item again. */
+export const CLIPBOARD_TYPE = "application/x-canvas-comments+json";
+
+/**
+ * The last item copied in this tab. Module-level, so it survives moving to another canvas. The
+ * system clipboard gets the item's text (a note's words, a diagram's Mermaid) for other apps, and
+ * a token in CLIPBOARD_TYPE; pasting matches either back to this copy.
+ */
+let copied: { item: CopiedItem; token: string; text: string; last: { x: number; y: number } } | null = null;
+
+/** What goes on the system clipboard for an item: its text, for pasting into other apps. */
+export const clipboardText = (item: CopiedItem) => (item.kind === "note" ? item.text : item.source);
+
+/** Remembers a copied item; returns the token to put on the clipboard alongside its text. */
+export function copyItem(item: CopiedItem): string {
+  const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  copied = { item, token, text: clipboardText(item), last: { x: item.x, y: item.y } };
+  return token;
+}
+
+/**
+ * The item to paste for what's on the clipboard, or null if it isn't this tab's last copy: the
+ * token matches, or (where the browser drops custom types) the text does. Each paste lands
+ * `offset` world units right of and below the last, so repeated pastes cascade.
+ */
+export function itemToPaste(token: string, text: string, offset: number): CopiedItem | null {
+  if (!copied) return null;
+  const matches = token ? token === copied.token : text !== "" && text.replace(/\r\n/g, "\n") === copied.text;
+  if (!matches) return null;
+  copied.last = { x: Math.round(copied.last.x + offset), y: Math.round(copied.last.y + offset) };
+  return { ...copied.item, ...copied.last };
+}
+
+/** Forgets the copy (tests). */
+export function clearCopied(): void {
+  copied = null;
+}

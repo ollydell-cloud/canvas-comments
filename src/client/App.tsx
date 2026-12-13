@@ -28,6 +28,7 @@ import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
+import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
 
 const STORAGE_KEY = "canvas-comments:author";
 const COLOR_KEY = "canvas-comments:avatar-color";
@@ -488,12 +489,56 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     return () => window.removeEventListener("keydown", onToolKey, true);
   }, []);
 
-  // Importing diagrams: Mermaid text pasted anywhere but a text box, or a .mmd file dropped on the canvas.
+  /** Not while typing, in a dialog, or with text selected on the page: then copy and paste are the browser's. */
+  const ownsClipboard = (e: ClipboardEvent) =>
+    !(e.target as Element).closest?.("input, textarea, select, [contenteditable], dialog") && !window.getSelection()?.toString();
+
+  // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
+  const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
+    if (!ownsClipboard(e) || !e.clipboardData) return;
+    const item: CopiedItem | null = selectedNote
+      ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
+      : selectedDiagram
+        ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
+        : null;
+    if (!item) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", clipboardText(item));
+    e.clipboardData.setData(CLIPBOARD_TYPE, copyItem(item));
+  });
+
+  /** Pastes a copied note or diagram, a step right of and below the last one, and selects it. One undo step each. */
+  const pasteItem = (item: CopiedItem) => {
+    chooseTool("select");
+    if (item.kind === "diagram") {
+      const { x, y, w, h, source } = item;
+      createDiagram({ x, y, w, h, source })?.then(
+        (diagram) => selectDiagram(diagram.id),
+        () => {},
+      );
+      return;
+    }
+    const session = `n${++sessions.current}`;
+    createNote(item.x, item.y, item.color, session)?.then(
+      (note) => {
+        if (item.text) void updateNote(note.id, { text: item.text }, session);
+        selectNote(note.id);
+      },
+      () => {},
+    );
+  };
+
+  // Pasting: a copied note or diagram; or, importing a diagram, Mermaid text from elsewhere. Also .mmd files dropped on the canvas.
   const onPasteDiagram = useEffectEvent((e: ClipboardEvent) => {
-    const target = e.target as Element;
-    if (target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+    if (!ownsClipboard(e)) return;
     if (readOnly || playback || !connected || !canvas.current) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
+    const copy = itemToPaste(e.clipboardData?.getData(CLIPBOARD_TYPE) ?? "", text, PASTE_OFFSET / canvas.current.centre().zoom);
+    if (copy) {
+      e.preventDefault();
+      pasteItem(copy);
+      return;
+    }
     if (!looksLikeMermaid(text)) return;
     e.preventDefault();
     const at = canvas.current.centre();
@@ -510,6 +555,8 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
   });
   useEffect(() => {
     const paste = (e: ClipboardEvent) => onPasteDiagram(e);
+    const copy = (e: ClipboardEvent) => onCopyItem(e);
+    window.addEventListener("copy", copy);
     const drop = (e: DragEvent) => onDropDiagram(e);
     // Without this, the browser opens a dropped file instead of letting the page have it.
     const over = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
@@ -517,6 +564,7 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
     window.addEventListener("drop", drop);
     window.addEventListener("dragover", over);
     return () => {
+      window.removeEventListener("copy", copy);
       window.removeEventListener("paste", paste);
       window.removeEventListener("drop", drop);
       window.removeEventListener("dragover", over);
