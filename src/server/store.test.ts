@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { LIMITS } from "../shared/protocol.js";
-import { CanvasStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { createDiagram } from "./diagrams.js";
 import { createNote } from "./notes.js";
 import { createThread, deleteCommentKeeping } from "./threads.js";
 
@@ -330,5 +331,41 @@ describe("NoteStore", () => {
     await store.load();
     expect(store.find("demo", old.id)).toBeUndefined();
     expect((await readJson("demo")).notes).toEqual([]);
+  });
+});
+
+describe("DiagramStore", () => {
+  it("keeps a canvas's diagrams in one file, and loads them back without deleted ones", async () => {
+    const store = new DiagramStore(dir);
+    await store.load();
+    const a = createDiagram("demo", "Ann", { x: 0, y: 0, source: "flowchart TD\n  A --> B" });
+    const b = createDiagram("demo", "Bob", { x: 50, y: 50, source: 'pie\n  "x" : 1' });
+    await store.put(a);
+    await store.put(b);
+    b.deletedAt = new Date().toISOString();
+    b.deletedBy = "Bob";
+    await store.put(b);
+    expect(await readdir(dir)).toEqual(["demo.json"]);
+    expect(Object.keys(await readJson("demo"))).toEqual(["id", "diagrams"]);
+
+    const reloaded = new DiagramStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo").map((d) => d.id)).toEqual([a.id]);
+    expect(reloaded.live("demo")[0]).not.toHaveProperty("deletedAt");
+    expect(reloaded.count("demo")).toBe(1);
+    expect(reloaded.find("demo", b.id)?.deletedBy).toBe("Bob");
+  });
+
+  it("drops deleted diagrams that can no longer be restored", async () => {
+    const old = {
+      ...createDiagram("demo", "Ann", { x: 0, y: 0, source: "graph LR" }),
+      deletedAt: new Date(Date.now() - LIMITS.trashTtlMs - 1000).toISOString(),
+      deletedBy: "Ann",
+    };
+    await writeJson("demo.json", { id: "demo", diagrams: [old] });
+    const store = new DiagramStore(dir);
+    await store.load();
+    expect(store.find("demo", old.id)).toBeUndefined();
+    expect((await readJson("demo")).diagrams).toEqual([]);
   });
 });

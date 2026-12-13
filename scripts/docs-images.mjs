@@ -5,7 +5,7 @@
 // Uses readmeStage.mjs (its own server and data, four pretend people) and the system Chrome.
 // Writes JPEGs to docs-site/docs/user-guide/img/, next to the user guide pages that show them. Never touches
 // real data. Rerun after visible changes to the screens they show.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { priyaPage, stage, wait } from "./readmeStage.mjs";
@@ -193,6 +193,23 @@ const dialog = (page) => page.locator("dialog[open]");
   await note.click();
   await wait(400);
   await save("sticky-notes", page);
+  await done(page);
+}
+
+// Diagrams: a flowchart with decision diamonds, open in the editor beside its drawing.
+{
+  const { Maya: maya } = people;
+  const source = readFileSync("samples/mermaid/03-decisions.mmd", "utf8");
+  await maya.ask({ type: "diagram.create", x: 860, y: -300, source, w: 440, h: 560 });
+  const page = await onCanvas();
+  const diagram = page.locator("[data-diagram]");
+  await diagram.locator("svg").waitFor();
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await diagram.click();
+  await page.getByRole("button", { name: "Edit diagram" }).click();
+  await dialog(page).getByRole("region", { name: "Preview" }).locator("svg").waitFor();
+  await wait(800);
+  await save("diagrams", page);
   await done(page);
 }
 

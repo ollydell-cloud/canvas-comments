@@ -13,11 +13,12 @@ The toolbar at the bottom of the canvas chooses what a click on the canvas does.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|
-| **Select** | **V** | Selects a sticky note. Clicking empty canvas selects nothing |
+| **Select** | **V** | Selects a sticky note or diagram. Clicking empty canvas selects nothing |
 | **Sticky note** | **N** | Adds a sticky note there |
+| **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
-Beside the tools are the six note colours, and **Delete note**.
+Beside the tools are the six note colours, and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**.
 
 ![Two sticky notes beside 3D vases, one selected, and the toolbar at the bottom with Select chosen, the six colours and Delete note](img/sticky-notes.jpg)
 

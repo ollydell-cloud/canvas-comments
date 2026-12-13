@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Open
+  Open --> Resolved : resolve
+  Resolved --> Open : reopen
+  Open --> Deleted : delete last comment
+  Deleted --> Open : undo (within a day)
+  Deleted --> [*]
+  state Open {
+    [*] --> Quiet
+    Quiet --> Typing : someone types
+    Typing --> Quiet : sent or stopped
+  }

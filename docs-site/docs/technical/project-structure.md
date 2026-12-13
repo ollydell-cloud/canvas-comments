@@ -10,7 +10,8 @@ sidebar_label: Project structure
 ├── src/
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
-│   │   └── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   └── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
@@ -19,7 +20,9 @@ sidebar_label: Project structure
 │   │   ├── canvases.test.ts   Tests for the canvas rules
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note
 │   │   ├── notes.test.ts      Tests for the sticky note rules
-│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore (sticky notes, a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
+│   │   ├── diagrams.test.ts   Tests for the diagram rules
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore and DiagramStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note and deleted-comment files
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
@@ -64,7 +67,8 @@ sidebar_label: Project structure
 │       ├── undo.test.ts       Tests for the undo rules
 │       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
-│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, comment), note colours and Delete note
+│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, diagram, comment), note colours or a diagram's actions, and Delete
+│       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
 │       ├── dragCursor.ts      The cursor for the whole page while something is dragged
@@ -105,6 +109,9 @@ sidebar_label: Project structure
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
+│           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
+│           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
+│           ├── mermaid.test.ts     Tests for those helpers, against the sample files
 │           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas
 │           ├── minimap.ts          The minimap's maths (frame, layout, view) and drawing
 │           ├── minimap.test.ts     Tests for the minimap's maths
@@ -113,6 +120,7 @@ sidebar_label: Project structure
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
+│   ├── sample-previews.mjs    Thumbnails of the sample diagrams, into public/samples/mermaid/ (npm run sample-previews)
 │   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
@@ -122,8 +130,10 @@ sidebar_label: Project structure
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
 │   ├── releaseVersion.mjs     The next version, and the release's title and notes (pure functions)
 │   └── releaseVersion.test.mjs Tests for the versions and notes
+├── samples/mermaid/           Sample .mmd files: every flowchart shape and line, decisions, one of each common diagram type, and an invalid one
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/asyncapi.yaml       The WebSocket API as an AsyncAPI 3.0 document, served at /asyncapi.yaml
+├── public/samples/mermaid/    Each sample diagram's thumbnail, for the editor's Start from a sample menu
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── docs-site/                 Docusaurus documentation (this site)

@@ -14,6 +14,7 @@ import {
   type CanvasRef,
   type HistoryEntry,
   type Note,
+  type Diagram,
   type PersonEntry,
   LIMITS,
   type Point,
@@ -49,6 +50,8 @@ export interface Realtime {
   threads: Thread[];
   /** The canvas's sticky notes, oldest first (later ones on top). */
   notes: Note[];
+  /** The canvas's Mermaid diagrams, oldest first (later ones on top). */
+  diagrams: Diagram[];
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
   avatars: Avatars;
@@ -106,6 +109,7 @@ export interface Realtime {
 export interface Now {
   threads: ReadonlyMap<string, Thread>;
   notes: ReadonlyMap<string, Note>;
+  diagrams: ReadonlyMap<string, Diagram>;
   canvas: Canvas | null;
 }
 
@@ -122,7 +126,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -153,9 +157,11 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [threads, setThreads] = useState<Map<string, Thread>>(new Map());
   // The same threads and canvas, updated as each message arrives, so undo can read them at once.
   const [notes, setNotes] = useState<Map<string, Note>>(new Map());
-  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; canvas: Canvas | null }>({
+  const [diagrams, setDiagrams] = useState<Map<string, Diagram>>(new Map());
+  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; diagrams: Map<string, Diagram>; canvas: Canvas | null }>({
     threads: new Map(),
     notes: new Map(),
+    diagrams: new Map(),
     canvas: null,
   });
   const [online, setOnline] = useState<string[]>([]);
@@ -294,11 +300,13 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             latest.current = {
               threads: new Map(msg.threads.map((t) => [t.id, t])),
               notes: new Map((msg.notes ?? []).map((n) => [n.id, n])),
+              diagrams: new Map((msg.diagrams ?? []).map((d) => [d.id, d])),
               canvas: msg.canvas,
             };
             setCanvas(msg.canvas);
             setThreads(latest.current.threads);
             setNotes(latest.current.notes);
+            setDiagrams(latest.current.diagrams);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -346,6 +354,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             next.delete(msg.noteId);
             latest.current.notes = next;
             setNotes(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "diagram.upsert":
+            latest.current.diagrams = new Map(latest.current.diagrams).set(msg.diagram.id, msg.diagram);
+            setDiagrams(latest.current.diagrams);
+            if (msg.requestId) settle(msg.requestId, msg.diagram);
+            break;
+          case "diagram.remove": {
+            const next = new Map(latest.current.diagrams);
+            next.delete(msg.diagramId);
+            latest.current.diagrams = next;
+            setDiagrams(next);
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
@@ -526,6 +547,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
 
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const noteList = useMemo(() => [...notes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
+  const diagramList = useMemo(() => [...diagrams.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [diagrams]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
     status: status !== "open" && !isOnline ? "offline" : status,
@@ -539,6 +561,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     canvases,
     threads: sorted,
     notes: noteList,
+    diagrams: diagramList,
     online,
     avatars,
     typing,

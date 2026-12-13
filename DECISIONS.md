@@ -637,6 +637,14 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Close-only actions are now icons, so they rely on their accessible name and tooltip to be understood; each `CloseButton` is named for what it closes. Tooltips are hidden from screen readers, so each control's `aria-label` must say the same.
 
+### 62. Mermaid diagrams, written as text and drawn in each browser
+
+**Decision:** Diagrams on a canvas are [Mermaid](https://mermaid.js.org) text, the same as a `.mmd` file. **Diagram** in the toolbar (D) adds one and opens an editor with the text beside a live preview; pasting Mermaid text or dropping a `.mmd` file imports one, and **Download .mmd** exports it. Every type Mermaid draws is allowed. They follow the sticky note rules: anyone can change them, last write wins, History, per-person undo (one editing session is one step), a day to restore after deleting, a file per canvas (`diagrams/<canvasId>.json`). The server stores and checks the text (length, control characters) but never parses or draws it: each browser draws it with Mermaid, loaded only when a canvas has a diagram, with `securityLevel: "strict"`. The frame takes the drawing's size. `samples/mermaid/` has files covering every flowchart shape and line and each common type.
+
+**Why:** Text is how people already write and share Mermaid, in Markdown, GitHub and docs, so importing and exporting is copy and paste, and a diagram's whole state is one string that fits the existing protocol, undo and History. A visual editor that writes Mermaid would be far larger and limited to flowcharts. Drawing in the browser keeps the server small and free of a headless browser, and each viewer gets their theme. Strict security matters because anyone can write text everyone else's browser draws.
+
+**Cost:** Mermaid is large (about 170 kB gzipped), though only canvases with diagrams load it. Drawings can differ slightly between browsers and fonts. Two people editing the same diagram overwrite each other. No resizing by hand: the frame follows the drawing, scaled down to 1,600 at most. Text that doesn't draw is saved anyway, so a half-written diagram isn't lost, and shows Mermaid's error until fixed.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

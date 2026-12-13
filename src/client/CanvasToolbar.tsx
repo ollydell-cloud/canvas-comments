@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { NOTE_COLORS, type Note, type NoteColor } from "../shared/protocol.js";
+import { type Diagram, NOTE_COLORS, type Note, type NoteColor } from "../shared/protocol.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
@@ -12,7 +12,11 @@ interface Props {
   /** Sets the colour of the selected note, or of new notes when none is. */
   onColor: (color: NoteColor) => void;
   selectedNote: Note | null;
+  selectedDiagram: Diagram | null;
+  /** Deletes the selected note or diagram. */
   onDelete: () => void;
+  onEditDiagram: (id: string) => void;
+  onDownloadDiagram: (source: string) => void;
   disabled: boolean;
   /**
    * Adds a note or comment: where a tool was dragged to and dropped (client coordinates), or in
@@ -22,8 +26,8 @@ interface Props {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "comment";
-const placeable = (tool: Tool): tool is Placeable => tool === "note" || tool === "comment";
+export type Placeable = "note" | "diagram" | "comment";
+const placeable = (tool: Tool): tool is Placeable => tool !== "select";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
 
@@ -38,7 +42,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes. Drag the canvas to pan",
+    title: "Select and move notes and diagrams. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -50,6 +54,19 @@ const TOOLS: {
       <>
         <path d="M4 4h16v11l-5 5H4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         <path d="M15 20v-5h5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  {
+    tool: "diagram",
+    label: "Diagram",
+    key: "D",
+    title: "A Mermaid diagram: click where it goes, or drag it onto the canvas. Paste Mermaid text or drop a .mmd file to import one",
+    icon: (
+      <>
+        <rect x="3" y="3" width="7" height="6" rx="1" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M17 13l4 4-4 4-4-4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M6.5 9v8h6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
       </>
     ),
   },
@@ -66,7 +83,19 @@ const TOOLS: {
  * The canvas's tools, at the bottom centre: select, sticky note and comment, the note colours and
  * deleting the selected note. Always the same width, so nothing moves as a note is selected.
  */
-export function CanvasToolbar({ tool, onTool, color, onColor, selectedNote, onDelete, disabled, onPlace }: Props) {
+export function CanvasToolbar({
+  tool,
+  onTool,
+  color,
+  onColor,
+  selectedNote,
+  selectedDiagram,
+  onDelete,
+  onEditDiagram,
+  onDownloadDiagram,
+  disabled,
+  onPlace,
+}: Props) {
   const shown = selectedNote?.color ?? color;
   // Dragging a tool onto the canvas: the press, and a preview that follows the pointer.
   const press = useRef<{
@@ -142,28 +171,59 @@ export function CanvasToolbar({ tool, onTool, color, onColor, selectedNote, onDe
         </Tooltip>
       ))}
       <span className="mx-1 h-6 w-px bg-line" />
-      <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
-        {NOTE_COLORS.map((c, i) => (
-          <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
-            <button
-              role="radio"
-              aria-checked={shown === c}
-              aria-label={NOTE_NAMES[c]}
-              disabled={disabled}
-              onClick={() => onColor(c)}
-              className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
-            >
-              <span
-                className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
-                style={{ backgroundColor: NOTE_HEX[c] }}
-              />
-            </button>
-          </Tooltip>
-        ))}
+      {/* The colours, or a selected diagram's actions: the same width, so the bar doesn't move. */}
+      <div className="flex w-[11.75rem] items-center justify-center gap-1">
+        {selectedDiagram ? (
+          <>
+            <Tooltip label="Edit diagram" keys={["Enter"]} detail="Or double-click it">
+              <button className={button} onClick={() => onEditDiagram(selectedDiagram.id)} aria-label="Edit diagram">
+                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip label="Download .mmd" detail="The diagram's Mermaid text, as a file">
+              <button className={button} onClick={() => onDownloadDiagram(selectedDiagram.source)} aria-label="Download diagram as .mmd">
+                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            </Tooltip>
+          </>
+        ) : (
+          <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
+            {NOTE_COLORS.map((c, i) => (
+              <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
+                <button
+                  role="radio"
+                  aria-checked={shown === c}
+                  aria-label={NOTE_NAMES[c]}
+                  disabled={disabled}
+                  onClick={() => onColor(c)}
+                  className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
+                >
+                  <span
+                    className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                    style={{ backgroundColor: NOTE_HEX[c] }}
+                  />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+        )}
       </div>
       <span className="mx-1 h-6 w-px bg-line" />
-      <Tooltip label="Delete note" keys={["Delete"]} detail={selectedNote ? undefined : "Select a note first"}>
-        <button className={button} onClick={onDelete} disabled={disabled || !selectedNote} aria-label="Delete note">
+      <Tooltip
+        label={selectedDiagram ? "Delete diagram" : "Delete note"}
+        keys={["Delete"]}
+        detail={selectedNote || selectedDiagram ? undefined : "Select a note or diagram first"}
+      >
+        <button
+          className={button}
+          onClick={onDelete}
+          disabled={disabled || !(selectedNote || selectedDiagram)}
+          aria-label={selectedDiagram ? "Delete diagram" : "Delete note"}
+        >
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -176,7 +236,9 @@ export function CanvasToolbar({ tool, onTool, color, onColor, selectedNote, onDe
           style={{ transform: `translate(${ghost.x}px, ${ghost.y}px)` }}
           aria-hidden="true"
         >
-          {ghost.tool === "note" ? (
+          {ghost.tool === "diagram" ? (
+            <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
+          ) : ghost.tool === "note" ? (
             <div
               className="size-14 -translate-x-1/2 -translate-y-1/2 -rotate-3 rounded-sm border border-black/10 opacity-90 shadow-lg"
               style={{ backgroundColor: NOTE_HEX[color] }}

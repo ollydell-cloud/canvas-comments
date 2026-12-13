@@ -102,6 +102,10 @@ channels:
       noteUpdate: { $ref: "#/components/messages/noteUpdate" }
       noteDelete: { $ref: "#/components/messages/noteDelete" }
       noteRestore: { $ref: "#/components/messages/noteRestore" }
+      diagramCreate: { $ref: "#/components/messages/diagramCreate" }
+      diagramUpdate: { $ref: "#/components/messages/diagramUpdate" }
+      diagramDelete: { $ref: "#/components/messages/diagramDelete" }
+      diagramRestore: { $ref: "#/components/messages/diagramRestore" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
       typingSet: { $ref: "#/components/messages/typingSet" }
@@ -118,6 +122,8 @@ channels:
       threadRemove: { $ref: "#/components/messages/threadRemove" }
       noteUpsert: { $ref: "#/components/messages/noteUpsert" }
       noteRemove: { $ref: "#/components/messages/noteRemove" }
+      diagramUpsert: { $ref: "#/components/messages/diagramUpsert" }
+      diagramRemove: { $ref: "#/components/messages/diagramRemove" }
       history: { $ref: "#/components/messages/history" }
       historyAdd: { $ref: "#/components/messages/historyAdd" }
       person: { $ref: "#/components/messages/person" }
@@ -286,6 +292,40 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/noteRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *noteAnswers }
+  receiveDiagramCreate:
+    action: receive
+    title: Add a Mermaid diagram
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &diagramAnswers
+        - $ref: "#/channels/socket/messages/diagramUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveDiagramUpdate:
+    action: receive
+    title: Change a diagram's text, position or size (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *diagramAnswers }
+  receiveDiagramDelete:
+    action: receive
+    title: Delete a diagram (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/diagramRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveDiagramRestore:
+    action: receive
+    title: Bring back a deleted diagram (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *diagramAnswers }
   receiveHistoryGet:
     action: receive
     title: Get the canvas's history
@@ -378,6 +418,16 @@ operations:
     title: A sticky note was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/noteRemove" }]
+  sendDiagramUpsert:
+    action: send
+    title: A diagram was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramUpsert" }]
+  sendDiagramRemove:
+    action: send
+    title: A diagram was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/diagramRemove" }]
   sendHistory:
     action: send
     title: The canvas's history
@@ -691,6 +741,70 @@ components:
           type: { const: note.restore }
           noteId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramCreate:
+      name: diagram.create
+      title: diagram.create
+      summary: >-
+        Add a Mermaid diagram with its top left corner at a world point. w and h default to 480 by
+        320; the client sends the drawing's size once it's drawn. At most 200 diagrams a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y, source]
+        dependentRequired: { w: [h], h: [w] }
+        properties:
+          type: { const: diagram.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          source: { $ref: "#/components/schemas/DiagramSource" }
+          w: { $ref: "#/components/schemas/DiagramSize" }
+          h: { $ref: "#/components/schemas/DiagramSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramUpdate:
+      name: diagram.update
+      title: diagram.update
+      summary: >-
+        Change any of a diagram's Mermaid text, position or size; x with y, w with h. Comments
+        pinned to the diagram move with it (threads.upsert). A change that changes nothing is
+        answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, diagramId]
+        dependentRequired: { x: [y], y: [x], w: [h], h: [w] }
+        properties:
+          type: { const: diagram.update }
+          diagramId: { $ref: "#/components/schemas/Id" }
+          source: { $ref: "#/components/schemas/DiagramSource" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/DiagramSize" }
+          h: { $ref: "#/components/schemas/DiagramSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramDelete:
+      name: diagram.delete
+      title: diagram.delete
+      summary: Delete a diagram. The server keeps it for a day for diagram.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, diagramId]
+        properties:
+          type: { const: diagram.delete }
+          diagramId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramRestore:
+      name: diagram.restore
+      title: diagram.restore
+      summary: Bring back a diagram deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, diagramId]
+        properties:
+          type: { const: diagram.restore }
+          diagramId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     historyGet:
       name: history.get
       title: history.get
@@ -772,12 +886,13 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes]
+        required: [type, canvas, threads, notes, diagrams]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
           threads: { type: array, items: { $ref: "#/components/schemas/Thread" } }
           notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
+          diagrams: { type: array, items: { $ref: "#/components/schemas/Diagram" } }
     canvases:
       name: canvases
       title: canvases
@@ -865,6 +980,29 @@ components:
         properties:
           type: { const: note.remove }
           noteId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramUpsert:
+      name: diagram.upsert
+      title: diagram.upsert
+      summary: A diagram was added, changed or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, diagram]
+        properties:
+          type: { const: diagram.upsert }
+          diagram: { $ref: "#/components/schemas/Diagram" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    diagramRemove:
+      name: diagram.remove
+      title: diagram.remove
+      summary: A diagram was deleted.
+      payload:
+        type: object
+        required: [type, diagramId, by]
+        properties:
+          type: { const: diagram.remove }
+          diagramId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     history:
@@ -1023,6 +1161,29 @@ components:
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    DiagramSource:
+      type: string
+      maxLength: 20000
+      description: >-
+        Mermaid text, as in a .mmd file; new lines kept, Windows line ends made plain. The server
+        doesn't check it's valid Mermaid: browsers draw it (securityLevel strict) and show errors.
+    DiagramSize: { type: number, minimum: 80, maximum: 4000, description: World units, rounded. }
+    Diagram:
+      type: object
+      description: A Mermaid diagram in a frame w by h world units, its top left corner at x, y.
+      required: [id, canvasId, x, y, w, h, source, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/DiagramSize" }
+        h: { $ref: "#/components/schemas/DiagramSize" }
+        source: { $ref: "#/components/schemas/DiagramSource" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
     Anchor:
       type: object
       description: Where a thread is pinned.
@@ -1149,6 +1310,11 @@ components:
         - note.moved
         - note.deleted
         - note.restored
+        - diagram.added
+        - diagram.edited
+        - diagram.moved
+        - diagram.deleted
+        - diagram.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -1159,7 +1325,8 @@ components:
         by: { oneOf: [{ $ref: "#/components/schemas/Author" }, { type: "null" }] }
         threadId: { $ref: "#/components/schemas/Id" }
         noteId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words when it happened." }
+        diagramId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, or the diagram's title, when it happened." }
         from: { type: string, description: "canvas.renamed: the old name." }
         to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }

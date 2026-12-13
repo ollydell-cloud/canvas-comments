@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { type Anchor, type ClientMessage, LIMITS, type Note, type NoteColor, type Thread } from "../shared/protocol.js";
+import { type Anchor, type ClientMessage, type Diagram, LIMITS, type Note, type NoteColor, type Thread } from "../shared/protocol.js";
 import type { Answer, Realtime } from "./useRealtime.js";
-import { type Change, type Entry, type NoteFields, type State, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
+import { type Change, type DiagramFields, type Entry, type NoteFields, type State, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 /** Changes that can be undone: sending one through the hook records how to undo it. */
 const UNDOABLE = new Set<ClientMessage["type"]>([
@@ -18,6 +18,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "note.create",
   "note.update",
   "note.delete",
+  "diagram.create",
+  "diagram.update",
+  "diagram.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -42,6 +45,11 @@ export interface Undo {
   /** Changes a note; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
   updateNote: (noteId: string, fields: NoteFields, merge?: string) => Promise<Answer> | null;
   deleteNote: (noteId: string) => boolean;
+  /** Adds a diagram; resolves with it. */
+  createDiagram: (fields: { x: number; y: number; source: string; w?: number; h?: number }) => Promise<Diagram> | null;
+  /** Changes a diagram; changes with the same `merge` key in a row are undone together. */
+  updateDiagram: (diagramId: string, fields: DiagramFields, merge?: string) => Promise<Answer> | null;
+  deleteDiagram: (diagramId: string) => boolean;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -52,6 +60,7 @@ export interface Undo {
 
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
+const isDiagram = (answer: Answer): answer is Diagram => answer !== null && !Array.isArray(answer) && "source" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -95,7 +104,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
         (answer) => {
           if (msg.type === "note.create") {
             if (isNote(answer)) record({ step: { kind: "noteDelete", noteId: answer.id }, label: "new note", ...(merge !== undefined && { merge }) });
-          } else if (msg.type === "note.update" && answer === null) {
+          } else if (msg.type === "diagram.create") {
+            if (isDiagram(answer)) record({ step: { kind: "diagramDelete", diagramId: answer.id }, label: "new diagram" });
+          } else if ((msg.type === "note.update" || msg.type === "diagram.update") && answer === null) {
             // Nothing changed ("ok"): nothing to undo.
           } else if (msg.type === "thread.create" || msg.type === "comment.add") {
             if (isThread(answer)) record(addedStep(answer, before.threads.get(answer.id), me));
@@ -129,6 +140,15 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateNote = useCallback((noteId: string, fields: NoteFields, merge?: string) => change({ type: "note.update", noteId, ...fields }, merge), [change]);
   const deleteNote = useCallback((noteId: string) => change({ type: "note.delete", noteId }) !== null, [change]);
+  const createDiagram = useCallback(
+    (fields: { x: number; y: number; source: string; w?: number; h?: number }) => change({ type: "diagram.create", ...fields }) as Promise<Diagram> | null,
+    [change],
+  );
+  const updateDiagram = useCallback(
+    (diagramId: string, fields: DiagramFields, merge?: string) => change({ type: "diagram.update", diagramId, ...fields }, merge),
+    [change],
+  );
+  const deleteDiagram = useCallback((diagramId: string) => change({ type: "diagram.delete", diagramId }) !== null, [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -192,6 +212,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createNote,
     updateNote,
     deleteNote,
+    createDiagram,
+    updateDiagram,
+    deleteDiagram,
     undo,
     redo,
     undoLabel: labels.undo,

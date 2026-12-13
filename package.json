@@ -25,6 +25,7 @@
     "bench:canvas": "node scripts/bench-canvas.mjs",
     "profile:renders": "node scripts/profile-renders.mjs",
     "template-previews": "node scripts/template-previews.mjs",
+    "sample-previews": "node scripts/sample-previews.mjs",
     "readme-images": "node scripts/readme-images.mjs",
     "readme-demo": "node scripts/readme-demo.mjs",
     "docs-images": "node scripts/docs-images.mjs",
@@ -32,6 +33,7 @@
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {
+    "mermaid": "12.4.1",
     "modern-screenshot": "4.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

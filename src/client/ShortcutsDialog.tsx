@@ -14,8 +14,9 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
-      [["V"], "Select tool: select and move sticky notes"],
+      [["V"], "Select tool: select and move sticky notes and diagrams"],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
+      [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
       [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
@@ -30,6 +31,15 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["Enter"], "Write in the selected note (or double-click it)"],
       [["Delete"], "Delete the selected note"],
       [["Esc"], "Stop writing, deselect the note, then go back to the comment tool"],
+    ],
+  },
+  {
+    title: "Diagrams",
+    note: "With a diagram selected. Paste Mermaid text to add one in the centre.",
+    keys: [
+      [["Enter"], "Edit the selected diagram (or double-click it)"],
+      [["Delete"], "Delete the selected diagram"],
+      [["Esc"], "Close the editor, deselect the diagram"],
     ],
   },
   {

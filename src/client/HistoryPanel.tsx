@@ -258,6 +258,16 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a sticky note{subject && <>:{subject}</>}</>;
     case "note.restored":
       return <>brought back a sticky note{subject && <>:{subject}</>}</>;
+    case "diagram.added":
+      return <>added a diagram{subject && <>:{subject}</>}</>;
+    case "diagram.edited":
+      return <>edited a diagram{subject && <>:{subject}</>}</>;
+    case "diagram.moved":
+      return <>moved a diagram{subject && <>:{subject}</>}</>;
+    case "diagram.deleted":
+      return <>deleted a diagram{subject && <>:{subject}</>}</>;
+    case "diagram.restored":
+      return <>brought back a diagram{subject && <>:{subject}</>}</>;
   }
 }
 

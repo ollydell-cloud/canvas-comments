@@ -1,0 +1,28 @@
+---
+title: Flowchart shapes
+---
+%% Every node shape in a flowchart: boxes, rounded, diamonds, triangles, circles and more.
+flowchart LR
+  box[Box]
+  rounded(Rounded box)
+  stadium([Stadium])
+  sub[[Subroutine]]
+  db[(Database)]
+  circle((Circle))
+  dbl(((Double circle)))
+  flag>Flag]
+  diamond{Diamond}
+  hex{{Hexagon}}
+  para[/Parallelogram/]
+  paraAlt[\Parallelogram alt\]
+  trap[/Trapezoid\]
+  trapAlt[\Trapezoid alt/]
+  tri@{ shape: tri, label: "Triangle" }
+  flipTri@{ shape: flip-tri, label: "Upside-down triangle" }
+  doc@{ shape: doc, label: "Document" }
+  cyl@{ shape: cyl, label: "Cylinder" }
+
+  box --> rounded --> stadium --> sub --> db
+  circle --> dbl --> flag --> diamond --> hex
+  para --> paraAlt --> trap --> trapAlt
+  tri --> flipTri --> doc --> cyl

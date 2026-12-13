@@ -12,6 +12,7 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "note"; text: string; color?: string }
     | { kind: "image"; src: string; alt: string }
     | { kind: "checklist"; title: string; tasks: { text: string; done: boolean }[] }
+    | { kind: "diagram"; source: string }
   );
 
 /**
@@ -276,6 +277,8 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return <img className={`${frame} object-cover`} src={item.src} alt={item.alt} draggable={false} />;
     case "checklist":
       return <Checklist title={item.title} tasks={item.tasks} />;
+    case "diagram":
+      return null; // drawn by DiagramsLayer
   }
 }
 

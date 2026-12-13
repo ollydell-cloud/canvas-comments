@@ -22,13 +22,14 @@ const MARGIN = 8;
  * A formatted tooltip for a control: its name, shortcut keys and an optional hint. Shown after the
  * mouse rests on the control, or at once when it's reached with the keyboard; never on touch.
  * Hidden from screen readers, which read the control's `aria-label` instead, so put the same
- * words there. Rendered in `document.body` (fixed), so it isn't clipped by the control's container.
+ * words there. Rendered in `document.body` (fixed), or in the open modal dialog it's in, so it isn't clipped by the control's container.
  */
 export function Tooltip({ label, keys, detail, side = "top", children }: Props) {
   const host = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  /** Where it shows, and the element it's rendered in: an open modal dialog sits above the page, so a tooltip in one goes in it. */
+  const [at, setAt] = useState<{ x: number; y: number; layer: Element } | null>(null);
 
   const open = (delay: number) => {
     clearTimeout(timer.current);
@@ -36,7 +37,7 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
       const el = host.current?.firstElementChild;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setAt({ x: r.left + r.width / 2, y: side === "top" ? r.top - MARGIN : r.bottom + MARGIN });
+      setAt({ x: r.left + r.width / 2, y: side === "top" ? r.top - MARGIN : r.bottom + MARGIN, layer: el.closest("dialog[open]") ?? document.body });
     }, delay);
   };
   const close = () => {
@@ -95,7 +96,7 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
             </span>
             {detail && <span className="mt-0.5 block text-bg/70">{detail}</span>}
           </div>,
-          document.body,
+          at.layer,
         )}
     </span>
   );
