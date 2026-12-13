@@ -23,7 +23,7 @@ Only the author of a comment can edit or delete it. The app recognises authors b
 
 ### Someone else is posting with my name
 
-There are no accounts or passwords, so anyone can pick any name. Treat names as labels, not proof of who wrote something.
+A typed name isn't protected: anyone can type the same one. Treat typed names as labels, not proof of who wrote something. To keep your name yours, sign in with Google or GitHub: then nobody else can use it, and your avatar shows your picture and a **✓**.
 
 ### Two people with the same name have the same avatar colour
 

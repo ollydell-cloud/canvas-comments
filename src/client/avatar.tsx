@@ -1,5 +1,5 @@
-import { createContext, useContext } from "react";
-import { AVATAR_COLORS, type Avatars } from "../shared/protocol.js";
+import { createContext, useContext, useState } from "react";
+import { AVATAR_COLORS, type Accounts, type Avatars } from "../shared/protocol.js";
 
 // The palette is shared with the server (the test content generator uses it too).
 export { AVATAR_COLORS };
@@ -53,6 +53,8 @@ export function fallbackColor(name: string): string {
 }
 
 export const AvatarContext = createContext<Avatars>({});
+/** Signed-in accounts by name: their avatars show their Google or GitHub picture and a ✓. */
+export const AccountsContext = createContext<Accounts>({});
 
 export function useAvatarColor(name: string): string {
   return useContext(AvatarContext)[name] ?? fallbackColor(name);
@@ -80,17 +82,32 @@ interface Props {
 /** A coloured circle with the name's initials, in a colour readable against it. */
 export function Avatar({ name, size = "sm", color, className = "", decorative = true, titled = true }: Props) {
   const fromContext = useAvatarColor(name);
+  const account = useContext(AccountsContext)[name];
+  // A picture that fails to load (offline, blocked) falls back to the initials.
+  const [broken, setBroken] = useState<string | null>(null);
+  const picture = account?.picture && account.picture !== broken ? account.picture : null;
   const background = color ?? fromContext;
+  const label = account ? `${name}, signed in with ${account.provider === "github" ? "GitHub" : "Google"}` : name;
   return (
     <span
-      className={`inline-grid shrink-0 place-items-center rounded-full leading-none font-semibold tracking-tight select-none ${SIZES[size]} ${className}`}
+      className={`relative inline-grid shrink-0 place-items-center rounded-full leading-none font-semibold tracking-tight select-none ${SIZES[size]} ${className}`}
       style={{ backgroundColor: background, color: textColorFor(background) }}
-      title={titled ? name : undefined}
+      title={titled ? label : undefined}
       aria-hidden={decorative || undefined}
       role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : name}
+      aria-label={decorative ? undefined : label}
+      data-signed-in={account ? "" : undefined}
     >
-      {initials(name)}
+      {picture ? (
+        <img src={picture} alt="" referrerPolicy="no-referrer" className="size-full rounded-full object-cover" onError={() => setBroken(picture)} />
+      ) : (
+        initials(name)
+      )}
+      {account && size !== "xs" && (
+        <span className="absolute -right-0.5 -bottom-0.5 grid size-[45%] max-h-4 max-w-4 place-items-center rounded-full bg-accent text-[0.5em] leading-none text-white ring-2 ring-card">
+          ✓
+        </span>
+      )}
     </span>
   );
 }

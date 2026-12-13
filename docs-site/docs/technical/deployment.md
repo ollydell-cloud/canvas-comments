@@ -93,6 +93,19 @@ In Railway, open the service's **Deployments**, choose an earlier deployment and
 
 Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there.
 
+## Sign in with Google and GitHub
+
+Signing in is optional, and off until it's set up: each **Continue with …** button shows only when its two variables and `SESSION_SECRET` are set on the service. Set them in Railway (the service's **Variables**); never commit them or paste them anywhere public. Railway redeploys after a change.
+
+1. **Session secret:** run `openssl rand -hex 32` and set the result as `SESSION_SECRET`. Changing it later signs everyone out.
+2. **GitHub:** on GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth App**. Homepage URL: `https://canvas-comments-production.up.railway.app`. Authorization callback URL: `https://canvas-comments-production.up.railway.app/auth/github/callback`. Create it, then **Generate a new client secret**. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+3. **Google:** in Google Cloud Console, pick or create a project. Under **APIs & Services → OAuth consent screen**, set it up as **External** with the app's name and your contact email (scopes: `openid` and `profile` only), and publish it. Under **Credentials → Create credentials → OAuth client ID**, choose **Web application**, with the authorised redirect URI `https://canvas-comments-production.up.railway.app/auth/google/callback`. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+4. **Check:** `curl https://canvas-comments-production.up.railway.app/auth/me` lists the providers that are on, for example `{"account":null,"providers":["google","github"]}`. Then sign in once with each.
+
+For your own computer, make a second OAuth app of each kind with `http://localhost:5173/auth/<provider>/callback`, and set the variables when running `npm run dev`. Each deployment's callback address must be registered with the provider; the server builds it from the request's host (`originOf()`), so it must match exactly.
+
+How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state in a signed cookie for 10 minutes and goes to the provider; `/auth/<provider>/callback` checks the state, swaps the code for a token, reads the profile, saves the account in `accounts.json`, and sets `cc_session`: the account id and an expiry, signed with HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, `Secure` on https, for 30 days. The WebSocket reads it when it connects. `GET /auth/me` says who's signed in and which providers are on; `GET /auth/check?name=` whether a name is an account's; `POST /auth/signout` clears the cookie. Tokens are used once and not kept; neither are emails.
+
 ## Backups
 
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:

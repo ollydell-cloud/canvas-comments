@@ -21,6 +21,7 @@ import { MIN_TOKEN_LENGTH, exportAuthorized, exportData } from "./backup.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
+import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
 import { robotLines } from "./robotLines.js";
@@ -133,8 +134,11 @@ for (const canvas of canvases.list()) {
 }
 const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 /** Waits for every pending write to reach the disk. */
-const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), history.flush(), trash.flush()]);
+const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
+const SESSION_SECRET = process.env.SESSION_SECRET;
+const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), history.flush(), trash.flush()]);
 await avatars.load();
+await accounts.load();
 
 // ---------- HTTP: health check, read-only API, docs, built client ----------
 
@@ -220,6 +224,15 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
+  // Optional sign-in with Google or GitHub (auth.ts).
+  const handled = await handleAuth(req, res, url, {
+    accounts,
+    secret: SESSION_SECRET,
+    origin: originOf(req.headers),
+    nameInUse: nameUsedByTyping,
+    onAccountsChanged: () => broadcast({ type: "accounts", accounts: accounts.public() }, "everyone"),
+  });
+  if (handled) return;
   // Backups: every data file as one gzipped JSON bundle, for whoever holds EXPORT_TOKEN. Without the
   // token set on the server, the address doesn't exist.
   if (url.pathname === "/api/export") {
@@ -347,6 +360,13 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "diagram.restore": "notes",
 };
 const authors = new Map<WebSocket, string>();
+/** Connections whose cookie carries a valid session: their name is the account's. */
+const signedIn = new Map<WebSocket, Account>();
+
+/** Whether someone already uses a name by typing it: it has an avatar colour, or owns a canvas. */
+function nameUsedByTyping(lower: string): boolean {
+  return Object.keys(avatars.all()).some((n) => n.toLowerCase() === lower) || canvases.list().some((c) => c.createdBy?.toLowerCase() === lower);
+}
 /** Where each connection is, after hello: a canvas id, or null for the index (the list of canvases). */
 const rooms = new Map<WebSocket, string | null>();
 const alive = new WeakSet<WebSocket>();
@@ -669,7 +689,12 @@ function requireThread(ws: WebSocket, threadId: unknown): Thread {
 
 async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (msg.type === "hello") {
-    const author = cleanAuthor(msg.author);
+    // Signed in: the account's name, whatever the message says. Otherwise the typed name, unless it's an account's.
+    const account = signedIn.get(ws);
+    const author = account ? account.name : cleanAuthor(msg.author);
+    if (!account && accounts.byName(author)) {
+      throw new UserError(`“${author}” is the name of a signed-in account. Sign in to use it, or choose another name.`);
+    }
     const color = cleanColor(msg.color);
     const canvas = msg.canvasId == null ? null : (canvases.get(String(msg.canvasId)) ?? "missing");
     const previous = rooms.get(ws);
@@ -685,6 +710,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     rooms.set(ws, canvas?.id ?? null);
     if (color && avatars.set(author, color)) broadcast({ type: "avatars", avatars: avatars.all() }, "everyone");
     else send(ws, { type: "avatars", avatars: avatars.all() });
+    send(ws, { type: "accounts", accounts: accounts.public() });
     if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
     if (canvas) {
       send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id), notes: notes.live(canvas.id), diagrams: diagrams.live(canvas.id) });
@@ -1064,6 +1090,9 @@ wss.on("connection", (ws, req) => {
     return;
   }
   visitors.set(ws, visitor);
+  const accountId = sessionAccountId(req.headers.cookie, SESSION_SECRET);
+  const account = accountId ? accounts.get(accountId) : undefined;
+  if (account) signedIn.set(ws, account);
   alive.add(ws);
   ws.on("pong", () => alive.add(ws));
   send(ws, { type: "version", version: VERSION, release: RELEASE });
@@ -1107,6 +1136,7 @@ wss.on("connection", (ws, req) => {
     cursors.forget(ws);
     const canvasId = rooms.get(ws);
     rooms.delete(ws);
+    signedIn.delete(ws);
     if (authors.delete(ws) && canvasId) broadcastPresence(canvasId);
   });
 });

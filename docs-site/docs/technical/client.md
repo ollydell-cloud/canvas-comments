@@ -9,7 +9,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 ## App flow
 
-1. `App` sends `/` to `/dashboard` (`Redirect`, replacing the history entry; the server also answers `/` with a redirect). It reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values.
+1. `App` sends `/` to `/dashboard` (`Redirect`, replacing the history entry; the server also answers `/` with a redirect). It reads the username and avatar colour from `localStorage` (`canvas-comments:author`, `canvas-comments:avatar-color`). If there's no username, or the user selected **change**, it shows `UsernameGate`, pre-filled with the current values. First, `useAuth()` (`auth.ts`) asks `GET /auth/me` who's signed in and which providers are on (rendering nothing until it answers): a signed-in person's name is the account's, there's no name screen, and **change** becomes **sign out** (`ChangeName`). `UsernameGate` shows **Continue with Google/GitHub** links for the providers that are on, checks a typed name with `GET /auth/check` before continuing, and says why it's shown when the saved name turned out to be an account's or the address has `?signin=failed` (which `useAuth()` removes). `rt.accounts` (from the `accounts` message) goes into `AccountsContext`, so `Avatar` shows an account's picture, falling back to the initials if it doesn't load, and a ✓.
 2. Once a username is set, it renders the page for the address (`useRoute()` in `route.tsx`):
    - `/dashboard`: `CanvasIndex`, the dashboard: canvas types to start from, and every canvas.
    - `/c/<id>`: `Board` for that canvas, keyed by the id. The server sends this page with the canvas's link-preview tags; the client then sets `document.title` itself as the canvas is renamed.
@@ -145,7 +145,7 @@ Each person can undo and redo their own changes on a canvas, after [Figma's mult
 | `CommentPins` | Pins and the new comment box, in world space. Open pins use the thread starter's avatar colour and initials |
 | `RemoteCursors` | Other people's mouse pointers with their names, in their avatar colours. See [Canvas internals](canvas.md#other-peoples-cursors) |
 | `Avatar` (`avatar.tsx`) | Coloured circle with initials. Colour from `AvatarContext` (or `fallbackColor`), letters in white or dark grey, whichever has more WCAG contrast (`textColorFor`) |
-| `UsernameGate` | Name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
+| `UsernameGate` | Sign-in links (when set up), name, avatar colour (12 presets, each at least 4.5:1 contrast, plus a custom colour picker), and a live preview |
 
 ## Re-rendering
 

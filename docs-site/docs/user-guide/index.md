@@ -9,6 +9,23 @@ Canvas Comments lets a group of people look at the same canvas and leave comment
 
 ## Open the app and pick a name
 
+You can sign in with Google or GitHub, or just type a name. Signing in isn't required.
+
+### Sign in with Google or GitHub
+
+On the name screen, select **Continue with Google** or **Continue with GitHub**, and confirm on their page. You come back to the page you were on, with the name and picture from your account, and a **✓** on your avatar.
+
+- **Your name is yours:** nobody else can use it by typing it, so only you can edit your comments and change the canvases you own.
+- **Your name in the app** is the name on your account when you first sign in. If someone already uses that name, yours gets "(GitHub)" or "(Google)" added, for example "Maya (GitHub)".
+- **Staying signed in:** your browser stays signed in for 30 days. To sign out, select **sign out** next to your name at the top right.
+- **What the app keeps:** your name and the address of your picture. Not your email address or anything else from your account.
+
+If signing in doesn't work, the name screen says so; try again or type a name instead.
+
+The buttons only appear where the app has been set up for them.
+
+### Type a name
+
 1. Open the app in your browser.
 2. Under **Choose a username**, type the name others should see next to your comments.
 3. Under **Avatar colour**, pick a colour, or select **+** to choose any colour. The circle at the top previews your avatar.
@@ -18,7 +35,7 @@ Canvas Comments lets a group of people look at the same canvas and leave comment
 
 You then see the list of canvases. Select one to open it, or create your own (see [Canvases](canvases.md)).
 
-There's no password. Your browser remembers your name and colour, so you won't be asked again on this device.
+There's no password. Your browser remembers your name and colour, so you won't be asked again on this device. A name that belongs to someone who signed in can't be typed: the screen asks you to sign in or choose another.
 
 ## Your avatar
 
@@ -27,12 +44,13 @@ Your avatar is a coloured circle with your initials. It appears next to your nam
 - **The letters** come from your name: one letter for a single name ("Maya" → **M**), or the first letters of your first and last names ("John Doe" → **JD**).
 - **The colour** is the one you picked. If you don't pick one, the app suggests one based on your name.
 - **The letters** are shown in white or dark grey, whichever is easier to read on your colour.
+- **Signed in:** your avatar shows your Google or GitHub picture, with a **✓**.
 
-:::note[Anyone can use any name]
-Canvas Comments is a demo without accounts. Someone else could pick the same name as you, and the app can't tell you apart. Don't share anything private in it.
+:::note[A typed name isn't protected]
+Someone else could type the same name as you, and the app can't tell you apart. Sign in to keep your name yours. Either way, don't share anything private in it.
 :::
 
-To change your name or avatar colour later, select **change** next to your name at the top right. The screen opens with your current choices; select **×** at the top right to keep them. Others see your new colour straight away.
+To change your name or avatar colour later, select **change** next to your name at the top right (signed in, it says **sign out** instead). The screen opens with your current choices; select **×** at the top right to keep them. Others see your new colour straight away.
 
 ## What's on the screen
 

@@ -1,7 +1,8 @@
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
-import { Avatar, AvatarContext } from "./avatar.js";
+import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
+import { PROVIDER_LABELS, signOut } from "./auth.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { useRelease } from "./appVersion.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -67,6 +68,8 @@ interface User {
   author: string;
   color: string;
   onChange: () => void;
+  /** Signed in with Google or GitHub: the name is the account's, so **sign out** instead of **change**. */
+  signedIn: boolean;
 }
 
 type ViewMode = "grid" | "list";
@@ -88,7 +91,7 @@ function loadPrefs(): Prefs {
  * The dashboard (`/dashboard`): the canvas types to start from, and every canvas, live, as a
  * list or a grid, filtered by owner and sorted.
  */
-export function CanvasIndex({ author, color, onChange }: User) {
+export function CanvasIndex({ author, color, onChange, signedIn }: User) {
   const rt = useRealtime(author, color, null);
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const [prefs, setPrefs] = useState(loadPrefs);
@@ -149,89 +152,95 @@ export function CanvasIndex({ author, color, onChange }: User) {
 
   return (
     <AvatarContext value={avatars}>
-      <PersonContext value={setPerson}>
-        <div className="min-h-dvh">
-          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
-            <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
-              <StatusLabel status={rt.status} />
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <Avatar name={author} size="sm" titled={false} />
-                {author} · <ChangeName author={author} onChange={onChange} />
-              </span>
-              <ThemeButton />
-              <HelpLink href="/docs/user-guide/canvases" />
-            </div>
-          </header>
-
-          <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
-            <TemplateStrip onPick={setCreating} />
-
-            <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 id="canvases-heading" className="text-xl font-semibold">
-                  Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
-                </h2>
-                <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
-                  <span aria-hidden="true">+ </span>Create new
-                </button>
+      <AccountsContext value={rt.accounts}>
+        <PersonContext value={setPerson}>
+          <div className="min-h-dvh">
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
+              <h1 className="m-0 text-lg font-bold">Canvas Comments</h1>
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
+                <StatusLabel status={rt.status} />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <Avatar name={author} size="sm" titled={false} />
+                  {author} · <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
+                </span>
+                <ThemeButton />
+                <HelpLink href="/docs/user-guide/canvases" />
               </div>
+            </header>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
-                <Choice label="Filter by" value={owner} options={OWNERS} onChange={setOwner} />
-                <Choice label="Sort by" value={prefs.sort} options={SORTS} onChange={(sort) => updatePrefs({ sort })} />
-                <div className="ml-auto flex rounded-md border border-line" role="group" aria-label="Show as">
-                  {(["grid", "list"] as const).map((v) => (
-                    <button
-                      key={v}
-                      aria-pressed={prefs.view === v}
-                      onClick={() => updatePrefs({ view: v })}
-                      className="cursor-pointer px-2.5 py-1 text-muted first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent/10 aria-pressed:text-accent"
-                    >
-                      {v === "grid" ? "Grid" : "List"}
-                    </button>
-                  ))}
+            <main className="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-6">
+              <TemplateStrip onPick={setCreating} />
+
+              <section aria-labelledby="canvases-heading" className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 id="canvases-heading" className="text-xl font-semibold">
+                    Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
+                  </h2>
+                  <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
+                    <span aria-hidden="true">+ </span>Create new
+                  </button>
                 </div>
-              </div>
 
-              {rt.canvases === null ? (
-                <p className="text-muted">
-                  {rt.status === "offline" ? "Offline. Waiting for the connection…" : rt.status === "closed" ? "Can't reach the server. Retrying…" : "Loading…"}
-                </p>
-              ) : shown.length === 0 ? (
-                <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
-                  {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
-                </p>
-              ) : prefs.view === "list" ? (
-                <CanvasTable canvases={shown} actions={actions} />
-              ) : (
-                <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {shown.map((c) => (
-                    <li key={c.id}>
-                      <CanvasCard canvas={c} actions={actions} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            <ReleaseLine />
-          </main>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+                  <Choice label="Filter by" value={owner} options={OWNERS} onChange={setOwner} />
+                  <Choice label="Sort by" value={prefs.sort} options={SORTS} onChange={(sort) => updatePrefs({ sort })} />
+                  <div className="ml-auto flex rounded-md border border-line" role="group" aria-label="Show as">
+                    {(["grid", "list"] as const).map((v) => (
+                      <button
+                        key={v}
+                        aria-pressed={prefs.view === v}
+                        onClick={() => updatePrefs({ view: v })}
+                        className="cursor-pointer px-2.5 py-1 text-muted first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent/10 aria-pressed:text-accent"
+                      >
+                        {v === "grid" ? "Grid" : "List"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-          <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
-          {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
-          <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
-            {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
-          </p>
-          <ConnectionBanner
-            status={rt.status}
-            disconnectedAt={rt.disconnectedAt}
-            resynced={rt.resynced}
-            needsReload={rt.needsReload}
-            reconnect={rt.reconnect}
-          />
-          <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} resyncedAt={rt.resynced?.at ?? null} />
-        </div>
-      </PersonContext>
+                {rt.canvases === null ? (
+                  <p className="text-muted">
+                    {rt.status === "offline"
+                      ? "Offline. Waiting for the connection…"
+                      : rt.status === "closed"
+                        ? "Can't reach the server. Retrying…"
+                        : "Loading…"}
+                  </p>
+                ) : shown.length === 0 ? (
+                  <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">
+                    {owner === "me" ? "You don't own any canvases yet. The ones you create are yours." : "No canvases yet."}
+                  </p>
+                ) : prefs.view === "list" ? (
+                  <CanvasTable canvases={shown} actions={actions} />
+                ) : (
+                  <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {shown.map((c) => (
+                      <li key={c.id}>
+                        <CanvasCard canvas={c} actions={actions} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <ReleaseLine />
+            </main>
+
+            <CreateDialog template={creating} rt={rt} onClose={() => setCreating(null)} />
+            {/* Copying a link: said briefly, in a fixed place that covers nothing important. */}
+            <p role="status" className="pointer-events-none fixed inset-x-0 bottom-4 flex justify-center">
+              {notice && <span className="rounded-md bg-fg px-3 py-1.5 text-[13px] text-bg shadow-lg">{notice}</span>}
+            </p>
+            <ConnectionBanner
+              status={rt.status}
+              disconnectedAt={rt.disconnectedAt}
+              resynced={rt.resynced}
+              needsReload={rt.needsReload}
+              reconnect={rt.reconnect}
+            />
+            <PersonPanel name={person} me={author} onClose={() => setPerson(null)} getPerson={rt.getPerson} here={null} resyncedAt={rt.resynced?.at ?? null} />
+          </div>
+        </PersonContext>
+      </AccountsContext>
     </AvatarContext>
   );
 }
@@ -967,7 +976,17 @@ export function NotFound({ what, by }: { what: keyof typeof MISSING; by?: string
 }
 
 /** **change**, after your name in the top bar: picks another name. */
-export function ChangeName({ author, onChange }: { author: string; onChange: () => void }) {
+export function ChangeName({ author, onChange, signedIn = false }: { author: string; onChange: () => void; signedIn?: boolean }) {
+  const account = useContext(AccountsContext)[author];
+  if (signedIn) {
+    return (
+      <Tooltip side="bottom" label="Sign out" detail={`Signed in${account ? ` with ${PROVIDER_LABELS[account.provider]}` : ""} as ${author}`}>
+        <button className={btnLink} onClick={() => void signOut()} aria-label={`Sign out (you are ${author})`}>
+          sign out
+        </button>
+      </Tooltip>
+    );
+  }
   return (
     <Tooltip side="bottom" label="Change your name" detail={`You're shown to others as ${author}`}>
       <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>

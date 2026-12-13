@@ -8,7 +8,8 @@ import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
-import { Avatar, AvatarContext, fallbackColor } from "./avatar.js";
+import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
+import { useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
@@ -48,17 +49,26 @@ const NO_ITEMS: CanvasItem[] = [];
 
 export function App() {
   const route = useRoute();
-  const [author, setAuthor] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
+  const auth = useAuth();
+  const [typed, setAuthor] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
   const [color, setColor] = useState<string | null>(() => localStorage.getItem(COLOR_KEY));
   const [changing, setChanging] = useState(false);
+  /** The typed name turned out to belong to a signed-in account: ask for another. */
+  const [taken, setTaken] = useState<string | null>(null);
 
   if (route.page === "home") return <Redirect to={DASHBOARD} />;
-  if (!author || changing) {
+  if (!auth) return null; // a moment, while the server says who's signed in
+  // Signed in: the account's name, and no name screen.
+  const author = auth.account?.name ?? typed;
+  if (!author || (!auth.account && (changing || taken === author))) {
     return (
       <UsernameGate
         initialName={author ?? ""}
         initialColor={color}
-        onCancel={author ? () => setChanging(false) : undefined}
+        providers={auth.providers}
+        error={taken === author && author ? "taken" : auth.failed ? "signin-failed" : null}
+        onCancel={author && taken !== author ? () => setChanging(false) : undefined}
+        onTaken={setTaken}
         onSubmit={(name, chosen) => {
           localStorage.setItem(STORAGE_KEY, name);
           localStorage.setItem(COLOR_KEY, chosen);
@@ -70,14 +80,14 @@ export function App() {
     );
   }
 
-  const user = { author, color: color ?? fallbackColor(author), onChange: () => setChanging(true) };
+  const user = { author, color: color ?? fallbackColor(author), onChange: () => setChanging(true), signedIn: !!auth.account };
   if (route.page === "index") return <CanvasIndex {...user} />;
   if (route.page === "missing") return <NotFound what="page" />;
   // Keyed, so another canvas starts afresh: a new connection, no open thread, no draft.
   return <Board key={route.canvasId} canvasId={route.canvasId} {...user} />;
 }
 
-function Board({ author, color, onChange, canvasId }: { author: string; color: string; onChange: () => void; canvasId: string }) {
+function Board({ author, color, onChange, signedIn, canvasId }: { author: string; color: string; onChange: () => void; signedIn: boolean; canvasId: string }) {
   const rt = useRealtime(author, color, canvasId);
   // Changes go through undo, so the person's own can be undone and redone.
   const changes = useUndo(rt, author);
@@ -688,359 +698,361 @@ function Board({ author, color, onChange, canvasId }: { author: string; color: s
 
   return (
     <AvatarContext value={avatars}>
-      <PersonContext value={setPerson}>
-        <div className="flex h-dvh flex-col">
-          <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
-            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
-              <Tooltip side="bottom" label="Dashboard" detail="All canvases">
-                <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
-                  Dashboard
-                </Link>
-              </Tooltip>
-              <span aria-hidden="true" className="text-muted">
-                /
-              </span>
-              <CanvasName
-                canvas={rt.canvas}
-                me={author}
-                disabled={!connected}
-                threadCount={rt.threads.length}
-                onRename={changes.renameCanvas}
-                onLock={changes.lockCanvas}
-                onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
-                onCopy={(id) => openCopy(rt.copyCanvas(id))}
-              />
-            </nav>
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
-              <StatusLabel status={rt.status} />
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                {/* Each avatar has its own tooltip (PersonButton); the count lists everyone. */}
-                <span className="flex -space-x-1">
-                  {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
-                    <PersonButton key={name} name={name} className="rounded-full">
-                      <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
-                    </PersonButton>
-                  ))}
-                </span>
-                <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
-                  <span>
-                    {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
-                    {rt.online.length} online
-                    <span className="sr-only">: {rt.online.join(", ")}</span>
-                  </span>
+      <AccountsContext value={rt.accounts}>
+        <PersonContext value={setPerson}>
+          <div className="flex h-dvh flex-col">
+            <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
+              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
+                <Tooltip side="bottom" label="Dashboard" detail="All canvases">
+                  <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
+                    Dashboard
+                  </Link>
                 </Tooltip>
-              </span>
-              <span className="flex items-center gap-1.5 whitespace-nowrap">
-                <Avatar name={author} size="sm" titled={false} />
-                {author} · <ChangeName author={author} onChange={onChange} />
-              </span>
-              {wide && (
-                <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
-                  <span>Threads in</span>
-                  <div className="flex rounded-lg border border-line bg-bg p-0.5">
-                    {(
-                      [
-                        ["panel", "Panel", "Open threads in the side panel"],
-                        ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
-                      ] as const
-                    ).map(([key, label, title]) => (
-                      <Tooltip key={key} side="bottom" label={label} detail={title}>
-                        <button
-                          aria-pressed={view === key}
-                          onClick={() => chooseView(key)}
-                          className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
-                        >
-                          {label}
-                        </button>
-                      </Tooltip>
+                <span aria-hidden="true" className="text-muted">
+                  /
+                </span>
+                <CanvasName
+                  canvas={rt.canvas}
+                  me={author}
+                  disabled={!connected}
+                  threadCount={rt.threads.length}
+                  onRename={changes.renameCanvas}
+                  onLock={changes.lockCanvas}
+                  onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
+                  onCopy={(id) => openCopy(rt.copyCanvas(id))}
+                />
+              </nav>
+              <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[13px] text-muted">
+                <StatusLabel status={rt.status} />
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  {/* Each avatar has its own tooltip (PersonButton); the count lists everyone. */}
+                  <span className="flex -space-x-1">
+                    {rt.online.slice(0, MAX_ONLINE_AVATARS).map((name) => (
+                      <PersonButton key={name} name={name} className="rounded-full">
+                        <Avatar name={name} size="sm" className="ring-2 ring-card" titled={false} />
+                      </PersonButton>
                     ))}
+                  </span>
+                  <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
+                    <span>
+                      {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
+                      {rt.online.length} online
+                      <span className="sr-only">: {rt.online.join(", ")}</span>
+                    </span>
+                  </Tooltip>
+                </span>
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
+                  <Avatar name={author} size="sm" titled={false} />
+                  {author} · <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
+                </span>
+                {wide && (
+                  <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
+                    <span>Threads in</span>
+                    <div className="flex rounded-lg border border-line bg-bg p-0.5">
+                      {(
+                        [
+                          ["panel", "Panel", "Open threads in the side panel"],
+                          ["pinned", "Pinned", "Open threads beside their pin on the canvas"],
+                        ] as const
+                      ).map(([key, label, title]) => (
+                        <Tooltip key={key} side="bottom" label={label} detail={title}>
+                          <button
+                            aria-pressed={view === key}
+                            onClick={() => chooseView(key)}
+                            className={`cursor-pointer rounded-md px-2 py-0.5 ${view === key ? "bg-card text-fg shadow-sm" : "hover:text-fg"}`}
+                          >
+                            {label}
+                          </button>
+                        </Tooltip>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-              <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
-                <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
-                  History
-                </button>
-              </Tooltip>
-              <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
-                <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
-                  Shortcuts
-                </button>
-              </Tooltip>
-              <ThemeButton />
-              <HelpLink href="/docs/user-guide/" />
-              {!pinnedView && (
-                <Tooltip
-                  side="bottom"
-                  label={showComments ? "Hide the comments panel" : "Show the comments panel"}
-                  detail={showComments ? "More room for the canvas" : `${openCount} open`}
-                >
-                  <button className={btnSecondary} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments} aria-controls="comments-panel">
-                    {showComments ? "Hide comments" : `Comments (${openCount})`}
+                )}
+                <Tooltip side="bottom" label="History" detail="Everything that has changed on this canvas">
+                  <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowHistory(true)} aria-haspopup="dialog">
+                    History
                   </button>
                 </Tooltip>
-              )}
-            </div>
-          </header>
-
-          <div className="relative flex min-h-0 flex-1">
-            <main className="@container relative min-w-0 flex-1">
-              {rt.canvas ? (
-                <InfiniteCanvas
-                  ref={canvas}
-                  items={items}
-                  noteItems={noteItems}
-                  notes={
-                    <>
-                      <DiagramsLayer
-                        diagrams={rt.diagrams}
-                        tool={tool}
-                        selectedId={selectedDiagramId}
-                        layers={layers}
-                        readOnly={notesReadOnly}
-                        onSelect={selectDiagram}
-                        onEdit={editDiagram}
-                        onMove={moveDiagram}
-                        onComment={commentOnNote}
-                      />
-                      <NotesLayer
-                        notes={rt.notes}
-                        tool={tool}
-                        selectedId={selectedNoteId}
-                        layers={layers}
-                        editing={editing}
-                        readOnly={notesReadOnly}
-                        onSelect={selectNote}
-                        onEdit={editNote}
-                        onStopEdit={stopEditingNote}
-                        onMove={moveNote}
-                        onText={writeNote}
-                        onComment={commentOnNote}
-                      />
-                    </>
-                  }
-                  crosshair={!readOnly && (tool !== "select" || moving !== null)}
-                  canComment={!readOnly}
-                  onCanvasClick={onCanvasClick}
-                  onCursor={rt.moveCursor}
-                  markers={markers}
-                  anchor={popover?.anchor ?? null}
-                  anchored={
-                    popover && (
-                      <ThreadPopover
-                        key={popover.id}
-                        thread={popover}
-                        threads={rt.threads}
-                        selected={popover}
-                        filter={filter}
-                        onFilter={setFilter}
-                        onSelect={selectFromList}
-                        onShow={showOnCanvas}
-                        me={author}
-                        disabled={!connected || readOnly}
-                        lockedBy={readOnly ? rt.canvas!.createdBy : null}
-                        owner={rt.canvas!.createdBy}
-                        onStartMove={startMove}
-                        send={changes.send}
-                        highlightId={current?.comment.id ?? null}
-                        notify={rt.notify}
-                        typing={typing}
-                        focusOnOpen={!playback}
-                      />
-                    )
-                  }
-                >
-                  <CommentPins
-                    threads={pinned}
-                    selectedId={selectedId}
-                    typing={typing}
-                    onSelect={selectPin}
-                    draft={draft}
-                    onDraftSubmit={createThread}
-                    onDraftCancel={() => setDraft(null)}
-                    disabled={!connected}
-                    onReveal={(rect) => canvas.current?.revealRect(rect)}
-                    me={author}
-                    owner={rt.canvas.createdBy}
-                    readOnly={readOnly}
-                    onMove={moveThread}
-                  />
-                  <RemoteCursors store={rt.cursors} />
-                </InfiniteCanvas>
-              ) : (
-                // The canvas waits for the server, so it opens with the right content and view.
-                <p className="grid h-full place-items-center text-muted">
-                  {rt.status === "offline"
-                    ? "Offline. Waiting for the connection…"
-                    : rt.status === "closed"
-                      ? "Can't reach the server. Retrying…"
-                      : "Loading canvas…"}
-                </p>
-              )}
-
-              <UndoButtons
-                undoLabel={changes.undoLabel}
-                redoLabel={changes.redoLabel}
-                onUndo={changes.undo}
-                onRedo={changes.redo}
-                disabled={!connected || readOnly}
-              />
-              <UndoNoticeBar notice={changes.notice} />
-              {moving && (
-                // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
-                <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
-                  <div
-                    role="status"
-                    className="pointer-events-auto flex w-[min(28rem,100%)] items-center justify-between gap-3 rounded-full border border-accent bg-card py-1.5 pr-2 pl-4 text-sm shadow-lg"
+                <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
+                  <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
+                    Shortcuts
+                  </button>
+                </Tooltip>
+                <ThemeButton />
+                <HelpLink href="/docs/user-guide/" />
+                {!pinnedView && (
+                  <Tooltip
+                    side="bottom"
+                    label={showComments ? "Hide the comments panel" : "Show the comments panel"}
+                    detail={showComments ? "More room for the canvas" : `${openCount} open`}
                   >
-                    <span>Click where the thread should go.</span>
-                    <CloseButton label="Cancel moving the thread" tip="Cancel moving" onClick={() => setMoving(null)} />
-                  </div>
-                </div>
-              )}
-              {rt.canvas && !readOnly && !playback && (
-                // Bottom centre where there's room beside the zoom controls; at the top on narrow canvases.
-                <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[54rem]:top-auto @min-[54rem]:bottom-4">
-                  <div className="pointer-events-auto">
-                    <CanvasToolbar
-                      tool={tool}
-                      onTool={chooseTool}
-                      color={noteColor}
-                      onColor={pickNoteColor}
-                      selectedNote={selectedNote}
-                      selectedDiagram={selectedDiagram}
-                      onDelete={removeSelected}
-                      arrange={arrangeable}
-                      onArrange={arrangeSelected}
-                      onEditDiagram={editDiagram}
-                      onDownloadDiagram={downloadDiagram}
-                      onPlace={placeFromToolbar}
+                    <button className={btnSecondary} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments} aria-controls="comments-panel">
+                      {showComments ? "Hide comments" : `Comments (${openCount})`}
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
+            </header>
+
+            <div className="relative flex min-h-0 flex-1">
+              <main className="@container relative min-w-0 flex-1">
+                {rt.canvas ? (
+                  <InfiniteCanvas
+                    ref={canvas}
+                    items={items}
+                    noteItems={noteItems}
+                    notes={
+                      <>
+                        <DiagramsLayer
+                          diagrams={rt.diagrams}
+                          tool={tool}
+                          selectedId={selectedDiagramId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectDiagram}
+                          onEdit={editDiagram}
+                          onMove={moveDiagram}
+                          onComment={commentOnNote}
+                        />
+                        <NotesLayer
+                          notes={rt.notes}
+                          tool={tool}
+                          selectedId={selectedNoteId}
+                          layers={layers}
+                          editing={editing}
+                          readOnly={notesReadOnly}
+                          onSelect={selectNote}
+                          onEdit={editNote}
+                          onStopEdit={stopEditingNote}
+                          onMove={moveNote}
+                          onText={writeNote}
+                          onComment={commentOnNote}
+                        />
+                      </>
+                    }
+                    crosshair={!readOnly && (tool !== "select" || moving !== null)}
+                    canComment={!readOnly}
+                    onCanvasClick={onCanvasClick}
+                    onCursor={rt.moveCursor}
+                    markers={markers}
+                    anchor={popover?.anchor ?? null}
+                    anchored={
+                      popover && (
+                        <ThreadPopover
+                          key={popover.id}
+                          thread={popover}
+                          threads={rt.threads}
+                          selected={popover}
+                          filter={filter}
+                          onFilter={setFilter}
+                          onSelect={selectFromList}
+                          onShow={showOnCanvas}
+                          me={author}
+                          disabled={!connected || readOnly}
+                          lockedBy={readOnly ? rt.canvas!.createdBy : null}
+                          owner={rt.canvas!.createdBy}
+                          onStartMove={startMove}
+                          send={changes.send}
+                          highlightId={current?.comment.id ?? null}
+                          notify={rt.notify}
+                          typing={typing}
+                          focusOnOpen={!playback}
+                        />
+                      )
+                    }
+                  >
+                    <CommentPins
+                      threads={pinned}
+                      selectedId={selectedId}
+                      typing={typing}
+                      onSelect={selectPin}
+                      draft={draft}
+                      onDraftSubmit={createThread}
+                      onDraftCancel={() => setDraft(null)}
                       disabled={!connected}
+                      onReveal={(rect) => canvas.current?.revealRect(rect)}
+                      me={author}
+                      owner={rt.canvas.createdBy}
+                      readOnly={readOnly}
+                      onMove={moveThread}
                     />
+                    <RemoteCursors store={rt.cursors} />
+                  </InfiniteCanvas>
+                ) : (
+                  // The canvas waits for the server, so it opens with the right content and view.
+                  <p className="grid h-full place-items-center text-muted">
+                    {rt.status === "offline"
+                      ? "Offline. Waiting for the connection…"
+                      : rt.status === "closed"
+                        ? "Can't reach the server. Retrying…"
+                        : "Loading canvas…"}
+                  </p>
+                )}
+
+                <UndoButtons
+                  undoLabel={changes.undoLabel}
+                  redoLabel={changes.redoLabel}
+                  onUndo={changes.undo}
+                  onRedo={changes.redo}
+                  disabled={!connected || readOnly}
+                />
+                <UndoNoticeBar notice={changes.notice} />
+                {moving && (
+                  // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
+                  <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
+                    <div
+                      role="status"
+                      className="pointer-events-auto flex w-[min(28rem,100%)] items-center justify-between gap-3 rounded-full border border-accent bg-card py-1.5 pr-2 pl-4 text-sm shadow-lg"
+                    >
+                      <span>Click where the thread should go.</span>
+                      <CloseButton label="Cancel moving the thread" tip="Cancel moving" onClick={() => setMoving(null)} />
+                    </div>
                   </div>
-                </div>
-              )}
-              {playback && (
-                // While playing, the playback controls take the toolbar's place at the bottom centre.
-                <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">
-                  <div className="pointer-events-auto">
-                    <PlaybackBar
-                      step={current}
-                      position={Math.min(steps.length, (at?.index ?? 0) + (at?.exact ? 1 : 0))}
-                      total={steps.length}
-                      playing={playback.playing}
-                      ended={ended}
-                      run={playback.run}
-                      onToggle={playbackToggle}
-                      onPrev={playbackPrev}
-                      onNext={playbackNext}
-                      onClose={() => setPlayback(null)}
-                      onElapsed={playbackNext}
-                    />
+                )}
+                {rt.canvas && !readOnly && !playback && (
+                  // Bottom centre where there's room beside the zoom controls; at the top on narrow canvases.
+                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[54rem]:top-auto @min-[54rem]:bottom-4">
+                    <div className="pointer-events-auto">
+                      <CanvasToolbar
+                        tool={tool}
+                        onTool={chooseTool}
+                        color={noteColor}
+                        onColor={pickNoteColor}
+                        selectedNote={selectedNote}
+                        selectedDiagram={selectedDiagram}
+                        onDelete={removeSelected}
+                        arrange={arrangeable}
+                        onArrange={arrangeSelected}
+                        onEditDiagram={editDiagram}
+                        onDownloadDiagram={downloadDiagram}
+                        onPlace={placeFromToolbar}
+                        disabled={!connected}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
-              {pinnedView && (
-                <section
+                )}
+                {playback && (
+                  // While playing, the playback controls take the toolbar's place at the bottom centre.
+                  <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">
+                    <div className="pointer-events-auto">
+                      <PlaybackBar
+                        step={current}
+                        position={Math.min(steps.length, (at?.index ?? 0) + (at?.exact ? 1 : 0))}
+                        total={steps.length}
+                        playing={playback.playing}
+                        ended={ended}
+                        run={playback.run}
+                        onToggle={playbackToggle}
+                        onPrev={playbackPrev}
+                        onNext={playbackNext}
+                        onClose={() => setPlayback(null)}
+                        onElapsed={playbackNext}
+                      />
+                    </div>
+                  </div>
+                )}
+                {pinnedView && (
+                  <section
+                    id="comments-panel"
+                    aria-label="Comments"
+                    className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-[400px] max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-line bg-bg shadow-lg"
+                  >
+                    {/* The heading gives way (truncates) before the buttons can be pushed out of the panel. */}
+                    <div className="flex items-center gap-1.5 py-2 pr-2 pl-3.5 [&>*]:shrink-0">
+                      <h2 className="min-w-0 !shrink truncate text-sm font-semibold">Comments</h2>
+                      <span className="ml-auto" />
+                      <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
+                      <PlayButton onPlay={steps.length > 0 ? playbackToggle : null} />
+                      <Tooltip side="bottom" label={listOpen ? "Roll up the list" : "Show the list"} keys={listOpen ? ["Esc"] : undefined}>
+                        <button
+                          className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
+                          onClick={() => setListOpen((open) => !open)}
+                          aria-expanded={listOpen}
+                          aria-controls="comments-list"
+                          aria-label={listOpen ? "Roll up the list" : "Show the list"}
+                        >
+                          <svg className={`size-4 transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+                      </Tooltip>
+                    </div>
+                    {rt.error && <div className="px-3 pb-3">{errorBanner}</div>}
+                    {listOpen && (
+                      <div id="comments-list" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line p-3">
+                        <CommentsPanel {...panelProps} headerless />
+                      </div>
+                    )}
+                  </section>
+                )}
+              </main>
+
+              {!pinnedView && showComments && (
+                <aside
                   id="comments-panel"
                   aria-label="Comments"
-                  className="absolute top-3 right-3 z-10 flex max-h-[calc(100%-1.5rem)] w-[400px] max-w-[calc(100%-1.5rem)] flex-col rounded-xl border border-line bg-bg shadow-lg"
+                  className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
                 >
-                  {/* The heading gives way (truncates) before the buttons can be pushed out of the panel. */}
-                  <div className="flex items-center gap-1.5 py-2 pr-2 pl-3.5 [&>*]:shrink-0">
-                    <h2 className="min-w-0 !shrink truncate text-sm font-semibold">Comments</h2>
-                    <span className="ml-auto" />
-                    <FilterTabs threads={rt.threads} filter={filter} onFilter={setFilter} />
-                    <PlayButton onPlay={steps.length > 0 ? playbackToggle : null} />
-                    <Tooltip side="bottom" label={listOpen ? "Roll up the list" : "Show the list"} keys={listOpen ? ["Esc"] : undefined}>
-                      <button
-                        className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
-                        onClick={() => setListOpen((open) => !open)}
-                        aria-expanded={listOpen}
-                        aria-controls="comments-list"
-                        aria-label={listOpen ? "Roll up the list" : "Show the list"}
-                      >
-                        <svg className={`size-4 transition-transform ${listOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
-                      </button>
-                    </Tooltip>
-                  </div>
-                  {rt.error && <div className="px-3 pb-3">{errorBanner}</div>}
-                  {listOpen && (
-                    <div id="comments-list" className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain border-t border-line p-3">
-                      <CommentsPanel {...panelProps} headerless />
-                    </div>
-                  )}
-                </section>
+                  {errorBanner}
+                  <CommentsPanel {...panelProps} />
+                </aside>
               )}
-            </main>
-
-            {!pinnedView && showComments && (
-              <aside
-                id="comments-panel"
-                aria-label="Comments"
-                className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
-              >
-                {errorBanner}
-                <CommentsPanel {...panelProps} />
-              </aside>
-            )}
-          </div>
-          <ConnectionBanner
-            status={rt.status}
-            disconnectedAt={rt.disconnectedAt}
-            resynced={rt.resynced}
-            needsReload={rt.needsReload}
-            reconnect={rt.reconnect}
-          />
-          <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
-          {openDiagram && editingDiagram && (
-            <DiagramEditor
-              key={editingDiagram.session}
-              diagram={openDiagram}
-              session={editingDiagram.session}
-              readOnly={notesReadOnly}
-              onSave={saveDiagram}
-              onDelete={removeDiagram}
-              onClose={() => setEditingDiagram(null)}
+            </div>
+            <ConnectionBanner
+              status={rt.status}
+              disconnectedAt={rt.disconnectedAt}
+              resynced={rt.resynced}
+              needsReload={rt.needsReload}
+              reconnect={rt.reconnect}
             />
-          )}
-          <HistoryPanel
-            open={showHistory}
-            resyncedAt={rt.resynced?.at ?? null}
-            onClose={() => setShowHistory(false)}
-            getHistory={rt.getHistory}
-            added={rt.historyAdded}
-            threadIds={threadIds}
-            onShowThread={(id) => {
-              setShowHistory(false);
-              const thread = rt.threads.find((t) => t.id === id);
-              if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all"); // so it's in the list
-              selectFromList(id);
-            }}
-          />
-          <PersonPanel
-            name={person}
-            me={author}
-            onClose={() => setPerson(null)}
-            getPerson={rt.getPerson}
-            resyncedAt={rt.resynced?.at ?? null}
-            here={{
-              canvasId,
-              added: rt.historyAdded,
-              threadIds,
-              onShowThread: (id) => {
-                setPerson(null);
+            <ShortcutsDialog open={showShortcuts} onClose={() => setShowShortcuts(false)} />
+            {openDiagram && editingDiagram && (
+              <DiagramEditor
+                key={editingDiagram.session}
+                diagram={openDiagram}
+                session={editingDiagram.session}
+                readOnly={notesReadOnly}
+                onSave={saveDiagram}
+                onDelete={removeDiagram}
+                onClose={() => setEditingDiagram(null)}
+              />
+            )}
+            <HistoryPanel
+              open={showHistory}
+              resyncedAt={rt.resynced?.at ?? null}
+              onClose={() => setShowHistory(false)}
+              getHistory={rt.getHistory}
+              added={rt.historyAdded}
+              threadIds={threadIds}
+              onShowThread={(id) => {
                 setShowHistory(false);
                 const thread = rt.threads.find((t) => t.id === id);
-                if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all");
+                if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all"); // so it's in the list
                 selectFromList(id);
-              },
-            }}
-          />
-        </div>
-      </PersonContext>
+              }}
+            />
+            <PersonPanel
+              name={person}
+              me={author}
+              onClose={() => setPerson(null)}
+              getPerson={rt.getPerson}
+              resyncedAt={rt.resynced?.at ?? null}
+              here={{
+                canvasId,
+                added: rt.historyAdded,
+                threadIds,
+                onShowThread: (id) => {
+                  setPerson(null);
+                  setShowHistory(false);
+                  const thread = rt.threads.find((t) => t.id === id);
+                  if (thread && filter !== "all" && thread.resolved !== (filter === "resolved")) setFilter("all");
+                  selectFromList(id);
+                },
+              }}
+            />
+          </div>
+        </PersonContext>
+      </AccountsContext>
     </AvatarContext>
   );
 }

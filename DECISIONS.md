@@ -661,13 +661,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Repeated moves between the same two items halve the gap; about 50 in a row would run out of precision and the move would stop having an effect. Renumbering the canvas would fix it, but isn't worth building for a case that doesn't happen in practice. Two people moving items at the same moment can land on the same `z`; the tie then goes by creation time.
 
+### 65. Optional sign-in with Google or GitHub that protects a name
+
+**Decision:** People can sign in with Google or GitHub, or keep typing a name. A signed-in person gets a name that's theirs alone: the server refuses a `hello` with it from anyone not signed in as them. Everything the app already decides by name (owning a canvas, editing one's comments) is therefore safe for them, with no change to those rules or to stored data. A new account whose name is already used gets " (GitHub)" or " (Google)" added. Sessions are a signed cookie (HMAC-SHA256, 30 days, `HttpOnly`, `SameSite=Lax`); accounts are a small `accounts.json` with name and picture only. The OAuth flows are plain `fetch`, no library. Each button shows only when its variables are set.
+
+**Why:** It keeps the no-account path that makes the demo easy to try, while making names trustworthy for anyone who wants that. Protecting names, rather than moving ownership to account ids, needs no migration and no change to every rule that compares names. A signed cookie needs no session storage on a single instance. Not keeping emails or tokens keeps personal data to a name and a picture address.
+
+**Cost:** Someone who used a name by typing it and then signs in may get the suffixed name, and doesn't own what they made under the typed one. Sessions can't be revoked one by one: changing `SESSION_SECRET` signs everyone out. Accounts' names never change after the first sign-in. Pictures load from Google's and GitHub's servers.
+
+**Revisit when:** People need to claim their typed history, or to rename themselves; or admins need to revoke a session (store sessions server-side).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
 
 | Not done | Add when |
 |---|---|
-| Sign-in | Anyone outside the demo uses the app |
 | Automated UI tests (Playwright in CI) | A UI regression reaches production, or more than one person works on the client |
 | Backups of the Railway volume | Comments need to be kept |
 | Edit history | Readers need to see what an edited comment said before |

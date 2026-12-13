@@ -237,6 +237,16 @@ export const AVATAR_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 /** Username → avatar colour, for everyone who has chosen one. */
 export type Avatars = Record<string, string>;
 
+/** Where someone signed in from. */
+export type AuthProvider = "google" | "github";
+/** A signed-in person's provider and picture (an https URL from Google or GitHub, or null). */
+export interface AccountInfo {
+  provider: AuthProvider;
+  picture: string | null;
+}
+/** Name → account, for everyone who has signed in. Their names are theirs alone. */
+export type Accounts = Record<string, AccountInfo>;
+
 /** Thread id → names of the people writing a comment in it now. Not stored. */
 export type Typing = Record<string, string[]>;
 
@@ -435,6 +445,8 @@ export type ServerMessage =
   | { type: "person"; name: string; online: CanvasRef[]; entries: PersonEntry[]; requestId?: string }
   | { type: "presence"; authors: string[] }
   | { type: "avatars"; avatars: Avatars }
+  /** Signed-in accounts by name, after hello and whenever someone signs in for the first time or changes picture. */
+  | { type: "accounts"; accounts: Accounts }
   /**
    * The client version the server serves, first on every connection (a hash of index.html; "dev"
    * without a build), and its release. Sent again to everyone once the release becomes known.

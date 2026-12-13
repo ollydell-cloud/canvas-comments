@@ -160,6 +160,24 @@ type Avatars = Record<string, string>; // username → "#rrggbb"
 
 Avatar colours are stored per **username**, not per comment, so a colour change applies everywhere at once, including to old comments. The initials are worked out from the name on the client (`initials()` in `src/client/avatar.tsx`) and aren't stored.
 
+**Accounts:** people who signed in with Google or GitHub are stored by `AccountStore` (`src/server/auth.ts`) in `<DATA_DIR>/accounts.json`:
+
+```ts
+interface Account {
+  id: string;              // "github:<their GitHub id>" or "google:<their Google sub>"
+  provider: "google" | "github";
+  name: string;            // their name in the app: set at the first sign-in, then kept
+  picture: string | null;  // an https address from the provider
+  createdAt: string;
+  lastSignInAt: string;
+}
+```
+
+- **A name that's theirs:** an account's name can't be typed by anyone else (`hello` is refused, case ignored), so everything the app already decides by name, such as owning a canvas or editing a comment, is safe for them. A signed-in connection's `hello` uses the account's name, whatever it says.
+- **No clashes:** a new account whose name someone already uses (a name with an avatar colour, or a canvas owner, in `nameUsedByTyping()`), or another account has, gets " (GitHub)" or " (Google)" added, then a number (`accountName()`).
+- **Kept:** no emails, tokens or anything else from the provider. A later sign-in only updates the picture.
+- **Sent to clients** as `accounts`: name → provider and picture (`AccountStore.public()`).
+
 Names without a stored colour, such as authors from before avatars, get `fallbackColor(name)`: a palette colour picked from a hash of the name, so it's the same on every screen.
 
 ## Rules
