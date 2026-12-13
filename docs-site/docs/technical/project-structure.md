@@ -151,12 +151,14 @@ sidebar_label: Project structure
 │   ├── src/layouts/Base.astro The head, navigation and footer of every page
 │   ├── src/components/Shot.astro A screenshot in the page's theme (light and dark versions)
 │   ├── src/components/Architecture.astro The architecture as boxes and arrows, on the build page
+│   ├── src/features.ts        The features page's text
+│   ├── src/releases.ts        The GitHub releases, fetched at build time, for the changelog (releases.test.ts)
 │   ├── src/assets/shots/      The screenshots (npm run site-images)
 │   ├── src/facts.ts           Read from the repository at build time: figures, limits, and decision(n) for links to DECISIONS.md
 │   ├── public/                The demo video and its poster (npm run readme-demo), copied as they are
 │   ├── src/styles/site.css    Tailwind, with the app's colour tokens (src/client/tokens.css)
 │   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub
-│   └── astro.config.mjs       Astro: one folder per page, Tailwind
+│   └── astro.config.mjs       Astro: one folder per page, Tailwind, the app's icons under astro dev
 ├── docs-site/                 Docusaurus documentation (this site)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, formatting, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy

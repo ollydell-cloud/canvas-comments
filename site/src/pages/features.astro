@@ -1,8 +1,75 @@
 ---
 import Base from "../layouts/Base.astro";
+import Shot from "../components/Shot.astro";
+import { FEATURES, MORE, inline } from "../features";
+import { APP } from "../links";
 ---
 
-<Base title="Features" description="Everything Canvas Comments does: the canvas, pinned threads, sticky notes, diagrams, live presence, undo, history and playback.">
-  <h1 class="text-3xl font-semibold tracking-tight">Features</h1>
-  <p class="mt-4 text-muted">This page is on its way.</p>
+<Base title="Features" description="Everything Canvas Comments does: the canvas, pinned threads, live conversations, sticky notes, diagrams, history, playback and more.">
+  <header class="max-w-3xl">
+    <h1 class="text-4xl font-semibold tracking-tight">Features</h1>
+    <p class="mt-4 text-lg text-pretty text-muted">
+      Everything Canvas Comments does, with a link to the user guide for each. Everyone on a canvas sees every change as it happens.
+    </p>
+  </header>
+
+  <nav aria-label="Features" class="mt-8 flex flex-wrap gap-2 text-sm">
+    {
+      FEATURES.map((feature) => (
+        <a href={`#${feature.id}`} class="rounded-full border border-line bg-card px-3 py-1 text-muted hover:text-fg">
+          {feature.title}
+        </a>
+      ))
+    }
+  </nav>
+
+  <div class="mt-16 space-y-20">
+    {
+      FEATURES.map((feature, i) => (
+        <section id={feature.id} class="grid scroll-mt-6 items-center gap-8 md:grid-cols-2 md:gap-12">
+          <Shot name={feature.shot} alt={feature.alt} sizes="(min-width: 1024px) 470px, (min-width: 768px) 45vw, 90vw" class={i % 2 ? "md:order-last" : ""} />
+          <div>
+            <h2 class="text-2xl font-semibold tracking-tight">{feature.title}</h2>
+            <p class="mt-3 text-muted" set:html={inline(feature.summary)} />
+            <ul class="mt-4 space-y-2">
+              {feature.points.map((point) => (
+                <li class="flex gap-3 text-sm">
+                  <span aria-hidden="true" class="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
+                  <span set:html={inline(point)} />
+                </li>
+              ))}
+            </ul>
+            <a href={feature.guide} class="mt-4 inline-block text-sm font-medium text-accent hover:underline">
+              In the user guide →
+            </a>
+          </div>
+        </section>
+      ))
+    }
+  </div>
+
+  <section class="mt-24" aria-labelledby="more">
+    <h2 id="more" class="text-2xl font-semibold tracking-tight">And also</h2>
+    <div class="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {
+        MORE.map((item) => (
+          <div class="rounded-xl border border-line bg-card p-5">
+            <h3 class="font-semibold">{item.title}</h3>
+            <p class="mt-2 text-sm text-muted">{item.text}</p>
+            {item.href && (
+              <a href={item.href} class="mt-2 inline-block text-sm font-medium text-accent hover:underline">
+                More →
+              </a>
+            )}
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="mt-20 rounded-xl border border-line bg-card px-6 py-10 text-center">
+    <h2 class="text-2xl font-semibold tracking-tight">Try it with someone</h2>
+    <p class="mx-auto mt-2 max-w-xl text-muted">Open a canvas in two windows, or send the link to a friend. No account needed: just type a name.</p>
+    <a href={APP} class="mt-6 inline-block rounded-md bg-accent px-4 py-2 font-medium text-white dark:text-bg">Open the app</a>
+  </section>
 </Base>
