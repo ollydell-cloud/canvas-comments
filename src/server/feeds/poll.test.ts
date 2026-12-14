@@ -51,12 +51,38 @@ describe("pollingSource", () => {
     stop();
   });
 
-  it("abandons a poll that takes longer than 10 s", async () => {
+  it("abandons a poll that takes longer than 10 s, and logs it as a timeout", async () => {
+    const { clock, advance } = fakeClock();
+    let signal: AbortSignal | null = null;
+    const logs: [string, unknown][] = [];
+    const source = pollingSource({
+      name: "t",
+      everyMs: 60_000,
+      clock,
+      log: (m, e) => logs.push([m, e]),
+      poller: () => (s) => {
+        signal = s;
+        // Like fetch: rejects when aborted.
+        return new Promise((_, reject) => s.addEventListener("abort", () => reject(new DOMException("This operation was aborted", "AbortError"))));
+      },
+    });
+    const stop = source.start(() => {});
+    advance(9_999);
+    expect(signal!.aborted).toBe(false);
+    advance(1);
+    expect(signal!.aborted).toBe(true);
+    await settle();
+    expect(logs).toEqual([["Feed t failed", "timed out after 10 s"]]);
+    stop();
+  });
+
+  it("waits as long as `timeoutMs` allows", async () => {
     const { clock, advance } = fakeClock();
     let signal: AbortSignal | null = null;
     const source = pollingSource({
       name: "t",
       everyMs: 60_000,
+      timeoutMs: 30_000,
       clock,
       poller: () => (s) => {
         signal = s;
@@ -64,7 +90,9 @@ describe("pollingSource", () => {
       },
     });
     const stop = source.start(() => {});
-    advance(10_000);
+    advance(29_999);
+    expect(signal!.aborted).toBe(false);
+    advance(1);
     expect(signal!.aborted).toBe(true);
     stop();
   });

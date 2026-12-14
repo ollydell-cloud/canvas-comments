@@ -719,7 +719,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** OpenSky's 400 requests a day are per address; Railway's may be shared, so aircraft can go **Paused** before the day's end. Aircraft move a minute at a time. Crypto trades all day but isn't stocks. OpenSky's data is for non-commercial use, which fits this demo but would need its terms checked for anything else.
 
-**Revisit when:** Aircraft need to be smoother or watched all day (an OpenSky account, its client id and secret in Railway environment variables), stock prices are wanted (Finnhub, with `FINNHUB_API_KEY`), or a feed needs a basemap.
+**Revisit when:** Aircraft need to be smoother or watched all day, stock prices are wanted (Finnhub, with `FINNHUB_API_KEY`), or a feed needs a basemap.
+
+**Update:** Deployed, anonymous requests from Railway timed out: OpenSky may refuse anonymous requests from cloud hosts. The source now signs in as an OpenSky API client when `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` are set (OAuth2 client credentials, the only sign-in OpenSky accepts), and stays anonymous without them, which works for local development. Polling stays once a minute, so the widget's timer matches, though an account would allow more.
 
 ## Not done yet
 
