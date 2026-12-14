@@ -2,7 +2,6 @@
 
 @import "./tokens.css";
 
-/* The comment playback countdown ring (PlaybackBar.tsx). */
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
 @keyframes pin-preview {
   from {
@@ -11,6 +10,7 @@
   }
 }
 
+/* The comment playback countdown ring (PlaybackBar.tsx), and a polled feed's timer (PollTimer in Widgets.tsx). */
 @keyframes playback-countdown {
   from {
     stroke-dashoffset: 100;

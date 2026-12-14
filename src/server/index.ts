@@ -46,7 +46,7 @@ import {
 import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
-import { simulatedSources } from "./feeds/simulated.js";
+import { feedSources } from "./feeds/sources.js";
 import {
   type NoteChange,
   type StoredNote,
@@ -617,7 +617,7 @@ function syncFeeds(): void {
 /** A feed's whole current state, to one connection. */
 function sendFeedSnapshot(ws: WebSocket, feedId: string): void {
   const info = feedInfo(feedId);
-  if (info) send(ws, { type: "feed.snapshot", feedId, kind: info.kind, events: feedHub.snapshot(feedId) });
+  if (info) send(ws, { type: "feed.snapshot", feedId, kind: info.kind, events: feedHub.snapshot(feedId), updatedMsAgo: feedHub.updatedMsAgo(feedId) });
 }
 
 /**
@@ -645,10 +645,13 @@ function deliverFeed(feedId: string, events: FeedEvent[]): void {
   }
 }
 
+/** A feed's problems, and its recovery (no error). */
+const logFeed = (message: string, err: unknown) => (err == null ? console.log(message) : console.error(message, err));
+
 const feedHub = new FeedHub({
-  sources: simulatedSources(),
+  sources: feedSources(logFeed),
   deliver: deliverFeed,
-  log: (message, err) => console.error(message, err),
+  log: logFeed,
 });
 
 /**

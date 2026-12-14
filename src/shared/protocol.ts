@@ -59,7 +59,7 @@ export const LIMITS = {
   /** A feed nobody watches is stopped this long after the last viewer leaves (a quick reload keeps it running). */
   feedIdleMs: 30_000,
   /** Keys one feed keeps (vehicles, symbols, alerts): the oldest-updated are forgotten first. */
-  feedKeysMax: 500,
+  feedKeysMax: 1000,
   /** A connection with more than this many bytes waiting to be sent skips feed batches, then gets a fresh feed.snapshot. */
   feedBackpressureBytes: 1_000_000,
 } as const;
@@ -91,17 +91,33 @@ export interface FeedInfo {
   kind: FeedKind;
   /** One line about it, for the widget's feed menu. */
   about: string;
+  /** How often it usually sends (ms): a widget says Paused after a few times this without data. */
+  everyMs: number;
+  /**
+   * Fetched every everyMs rather than streamed: the widget shows a timer filling until the next
+   * update, so a still map reads as waiting, not stuck.
+   */
+  polled?: boolean;
 }
 
 /**
  * Every feed, in menu order. The "sim." ones are made up by the server (src/server/feeds/simulated.ts),
- * so widgets work without any outside service or key.
+ * so widgets work without any outside service or key; the others come from public services
+ * (src/server/feeds/sources.ts, listed there).
  */
 export const FEEDS: readonly FeedInfo[] = [
-  { id: "sim.vehicles", name: "Buses (simulated)", kind: "geo_point", about: "Buses moving along five routes, every second" },
-  { id: "sim.prices", name: "Prices (simulated)", kind: "price_tick", about: "Four made-up share prices, several times a second" },
-  { id: "sim.alerts", name: "Service alerts (simulated)", kind: "status_event", about: "Made-up service messages, every few seconds" },
-  { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service" },
+  { id: "sim.vehicles", name: "Buses (simulated)", kind: "geo_point", about: "Buses moving along five routes, every second", everyMs: 1000 },
+  { id: "sim.prices", name: "Prices (simulated)", kind: "price_tick", about: "Four made-up share prices, several times a second", everyMs: 250 },
+  { id: "sim.alerts", name: "Service alerts (simulated)", kind: "status_event", about: "Made-up service messages, every few seconds", everyMs: 8000 },
+  { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service", everyMs: 1000 },
+  {
+    id: "mbta.vehicles",
+    name: "Boston buses and trains (MBTA)",
+    kind: "geo_point",
+    about: "Every MBTA bus, train and ferry in service, from the MBTA's public GTFS-Realtime feed, every 15 seconds",
+    everyMs: 15_000,
+    polled: true,
+  },
 ];
 
 export const feedInfo = (feedId: string): FeedInfo | undefined => FEEDS.find((f) => f.id === feedId);
@@ -580,9 +596,11 @@ export type ServerMessage =
    * What a feed has now, replacing whatever the client had: the latest event for each key, with
    * recent history for kinds that draw it (prices, counters), oldest first. After the canvas's
    * snapshot for each feed its widgets use, when a widget brings a new feed onto the canvas, and
-   * after a slow connection skipped batches.
+   * after a slow connection skipped batches. `updatedMsAgo`: how long ago, by the server's clock,
+   * the feed last had new data (null before any), so a page that joins between updates knows when
+   * the next is due without its clock matching the server's.
    */
-  | { type: "feed.snapshot"; feedId: string; kind: FeedKind; events: FeedEvent[] }
+  | { type: "feed.snapshot"; feedId: string; kind: FeedKind; events: FeedEvent[]; updatedMsAgo: number | null }
   /** A feed's new events since the last batch, oldest first: at most one per key, except status events. Not saved. */
   | { type: "feed.batch"; feedId: string; events: FeedEvent[] }
   /** A diagram was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

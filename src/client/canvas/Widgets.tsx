@@ -10,6 +10,8 @@ import {
   type WidgetView,
   feedInfo,
 } from "../../shared/protocol.js";
+import { pausedAfterMs } from "../../shared/feeds.js";
+import { Tooltip } from "../Tooltip.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, latestEvents, sortedKeys } from "../feeds.js";
 import { useTheme } from "../theme.js";
@@ -61,8 +63,6 @@ const PAD = 12;
 const HEADER = 32;
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
-/** No data for this long: the header says it's waiting instead of live. */
-const STALE_MS = 5000;
 /** The drawing's resolution: more than the screen's, so it stays sharp when zoomed in a little. */
 const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 
@@ -237,7 +237,7 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
     const timer = setInterval(() => setNow(Date.now()), 2000);
     return () => clearInterval(timer);
   }, []);
-  const live = feed?.receivedAt != null && now - feed.receivedAt < STALE_MS;
+  const live = feed?.receivedAt != null && now - feed.receivedAt < pausedAfterMs(info?.everyMs ?? 1000);
   const views = VIEWS_FOR_KIND[kind];
   // A key can be chosen for charts and numbers of prices and counters.
   const keys = feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? sortedKeys(feed) : [];
@@ -278,11 +278,51 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
       ) : (
         <span className="shrink-0 text-xs text-muted">{VIEW_NAMES[widget.view]}</span>
       )}
-      <span className={`flex shrink-0 items-center gap-1 text-xs ${live ? "text-fg" : "text-muted"}`} role="status">
-        <span className={`size-2 rounded-full ${live ? "bg-accent" : "border border-muted"}`} aria-hidden="true" />
-        {live ? "Live" : feed ? "Paused" : "Waiting"}
-      </span>
+      {info?.polled ? (
+        <Tooltip label={`Updates every ${Math.round(info.everyMs / 1000)} seconds`} detail="The timer fills until the next update" side="bottom">
+          <span className={`flex shrink-0 items-center gap-1 text-xs ${live ? "text-fg" : "text-muted"}`} role="status">
+            {live && feed?.receivedAt != null ? (
+              <PollTimer key={feed.receivedAt} receivedAt={feed.receivedAt} everyMs={info.everyMs} />
+            ) : (
+              <span className="size-3 rounded-full border border-muted" aria-hidden="true" />
+            )}
+            {live ? "Live" : feed ? "Paused" : "Waiting"}
+            <span className="sr-only">, updates every {Math.round(info.everyMs / 1000)} seconds</span>
+          </span>
+        </Tooltip>
+      ) : (
+        <span className={`flex shrink-0 items-center gap-1 text-xs ${live ? "text-fg" : "text-muted"}`} role="status">
+          <span className={`size-2 rounded-full ${live ? "bg-accent" : "border border-muted"}`} aria-hidden="true" />
+          {live ? "Live" : feed ? "Paused" : "Waiting"}
+        </span>
+      )}
     </div>
+  );
+}
+
+/**
+ * A polled feed's timer: a pie that fills clockwise from the last update to when the next is due
+ * (everyMs), then stays full until it arrives. Keyed by the update's time, so each update starts
+ * it again; started part-way when the widget appears between updates. A CSS animation (the
+ * playback countdown's), so it doesn't re-render; in steps with reduced motion.
+ */
+function PollTimer({ receivedAt, everyMs }: { receivedAt: number; everyMs: number }) {
+  const [elapsed] = useState(() => Math.min(everyMs, Math.max(0, Date.now() - receivedAt)));
+  return (
+    <svg className="size-3 -rotate-90" viewBox="0 0 12 12" aria-hidden="true">
+      <circle cx="6" cy="6" r="5.25" fill="none" strokeWidth="1.5" className="stroke-accent" />
+      <circle
+        cx="6"
+        cy="6"
+        r="2.5"
+        fill="none"
+        strokeWidth="5"
+        pathLength={100}
+        strokeDasharray={100}
+        className="stroke-accent [animation-timing-function:linear] motion-reduce:[animation-timing-function:steps(5,end)]"
+        style={{ animationName: "playback-countdown", animationDuration: `${everyMs}ms`, animationDelay: `${-elapsed}ms`, animationFillMode: "forwards" }}
+      />
+    </svg>
   );
 }
 

@@ -12,7 +12,7 @@ function firstPicture(start: (emit: (e: RawEvent[]) => void) => () => void): Raw
 }
 
 describe("simulated feeds", () => {
-  it("there's a source for every feed, and every event they send passes normalize()", () => {
+  it("there's a source for every simulated feed, and every event they send passes normalize()", () => {
     let seed = 1;
     const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
     const timers: (() => void)[] = [];
@@ -28,7 +28,7 @@ describe("simulated feeds", () => {
       },
     };
     const sources = simulatedSources({ clock, random });
-    for (const feed of FEEDS) {
+    for (const feed of FEEDS.filter((f) => f.id.startsWith("sim."))) {
       const source = sources[feed.id];
       expect(source, feed.id).toBeDefined();
       timers.length = 0;

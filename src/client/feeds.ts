@@ -1,12 +1,15 @@
 import type { FeedEvent, FeedKind } from "../shared/protocol.js";
-import { HISTORY_PER_KEY, KEYS_MAX } from "../shared/feeds.js";
+import { HISTORY_PER_KEY, KEYS_MAX, isCurrent } from "../shared/feeds.js";
 
 /** One feed as the page has it. Mutated in place as batches arrive: read it when drawing, don't keep it. */
 export interface FeedData {
   kind: FeedKind;
   /** Each key's events, oldest first, at most HISTORY_PER_KEY; keys in the order they were last updated. */
   readonly keys: ReadonlyMap<string, readonly FeedEvent[]>;
-  /** When the last event arrived, by the page's clock (ms), or null before any. */
+  /**
+   * When the feed last had new data, by the page's clock (ms), or null before any: a batch's
+   * arrival, or for a snapshot, its arrival less how long ago the server says the feed updated.
+   */
   receivedAt: number | null;
   /** Goes up with every change: a widget redraws when it differs from the one it drew. */
   version: number;
@@ -40,9 +43,10 @@ export class FeedStore {
   /** A version number for the feed (0 before it has any data): what useSyncExternalStore compares. */
   versionOf = (feedId: string): number => this.feeds.get(feedId)?.version ?? 0;
 
-  /** Everything the feed has now, replacing what the page had (feed.snapshot). */
-  snapshot(feedId: string, kind: FeedKind, events: readonly FeedEvent[]): void {
-    const feed: Mutable = { kind, keys: new Map(), receivedAt: events.length ? this.now() : null, version: (this.feeds.get(feedId)?.version ?? 0) + 1 };
+  /** Everything the feed has now, replacing what the page had (feed.snapshot), last updated `updatedMsAgo` ago. */
+  snapshot(feedId: string, kind: FeedKind, events: readonly FeedEvent[], updatedMsAgo: number | null = 0): void {
+    const receivedAt = events.length ? this.now() - Math.max(0, updatedMsAgo ?? 0) : null;
+    const feed: Mutable = { kind, keys: new Map(), receivedAt, version: (this.feeds.get(feedId)?.version ?? 0) + 1 };
     this.feeds.set(feedId, feed);
     for (const event of events) add(feed, event);
     this.changed(feedId);
@@ -84,10 +88,16 @@ function add(feed: Mutable, event: FeedEvent): void {
   }
 }
 
-/** Each key's latest event, in the order the keys were last updated. */
-export function latestEvents<K extends FeedKind>(feed: FeedData, _kind?: K): FeedEvent<K>[] {
+/**
+ * Each key's latest event, in the order the keys were last updated, without those that no longer
+ * count at `now` (isCurrent: a vehicle that stopped reporting).
+ */
+export function latestEvents<K extends FeedKind>(feed: FeedData, _kind?: K, now = Date.now()): FeedEvent<K>[] {
   const out: FeedEvent<K>[] = [];
-  for (const list of feed.keys.values()) out.push(list[list.length - 1] as FeedEvent<K>);
+  for (const list of feed.keys.values()) {
+    const latest = list[list.length - 1]!;
+    if (isCurrent(latest, now)) out.push(latest as FeedEvent<K>);
+  }
   return out;
 }
 
