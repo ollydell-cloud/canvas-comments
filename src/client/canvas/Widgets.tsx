@@ -14,7 +14,7 @@ import {
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { useDragCursor } from "../dragCursor.js";
-import { type FeedData, type FeedStore, latestEvents, sortedKeys } from "../feeds.js";
+import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -312,7 +312,8 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
   const live = feed?.receivedAt != null && now - feed.receivedAt < pausedAfterMs(info?.everyMs ?? 1000);
   const views = VIEWS_FOR_KIND[kind];
   // A key can be chosen for charts and numbers of prices and counters.
-  const keys = feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? sortedKeys(feed) : [];
+  const keys =
+    feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? orderedKeys(feed, info?.ranked) : [];
   const shownKey = widget.view === "kpi" ? (widget.key ?? keys[0] ?? null) : widget.key;
   const control = "h-6 cursor-pointer rounded-md border border-line bg-card px-1.5 text-xs text-fg hover:border-accent";
 
@@ -556,7 +557,8 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
 function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
   const [hoverX, setHoverX] = useState<number | null>(null);
   const feed = useFeed(feeds, widget.feedId);
-  const data = feed ? chartData(feed, widget.key) : null;
+  const ranked = feedInfo(widget.feedId)?.ranked;
+  const data = feed ? chartData(feed, widget.key, ranked) : null;
   const scale = data ? chartScale(data, w, h) : null;
   const hoverT = hoverX !== null && scale && data ? Math.min(data.end, Math.max(data.start, scale.t(hoverX))) : null;
   const canvas = useDrawing(
@@ -564,7 +566,7 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
     widget.feedId,
     w,
     h,
-    (ctx, f) => drawChart(ctx, chartData(f, widget.key), w, h, widgetColors(), hoverT),
+    (ctx, f) => drawChart(ctx, chartData(f, widget.key, ranked), w, h, widgetColors(), hoverT),
     `${hoverT}-${widget.key}`,
   );
   const pointer = usePointer(origin);
@@ -601,7 +603,11 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
           })}
         </Tip>
       )}
-      {data && data.hidden > 0 && <p className="pointer-events-none absolute right-2 bottom-1 text-xs text-muted">+{data.hidden} more: choose one above</p>}
+      {data && data.hidden > 0 && (
+        <p className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 text-xs whitespace-nowrap text-muted">
+          +{data.hidden} more: choose one above
+        </p>
+      )}
       <VisuallyHiddenTable widget={widget} feed={feed} />
     </>
   );
@@ -640,12 +646,18 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** The latest of each key as rows (alerts newest first, others by key), as many as fit, and how many more there are. */
+/** The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key), as many as fit, and how many more there are. */
 function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; rows: number }) {
   const kind: FeedKind = feed.kind;
   const latest = latestEvents(feed);
+  // Alerts newest first; a ranked feed's largest first (people on each canvas); the rest by key.
+  const rank = feedInfo(widget.feedId)?.ranked ? orderedKeys(feed, true) : null;
   const ordered =
-    kind === "status_event" ? [...latest].sort((a, b) => b.ts - a.ts) : [...latest].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+    kind === "status_event"
+      ? [...latest].sort((a, b) => b.ts - a.ts)
+      : rank
+        ? [...latest].sort((a, b) => rank.indexOf(a.key) - rank.indexOf(b.key))
+        : [...latest].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
   const shown = ordered.slice(0, rows);
   const more = ordered.length - shown.length;
   const th = "px-2 py-1 text-left text-xs font-medium text-muted";
@@ -676,7 +688,7 @@ function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; row
             {kind === "counter" && (
               <>
                 <th className={th}>Name</th>
-                <th className={`${th} text-right`}>Value</th>
+                <th className={`${th} w-24 text-right`}>Value</th>
               </>
             )}
             {kind === "status_event" && (
@@ -734,7 +746,9 @@ function Row({ event, first, slot, td }: { event: FeedEvent; first: FeedEvent | 
     case "counter":
       return (
         <>
-          <td className={td}>{event.payload.label ?? event.key}</td>
+          <td className={td} title={event.payload.label ?? event.key}>
+            {event.payload.label ?? event.key}
+          </td>
           <td className={`${td} text-right`}>{formatValue(event.payload.value)}</td>
         </>
       );
@@ -762,7 +776,7 @@ function Row({ event, first, slot, td }: { event: FeedEvent; first: FeedEvent | 
 /** One key's latest value, large, with its change over the time the page has, and a small line of it. */
 function KpiView({ widget, feeds, w, h }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
-  const key = widget.key ?? (feed ? sortedKeys(feed)[0] : undefined);
+  const key = widget.key ?? (feed ? orderedKeys(feed, feedInfo(widget.feedId)?.ranked)[0] : undefined);
   const events = key ? (feed?.keys.get(key) ?? []) : [];
   const last = events.at(-1);
   const value = last ? valueOf(last) : null;

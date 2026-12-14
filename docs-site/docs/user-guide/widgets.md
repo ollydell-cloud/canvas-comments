@@ -13,6 +13,10 @@ Each widget shows one **feed**, a stream of live data. Three feeds are real:
 - **Aircraft over London (adsb.lol)**: aircraft around London's airports, from adsb.lol, which shares data from volunteers' receivers.
 - **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
 
+One shows this app itself:
+
+- **People online (this app)**: how many people are online now on each canvas, on the dashboard, and in all, robot users included, so you can see which canvases are busiest.
+
 The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
 
 You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-on-its-own-page) from the dashboard.
@@ -31,7 +35,7 @@ You don't need a canvas to watch a feed. The dashboard lists every feed under **
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (adsb.lol)** or **Crypto prices (Coinbase)**.
+2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (adsb.lol)**, **Crypto prices (Coinbase)** or **People online (this app)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
@@ -47,6 +51,7 @@ Each feed can be shown in the ways that suit its data:
 | **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Or **Table** |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
+| **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
 | **Riders** | **Number**: one value, large, with how much it changed while you've had the canvas open. Or **Chart** or **Table** |
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
@@ -75,6 +80,7 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 - **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes. The map has no streets on it yet: the dots show where vehicles are relative to each other.
 - **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot.
 - **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
+- **People online updates every 2 seconds.** A canvas that everyone leaves shows 0 once, then leaves the table. Someone with two tabs on one canvas counts once there. Robot users count as online all the time, as they do on the dashboard, so a canvas with robots is listed even when no one has it open. Point at a cut-off row to see all of it.
 - **Real feeds' data is theirs:** positions and prices come from the MBTA, adsb.lol and Coinbase, as they publish them, and can be late or missing.
 - **Scrolling over a widget moves the canvas**, as it does everywhere else on it. Make a table bigger to see more rows.
 - **On a locked canvas**, widgets keep updating, but only the canvas's owner can change them.

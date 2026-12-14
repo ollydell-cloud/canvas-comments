@@ -1,5 +1,5 @@
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type FeedData, latestEvents, sortedKeys } from "../feeds.js";
+import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
 
 /**
  * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
@@ -123,9 +123,10 @@ export const valueOf = (event: FeedEvent): number | null =>
 /**
  * What a chart shows: the widget's key, or the feed's first CHART_SERIES_MAX keys, over at most the
  * last CHART_WINDOW_MS before the latest event (the server's clock, so a page's wrong clock can't empty it).
+ * A ranked feed (FeedInfo.ranked) shows its largest keys, in their own units rather than % change.
  */
-export function chartData(feed: FeedData, key: string | null): ChartData {
-  const all = sortedKeys(feed);
+export function chartData(feed: FeedData, key: string | null, ranked = false): ChartData {
+  const all = orderedKeys(feed, ranked);
   const keys = key ? all.filter((k) => k === key) : all.slice(0, CHART_SERIES_MAX);
   let end = 0;
   let first = Infinity;
@@ -136,7 +137,7 @@ export function chartData(feed: FeedData, key: string | null): ChartData {
   }
   // The last CHART_WINDOW_MS, or all there is if that's less: a page that has just opened fills the width.
   const start = Math.max(end - CHART_WINDOW_MS, Number.isFinite(first) ? first : end);
-  const indexed = keys.length > 1;
+  const indexed = keys.length > 1 && !ranked;
   const series: Series[] = [];
   for (const k of keys) {
     const raw: [number, number][] = [];

@@ -43,6 +43,16 @@ describe("chartData", () => {
     ]);
   });
 
+  it("a ranked feed keeps raw values and puts the largest first", () => {
+    const feed = feedOf([price("A", 0, 1), price("B", 0, 5)]);
+    const all = chartData(feed, null, true);
+    expect(all.indexed).toBe(false);
+    expect(all.series.map((s) => [s.key, s.points.at(-1)![1]])).toEqual([
+      ["B", 5],
+      ["A", 1],
+    ]);
+  });
+
   it("keeps each key's colour when only one is shown, and drops points older than the window", () => {
     const feed = feedOf([price("A", 0, 1), price("B", 0, 1), price("B", CHART_WINDOW_MS + 10, 2)]);
     const b = chartData(feed, "B");
