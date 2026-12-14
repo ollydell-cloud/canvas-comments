@@ -3,20 +3,33 @@ import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from
 /** The dashboard: the list of canvases. `/` is the website (site/); the app only gets `/` under Vite, and goes here. */
 export const DASHBOARD = "/dashboard";
 
-/** The pages: the dashboard, one canvas at `/c/<id>`, and `/`, which redirects to the dashboard when the app gets it. */
-export type Route = { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "missing" };
+/**
+ * The pages: the dashboard, one canvas at `/c/<id>`, one live data widget on its own at
+ * `/widgets/<feed id>`, and `/`, which redirects to the dashboard when the app gets it.
+ */
+export type Route = { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "widget"; feedId: string } | { page: "missing" };
 
 export const canvasPath = (canvasId: string) => `/c/${encodeURIComponent(canvasId)}`;
+
+/** A widget's own page: its feed, and optionally how it's shown (`?view=`) and the one key it shows (`?key=`). */
+export function widgetPath(feedId: string, view?: string | null, key?: string | null): string {
+  const query = new URLSearchParams();
+  if (view) query.set("view", view);
+  if (key) query.set("key", key);
+  const search = query.toString();
+  return `/widgets/${encodeURIComponent(feedId)}${search ? `?${search}` : ""}`;
+}
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { page: "home" };
   if (pathname === DASHBOARD || pathname === `${DASHBOARD}/`) return { page: "index" };
-  const match = /^\/c\/([^/]+)\/?$/.exec(pathname);
+  const match = /^\/(c|widgets)\/([^/]+)\/?$/.exec(pathname);
   if (match) {
     try {
-      return { page: "canvas", canvasId: decodeURIComponent(match[1]!) };
+      const id = decodeURIComponent(match[2]!);
+      return match[1] === "c" ? { page: "canvas", canvasId: id } : { page: "widget", feedId: id };
     } catch {
-      // A malformed escape such as %E0: not a canvas.
+      // A malformed escape such as %E0: not a page.
     }
   }
   return { page: "missing" };

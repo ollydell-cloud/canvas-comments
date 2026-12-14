@@ -228,6 +228,76 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   );
 });
 
+/**
+ * A widget on its own, not on a canvas (its page, `/widgets/<feed id>`): the same header and views,
+ * filling the box it's given. Its view and key are the page's, changed with `onSetup`, not saved.
+ */
+export function StandaloneWidget({
+  feedId,
+  view,
+  shownKey,
+  feeds,
+  onSetup,
+}: {
+  feedId: string;
+  view: WidgetView;
+  shownKey: string | null;
+  feeds: FeedStore;
+  onSetup: WidgetHandlers["onSetup"];
+}) {
+  const body = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = body.current!;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry!.contentRect;
+      setSize({ w: Math.floor(width), h: Math.floor(height) });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  // The views place their hover tips from "world" points; here the world is the body's own pixels.
+  const [world] = useState(() => ({
+    toWorld: (clientX: number, clientY: number) => {
+      const r = body.current?.getBoundingClientRect();
+      return { x: clientX - (r?.left ?? 0), y: clientY - (r?.top ?? 0) };
+    },
+    zoom: () => 1,
+  }));
+  const now = new Date(0).toISOString();
+  const widget: Widget = {
+    id: "page",
+    canvasId: "",
+    x: 0,
+    y: 0,
+    w: size?.w ?? 0,
+    h: size?.h ?? 0,
+    feedId,
+    view,
+    key: shownKey,
+    z: 0,
+    createdBy: "",
+    createdAt: now,
+    updatedBy: "",
+    updatedAt: now,
+  };
+  return (
+    <div
+      role="group"
+      aria-label={widgetLabel(widget)}
+      className="flex size-full flex-col rounded-xl border border-line bg-card shadow-sm"
+      style={{ padding: PAD }}
+    >
+      <WidgetHeader widget={widget} feeds={feeds} editable onSetup={onSetup} />
+      <div ref={body} className="relative min-h-0 flex-1">
+        <WorldContext value={world}>
+          {size && size.w > 0 && size.h > 0 && <WidgetBody widget={widget} feeds={feeds} w={size.w} h={size.h} origin={{ x: 0, y: 0 }} />}
+        </WorldContext>
+      </div>
+    </div>
+  );
+}
+
 /** The widget's name and whether data is arriving; when selected, its view and key. */
 function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; feeds: FeedStore; editable: boolean; onSetup: WidgetHandlers["onSetup"] }) {
   const feed = useFeed(feeds, widget.feedId);

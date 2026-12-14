@@ -158,9 +158,10 @@ const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${lo
 /**
  * One WebSocket per signed-in user and page, reconnecting with backoff. `canvasId` is the canvas
  * to show, or null for the index (the list of canvases). Fixed for the hook's life: key the
- * component by it, so another canvas gets a new connection and fresh state.
+ * component by it, so another canvas gets a new connection and fresh state. `watchFeed`, with no
+ * canvas, is a feed to watch on its own (a widget's page): its data arrives in `feeds`.
  */
-export function useRealtime(author: string, color: string, canvasId: string | null): Realtime {
+export function useRealtime(author: string, color: string, canvasId: string | null, watchFeed: string | null = null): Realtime {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [canvas, setCanvas] = useState<Canvas | null>(null);
   const [notFound, setNotFound] = useState(false);
@@ -308,6 +309,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         );
         current.live.start();
         ws.send(JSON.stringify({ type: "hello", author, color, ...(canvasId !== null && { canvasId }) } satisfies ClientMessage));
+        if (watchFeed !== null) ws.send(JSON.stringify({ type: "feed.watch", feedId: watchFeed } satisfies ClientMessage));
       };
 
       ws.onmessage = (event) => {
@@ -525,7 +527,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       cursorOut.current = null;
       socket.current = null;
     };
-  }, [author, color, canvasId, cursors, feeds]);
+  }, [author, color, canvasId, watchFeed, cursors, feeds]);
 
   // The network came back or went (navigator.onLine): reconnect at once, or check the connection.
   useEffect(() => {

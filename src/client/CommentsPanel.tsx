@@ -49,6 +49,8 @@ interface Props {
   onStartMove?: (threadId: string) => void;
   /** Plays the comments in the list, oldest first; null when there are none. Shows **Play comments** in the header. */
   onPlay?: (() => void) | null;
+  /** Closes the panel: given where it covers the canvas (narrow screens), and shown as an × at its top right. */
+  onClose?: () => void;
 }
 
 /** **Play comments**, beside the filters: always shown (disabled with nothing to play), so the header never shifts. */
@@ -126,7 +128,7 @@ export function FilterTabs({ threads, filter, onFilter }: Pick<Props, "threads" 
   );
 }
 
-function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy, onPlay }: Props) {
+function ListView({ threads, filter, onFilter, onSelect, typing, activeId, headerless, disabled, onResolveAll, me, removedBy, onPlay, onClose }: Props) {
   // Changes other people make to which threads are in this list wait for a button, so they
   // don't move the list under you: joining threads stay out, leaving ones stay in their place.
   const { pending, reveal } = useNewArrivals(threads, me, filter, removedBy);
@@ -153,16 +155,32 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
 
   return (
     <>
-      {!headerless && (
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">Comments</h2>
-          <span className="ml-auto" />
-          <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
-          {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
-        </div>
-      )}
+      {!headerless &&
+        (onClose ? (
+          // Over the canvas, on a narrow screen: the title and × on a row of their own, so the filters fit below.
+          <>
+            <div className="-my-1 flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">Comments</h2>
+              <CloseButton label="Close comments" onClick={onClose} />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
+              {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Comments</h2>
+            <span className="ml-auto" />
+            <FilterTabs threads={threads} filter={filter} onFilter={onFilter} />
+            {onPlay !== undefined && <PlayButton onPlay={onPlay} />}
+          </div>
+        ))}
       <div className="flex items-center justify-between gap-3">
-        <p className={hint}>Click anywhere on the canvas to add a comment.</p>
+        <p className={hint}>
+          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">Click</span>
+          <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">Tap</span> anywhere on the canvas to add a comment.
+        </p>
         {onResolveAll && <ResolveAll threads={threads} disabled={disabled} onResolveAll={onResolveAll} />}
       </div>
 
@@ -351,6 +369,7 @@ function ThreadView({
   focusOnOpen = true,
   owner = null,
   onStartMove,
+  onClose,
 }: Props & { thread: Thread; variant?: "panel" | "card" }) {
   const card = variant === "card";
   // Opening a thread replaces what was clicked (a list entry) or appears elsewhere (a card),
@@ -406,6 +425,7 @@ function ThreadView({
           <span className="flex items-center gap-3">
             {move}
             {resolve}
+            {onClose && <CloseButton label="Close comments" className="-ml-1" onClick={onClose} />}
           </span>
         </div>
       )}

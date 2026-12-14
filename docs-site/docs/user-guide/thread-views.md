@@ -37,4 +37,8 @@ Switch back to **Panel** to get the full panel and the **Hide comments** button 
 
 ## Small screens
 
-On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown.
+On narrow screens, such as phones, threads always open in the panel, and the switch isn't shown. The panel covers the canvas while it's open:
+
+- Select **Comments**, at the bottom right of the canvas, to open it. The number beside it is how many threads are open.
+- Select **×** at its top right to close it and get back to the canvas.
+- **Show on canvas** closes the panel too, so you can see the pin.

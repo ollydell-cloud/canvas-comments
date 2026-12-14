@@ -205,8 +205,8 @@ export function InfiniteCanvas({
 
   const [showMap, setShowMap] = useState(() => {
     const saved = localStorage.getItem(MAP_KEY);
-    // Shown by default where there's room for it.
-    return saved ? saved === "1" : window.matchMedia("(min-width: 640px)").matches;
+    // Shown by default where there's room for it: not on phones, either way up.
+    return saved ? saved === "1" : window.matchMedia("(min-width: 640px) and (min-height: 501px)").matches;
   });
   const mapRef = useRef<HTMLCanvasElement>(null);
   const markersRef = useRef(markers);

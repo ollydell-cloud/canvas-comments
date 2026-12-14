@@ -124,3 +124,5 @@ The mouse pointer shows what a click or drag will do: a hand to move the view or
 | Drag with one finger | Move the view |
 | Drag a pin | Move its thread, if you started it or own the canvas |
 | Pinch with two fingers | Zoom |
+
+While typing a comment on a touch screen, **Return** adds a new line; select **Send** to post it (or **Save**, when editing).

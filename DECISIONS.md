@@ -733,6 +733,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** adsb.lol requires a key or limits requests, its coverage drops, or a feed needs data it doesn't have.
 
+### 72. Phones: Return adds a line, and canvas pages can't be page-zoomed
+
+**Decision:** On touch screens (`(hover: none) and (pointer: coarse)`), Return in a comment box adds a new line and a **Send** button posts, with **Cancel** beside it; Enter still sends with a keyboard elsewhere. While a canvas page is open, the viewport `<meta>` has `maximum-scale=1`. Under 768 px the comments panel covers the canvas, above its controls, with its own × and a **Comments** button at the bottom right of the canvas.
+
+**Why:** On-screen keyboards have no Shift + Return or Escape, so phone comments could only be one paragraph and a new comment box couldn't be cancelled. iOS Safari zooms the page into any focused text box under 16 px, which sticky notes (11.5 to 15 px, sized to fit their text) and the diagram editor are; a zoomed page leaves the canvas's fixed controls off screen. The canvas does all its own zooming with pinch, so page zoom adds nothing there. The panel's button moved from a header that took three rows of a phone to where a thumb reaches.
+
+**Cost:** On Android, `maximum-scale=1` also stops pinch-zooming the canvas page's header and panel (browsers' accessibility settings can override it); the dashboard and other pages are unaffected. A tablet with a keyboard but no trackpad counts as touch, so its Enter adds a line too.
+
+**Revisit when:** Sticky notes and the diagram editor use 16 px text on touch screens, or people ask for Enter to send on tablets with keyboards.
+
+### 73. Widgets on their own pages, watched with feed.watch
+
+**Decision:** Every live data feed has its own page, `/widgets/<feed id>`, listed on the dashboard under **Live data widgets**. The page shows the feed as large as the window, with the same views as on a canvas; the chosen view and key are kept in the address (`?view=`, `?key=`), not saved. A new message, `feed.watch`, lets a connection watch one feed with no canvas; the hub runs watched feeds as it runs canvases' ones.
+
+**Why:** People wanted the live data without making a canvas and placing a widget. A page per feed, rather than per placed widget, needs nothing stored, so there's nothing to create, own or clean up, and the address is enough to share a view. One feed per connection keeps the server's bookkeeping to one map, and the page reuses `useRealtime` for reconnecting and the canvas's views for drawing.
+
+**Cost:** A page can't be commented on or arranged with other widgets: that's what a canvas is for. Watching a page keeps a real source connected like an open canvas does, so each open page counts toward a service's load (still once per feed, however many watch). The page connects like the dashboard, so it also gets the list of canvases it doesn't show.
+
+**Revisit when:** People want several feeds on one page, saved settings, or a page per placed widget (to share one from a canvas).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

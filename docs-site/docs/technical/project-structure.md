@@ -122,6 +122,8 @@ sidebar_label: Project structure
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
+│       ├── media.ts           useMediaQuery(), and the WIDE and TOUCH queries (phones, touch screens)
+│       ├── WidgetPage.tsx     A live data widget on its own page (/widgets/<feed id>), watched with feed.watch
 │       ├── time.ts            "5 minutes ago" formatting
 │       ├── styles.css         Tailwind import, the app's own styles and animations
 │       ├── tokens.css         Colour tokens, light and dark palettes; shared with the website

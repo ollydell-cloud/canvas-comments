@@ -50,7 +50,7 @@ The map at the bottom left, above the zoom controls, shows the whole canvas smal
 
 - **Go somewhere:** click a spot on the map and the view glides there, at the same zoom.
 - **Move around:** drag on the map to pan the view.
-- **Show or hide it:** select **Map** in the zoom controls, or press **M**. The app remembers your choice. On a phone, it starts hidden to leave room for the canvas.
+- **Show or hide it:** select **Map** in the zoom controls, or press **M**. The app remembers your choice. On a phone, either way up, it starts hidden to leave room for the canvas.
 
 If you move the view far away from everything, the map widens to show both where you are and the canvas's items.
 

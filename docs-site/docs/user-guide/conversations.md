@@ -16,7 +16,7 @@ There are two ways to reply:
 
 ![An open thread: a comment with two likes, nested replies, Jonas is typing…, and the reply box](img/conversation.jpg)
 
-Press **Enter** to send, or **Shift + Enter** for a new line. Press **Escape** or select **Cancel** to stop replying.
+Press **Enter** to send, or **Shift + Enter** for a new line. Press **Escape** or select **Cancel** to stop replying. On a phone or tablet, **Return** adds a new line and **Send** posts the reply.
 
 ## See who is typing
 

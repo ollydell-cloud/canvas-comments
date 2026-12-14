@@ -74,7 +74,8 @@ export function ThemeButton() {
         aria-label={`Theme: ${LABEL[current]}. Switch to ${LABEL[next]}`}
       >
         <ThemeIcon choice={current} />
-        {LABEL[current]}
+        {/* Only the icon on phones, to keep the canvas page's header short. */}
+        <span className="compact:hidden">{LABEL[current]}</span>
       </button>
     </Tooltip>
   );

@@ -15,7 +15,18 @@ Each widget shows one **feed**, a stream of live data. Three feeds are real:
 
 The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
 
+You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-on-its-own-page) from the dashboard.
+
 ![Four widgets on a canvas: buses as dots on a map, four prices as lines on a chart, a table of service alerts, and the number of riders today. The price chart is selected, with Chart, Number and Table above it](img/widgets.jpg)
+
+## Watch a widget on its own page
+
+You don't need a canvas to watch a feed. The dashboard lists every feed under **Live data widgets**: select one to open it on its own page, as large as your window.
+
+- Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
+- The page's address keeps your choice, so you can bookmark it or send it to someone and it opens the same way.
+- Nothing on the page is saved and there's nothing to comment on. To discuss the data, add the widget to a canvas.
+- Select **Dashboard** at the top left to go back.
 
 ## Add a widget
 

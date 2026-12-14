@@ -178,7 +178,12 @@ export function CanvasToolbar({
   const button =
     "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg aria-pressed:bg-accent aria-pressed:text-white disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
-    <div role="toolbar" aria-label="Canvas tools" className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg">
+    // On a canvas too narrow for one row (a phone), two: the tools, then the colours.
+    <div
+      role="toolbar"
+      aria-label="Canvas tools"
+      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg @max-[34rem]:w-[19rem] @max-[34rem]:flex-wrap @max-[34rem]:justify-center @max-[34rem]:rounded-3xl"
+    >
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} label={t.label} keys={[t.key]} detail={t.title}>
           <button
@@ -198,9 +203,9 @@ export function CanvasToolbar({
           </button>
         </Tooltip>
       ))}
-      <span className="mx-1 h-6 w-px bg-line" />
+      <span className="mx-1 h-6 w-px bg-line @max-[34rem]:hidden" />
       {/* The colours, a selected diagram's actions, or a widget's feed: the same width, so the bar doesn't move. */}
-      <div className="flex w-[11.75rem] items-center justify-center gap-1">
+      <div className="flex h-9 w-[11.75rem] items-center justify-center gap-1 @max-[34rem]:order-last">
         {selectedWidget || (tool === "widget" && !selectedNote && !selectedDiagram) ? (
           <Tooltip
             label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
@@ -364,7 +369,8 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
           id={menuId}
           role="menu"
           aria-label="Arrange"
-          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg"
+          // Upwards from the toolbar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx).
+          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg @max-[57rem]:top-full @max-[57rem]:bottom-auto @max-[57rem]:mt-2 @max-[57rem]:mb-0"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();
