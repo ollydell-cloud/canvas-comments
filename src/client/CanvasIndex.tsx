@@ -214,7 +214,8 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
                 ) : prefs.view === "list" ? (
                   <CanvasTable canvases={shown} actions={actions} />
                 ) : (
-                  <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  // grid-cols-1 on phones: an automatic column would grow to its content's width (Safari counts a thumbnail's 480 px).
+                  <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {shown.map((c) => (
                       <li key={c.id}>
                         <CanvasCard canvas={c} actions={actions} />
@@ -268,7 +269,7 @@ function WidgetList() {
         </h2>
         <p className={`${hint} mt-1`}>Open one on its own page, or add it to a canvas with the Widget tool.</p>
       </div>
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {FEEDS.map((feed) => (
           <li key={feed.id}>
             <Link
@@ -906,8 +907,9 @@ function RenameDialog({ open, name, onRename, onClose }: { open: boolean; name: 
 function Thumbnail({ canvas, className }: { canvas: CanvasSummary; className: string }) {
   const src = canvas.thumbnail ? thumbnailUrl(canvas.id, canvas.thumbnail) : templateOf(canvas.template).preview;
   return (
-    <span aria-hidden="true" className={`${GRID} block shrink-0 ${className}`}>
-      {src && <img src={src} alt="" loading="lazy" className="size-full object-contain" />}
+    // The picture is out of the layout (absolute), so its own size (480 px wide) never sizes the box: the box sizes it.
+    <span aria-hidden="true" className={`${GRID} relative block shrink-0 ${className}`}>
+      {src && <img src={src} alt="" loading="lazy" className="absolute inset-0 size-full object-contain" />}
     </span>
   );
 }
