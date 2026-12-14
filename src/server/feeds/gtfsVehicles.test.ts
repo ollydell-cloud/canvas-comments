@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
-import { vehicleFeed, type TestVehicle } from "./gtfsRealtime.test.js";
+import { vehicleFeed, type TestVehicle } from "./testkit.js";
 import { gtfsVehicles, routeLabel } from "./gtfsVehicles.js";
 import type { Clock } from "./hub.js";
 import { type RawEvent, normalize } from "./normalize.js";

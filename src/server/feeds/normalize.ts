@@ -43,7 +43,7 @@ function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K]
     }
     case "price_tick": {
       if (!finite(p.price) || p.price <= 0) return null;
-      return { price: round(p.price, 4) } satisfies FeedPayloads["price_tick"] as FeedPayloads[K];
+      return { price: Number(p.price.toPrecision(8)) } satisfies FeedPayloads["price_tick"] as FeedPayloads[K];
     }
     case "status_event": {
       const body = text(p.text, STATUS_TEXT_MAX);

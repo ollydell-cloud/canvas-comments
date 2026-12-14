@@ -7,19 +7,25 @@ sidebar_label: Live data widgets
 
 A widget shows live data on the canvas: vehicles moving on a map, prices on a chart, alerts in a table, or one big number. The data updates by itself, several times a second, for everyone who has the canvas open. You can pin comments to a widget like to anything else on the canvas.
 
-Each widget shows one **feed**, a stream of live data. **Boston buses and trains (MBTA)** is real: every bus, train and ferry the MBTA (Boston's public transport) is running, where it is now. The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
+Each widget shows one **feed**, a stream of live data. Three feeds are real:
+
+- **Boston buses and trains (MBTA)**: every bus, train and ferry the MBTA (Boston's public transport) is running, where it is now.
+- **Aircraft over London (OpenSky)**: aircraft around London's airports, from the OpenSky Network.
+- **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
+
+The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
 
 ![Four widgets on a canvas: buses as dots on a map, four prices as lines on a chart, a table of service alerts, and the number of riders today. The price chart is selected, with Chart, Number and Table above it](img/widgets.jpg)
 
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)** or **Boston buses and trains (MBTA)**.
+2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (OpenSky)** or **Crypto prices (Coinbase)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
 
-The widget fills with data straight away. Its top right corner says **Live** while data is arriving, **Paused** when nothing has come for longer than usual for that feed (a few seconds for simulated feeds, about 40 seconds for the MBTA), and **Waiting** before the first data arrives.
+The widget fills with data straight away. Its top right corner says **Live** while data is arriving, **Paused** when nothing has come for longer than usual for that feed (a few seconds for simulated and crypto feeds, about 40 seconds for the MBTA, and about 2½ minutes for aircraft), and **Waiting** before the first data arrives.
 
 ## Ways to show a feed
 
@@ -27,8 +33,8 @@ Each feed can be shown in the ways that suit its data:
 
 | Feed | Shown as |
 |---|---|
-| **Buses**, **Boston buses and trains** | **Map**: each vehicle is a dot, with a short line showing which way it's going. A hollow dot is a vehicle that has stopped. Point at a dot to see its route and speed. Or **Table** |
-| **Prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
+| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Or **Table** |
+| **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **Riders** | **Number**: one value, large, with how much it changed while you've had the canvas open. Or **Chart** or **Table** |
 
@@ -54,6 +60,8 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 - **The data isn't saved.** A widget remembers its feed and how it shows it, not the data. When you open a canvas, its widgets show the data from the last few minutes, then keep updating.
 - **Everyone sees the same data**, at the same moment.
 - **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes. The map has no streets on it yet: the dots show where vehicles are relative to each other.
-- **The MBTA's data is theirs:** positions come from the MBTA's public feed, as they publish it, and can be late or missing.
+- **Aircraft update once a minute.** OpenSky allows a limited number of requests a day without an account. When they're used up, aircraft widgets say **Paused** until OpenSky allows more, usually the next day.
+- **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
+- **Real feeds' data is theirs:** positions and prices come from the MBTA, the OpenSky Network and Coinbase, as they publish them, and can be late or missing.
 - **Scrolling over a widget moves the canvas**, as it does everywhere else on it. Make a table bigger to see more rows.
 - **On a locked canvas**, widgets keep updating, but only the canvas's owner can change them.

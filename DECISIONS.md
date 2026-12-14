@@ -711,6 +711,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** A feed needs more of GTFS-Realtime than vehicle positions (then use a protobuf library with the official `.proto`), a publisher's terms change, or the map needs a basemap (an outside tile server and a change to the Content Security Policy).
 
+### 70. Aircraft from OpenSky without an account, prices from Coinbase's WebSocket
+
+**Decision:** The aircraft feed polls the OpenSky Network's public API for a box around London once a minute, without an account, and stops asking when OpenSky says the day's allowance is used up (`RetryLater`), so the widget says **Paused**. The price feed streams Bitcoin, Ether, Solana and Dogecoin from Coinbase's public WebSocket, reconnecting with a growing delay and replacing a connection that goes quiet for 30 seconds. Polled sources share `pollingSource()`. Prices keep eight significant digits, and position feeds name their keys ("aircraft", "Flight").
+
+**Why:** Both need no key or account, so the public demo works with no secret to manage (Finnhub's stock prices, and OpenSky with an account, need one). Coinbase is a true upstream WebSocket, the case the feed design was made for, with a heartbeat that tells a quiet market from a dead connection. Once a minute keeps OpenSky within its anonymous allowance for several hours of watching a day, and the hub runs each feed once however many people watch. Sharing the polling code keeps timeouts, one-request-at-a-time and logging the same for every polled source.
+
+**Cost:** OpenSky's 400 requests a day are per address; Railway's may be shared, so aircraft can go **Paused** before the day's end. Aircraft move a minute at a time. Crypto trades all day but isn't stocks. OpenSky's data is for non-commercial use, which fits this demo but would need its terms checked for anything else.
+
+**Revisit when:** Aircraft need to be smoother or watched all day (an OpenSky account, its client id and secret in Railway environment variables), stock prices are wanted (Finnhub, with `FINNHUB_API_KEY`), or a feed needs a basemap.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

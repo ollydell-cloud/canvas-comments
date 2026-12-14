@@ -19,7 +19,10 @@ describe("normalize", () => {
       ts: NOW - 500,
       payload: { lat: 52.123457, lon: 5.1, heading: 270, speed: 21.3, label: "Route 1" },
     });
-    expect(normalize("f", "price_tick", { key: "NORD", payload: { price: 41.123456 } }, NOW)).toMatchObject({ ts: NOW, payload: { price: 41.1235 } });
+    expect(normalize("f", "price_tick", { key: "NORD", payload: { price: 41.123456789 } }, NOW)).toMatchObject({ ts: NOW, payload: { price: 41.123457 } });
+    // Eight significant digits, so small prices keep their precision and large ones their cents.
+    expect(normalize("f", "price_tick", { key: "DOGE", payload: { price: 0.047581234 } }, NOW)).toMatchObject({ payload: { price: 0.047581234 } });
+    expect(normalize("f", "price_tick", { key: "BTC", payload: { price: 47062.2849 } }, NOW)).toMatchObject({ payload: { price: 47062.285 } });
     expect(normalize("f", "counter", { key: "riders", payload: { value: 12 } }, NOW)).toMatchObject({ payload: { value: 12, label: null } });
     expect(normalize("f", "status_event", { key: "a1", payload: { level: "panic", text: "Hi" } }, NOW)).toMatchObject({
       payload: { level: "info", text: "Hi" },

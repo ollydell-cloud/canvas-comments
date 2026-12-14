@@ -32,10 +32,14 @@ sidebar_label: Project structure
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
 │   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
 │   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders
-│   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones and the MBTA's
+│   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones, the MBTA's, OpenSky's and Coinbase's
+│   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
+│   │   │   ├── opensky.ts     Aircraft over London from the OpenSky Network's public API, within its daily allowance
+│   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
+│   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
 │   │   │   ├── gtfsVehicles.ts  A GTFS-Realtime vehicles source: polling with ETags, sending only what moved
-│   │   │   └── *.test.ts      Tests for each, with a fake clock (gtfsRealtime.test.ts also has a small protobuf writer)
+│   │   │   └── *.test.ts      Tests for each, with a fake clock
 │   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore and WidgetStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)

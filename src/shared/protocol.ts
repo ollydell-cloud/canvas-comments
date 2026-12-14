@@ -98,7 +98,18 @@ export interface FeedInfo {
    * update, so a still map reads as waiting, not stuck.
    */
   polled?: boolean;
+  /** For positions: what each key is, one and several, and what its label is. Default GEO_WORDS. */
+  words?: GeoWords;
 }
+
+/** How a map or table names a feed's positions: "607 vehicles", the Vehicle and Route columns. */
+export interface GeoWords {
+  one: string;
+  many: string;
+  label: string;
+}
+
+export const GEO_WORDS: GeoWords = { one: "vehicle", many: "vehicles", label: "Route" };
 
 /**
  * Every feed, in menu order. The "sim." ones are made up by the server (src/server/feeds/simulated.ts),
@@ -117,6 +128,22 @@ export const FEEDS: readonly FeedInfo[] = [
     about: "Every MBTA bus, train and ferry in service, from the MBTA's public GTFS-Realtime feed, every 15 seconds",
     everyMs: 15_000,
     polled: true,
+  },
+  {
+    id: "opensky.london",
+    name: "Aircraft over London (OpenSky)",
+    kind: "geo_point",
+    about: "Aircraft around London's airports, from the OpenSky Network's public API, every minute",
+    everyMs: 60_000,
+    polled: true,
+    words: { one: "aircraft", many: "aircraft", label: "Flight" },
+  },
+  {
+    id: "coinbase.crypto",
+    name: "Crypto prices (Coinbase)",
+    kind: "price_tick",
+    about: "Bitcoin, Ether, Solana and Dogecoin in US dollars, streamed from Coinbase with every trade",
+    everyMs: 1000,
   },
 ];
 

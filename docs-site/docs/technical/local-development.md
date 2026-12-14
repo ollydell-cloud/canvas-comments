@@ -207,7 +207,7 @@ Tests sit next to the code they test, as `*.test.ts` (and `*.test.mjs` for `scri
 | `src/client/typingState.test.ts` | Leaving out your own typing, and keeping the previous state when nothing else changed |
 | `src/client/timeline.test.ts` | Where resolve and reopen events go among a thread's comments |
 
-When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.
+When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them, and `testkit.ts` files, which hold helpers shared by several test files: importing one test file from another would run its tests twice); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.
 
 UI behaviour has no automated tests. Driving Chrome with Playwright works well for repeatable checks; keep such scripts outside the repository.
 

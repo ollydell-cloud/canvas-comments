@@ -85,24 +85,38 @@ A feed that is still starting gives an empty snapshot; its first batch follows.
 
 ## Real feeds
 
-`sources.ts` lists every source the hub runs (`feedSources()`); a test checks it matches `FEEDS`.
+`sources.ts` lists every source the hub runs (`feedSources()`); a test checks it matches `FEEDS`. None needs a key or an account.
 
-| Feed | Source |
-|---|---|
-| `mbta.vehicles` | The MBTA's public GTFS-Realtime vehicle positions, `https://cdn.mbta.com/realtime/VehiclePositions.pb`: about 600 buses, trains and ferries, about 70 KB. No key is needed. |
+| Feed | Source | How |
+|---|---|---|
+| `mbta.vehicles` | The MBTA's public GTFS-Realtime vehicle positions, `https://cdn.mbta.com/realtime/VehiclePositions.pb`: about 600 buses, trains and ferries, about 70 KB | Polled every 15 s |
+| `opensky.london` | The OpenSky Network's public API, `/api/states/all` for a box around London (`LONDON` in `opensky.ts`): about 100 aircraft | Polled every 60 s, without an account |
+| `coinbase.crypto` | Coinbase Exchange's public market data WebSocket, `wss://ws-feed.exchange.coinbase.com`: BTC, ETH, SOL and DOGE in US dollars (`COINBASE_PRODUCTS`) | Streamed |
+
+**Polling** (`pollingSource()` in `poll.ts`) is shared by the polled sources: it polls at once and then every `everyMs`, one request at a time, each abandoned after 10 s; logs a failure once, then once more when it works again, and keeps polling; skips polls while a `RetryLater` it was thrown says to wait; and aborts a request in flight when stopped, sending nothing after. Each start calls the source's `poller()` afresh, so what a poll remembers (an ETag, what was sent, in a `ChangeFilter`) starts again with the hub's emptied buffer. `boundedBody()` refuses a response over a size limit, by its `Content-Length` and again as read.
 
 **GTFS-Realtime** is a Protocol Buffers file fetched over HTTP, not a stream. `gtfsVehicles()` (`gtfsVehicles.ts`) polls it every 15 s (`everyMs`), and:
 
 - **Asks only for changes:** sends `If-None-Match` with the last `ETag`, so an unchanged file is a 304 with no body.
 - **Sends only what moved:** remembers each vehicle's last position, speed and time, and emits only those that differ. A batch is the vehicles that reported since the last poll.
 - **Maps the fields:** the key is the vehicle's id (else the entity's), the label its route (`routeLabel()`: "Route 66" for bus numbers, "Red" or "CR-Worcester" otherwise), `ts` the vehicle's timestamp (else the header's), speed converted from m/s to km/h. A vehicle `STOPPED_AT` a stop with no speed given is stopped (speed 0, hollow on the map).
-- **Is careful:** a 10 s timeout, a 5 MB limit (`GTFS_MAX_BYTES`, checked against `Content-Length` before reading, then again), one request at a time, and stopping aborts a request in flight. A failure is logged once, then once more when it works again; polling goes on at the same rate.
+- **Is careful:** a 5 MB limit (`GTFS_MAX_BYTES`), with the timeout and failure handling of `pollingSource()`.
 
-`decodeVehiclePositions()` (`gtfsRealtime.ts`) reads the file without a protobuf library: about 200 lines that read only `FeedMessage` → `FeedEntity` → `VehiclePosition` (trip's `route_id`, position, `current_status`, timestamp, vehicle `id` and `label`) and skip every other field, as the format requires. Coordinates may be `float` or `double`. Deleted entities, trip updates, alerts and vehicles without a position are left out; anything that isn't valid Protocol Buffers throws `GtfsDecodeError`. Tests build messages with a small writer in `gtfsRealtime.test.ts`, so no real feed is stored in the repository.
+`decodeVehiclePositions()` (`gtfsRealtime.ts`) reads the file without a protobuf library: about 200 lines that read only `FeedMessage` → `FeedEntity` → `VehiclePosition` (trip's `route_id`, position, `current_status`, timestamp, vehicle `id` and `label`) and skip every other field, as the format requires. Coordinates may be `float` or `double`. Deleted entities, trip updates, alerts and vehicles without a position are left out; anything that isn't valid Protocol Buffers throws `GtfsDecodeError`. Tests build messages with a small writer in `testkit.ts` (shared test helpers, with the fake clock; left out of the build), so no real feed is stored in the repository.
+
+**OpenSky** (`openSkyAircraft()` in `opensky.ts`) turns its state vectors, arrays by position, into positions (`statesToEvents()`): the key is the transponder's ICAO 24-bit address, the label the callsign, speed from m/s to km/h, heading the true track; an aircraft on the ground with no speed is stopped. Without an account, OpenSky allows 400 requests a day for each address, and a box under 25 square degrees costs one; once they're used up it answers 429 with `X-Rate-Limit-Retry-After-Seconds`, and the source throws `RetryLater` to stop asking until then (an hour if it doesn't say), so the widget says **Paused**. At one request a minute, about 6½ hours of watching a day fit. Railway's address may be shared with others using OpenSky, so the allowance can run out sooner. OpenSky's data is for non-commercial use.
+
+**Coinbase** (`coinbasePrices()` in `coinbase.ts`) is a WebSocket, so it streams rather than polls. On connecting it subscribes to the `ticker` channel (one message per trade, with its price and time, `tickerEvent()`) and `heartbeat` (every second, so a quiet market doesn't look like a dead connection). Coinbase sends each product's latest ticker on subscribing, so a new viewer starts with prices. Messages over 64 KB, or that aren't JSON, are ignored; an `error` message is logged. When the connection closes, the source reconnects after 1 s, doubling to at most a minute, back to 1 s once a ticker arrives; after 30 s without any message it replaces the connection. The socket is passed in (`connect`), so tests drive a fake one. BTC trades several times a second; the hub keeps each product's latest per batch, so clients still get at most four updates a second.
+
+**Prices keep eight significant digits** (`normalize()`), so DOGE at $0.04758 keeps its digits and BTC its cents. `formatValue()` shows values under 1 with four significant digits, and `formatPercent()` changes under 0.01% with two (−0.0043%), so a small move doesn't read as none.
+
+**Words for positions:** a `geo_point` feed's `words` in `FEEDS` (`GeoWords`) name its keys and labels: "607 vehicles" and the **Vehicle** and **Route** columns by default (`GEO_WORDS`), "120 aircraft" and **Aircraft** and **Flight** for OpenSky.
+
+**Chart labels** at the line ends set the chart's right margin (`chartRight()` in `widgetDraw.ts`): wide enough for the longest ("BTC-USD 47,097"), at least 84 px and at most 40% of the chart; when the labels don't fit even then, they show the keys without their values.
 
 **Paused:** each feed in `FEEDS` has `everyMs`, how often it usually sends. A widget says **Paused** after `pausedAfterMs(everyMs)`: 2.5 times that plus a second, at least 5 s (about 40 s for the MBTA).
 
-**The poll timer:** a feed marked `polled` in `FEEDS` (the MBTA's) shows a small pie in place of the **Live** dot, filling clockwise from the last update over `everyMs` and staying full until the next arrives (`PollTimer` in `Widgets.tsx`), so a map that hasn't moved for 10 seconds reads as waiting for an update, not stuck. It's a CSS animation (`playback-countdown`, shared with the playback bar), keyed by the update's time so each update restarts it, with a negative `animation-delay` to start part-way; with reduced motion it moves in five steps. "When the last update was" is `FeedData.receivedAt`: a batch's arrival, or for a snapshot, its arrival less its `updatedMsAgo` (`FeedHub.updatedMsAgo()`, the server's time since the feed's last delivery), so someone who opens the canvas between updates sees the same timer as everyone else. Its tooltip and screen-reader text say "updates every 15 seconds".
+**The poll timer:** a feed marked `polled` in `FEEDS` (the MBTA's and OpenSky's) shows a small pie in place of the **Live** dot, filling clockwise from the last update over `everyMs` and staying full until the next arrives (`PollTimer` in `Widgets.tsx`), so a map that hasn't moved for 10 seconds reads as waiting for an update, not stuck. It's a CSS animation (`playback-countdown`, shared with the playback bar), keyed by the update's time so each update restarts it, with a negative `animation-delay` to start part-way; with reduced motion it moves in five steps. "When the last update was" is `FeedData.receivedAt`: a batch's arrival, or for a snapshot, its arrival less its `updatedMsAgo` (`FeedHub.updatedMsAgo()`, the server's time since the feed's last delivery), so someone who opens the canvas between updates sees the same timer as everyone else. Its tooltip and screen-reader text say how often ("updates every 15 seconds").
 
 ## Simulated feeds
 
@@ -129,13 +143,13 @@ A feed that is still starting gives an empty snapshot; its first batch follows.
 A source is a `FeedSource`: `start(emit)` connects, calls `emit()` with `RawEvent`s, and returns a function that disconnects. To add one:
 
 1. Add the feed to `FEEDS` in `protocol.ts` (id, name, about, kind, `everyMs`), and the same id to `FeedId` in `public/asyncapi.yaml`.
-2. Write the source in `src/server/feeds/`, mapping the service's messages to `RawEvent`s. Reconnect with a delay after errors; the hub only starts and stops it.
+2. Write the source in `src/server/feeds/`, mapping the service's messages to `RawEvent`s: with `pollingSource()` for a service you poll, or like `coinbasePrices()` for a WebSocket (reconnect with a growing delay, and watch for silence). The hub only starts and stops it.
 3. Add it to `feedSources()` in `sources.ts`.
 4. Add a line to the user guide's feeds list (`user-guide/widgets.md`).
 
 **Keys and secrets** go in environment variables on Railway, read by the source. Never in `protocol.ts`, the repository, the docs or a message to clients. Without its variable, a source shouldn't be listed.
 
-Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffers fetched over HTTP, and OpenSky's aircraft API is polled and rate-limited. Their sources poll on a timer inside `start()`, like `gtfsVehicles()`; the hub doesn't care how events arrive. Another agency's GTFS-Realtime vehicle positions need only a new entry in `feedSources()` with its URL, and `headers` for a key read from an environment variable if it wants one. Respect each service's rate limits: the hub runs a feed at most once however many people watch it, which is what keeps the load to one connection per service.
+Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffers fetched over HTTP, and OpenSky's aircraft API is polled and rate-limited. Their sources poll with `pollingSource()`, like `gtfsVehicles()` and `openSkyAircraft()`; the hub doesn't care how events arrive. A service that limits requests per day should answer its refusal with `RetryLater`, like OpenSky's. Another agency's GTFS-Realtime vehicle positions need only a new entry in `feedSources()` with its URL, and `headers` for a key read from an environment variable if it wants one. Respect each service's rate limits: the hub runs a feed at most once however many people watch it, which is what keeps the load to one connection per service.
 
 ## Limits
 
@@ -147,8 +161,9 @@ Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffer
 | Idle stop | `LIMITS.feedIdleMs` (30 s) |
 | Keys per feed | 1000 (alerts: 100) |
 | Positions count for | 5 minutes after their last update |
-| GTFS-Realtime file | 5 MB, 10 s timeout |
+| Polled response | 10 s timeout; 5 MB for a GTFS-Realtime file, 2 MB for OpenSky |
+| WebSocket message | 64 KB; reconnect after 1 s to 1 min; replaced after 30 s silent |
 | History per key | 480 events for prices and counters, 1 for the others |
 | Slow connection | `LIMITS.feedBackpressureBytes` (1 MB) waiting |
 
-Feeds are in memory on the one server, like everything else (see `DECISIONS.md`, 68 and 69).
+Feeds are in memory on the one server, like everything else (see `DECISIONS.md`, 68 to 70).

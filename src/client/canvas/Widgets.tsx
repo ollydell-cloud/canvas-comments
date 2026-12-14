@@ -6,6 +6,7 @@ import {
   STATUS_LEVELS,
   type StatusLevel,
   VIEWS_FOR_KIND,
+  GEO_WORDS,
   type Widget,
   type WidgetView,
   feedInfo,
@@ -22,6 +23,7 @@ import {
   type Bounds,
   CHART_MARGIN,
   chartData,
+  chartRight,
   chartScale,
   drawChart,
   drawMap,
@@ -425,6 +427,7 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
   const bounds = useRef<Bounds | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
   const feed = useFeed(feeds, widget.feedId);
+  const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   const canvas = useDrawing(
     feeds,
     widget.feedId,
@@ -471,7 +474,7 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
         </Tip>
       )}
       <p className="pointer-events-none absolute bottom-1 left-2 text-xs text-muted">
-        {count} {count === 1 ? "vehicle" : "vehicles"} · hollow: stopped
+        {count} {count === 1 ? words.one : words.many} · hollow: stopped
       </p>
       <VisuallyHiddenTable widget={widget} feed={feed} />
     </>
@@ -495,7 +498,7 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
     `${hoverT}-${widget.key}`,
   );
   const pointer = usePointer(origin);
-  const inPlot = (x: number) => x >= CHART_MARGIN.left && x <= w - CHART_MARGIN.right;
+  const inPlot = (x: number) => data !== null && x >= CHART_MARGIN.left && x <= w - chartRight(data, w).margin;
   return (
     <>
       <canvas
@@ -560,6 +563,8 @@ const STATUS_NAME: Record<StatusLevel, string> = { info: "Info", warning: "Warni
 /** Text stays in the text colours: the icon and the word carry the level. */
 const STATUS_COLOR: Record<StatusLevel, string> = { info: "text-muted", warning: "font-medium text-fg", critical: "font-medium text-danger" };
 
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** The latest of each key as rows (alerts newest first, others by key), as many as fit, and how many more there are. */
@@ -573,6 +578,7 @@ function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; row
   const th = "px-2 py-1 text-left text-xs font-medium text-muted";
   const td = "px-2 py-1 truncate";
   const first = (key: string) => feed.keys.get(key)?.[0];
+  const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
       <table className="w-full table-fixed border-collapse">
@@ -581,8 +587,8 @@ function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; row
           <tr className="border-b border-line" style={{ height: ROW }}>
             {kind === "geo_point" && (
               <>
-                <th className={th}>Vehicle</th>
-                <th className={th}>Route</th>
+                <th className={th}>{capitalise(words.one)}</th>
+                <th className={th}>{words.label}</th>
                 <th className={`${th} text-right`}>Speed</th>
                 <th className={`${th} text-right`}>Updated</th>
               </>
