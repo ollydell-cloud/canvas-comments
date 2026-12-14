@@ -753,6 +753,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want several feeds on one page, saved settings, or a page per placed widget (to share one from a canvas).
 
+### 74. People online as a feed, counted by canvas
+
+**Decision:** A counter feed, `app.online` (**People online (this app)**), reports who's connected every 2 s: one key per canvas with anyone on it (its name, its number of people, robots included, and who in the label), `Dashboard` for the index and widget pages, and `Everyone`. It's `ranked` in `FEEDS`, so tables, menus, charts and the number show the busiest first, and its chart shows raw counts rather than % change.
+
+**Why:** People wanted to see who's using the app and which canvases are popular. Making it a feed reuses everything widgets already have (watch-only-while-shown, snapshots, the four views, widget pages) instead of a new panel and message. Counting from the server's rooms is exact and costs nothing to read. Names are shown because everyone can already see who's on a canvas they open; canvas names are already public on the dashboard.
+
+**Cost:** Keys are canvas names, which can change or repeat, so a renamed canvas starts a new line and duplicates get " (2)". A robot on several canvases counts once on each, so **Everyone** can exceed the number of distinct names. Private canvases don't exist yet; when they do, this feed must leave them out.
+
+**Revisit when:** Canvases can be private, or someone wants history (busiest over a day) rather than now.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

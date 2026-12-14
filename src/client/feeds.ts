@@ -105,3 +105,19 @@ export function latestEvents<K extends FeedKind>(feed: FeedData, _kind?: K, now 
 export function sortedKeys(feed: FeedData): string[] {
   return [...feed.keys.keys()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
+
+/** A price's or counter's latest number, or null. */
+function latestValue(feed: FeedData, key: string): number | null {
+  const event = feed.keys.get(key)?.at(-1);
+  return event?.kind === "counter" ? event.payload.value : event?.kind === "price_tick" ? event.payload.price : null;
+}
+
+/**
+ * The keys in the order a widget lists them: a ranked feed's (FeedInfo.ranked) largest latest value
+ * first, ties by name; any other feed's by name (sortedKeys).
+ */
+export function orderedKeys(feed: FeedData, ranked = false): string[] {
+  const keys = sortedKeys(feed);
+  if (!ranked) return keys;
+  return keys.sort((a, b) => (latestValue(feed, b) ?? -Infinity) - (latestValue(feed, a) ?? -Infinity) || a.localeCompare(b, "en", { numeric: true }));
+}

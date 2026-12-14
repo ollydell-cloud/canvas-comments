@@ -47,6 +47,7 @@ import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetSt
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources } from "./feeds/sources.js";
+import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
   type StoredNote,
@@ -662,8 +663,19 @@ function deliverFeed(feedId: string, events: FeedEvent[]): void {
 /** A feed's problems, and its recovery (no error). */
 const logFeed = (message: string, err: unknown) => (err == null ? console.log(message) : console.error(message, err));
 
+/** Who's online, for the app.online feed: each canvas's people (as its presence shows them, robots included) and everyone on no canvas. */
+function presence(): Presence {
+  const online = onlineByCanvas();
+  const elsewhere = new Set<string>();
+  for (const [ws, author] of authors) if (rooms.has(ws) && rooms.get(ws) === null) elsewhere.add(author);
+  return {
+    canvases: canvases.list().map((c) => ({ id: c.id, name: c.name, people: online.get(c.id) ?? [] })),
+    elsewhere: [...elsewhere].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
 const feedHub = new FeedHub({
-  sources: feedSources(logFeed),
+  sources: feedSources(logFeed, presence),
   deliver: deliverFeed,
   log: logFeed,
 });

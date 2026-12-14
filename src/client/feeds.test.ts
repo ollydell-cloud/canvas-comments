@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FeedEvent } from "../shared/protocol.js";
 import { HISTORY_PER_KEY } from "../shared/feeds.js";
-import { FeedStore, latestEvents, sortedKeys } from "./feeds.js";
+import { FeedStore, latestEvents, orderedKeys, sortedKeys } from "./feeds.js";
 
 const price = (key: string, ts: number, p = 1): FeedEvent => ({ feedId: "p", kind: "price_tick", key, ts, payload: { price: p } });
 
@@ -74,5 +74,16 @@ describe("FeedStore", () => {
     expect(store.get("r")!.receivedAt).toBeNull();
     store.batch("p", [price("A", 2)]);
     expect(store.get("p")!.receivedAt).toBe(100_000);
+  });
+});
+
+describe("orderedKeys", () => {
+  it("ranks a ranked feed by latest value, largest first, ties by name; others by name", () => {
+    const store = new FeedStore();
+    const n = (key: string, ts: number, value: number): FeedEvent => ({ feedId: "c", kind: "counter", key, ts, payload: { value, label: key } });
+    store.snapshot("c", "counter", [n("B", 1, 9), n("A", 1, 2), n("C", 1, 2), n("B", 2, 1), n("D", 1, 5)]);
+    const feed = store.get("c")!;
+    expect(orderedKeys(feed, true)).toEqual(["D", "A", "C", "B"]);
+    expect(orderedKeys(feed)).toEqual(["A", "B", "C", "D"]);
   });
 });

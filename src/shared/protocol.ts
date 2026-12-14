@@ -100,6 +100,12 @@ export interface FeedInfo {
   polled?: boolean;
   /** For positions: what each key is, one and several, and what its label is. Default GEO_WORDS. */
   words?: GeoWords;
+  /**
+   * Its keys count the same thing and are compared (people on each canvas): tables, the key menu
+   * and a chart's lines put the largest first, a number shows the largest unless one is chosen, and
+   * a chart of several keeps their own units instead of % change.
+   */
+  ranked?: boolean;
 }
 
 /** How a map or table names a feed's positions: "607 vehicles", the Vehicle and Route columns. */
@@ -137,6 +143,14 @@ export const FEEDS: readonly FeedInfo[] = [
     everyMs: 15_000,
     polled: true,
     words: { one: "aircraft", many: "aircraft", label: "Flight" },
+  },
+  {
+    id: "app.online",
+    name: "People online (this app)",
+    kind: "counter",
+    about: "People and robot users online now: on each canvas, on the dashboard, and everyone, every 2 seconds",
+    everyMs: 2000,
+    ranked: true,
   },
   {
     id: "coinbase.crypto",
