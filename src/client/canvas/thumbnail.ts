@@ -6,7 +6,7 @@ import type { CanvasItem } from "./items.js";
  * Bump when the thumbnail's look changes (size, framing, how items are drawn), so every canvas
  * gets a new one on its next visit.
  */
-const THUMBNAIL_VERSION = 1;
+const THUMBNAIL_VERSION = 2; // 2: JPEGs (every iPhone) had black where items were left of or above the origin
 /** Width of the image, in pixels. The list shows it at about a third of this, so it stays sharp on high-density screens. */
 const WIDTH = 480;
 /** Image qualities to try, best first, until one fits in LIMITS.thumbnailBytesMax. */
@@ -73,7 +73,7 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     if (waited > 10_000) return null;
     await sleep(250);
   }
-  const { domToJpeg, domToWebp } = await import("modern-screenshot");
+  const { domToCanvas } = await import("modern-screenshot");
   const b = frameOf(items);
   const options = {
     width: b.w,
@@ -90,16 +90,27 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     if (url) Object.defineProperty(canvas, "toDataURL", { value: () => url, configurable: true });
   }
   try {
+    // Drawn once, transparent, then encoded. A background colour can't be asked of the copy: it
+    // would fill only the layer's own box, which starts at the world's origin, so items left of or
+    // above it would be on transparent pixels, which JPEG makes black.
+    const picture = await domToCanvas(layer, { ...options, backgroundColor: null });
     // Busy canvases (hundreds of items) don't fit at the first quality: try lower ones first.
     for (const quality of WEBP_QUALITIES) {
-      const image = await domToWebp(layer, { ...options, backgroundColor: null, quality });
-      if (!image.startsWith("data:image/webp")) break; // Safari makes PNG when asked for WebP
+      const image = picture.toDataURL("image/webp", quality);
+      if (!image.startsWith("data:image/webp")) break; // Safari (every iPhone) makes PNG when asked for WebP
       if (bytesOf(image) <= LIMITS.thumbnailBytesMax) return image;
     }
-    // JPEG needs a background.
-    const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#ffffff";
+    // JPEG has no transparency: the picture goes on the page's background, filling the whole image.
+    const flat = document.createElement("canvas");
+    flat.width = picture.width;
+    flat.height = picture.height;
+    const ctx = flat.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim() || "#ffffff";
+    ctx.fillRect(0, 0, flat.width, flat.height);
+    ctx.drawImage(picture, 0, 0);
     for (const quality of JPEG_QUALITIES) {
-      const image = await domToJpeg(layer, { ...options, backgroundColor: background, quality });
+      const image = flat.toDataURL("image/jpeg", quality);
       if (bytesOf(image) <= LIMITS.thumbnailBytesMax) return image;
     }
     return null;
