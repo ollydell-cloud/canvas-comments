@@ -106,6 +106,16 @@ For your own computer, make a second OAuth app of each kind with `http://localho
 
 How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state in a signed cookie for 10 minutes and goes to the provider; `/auth/<provider>/callback` checks the state, swaps the code for a token, reads the profile, saves the account in `accounts.json`, and sets `cc_session`: the account id and an expiry, signed with HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, `Secure` on https, for 30 days. The WebSocket reads it when it connects. `GET /auth/me` says who's signed in and which providers are on; `GET /auth/check?name=` whether a name is an account's; `POST /auth/signout` clears the cookie. Tokens are used once and not kept; neither are emails.
 
+## Live aircraft (OpenSky)
+
+The **Aircraft over London (OpenSky)** feed needs an OpenSky account on Railway: OpenSky may refuse requests without one from cloud hosts, and from Railway they hang until the 30 s timeout (the server logs `Feed OpenSky failed timed out after 30 s`). From a home connection, anonymous requests work, so local development needs nothing. An account also raises the allowance from 400 requests a day to 4,000.
+
+1. Sign in at [opensky-network.org](https://opensky-network.org), open the **Account** page, and create an API client. Copy its client id and client secret.
+2. In Railway, open the service's **Variables** and add `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET`, pasting each value there. Railway redeploys.
+3. Open a canvas with an aircraft widget: it should say **Live** within a minute. If the logs say `OpenSky sign-in failed: HTTP 401` or `OpenSky refused the sign-in`, the id or secret is wrong.
+
+Never put the secret in the repository, an issue, a chat or a log. The server sends it only to OpenSky's token endpoint (`OpenSkyTokens` in `src/server/feeds/opensky.ts`), and its errors give the HTTP status only.
+
 ## Backups
 
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:

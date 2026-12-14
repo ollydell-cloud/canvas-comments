@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
 import { normalize } from "./normalize.js";
-import { LONDON, openSkyAircraft, statesToEvents } from "./opensky.js";
+import { LONDON, OPENSKY_TOKEN_URL, openSkyAircraft, statesToEvents } from "./opensky.js";
+import { openSkyCredentials } from "./sources.js";
 import { fakeClock } from "./testkit.js";
 
 // [icao24, callsign, origin_country, time_position, last_contact, longitude, latitude, baro_altitude,
@@ -65,5 +66,82 @@ describe("openSkyAircraft", () => {
     await settle();
     expect(urls).toHaveLength(4);
     stop();
+  });
+});
+
+describe("openSkyAircraft with an account", () => {
+  const credentials = { clientId: "client-1", clientSecret: "s3cret-value" };
+
+  /** A fetch that signs in and answers states, recording each request. */
+  function fakeOpenSky(statesAnswers: ((auth: string | null) => Response)[]) {
+    const calls: { url: string; auth: string | null; body: string | null }[] = [];
+    let issued = 0;
+    const fetch = (async (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      calls.push({ url, auth: headers.get("authorization"), body: init.body ? String(init.body) : null });
+      if (url === OPENSKY_TOKEN_URL) return Response.json({ access_token: `token-${++issued}`, expires_in: 1800 });
+      return (statesAnswers.shift() ?? (() => Response.json({ time: 1, states: [] })))(headers.get("authorization"));
+    }) as typeof globalThis.fetch;
+    return { fetch, calls };
+  }
+
+  it("signs in once with client credentials, sends the token, and reuses it until shortly before it expires", async () => {
+    const { clock, advance } = fakeClock();
+    const ok = () => Response.json({ time: 1, states: [flying] });
+    const { fetch, calls } = fakeOpenSky([ok, ok, ok]);
+    const stop = openSkyAircraft({ box: LONDON, everyMs: 60_000, credentials, clock, fetch }).start(() => {});
+    await settle();
+    advance(60_000);
+    await settle();
+    const signIn = calls.filter((c) => c.url === OPENSKY_TOKEN_URL);
+    expect(signIn).toHaveLength(1);
+    expect(new URLSearchParams(signIn[0]!.body!).get("grant_type")).toBe("client_credentials");
+    expect(calls.filter((c) => c.url !== OPENSKY_TOKEN_URL).map((c) => c.auth)).toEqual(["Bearer token-1", "Bearer token-1"]);
+    for (let minute = 2; minute <= 28; minute++) {
+      advance(60_000);
+      await settle();
+    }
+    expect(calls.filter((c) => c.url === OPENSKY_TOKEN_URL)).toHaveLength(1); // 28 minutes: still the first token
+    advance(60_000); // 29 minutes: within a minute of its 30
+    await settle();
+    expect(calls.filter((c) => c.url === OPENSKY_TOKEN_URL)).toHaveLength(2);
+    expect(calls.at(-1)!.auth).toBe("Bearer token-2");
+    stop();
+  });
+
+  it("signs in again once when OpenSky refuses the token", async () => {
+    const { clock } = fakeClock();
+    const sent: string[][] = [];
+    const { fetch, calls } = fakeOpenSky([() => new Response(null, { status: 401 }), () => Response.json({ time: 1, states: [flying] })]);
+    const stop = openSkyAircraft({ box: LONDON, everyMs: 60_000, credentials, clock, fetch }).start((e) => sent.push(e.map((x) => String(x.key))));
+    await settle();
+    await settle();
+    expect(calls.map((c) => (c.url === OPENSKY_TOKEN_URL ? "sign-in" : c.auth))).toEqual(["sign-in", "Bearer token-1", "sign-in", "Bearer token-2"]);
+    expect(sent).toEqual([["4079f7"]]);
+    stop();
+  });
+
+  it("reports a failed sign-in by its status, never with the secret", async () => {
+    const { clock } = fakeClock();
+    const logs: unknown[] = [];
+    const fetch = (async () => new Response("bad client", { status: 401 })) as typeof globalThis.fetch;
+    const stop = openSkyAircraft({ box: LONDON, everyMs: 60_000, credentials, clock, fetch, log: (m, e) => logs.push(m, String(e)) }).start(() => {});
+    await settle();
+    expect(logs).toEqual(["Feed OpenSky failed", "Error: OpenSky sign-in failed: HTTP 401"]);
+    expect(JSON.stringify(logs)).not.toContain(credentials.clientSecret);
+    stop();
+  });
+});
+
+describe("openSkyCredentials", () => {
+  it("uses both variables or neither, and says so when only one is set", () => {
+    const logs: string[] = [];
+    const log = (m: string) => logs.push(m);
+    expect(openSkyCredentials({ OPENSKY_CLIENT_ID: " id ", OPENSKY_CLIENT_SECRET: "secret" }, log)).toEqual({ clientId: "id", clientSecret: "secret" });
+    expect(openSkyCredentials({}, log)).toBeUndefined();
+    expect(logs).toEqual([]);
+    expect(openSkyCredentials({ OPENSKY_CLIENT_ID: "id" }, log)).toBeUndefined();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).not.toContain("id ");
   });
 });
