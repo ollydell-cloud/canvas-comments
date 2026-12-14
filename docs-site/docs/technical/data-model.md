@@ -105,7 +105,7 @@ interface Widget {
   y: number;
   w: number;               // the frame's size, 160–2,000 (LIMITS.widgetSizeMin/Max); new ones WIDGET_DEFAULT_SIZE[view]
   h: number;
-  feedId: string;          // one of FEEDS: "sim.vehicles", "sim.prices", "sim.alerts", "sim.riders"
+  feedId: string;          // one of FEEDS: "sim.vehicles", "sim.prices", "sim.alerts", "sim.riders", "mbta.vehicles"
   view: WidgetView;        // "map" | "chart" | "table" | "kpi" (shown as Number)
   key: string | null;      // the one key it shows (a symbol, a counter), or null for all; a number with none shows the first
   z: number;               // layer order, shared with notes and diagrams (see Sticky note)

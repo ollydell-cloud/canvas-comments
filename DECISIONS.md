@@ -701,6 +701,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** A real source is added (step 2: a GTFS-Realtime transit feed, polled), people want data from before they opened the canvas (store history), or the app runs on more than one instance (a message bus between servers).
 
+### 69. The first real feed: MBTA vehicle positions, read without a protobuf library
+
+**Decision:** The first real feed is the MBTA's public GTFS-Realtime vehicle positions (Boston's buses, trains and ferries), polled every 15 seconds with `If-None-Match`. The file is decoded by `gtfsRealtime.ts`, about 200 lines that read only the fields a map needs, not by `gtfs-realtime-bindings` or `protobufjs`. Positions not updated for 5 minutes leave the map, and the keys a feed keeps rose from 500 to 1000. Each feed says how often it usually sends, so a slow one isn't shown as **Paused**.
+
+**Why:** The MBTA's file needs no key or sign-up, is small (about 70 KB for 600 vehicles), changes every few seconds, and is published for anyone to use, so it can run on the public demo without a secret to manage. GTFS-Realtime is the format most transit agencies use, so the same source works for others by URL. `gtfs-realtime-bindings` brings `protobufjs` and `protobufjs-cli` (with its own dependencies) as runtime dependencies, for four nested messages; a small reader that skips unknown fields is easier to review, has no dependencies to update, and is tested against messages built in the tests. Vehicles drop out of a feed without a message when they finish, so without an expiry they would stay on the map where they were last seen.
+
+**Cost:** The reader covers vehicle positions only; trip updates or alerts from GTFS-Realtime would need more of it. One agency's data, in one city, about 15 seconds behind, and the map has no streets under the dots yet. The demo depends on the MBTA's file being there: if it goes, the widget says **Paused** and the server logs it once.
+
+**Revisit when:** A feed needs more of GTFS-Realtime than vehicle positions (then use a protobuf library with the official `.proto`), a publisher's terms change, or the map needs a basemap (an outside tile server and a change to the Content Security Policy).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -50,4 +50,29 @@ describe("FeedStore", () => {
     store.snapshot("p", "price_tick", []);
     expect(store.versionOf("p")).toBe(1);
   });
+
+  it("latestEvents() leaves out positions not updated for 5 minutes", () => {
+    const store = new FeedStore();
+    const point = (key: string, ts: number): FeedEvent => ({
+      feedId: "v",
+      kind: "geo_point",
+      key,
+      ts,
+      payload: { lat: 0, lon: 0, heading: null, speed: null, label: null },
+    });
+    store.snapshot("v", "geo_point", [point("gone", 0), point("here", 60_000)]);
+    expect(latestEvents(store.get("v")!, "geo_point", 5 * 60_000 + 1).map((e) => e.key)).toEqual(["here"]);
+  });
+
+  it("dates a snapshot by when the server says the feed last updated, by the page's clock", () => {
+    const store = new FeedStore(() => 100_000);
+    store.snapshot("p", "price_tick", [price("A", 1)], 12_000);
+    expect(store.get("p")!.receivedAt).toBe(88_000);
+    store.snapshot("q", "price_tick", [price("A", 1)], null);
+    expect(store.get("q")!.receivedAt).toBe(100_000);
+    store.snapshot("r", "price_tick", [], 5000);
+    expect(store.get("r")!.receivedAt).toBeNull();
+    store.batch("p", [price("A", 2)]);
+    expect(store.get("p")!.receivedAt).toBe(100_000);
+  });
 });

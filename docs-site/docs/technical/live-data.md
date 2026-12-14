@@ -54,7 +54,7 @@ Clients never send feed events, so the server's own sources are the only input; 
 
 `FeedHub` (`hub.ts`) keeps, for each running feed:
 
-- **A buffer** (`FeedBuffer` in `buffer.ts`): what a new viewer needs. Each key keeps its latest event, and prices and counters keep their last 480 (`HISTORY_PER_KEY` in `src/shared/feeds.ts`, two minutes at the simulated rate), for the chart. A feed keeps at most 500 keys (`LIMITS.feedKeysMax`; 100 alerts), dropping the ones updated longest ago.
+- **A buffer** (`FeedBuffer` in `buffer.ts`): what a new viewer needs. Each key keeps its latest event, and prices and counters keep their last 480 (`HISTORY_PER_KEY` in `src/shared/feeds.ts`, two minutes at the simulated rate), for the chart. A feed keeps at most 1000 keys (`LIMITS.feedKeysMax`; 100 alerts), dropping the ones updated longest ago. Positions also expire: a key whose latest `geo_point` is more than 5 minutes old (`CURRENT_FOR_MS` and `isCurrent()` in `src/shared/feeds.ts`) is dropped from snapshots (`FeedBuffer.prune()`) and hidden by pages (`latestEvents()`), so a vehicle that stops reporting leaves the map.
 - **A pending batch** (`PendingBatch`): events since the last delivery. For every kind but `status_event`, a newer event replaces an older one of the same key (`COALESCE`), so 30 buses moving 5 times between deliveries cost 30 events, not 150. Every alert is kept.
 
 Every `LIMITS.feedBatchMs` (250 ms) the hub adds each pending batch to its buffer and hands it to `deliver`, so a feed sends at most four messages a second however fast its source is. Events a source emits while starting go straight into the buffer, so the first snapshot already has them.
@@ -83,7 +83,30 @@ A feed that is still starting gives an empty snapshot; its first batch follows.
 
 ## Simulated feeds
 
-`simulated.ts` has the four feeds the app has now, so widgets work without any outside service or key. Each takes a clock and a random function, so tests can run them step by step.
+## Real feeds
+
+`sources.ts` lists every source the hub runs (`feedSources()`); a test checks it matches `FEEDS`.
+
+| Feed | Source |
+|---|---|
+| `mbta.vehicles` | The MBTA's public GTFS-Realtime vehicle positions, `https://cdn.mbta.com/realtime/VehiclePositions.pb`: about 600 buses, trains and ferries, about 70 KB. No key is needed. |
+
+**GTFS-Realtime** is a Protocol Buffers file fetched over HTTP, not a stream. `gtfsVehicles()` (`gtfsVehicles.ts`) polls it every 15 s (`everyMs`), and:
+
+- **Asks only for changes:** sends `If-None-Match` with the last `ETag`, so an unchanged file is a 304 with no body.
+- **Sends only what moved:** remembers each vehicle's last position, speed and time, and emits only those that differ. A batch is the vehicles that reported since the last poll.
+- **Maps the fields:** the key is the vehicle's id (else the entity's), the label its route (`routeLabel()`: "Route 66" for bus numbers, "Red" or "CR-Worcester" otherwise), `ts` the vehicle's timestamp (else the header's), speed converted from m/s to km/h. A vehicle `STOPPED_AT` a stop with no speed given is stopped (speed 0, hollow on the map).
+- **Is careful:** a 10 s timeout, a 5 MB limit (`GTFS_MAX_BYTES`, checked against `Content-Length` before reading, then again), one request at a time, and stopping aborts a request in flight. A failure is logged once, then once more when it works again; polling goes on at the same rate.
+
+`decodeVehiclePositions()` (`gtfsRealtime.ts`) reads the file without a protobuf library: about 200 lines that read only `FeedMessage` → `FeedEntity` → `VehiclePosition` (trip's `route_id`, position, `current_status`, timestamp, vehicle `id` and `label`) and skip every other field, as the format requires. Coordinates may be `float` or `double`. Deleted entities, trip updates, alerts and vehicles without a position are left out; anything that isn't valid Protocol Buffers throws `GtfsDecodeError`. Tests build messages with a small writer in `gtfsRealtime.test.ts`, so no real feed is stored in the repository.
+
+**Paused:** each feed in `FEEDS` has `everyMs`, how often it usually sends. A widget says **Paused** after `pausedAfterMs(everyMs)`: 2.5 times that plus a second, at least 5 s (about 40 s for the MBTA).
+
+**The poll timer:** a feed marked `polled` in `FEEDS` (the MBTA's) shows a small pie in place of the **Live** dot, filling clockwise from the last update over `everyMs` and staying full until the next arrives (`PollTimer` in `Widgets.tsx`), so a map that hasn't moved for 10 seconds reads as waiting for an update, not stuck. It's a CSS animation (`playback-countdown`, shared with the playback bar), keyed by the update's time so each update restarts it, with a negative `animation-delay` to start part-way; with reduced motion it moves in five steps. "When the last update was" is `FeedData.receivedAt`: a batch's arrival, or for a snapshot, its arrival less its `updatedMsAgo` (`FeedHub.updatedMsAgo()`, the server's time since the feed's last delivery), so someone who opens the canvas between updates sees the same timer as everyone else. Its tooltip and screen-reader text say "updates every 15 seconds".
+
+## Simulated feeds
+
+`simulated.ts` has four made-up feeds, one of each kind, so widgets work without any outside service or key. Each takes a clock and a random function, so tests can run them step by step.
 
 | Feed | What it does |
 |---|---|
@@ -99,20 +122,20 @@ A feed that is still starting gives an empty snapshot; its first batch follows.
 - **Colours:** series colours are `--series-1` to `--series-8` in `tokens.css`, in a fixed order, with their own dark values; they were checked for colour blindness and contrast. A key keeps its colour (by its place among the feed's keys). Text is never drawn in a series colour.
 - **Charts:** one axis. Several series are shown as the change in % since the start of the window, so different prices can share it; each line is named at its end, with at most four lines (the rest are listed as "+N more"). The window is the last two minutes, or less while the feed is young.
 - **Thumbnails:** each view registers a snapshot with `registerSnapshot()`, so the canvas's thumbnail shows the drawing (see [Canvas internals](canvas.md#thumbnails)).
-- **Live or paused:** the header shows **Live**, **Waiting** (no data yet) or **Paused** (nothing for 5 seconds).
+- **Live or paused:** the header shows **Live**, **Waiting** (no data yet) or **Paused** (nothing for `pausedAfterMs()` of the feed's `everyMs`; see [Real feeds](#real-feeds)).
 
 ## Adding a real source
 
 A source is a `FeedSource`: `start(emit)` connects, calls `emit()` with `RawEvent`s, and returns a function that disconnects. To add one:
 
-1. Add the feed to `FEEDS` in `protocol.ts` (id, name, about, kind), and the same id to `FeedId` in `public/asyncapi.yaml`.
+1. Add the feed to `FEEDS` in `protocol.ts` (id, name, about, kind, `everyMs`), and the same id to `FeedId` in `public/asyncapi.yaml`.
 2. Write the source in `src/server/feeds/`, mapping the service's messages to `RawEvent`s. Reconnect with a delay after errors; the hub only starts and stops it.
-3. Add it to the `sources` the hub is created with in `index.ts`.
+3. Add it to `feedSources()` in `sources.ts`.
 4. Add a line to the user guide's feeds list (`user-guide/widgets.md`).
 
 **Keys and secrets** go in environment variables on Railway, read by the source. Never in `protocol.ts`, the repository, the docs or a message to clients. Without its variable, a source shouldn't be listed.
 
-Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffers fetched over HTTP, and OpenSky's aircraft API is polled and rate-limited. Their sources poll on a timer inside `start()`; the hub doesn't care how events arrive. Respect each service's rate limits: the hub runs a feed at most once however many people watch it, which is what keeps the load to one connection per service.
+Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffers fetched over HTTP, and OpenSky's aircraft API is polled and rate-limited. Their sources poll on a timer inside `start()`, like `gtfsVehicles()`; the hub doesn't care how events arrive. Another agency's GTFS-Realtime vehicle positions need only a new entry in `feedSources()` with its URL, and `headers` for a key read from an environment variable if it wants one. Respect each service's rate limits: the hub runs a feed at most once however many people watch it, which is what keeps the load to one connection per service.
 
 ## Limits
 
@@ -122,8 +145,10 @@ Some services aren't WebSockets: GTFS-Realtime transit feeds are Protocol Buffer
 | Widget size | 160 to 2000 world pixels a side |
 | Batch interval | `LIMITS.feedBatchMs` (250 ms) |
 | Idle stop | `LIMITS.feedIdleMs` (30 s) |
-| Keys per feed | 500 (alerts: 100) |
+| Keys per feed | 1000 (alerts: 100) |
+| Positions count for | 5 minutes after their last update |
+| GTFS-Realtime file | 5 MB, 10 s timeout |
 | History per key | 480 events for prices and counters, 1 for the others |
 | Slow connection | `LIMITS.feedBackpressureBytes` (1 MB) waiting |
 
-Feeds are in memory on the one server, like everything else (see `DECISIONS.md`, 68).
+Feeds are in memory on the one server, like everything else (see `DECISIONS.md`, 68 and 69).

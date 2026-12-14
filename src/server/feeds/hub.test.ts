@@ -85,6 +85,20 @@ describe("FeedHub", () => {
     expect(hub.snapshot("sim.prices").map((e) => e.payload)).toEqual([{ price: 1 }, { price: 3 }]);
   });
 
+  it("says how long ago a feed last had new data: from its first events, then each delivery", () => {
+    const { hub, prices, advance } = setup();
+    expect(hub.updatedMsAgo("sim.prices")).toBeNull();
+    hub.want(["sim.prices"]);
+    expect(hub.updatedMsAgo("sim.prices")).toBe(0);
+    advance(1000); // batches with nothing new don't count
+    expect(hub.updatedMsAgo("sim.prices")).toBe(1000);
+    prices.push([{ key: "NORD", payload: { price: 2 } }]);
+    advance(250);
+    expect(hub.updatedMsAgo("sim.prices")).toBe(0);
+    advance(100);
+    expect(hub.updatedMsAgo("sim.prices")).toBe(100);
+  });
+
   it("stops a feed nobody wants after it has been idle, unless it's wanted again first", () => {
     const { hub, prices, advance, live } = setup();
     hub.want(["sim.prices"]);

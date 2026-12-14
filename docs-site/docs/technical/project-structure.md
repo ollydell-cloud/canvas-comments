@@ -11,7 +11,7 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
-│   │   ├── feeds.ts           Live data limits shared by server and client: history per key, keys per feed, which kinds merge
+│   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── layers.ts          Layer order of notes, diagrams and widgets: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
@@ -32,7 +32,10 @@ sidebar_label: Project structure
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
 │   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
 │   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders
-│   │   │   └── *.test.ts      Tests for each, with a fake clock
+│   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones and the MBTA's
+│   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
+│   │   │   ├── gtfsVehicles.ts  A GTFS-Realtime vehicles source: polling with ETags, sending only what moved
+│   │   │   └── *.test.ts      Tests for each, with a fake clock (gtfsRealtime.test.ts also has a small protobuf writer)
 │   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore and WidgetStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)

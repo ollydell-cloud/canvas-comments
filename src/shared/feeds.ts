@@ -26,3 +26,19 @@ export const KEYS_MAX: Record<FeedKind, number> = {
  * which matters.
  */
 export const COALESCE: Record<FeedKind, boolean> = { geo_point: true, price_tick: true, status_event: false, counter: true };
+
+/**
+ * How long a key's latest event counts, by kind; null for always. A vehicle that stops reporting
+ * (out of service, out of range) leaves the map after 5 minutes instead of staying where it was
+ * last seen. The server drops such keys from its snapshots, and pages hide them, by the same rule.
+ */
+export const CURRENT_FOR_MS: Record<FeedKind, number | null> = { geo_point: 5 * 60_000, price_tick: null, status_event: null, counter: null };
+
+/** Whether a key whose latest event is `event` still counts at `now`. */
+export function isCurrent(event: { kind: FeedKind; ts: number }, now: number): boolean {
+  const ms = CURRENT_FOR_MS[event.kind];
+  return ms === null || now - event.ts <= ms;
+}
+
+/** A widget says Paused after this long without data from a feed that usually sends every `everyMs`. */
+export const pausedAfterMs = (everyMs: number): number => Math.max(5000, everyMs * 2.5 + 1000);

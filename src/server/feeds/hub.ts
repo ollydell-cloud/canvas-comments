@@ -47,6 +47,8 @@ interface Running {
   pending: PendingBatch;
   /** Set while nobody wants the feed: stops it when it runs out. */
   idle: (() => void) | null;
+  /** When it last had new data: its first events, then each delivery. */
+  updatedAt: number | null;
 }
 
 /**
@@ -88,7 +90,16 @@ export class FeedHub {
 
   /** What a feed has now, oldest first: empty if it isn't running. */
   snapshot(feedId: string): FeedEvent[] {
-    return this.running.get(feedId)?.buffer.events() ?? [];
+    const feed = this.running.get(feedId);
+    if (!feed) return [];
+    feed.buffer.prune(this.clock.now());
+    return feed.buffer.events();
+  }
+
+  /** How long ago the feed last had new data (ms), or null if it hasn't any or isn't running. */
+  updatedMsAgo(feedId: string): number | null {
+    const at = this.running.get(feedId)?.updatedAt;
+    return at == null ? null : Math.max(0, this.clock.now() - at);
   }
 
   /** The feeds running now (idle ones included). */
@@ -104,7 +115,7 @@ export class FeedHub {
     const source = this.options.sources[feedId];
     const info = feedInfo(feedId);
     if (!source || !info) return;
-    const feed: Running = { stop: () => {}, buffer: new FeedBuffer(info.kind), pending: new PendingBatch(info.kind), idle: null };
+    const feed: Running = { stop: () => {}, buffer: new FeedBuffer(info.kind), pending: new PendingBatch(info.kind), idle: null, updatedAt: null };
     this.running.set(feedId, feed);
     let starting = true;
     const emit = (raws: RawEvent[]) => {
@@ -114,8 +125,10 @@ export class FeedHub {
         const event = normalize(feedId, info.kind, raw, now);
         if (!event) continue;
         // Sent while starting: straight into the buffer, so the first viewer's snapshot has it.
-        if (starting) feed.buffer.add(event);
-        else feed.pending.add(event);
+        if (starting) {
+          feed.buffer.add(event);
+          feed.updatedAt = now;
+        } else feed.pending.add(event);
       }
     };
     try {
@@ -151,6 +164,7 @@ export class FeedHub {
       if (feed.pending.empty) continue;
       const events = feed.pending.take();
       for (const event of events) feed.buffer.add(event);
+      feed.updatedAt = this.clock.now();
       this.options.deliver(feedId, events);
     }
   }

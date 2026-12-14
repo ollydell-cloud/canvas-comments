@@ -1,5 +1,5 @@
 import type { FeedEvent, FeedKind } from "../../shared/protocol.js";
-import { COALESCE, HISTORY_PER_KEY, KEYS_MAX } from "../../shared/feeds.js";
+import { COALESCE, HISTORY_PER_KEY, KEYS_MAX, isCurrent } from "../../shared/feeds.js";
 
 export { COALESCE, HISTORY_PER_KEY, KEYS_MAX };
 
@@ -24,6 +24,13 @@ export class FeedBuffer {
     for (const key of this.keys.keys()) {
       if (this.keys.size <= max) break;
       this.keys.delete(key);
+    }
+  }
+
+  /** Forgets keys whose latest event no longer counts (isCurrent): a vehicle that stopped reporting. */
+  prune(now: number): void {
+    for (const [key, list] of this.keys) {
+      if (!isCurrent(list[list.length - 1]!, now)) this.keys.delete(key);
     }
   }
 

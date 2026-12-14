@@ -13,6 +13,18 @@ const point = (key: string, ts: number): FeedEvent => ({
 });
 
 describe("FeedBuffer", () => {
+  it("prune() forgets positions not updated for 5 minutes, and never prices", () => {
+    const points = new FeedBuffer("geo_point");
+    points.add(point("old", 0));
+    points.add(point("new", 4 * 60_000));
+    points.prune(5 * 60_000 + 1);
+    expect(points.events().map((e) => e.key)).toEqual(["new"]);
+    const prices = new FeedBuffer("price_tick");
+    prices.add(price("A", 0));
+    prices.prune(24 * 60 * 60_000);
+    expect(prices.size).toBe(1);
+  });
+
   it("keeps history per key for prices, and only the latest for positions", () => {
     const prices = new FeedBuffer("price_tick");
     for (let t = 0; t < HISTORY_PER_KEY.price_tick + 10; t++) prices.add(price("A", t));
