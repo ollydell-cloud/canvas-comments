@@ -51,6 +51,8 @@ Each feed can be shown in the ways that suit its data:
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
 
+A rise is shown in **green** with **▲** and a plus sign, a fall in **red** with **▼** and a minus sign: in a table's **Change** column, under a number, and when you point at a chart. No change stays grey.
+
 ## Change a widget
 
 Select it with the **Select** tool (press **V**), then:

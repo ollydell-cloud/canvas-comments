@@ -14,6 +14,8 @@
   --color-accent: var(--accent);
   --color-danger: var(--danger);
   --color-like: var(--like);
+  --color-up: var(--up);
+  --color-down: var(--down);
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -27,6 +29,9 @@
   --accent: #3a5bd9;
   --danger: #c4314b;
   --like: #d6336c;
+  /* A rise and a fall (live data widgets): text colours, at least 4.5:1 on the card and the page. Always with ▲ or ▼ and a sign, never colour alone. */
+  --up: #1a7f37;
+  --down: #c4314b;
   /* Chart series, in fixed order (live data widgets): a categorical palette validated for colour-vision
      deficiency on this card colour, in both themes. Each series is also named, never colour alone. */
   --series-1: #257de0;
@@ -50,6 +55,8 @@
   --accent: #7d95f0;
   --danger: #f0708a;
   --like: #f07aa8;
+  --up: #3fb662;
+  --down: #f0708a;
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;

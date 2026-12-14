@@ -595,7 +595,7 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
                 <span className="size-2 rounded-full" style={{ background: `var(--series-${s.slot + 1})` }} aria-hidden="true" />
                 <span className="font-medium">{s.key}</span>
                 <span>{value !== null ? formatValue(value) : "–"}</span>
-                {data.indexed && p && <span className="text-muted">{formatPercent(p[1])}</span>}
+                {data.indexed && p && <span className={changeColor(p[1])}>{formatPercent(p[1])}</span>}
               </div>
             );
           })}
@@ -632,6 +632,9 @@ const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", 
 const STATUS_NAME: Record<StatusLevel, string> = { info: "Info", warning: "Warning", critical: "Critical" };
 /** Text stays in the text colours: the icon and the word carry the level. */
 const STATUS_COLOR: Record<StatusLevel, string> = { info: "text-muted", warning: "font-medium text-fg", critical: "font-medium text-danger" };
+
+/** A change's colour: green up, red down, muted for none. Shown with ▲ or ▼ and a sign too, never colour alone. */
+const changeColor = (change: number) => (change > 0 ? "text-up" : change < 0 ? "text-down" : "text-muted");
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -721,7 +724,7 @@ function Row({ event, first, slot, td }: { event: FeedEvent; first: FeedEvent | 
             {event.key}
           </td>
           <td className={`${td} text-right`}>{formatValue(event.payload.price)}</td>
-          <td className={`${td} text-right text-muted`}>
+          <td className={`${td} text-right ${changeColor(change)}`}>
             {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
             {formatPercent(change)}
           </td>
@@ -776,10 +779,13 @@ function KpiView({ widget, feeds, w, h }: BodyProps) {
         {formatValue(value)}
       </p>
       <p className="text-sm text-muted tabular-nums">
-        {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
-        {change > 0 ? "+" : change < 0 ? "−" : ""}
-        {formatValue(Math.abs(change))}
-        {firstValue ? ` (${formatPercent((change / firstValue) * 100)})` : ""} in {durationLabel(last!.ts - events[0]!.ts)}
+        <span className={changeColor(change)}>
+          {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
+          {change > 0 ? "+" : change < 0 ? "−" : ""}
+          {formatValue(Math.abs(change))}
+          {firstValue ? ` (${formatPercent((change / firstValue) * 100)})` : ""}
+        </span>{" "}
+        in {durationLabel(last!.ts - events[0]!.ts)}
       </p>
     </div>
   );
