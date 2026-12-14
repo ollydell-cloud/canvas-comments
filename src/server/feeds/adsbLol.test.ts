@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { FEEDS } from "../../shared/protocol.js";
+import { LONDON, adsbLolAircraft, aircraftToEvents } from "./adsbLol.js";
+import { normalize } from "./normalize.js";
+import { fakeClock } from "./testkit.js";
+
+const NOW = 1_765_720_000_000;
+const flying = { hex: "ab4df7", flight: "GCLGA   ", r: "N8275V", alt_baro: 1725, gs: 92.6, track: 152.33, lat: 52.036743, lon: -1.503677, seen_pos: 2 };
+const parked = { hex: "4079f7", flight: "", r: "G-EUPT", alt_baro: "ground", gs: 0.2, track: 90, lat: 51.47, lon: -0.45, seen_pos: 0 };
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+describe("aircraftToEvents", () => {
+  it("turns adsb.lol's aircraft into positions the hub accepts", () => {
+    const events = aircraftToEvents({ now: NOW, ac: [flying, parked] });
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({ key: "ab4df7", ts: NOW - 2000, payload: { lat: 52.036743, lon: -1.503677, heading: 152.33, label: "GCLGA" } });
+    expect((events[0]!.payload as { speed: number }).speed).toBeCloseTo(171.5, 1); // 92.6 knots
+    // On the ground and not moving: stopped; no callsign: the registration.
+    expect(events[1]).toMatchObject({ key: "4079f7", ts: NOW, payload: { speed: 0, label: "G-EUPT" } });
+    const kind = FEEDS.find((f) => f.id === "aircraft.london")!.kind;
+    for (const e of events) expect(normalize("aircraft.london", kind, e, NOW)).not.toBeNull();
+  });
+
+  it("skips aircraft without a position, and copes with an empty or odd answer", () => {
+    expect(aircraftToEvents({ now: NOW, ac: [{ hex: "abc", flight: "X" }, null, "nope"] })).toEqual([]);
+    expect(aircraftToEvents({ now: NOW, ac: [] })).toEqual([]);
+    expect(aircraftToEvents({ msg: "error" })).toEqual([]);
+    expect(aircraftToEvents(null)).toEqual([]);
+    expect(aircraftToEvents({ ac: [{ hex: "abc", lat: 1, lon: 2 }] })[0]).toMatchObject({
+      ts: undefined,
+      payload: { speed: null, heading: null, label: null },
+    });
+  });
+});
+
+describe("adsbLolAircraft", () => {
+  it("asks about its area, sends what changed, re-sends the unchanged every 2 minutes, and waits after a 429", async () => {
+    const { clock, advance } = fakeClock();
+    const urls: string[] = [];
+    let now = NOW;
+    const answers = [
+      () => Response.json({ now, ac: [flying, parked] }),
+      () => Response.json({ now, ac: [{ ...flying, lat: 52.04 }, parked] }),
+      () => new Response("slow down", { status: 429, headers: { "retry-after": "60" } }),
+    ];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      now += 15_000;
+      return (answers.shift() ?? (() => Response.json({ now, ac: [{ ...flying, lat: 52.04 }, parked] })))();
+    }) as typeof globalThis.fetch;
+    const sent: string[][] = [];
+    const stop = adsbLolAircraft({ area: LONDON, everyMs: 15_000, clock, fetch }).start((e) => sent.push(e.map((x) => String(x.key))));
+    await settle();
+    expect(urls[0]).toBe("https://api.adsb.lol/v2/point/51.5/-0.2/60");
+    advance(15_000);
+    await settle();
+    expect(sent).toEqual([["ab4df7", "4079f7"], ["ab4df7"]]);
+    advance(15_000); // 429: no polls for a minute
+    await settle();
+    for (let i = 0; i < 3; i++) {
+      advance(15_000);
+      await settle();
+    }
+    expect(urls).toHaveLength(3);
+    // From here on nothing moves: each aircraft is still sent once its 2-minute slot changes.
+    for (let i = 0; i < 12; i++) {
+      advance(15_000);
+      await settle();
+    }
+    const resent = sent.slice(2).flat();
+    expect(resent).toContain("4079f7");
+    expect(resent.filter((k) => k === "4079f7").length).toBeLessThanOrEqual(2);
+    stop();
+  });
+});

@@ -721,7 +721,17 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Aircraft need to be smoother or watched all day, stock prices are wanted (Finnhub, with `FINNHUB_API_KEY`), or a feed needs a basemap.
 
-**Update:** Deployed, anonymous requests from Railway timed out: OpenSky may refuse anonymous requests from cloud hosts. The source now signs in as an OpenSky API client when `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` are set (OAuth2 client credentials, the only sign-in OpenSky accepts), and stays anonymous without them, which works for local development. Polling stays once a minute, so the widget's timer matches, though an account would allow more.
+**Update:** Deployed, anonymous requests from Railway timed out: OpenSky may refuse anonymous requests from cloud hosts. The source now signs in as an OpenSky API client when `OPENSKY_CLIENT_ID` and `OPENSKY_CLIENT_SECRET` are set (OAuth2 client credentials, the only sign-in OpenSky accepts), and stays anonymous without them, which works for local development. Polling stays once a minute, so the widget's timer matches, though an account would allow more. Superseded by decision 71: OpenSky drops connections from Railway altogether, account or not.
+
+### 71. Aircraft from adsb.lol, not OpenSky
+
+**Decision:** The aircraft feed polls adsb.lol's open API every 15 seconds instead of the OpenSky Network. Its id is now `aircraft.london`, not named after a provider; saved widgets on `opensky.london` are moved to it when loaded. The OpenSky source, its sign-in and its environment variables are removed.
+
+**Why:** Deployed, connections from Railway to OpenSky timed out before any request was made (`UND_ERR_CONNECT_TIMEOUT` on its only, IPv4, address), so an account couldn't help: OpenSky blocks cloud hosts. adsb.lol answers from anywhere, needs no key or account, has no daily allowance, and publishes its data under the ODbL. Its aircraft carry the same fields (position, speed, track, on the ground), so the map, table and wording didn't change.
+
+**Cost:** adsb.lol is run by volunteers, with no promise of availability, and it may ask for keys later. Its coverage depends on who feeds it; around London it's good. A neutral feed id means renaming saved widgets once (`upgradeWidget()`).
+
+**Revisit when:** adsb.lol requires a key or limits requests, its coverage drops, or a feed needs data it doesn't have.
 
 ## Not done yet
 

@@ -383,6 +383,18 @@ describe("DiagramStore", () => {
 });
 
 describe("WidgetStore", () => {
+  it("moves saved widgets from a renamed feed to its new id when loading, and saves the file", async () => {
+    const store = new WidgetStore(dir);
+    await store.load();
+    const old = createWidget("demo", "Ann", { x: 0, y: 0, feedId: "sim.vehicles", view: "map" });
+    old.feedId = "opensky.london"; // saved before aircraft moved to adsb.lol
+    await store.put(old);
+    const reloaded = new WidgetStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo")[0]!.feedId).toBe("aircraft.london");
+    expect(JSON.stringify(await readJson("demo"))).not.toContain("opensky");
+  });
+
   it("keeps a canvas's widgets in one file, and loads them back without deleted ones", async () => {
     const store = new WidgetStore(dir);
     await store.load();

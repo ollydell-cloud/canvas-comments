@@ -32,9 +32,9 @@ sidebar_label: Project structure
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
 │   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
 │   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders
-│   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones, the MBTA's, OpenSky's and Coinbase's
+│   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones, the MBTA's, adsb.lol's and Coinbase's
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
-│   │   │   ├── opensky.ts     Aircraft over London from the OpenSky Network's public API, within its daily allowance
+│   │   │   ├── adsbLol.ts     Aircraft over London from adsb.lol's open API
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library

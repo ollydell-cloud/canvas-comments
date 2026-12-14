@@ -21,6 +21,20 @@ export interface WidgetFields {
   z?: number;
 }
 
+/**
+ * Feeds renamed since widgets were saved: a saved widget's old id becomes the new one when it's
+ * loaded (WidgetStore). OpenSky refused connections from Railway, so aircraft come from adsb.lol.
+ */
+export const RENAMED_FEEDS: Readonly<Record<string, string>> = { "opensky.london": "aircraft.london" };
+
+/** Points a saved widget at its feed's current id; true if it changed. */
+export function upgradeWidget(widget: StoredWidget): boolean {
+  const renamed = RENAMED_FEEDS[widget.feedId];
+  if (!renamed) return false;
+  widget.feedId = renamed;
+  return true;
+}
+
 export function cleanFeedId(value: unknown): string {
   if (typeof value !== "string" || !feedInfo(value)) throw new UserError("There's no such feed.");
   return value;
