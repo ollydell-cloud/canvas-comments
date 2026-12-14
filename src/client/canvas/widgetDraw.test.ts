@@ -5,7 +5,9 @@ import {
   CHART_SERIES_MAX,
   CHART_WINDOW_MS,
   agoLabel,
+  CHART_MARGIN,
   chartData,
+  chartRight,
   fitBounds,
   formatPercent,
   formatValue,
@@ -81,9 +83,12 @@ describe("labels and ticks", () => {
   it("formats values and changes", () => {
     expect(formatValue(12345)).toBe("12,345");
     expect(formatValue(42.123)).toBe("42.12");
+    expect(formatValue(0.047581)).toBe("0.04758");
     expect(formatValue(118.27)).toBe("118.3");
     expect(formatPercent(0.5)).toBe("+0.50%");
     expect(formatPercent(-1.234)).toBe("−1.23%");
+    expect(formatPercent(-0.004271)).toBe("−0.0043%");
+    expect(formatPercent(0)).toBe("0.00%");
     expect(formatPercent(0)).toBe("0.00%");
   });
 });
@@ -113,5 +118,41 @@ describe("fitBounds", () => {
     expect(fitBounds(moved, 400, 300, b)).toBe(b);
     const far = [...pts, { ...pts[0]!, lat: 53 }];
     expect(fitBounds(far, 400, 300, b)).not.toBe(b);
+  });
+});
+
+describe("chartRight", () => {
+  const data = (labels: [string, number][]) => ({
+    series: labels.map(([key, latest], slot) => ({ key, slot, latest, points: [] as [number, number][] })),
+    indexed: labels.length > 1,
+    start: 0,
+    end: 1,
+    hidden: 0,
+  });
+
+  it("keeps the usual margin for short labels, and widens it for long ones", () => {
+    expect(chartRight(data([["NORD", 42.1]]), 460)).toEqual({ margin: CHART_MARGIN.right, full: true });
+    const wide = chartRight(
+      data([
+        ["BTC-USD", 47097],
+        ["DOGE-USD", 0.04758],
+      ]),
+      460,
+    );
+    expect(wide.full).toBe(true);
+    expect(wide.margin).toBeGreaterThan(CHART_MARGIN.right);
+    expect(wide.margin).toBeGreaterThanOrEqual("DOGE-USD 0.04758".length * 6);
+  });
+
+  it("drops the values when they don't fit in 40% of the chart (or the minimum)", () => {
+    const narrow = chartRight(
+      data([
+        ["BTC-USD", 47097],
+        ["DOGE-USD", 0.04758],
+      ]),
+      200,
+    );
+    expect(narrow.full).toBe(false);
+    expect(narrow.margin).toBe(CHART_MARGIN.right); // the minimum, wider than 40% of 200
   });
 });

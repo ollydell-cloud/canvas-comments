@@ -6,6 +6,6 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src/server/**/*.test.ts", "vitest.config.ts"],
+  "include": ["src/server/**/*.test.ts", "src/server/**/testkit.ts", "vitest.config.ts"],
   "exclude": []
 }

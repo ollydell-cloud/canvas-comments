@@ -46,6 +46,8 @@ export function slotOf(feed: FeedData, key: string): number {
 /** A value for a label: whole numbers with separators, smaller ones with two decimals. */
 export function formatValue(value: number): string {
   const abs = Math.abs(value);
+  // Under 1 (a coin at $0.0476): four significant digits, not two decimals.
+  if (abs > 0 && abs < 1) return value.toLocaleString("en", { maximumSignificantDigits: 4 });
   const digits = abs >= 1000 || Number.isInteger(value) ? 0 : abs >= 100 ? 1 : 2;
   return value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
@@ -59,7 +61,12 @@ export function durationLabel(ms: number): string {
 /** How long ago the chart's left edge is: "45 s ago", "2 min ago". */
 export const agoLabel = (ms: number) => `${durationLabel(ms)} ago`;
 
-export const formatPercent = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(2)}%`;
+/** "+0.50%", "−1.23%"; under 0.01% two significant digits ("−0.0043%"), so a small move doesn't read as none. */
+export function formatPercent(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs > 0 && abs < 0.01 ? abs.toLocaleString("en", { maximumSignificantDigits: 2 }) : abs.toFixed(2);
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${digits}%`;
+}
 
 /** About `count` round tick values covering min to max (1, 2 or 5 times a power of ten apart). */
 export function niceTicks(min: number, max: number, count = 3): number[] {
@@ -145,8 +152,29 @@ export function chartData(feed: FeedData, key: string | null): ChartData {
   return { series, indexed, start, end, hidden: key ? 0 : Math.max(0, all.length - CHART_SERIES_MAX) };
 }
 
-/** The plot's margins, in CSS pixels: room for the value axis on the left and the line names on the right. */
+/** The plot's margins, in CSS pixels: room for the value axis on the left and the line names on the right (at least). */
 export const CHART_MARGIN = { left: 52, right: 84, top: 10, bottom: 22 };
+
+/** Roughly how wide a character of the labels' 11 px font is, digits and capitals included. */
+const LABEL_CHAR_PX = 6.6;
+/** The gap before a label, and after it. */
+const LABEL_PAD_PX = 16;
+
+/** A line's name at its end: its key and latest value, or only the key when there isn't room. */
+export function endLabel(s: { key: string; latest: number }, full: boolean): string {
+  return full ? `${s.key} ${formatValue(s.latest)}` : s.key;
+}
+
+/**
+ * The right margin: wide enough for the longest end label ("BTC-USD 47,097"), at least
+ * CHART_MARGIN.right and at most 40% of the chart. `full` says whether labels fit with their value.
+ */
+export function chartRight(data: ChartData, w: number): { margin: number; full: boolean } {
+  const width = (full: boolean) => Math.max(0, ...data.series.map((s) => endLabel(s, full).length)) * LABEL_CHAR_PX + LABEL_PAD_PX;
+  const max = Math.max(CHART_MARGIN.right, w * 0.4);
+  const full = width(true) <= max;
+  return { margin: Math.min(max, Math.max(CHART_MARGIN.right, width(full))), full };
+}
 
 export interface ChartScale {
   x: (t: number) => number;
@@ -178,7 +206,7 @@ export function chartScale(data: ChartData, w: number, h: number): ChartScale {
   lo -= pad;
   hi += pad;
   const left = CHART_MARGIN.left;
-  const right = w - CHART_MARGIN.right;
+  const right = w - chartRight(data, w).margin;
   const top = CHART_MARGIN.top;
   const bottom = h - CHART_MARGIN.bottom;
   const span = data.end - data.start || 1;
@@ -197,8 +225,9 @@ export function drawChart(ctx: CanvasRenderingContext2D, data: ChartData, w: num
   ctx.font = FONT;
   if (data.series.length === 0) return;
   const scale = chartScale(data, w, h);
+  const labels = chartRight(data, w);
   const left = CHART_MARGIN.left;
-  const right = w - CHART_MARGIN.right;
+  const right = w - labels.margin;
   // Recessive grid: hairlines at the ticks, labels in the muted ink, tabular figures.
   ctx.lineWidth = 1;
   ctx.textAlign = "right";
@@ -246,7 +275,7 @@ export function drawChart(ctx: CanvasRenderingContext2D, data: ChartData, w: num
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = colors.text;
-    ctx.fillText(`${s.key} ${formatValue(s.latest)}`, right + 10, labelYs[i]!);
+    ctx.fillText(endLabel(s, labels.full), right + 10, labelYs[i]!);
   });
 
   if (hoverT !== null) {

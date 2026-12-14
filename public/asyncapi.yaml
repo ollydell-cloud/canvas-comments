@@ -1449,8 +1449,8 @@ components:
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
     FeedId:
       type: string
-      enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles]
-      description: A feed the server offers (FEEDS in protocol.ts). The sim. ones are simulated by the server; mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions.
+      enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, opensky.london, coinbase.crypto]
+      description: A feed the server offers (FEEDS in protocol.ts). The sim. ones are simulated by the server; mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, opensky.london aircraft from the OpenSky Network, coinbase.crypto prices from Coinbase's public WebSocket.
     FeedKind:
       type: string
       enum: [geo_point, price_tick, status_event, counter]
