@@ -9,16 +9,17 @@ Anyone who can comment on a canvas can add sticky notes to it: short pieces of t
 
 ## The toolbar
 
-The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrow window it's at the top instead.
+The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrower window it's at the top instead.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|
-| **Select** | **V** | Selects a sticky note or diagram. Clicking empty canvas selects nothing |
+| **Select** | **V** | Selects a sticky note, diagram or widget. Clicking empty canvas selects nothing |
 | **Sticky note** | **N** | Adds a sticky note there |
 | **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
+| **Widget** | **W** | Adds a live data widget there (see [Live data widgets](widgets.md)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
-Beside the tools are the six note colours, **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**.
+Beside the tools are the six note colours, **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**; with the **Widget** tool or a widget selected, to the feed menu.
 
 ![Two sticky notes beside 3D vases, one selected, and the toolbar at the bottom with Select chosen, the six colours and Delete note](img/sticky-notes.jpg)
 
@@ -47,14 +48,14 @@ Anyone can change, move or delete any note, not only the person who added it. Hi
 
 ## Which is on top
 
-Where notes and diagrams overlap, the one added last is on top. To change that, select one with the **Select** tool, then select **Arrange** in the toolbar and choose:
+Where notes, diagrams and widgets overlap, the one added last is on top. To change that, select one with the **Select** tool, then select **Arrange** in the toolbar and choose:
 
 - **Bring to front** (**⌥ + ⌘ + ]** on a Mac, **Ctrl + Shift + ]** elsewhere)
 - **Bring forward**, one step up (**⌘ + ]** or **Ctrl + ]**)
 - **Send backward**, one step down (**⌘ + [** or **Ctrl + [**)
 - **Send to back** (**⌥ + ⌘ + [** or **Ctrl + Shift + [**)
 
-Everyone sees the new order straight away, and you can undo it. Comments always stay on top of notes and diagrams.
+Everyone sees the new order straight away, and you can undo it. Comments always stay on top of notes, diagrams and widgets.
 
 ## Comment on a note
 

@@ -1,8 +1,11 @@
-import type { NoteColor } from "../../shared/protocol.js";
+import type { NoteColor, WidgetView } from "../../shared/protocol.js";
 
-/** What copying a sticky note or diagram keeps: enough to make another one like it. */
+/** What copying a sticky note, diagram or widget keeps: enough to make another one like it. */
 export type CopiedItem =
-  { kind: "note"; x: number; y: number; text: string; color: NoteColor } | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string };
+  | { kind: "note"; x: number; y: number; text: string; color: NoteColor }
+  | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string }
+  /** `label`: its name, the text other apps get. */
+  | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string };
 
 /** How far each paste lands from the one before, in screen pixels at the zoom when pasting. */
 export const PASTE_OFFSET = 24;
@@ -18,7 +21,7 @@ export const CLIPBOARD_TYPE = "application/x-canvas-comments+json";
 let copied: { item: CopiedItem; token: string; text: string; last: { x: number; y: number } } | null = null;
 
 /** What goes on the system clipboard for an item: its text, for pasting into other apps. */
-export const clipboardText = (item: CopiedItem) => (item.kind === "note" ? item.text : item.source);
+export const clipboardText = (item: CopiedItem) => (item.kind === "note" ? item.text : item.kind === "diagram" ? item.source : item.label);
 
 /** Remembers a copied item; returns the token to put on the clipboard alongside its text. */
 export function copyItem(item: CopiedItem): string {

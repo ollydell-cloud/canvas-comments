@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { LIMITS } from "../shared/protocol.js";
-import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { createWidget } from "./widgets.js";
 import { createDiagram } from "./diagrams.js";
 import { createNote } from "./notes.js";
 import { createThread, deleteCommentKeeping } from "./threads.js";
@@ -378,5 +379,27 @@ describe("DiagramStore", () => {
     await store.load();
     expect(store.find("demo", old.id)).toBeUndefined();
     expect((await readJson("demo")).diagrams).toEqual([]);
+  });
+});
+
+describe("WidgetStore", () => {
+  it("keeps a canvas's widgets in one file, and loads them back without deleted ones", async () => {
+    const store = new WidgetStore(dir);
+    await store.load();
+    const a = createWidget("demo", "Ann", { x: 0, y: 0, feedId: "sim.vehicles", view: "map" });
+    const b = createWidget("demo", "Bob", { x: 50, y: 50, feedId: "sim.prices", view: "chart" });
+    await store.put(a);
+    await store.put(b);
+    b.deletedAt = new Date().toISOString();
+    b.deletedBy = "Bob";
+    await store.put(b);
+    expect(await readdir(dir)).toEqual(["demo.json"]);
+    expect(Object.keys(await readJson("demo"))).toEqual(["id", "widgets"]);
+
+    const reloaded = new WidgetStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo").map((w) => w.id)).toEqual([a.id]);
+    expect(reloaded.live("demo")[0]).not.toHaveProperty("deletedAt");
+    expect(reloaded.find("demo", b.id)?.deletedBy).toBe("Bob");
   });
 });

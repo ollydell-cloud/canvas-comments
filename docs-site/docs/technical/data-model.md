@@ -93,6 +93,39 @@ Rules, in `src/server/diagrams.ts`, the same as sticky notes where they overlap:
 - **Limit:** 200 diagrams a canvas (`LIMITS.diagramsMax`), not counting deleted ones.
 - **Its name:** `diagramTitle()` (`src/shared/diagramTitle.ts`) takes a `title` from front matter or a `title` line, otherwise the first line that isn't front matter or a `%%` comment. The canvas shows it above the frame; History, the editor and the `.mmd` download's file name use it.
 
+## Widget
+
+A live data widget: a feed, shown one way. The widget is saved; its feed's data isn't (see [Live data](live-data.md)).
+
+```ts
+interface Widget {
+  id: string;              // UUID
+  canvasId: string;
+  x: number;               // top left corner of its frame, in world coordinates
+  y: number;
+  w: number;               // the frame's size, 160–2,000 (LIMITS.widgetSizeMin/Max); new ones WIDGET_DEFAULT_SIZE[view]
+  h: number;
+  feedId: string;          // one of FEEDS: "sim.vehicles", "sim.prices", "sim.alerts", "sim.riders"
+  view: WidgetView;        // "map" | "chart" | "table" | "kpi" (shown as Number)
+  key: string | null;      // the one key it shows (a symbol, a counter), or null for all; a number with none shows the first
+  z: number;               // layer order, shared with notes and diagrams (see Sticky note)
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+```
+
+Rules, in `src/server/widgets.ts`, the same as diagrams where they overlap:
+
+- **Anyone** who can comment can add, change, move, resize or delete any widget; on a locked canvas, only the owner.
+- **Feed and view must suit each other:** each feed has a kind (`FeedInfo.kind`), and `VIEWS_FOR_KIND` lists the views that can show it: `geo_point` map or table; `price_tick` chart, number or table; `status_event` table; `counter` number, chart or table. `requireCompatible()` refuses any other pairing, on create and on update, checking the feed and view the widget would end up with, before changing anything. Every kind can be a table.
+- **Cleaning:** `cleanWidgetFields()`: `feedId` must be in `FEEDS`, `view` in `WIDGET_VIEWS`; `key` is text without control characters, up to 64 characters (`LIMITS.feedKeyMax`), empty meaning `null`; coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 160–2,000.
+- **A new feed forgets the key:** a `widget.update` with a new `feedId` and no `key` sets `key` to `null`, since keys belong to one feed.
+- **Changes:** `updateWidget()` says what changed: `setup` (feed, view or key), `position`, `size`, `order`. Nothing changed means nothing saved and `ok`. Comments pinned to a widget move with it.
+- **Deleting** keeps the widget for a day for `widget.restore`, like notes and diagrams.
+- **Limit:** 50 widgets a canvas (`LIMITS.widgetsMax`), not counting deleted ones.
+
 ## Thread
 
 ```ts
@@ -220,12 +253,14 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Comments in one thread | 500 (`commentsPerThreadMax`), counting deleted placeholders |
 | Sticky notes | 500 a canvas (`notesMax`); text up to 400 characters (`noteTextMax`); coordinates within ±1,000,000 (`noteRange`), rounded to 0.1 |
 | Diagrams | 200 a canvas (`diagramsMax`); Mermaid text up to 20,000 characters (`diagramSourceMax`); size 80–4,000 (`diagramSizeMin`, `diagramSizeMax`); coordinates as notes |
+| Widgets | 50 a canvas (`widgetsMax`); size 160–2,000 (`widgetSizeMin`, `widgetSizeMax`); `key` up to 64 characters (`feedKeyMax`); coordinates as notes |
+| Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`); both are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), and `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`); all three are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -276,13 +311,15 @@ interface HistoryEntry {
                        // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,
                        // comment.restored, note.added, note.edited, note.recoloured, note.moved,
                        // note.deleted, note.restored, diagram.added, diagram.edited, diagram.moved,
-                       // diagram.deleted, diagram.restored
+                       // diagram.deleted, diagram.restored, widget.added, widget.edited (feed, view or key),
+                       // widget.moved, widget.resized, widget.deleted, widget.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
   noteId?: string;     // the sticky note it's about
   diagramId?: string;  // the diagram it's about
-  subject?: string;    // the thread's or note's first words, or the diagram's title, at the time (none for note.edited)
+  widgetId?: string;   // the widget it's about
+  subject?: string;    // the thread's or note's first words, the diagram's title, or the widget's feed and view ("Prices (simulated) · Chart"), at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words
   count?: number;      // threads.resolved and threads.reopened
@@ -290,7 +327,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

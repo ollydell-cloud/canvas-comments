@@ -1,0 +1,392 @@
+import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
+import { type FeedData, latestEvents, sortedKeys } from "../feeds.js";
+
+/**
+ * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
+ * maths is pure and tested (widgetDraw.test.ts); the draw functions take the colours from the page
+ * (widgetColors()), so they follow the theme.
+ */
+
+/** Colours for drawing, from the page's CSS variables (tokens.css). */
+export interface DrawColors {
+  card: string;
+  text: string;
+  muted: string;
+  line: string;
+  /** Categorical series colours, in fixed order (--series-1 …): a key's colour is its place in sortedKeys(). */
+  series: string[];
+}
+
+export function widgetColors(): DrawColors {
+  const css = getComputedStyle(document.documentElement);
+  const get = (name: string) => css.getPropertyValue(name).trim();
+  return {
+    card: get("--card"),
+    text: get("--text"),
+    muted: get("--muted"),
+    line: get("--border"),
+    series: Array.from({ length: SERIES_SLOTS }, (_, i) => get(`--series-${i + 1}`)),
+  };
+}
+
+/** Series colour slots defined in tokens.css. */
+export const SERIES_SLOTS = 8;
+/** Lines a chart of a whole feed shows at most: more would be a tangle, and need more than direct labels. */
+export const CHART_SERIES_MAX = 4;
+/** How much time a chart shows at most, ending at the latest event; less while the page has less. */
+export const CHART_WINDOW_MS = 2 * 60_000;
+
+/** A key's colour slot: its place among the feed's keys, so it keeps its colour whatever else is shown. */
+export function slotOf(feed: FeedData, key: string): number {
+  return Math.max(0, sortedKeys(feed).indexOf(key)) % SERIES_SLOTS;
+}
+
+// ---------- Numbers ----------
+
+/** A value for a label: whole numbers with separators, smaller ones with two decimals. */
+export function formatValue(value: number): string {
+  const abs = Math.abs(value);
+  const digits = abs >= 1000 || Number.isInteger(value) ? 0 : abs >= 100 ? 1 : 2;
+  return value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** A length of time, roughly: "45 s", "2 min". */
+export function durationLabel(ms: number): string {
+  const s = Math.round(ms / 1000);
+  return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
+}
+
+/** How long ago the chart's left edge is: "45 s ago", "2 min ago". */
+export const agoLabel = (ms: number) => `${durationLabel(ms)} ago`;
+
+export const formatPercent = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(2)}%`;
+
+/** About `count` round tick values covering min to max (1, 2 or 5 times a power of ten apart). */
+export function niceTicks(min: number, max: number, count = 3): number[] {
+  if (!(max > min)) return [min];
+  const rough = (max - min) / count;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  // The round step whose tick count is nearest the one asked for.
+  const step = [1, 2, 5, 10].map((m) => m * power).reduce((best, s) => (Math.abs((max - min) / s - count) < Math.abs((max - min) / best - count) ? s : best));
+  const ticks = [];
+  for (let t = Math.ceil(min / step) * step; t <= max + step * 1e-9; t += step) ticks.push(Number(t.toFixed(10)));
+  return ticks;
+}
+
+/**
+ * Moves labels (their centres, in pixels) apart so none are closer than `gap`, keeping their
+ * order and staying between `min` and `max`: the names at the ends of a chart's lines.
+ */
+export function spreadLabels(ys: number[], gap: number, min: number, max: number): number[] {
+  const order = ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y);
+  const placed = order.map((o) => o.y);
+  // Down from the top, pushing each below the one above; then up from the bottom, pulling back any pushed past `max`.
+  for (let k = 0; k < placed.length; k++) placed[k] = Math.max(placed[k]!, k === 0 ? min : placed[k - 1]! + gap);
+  for (let k = placed.length - 1; k >= 0; k--) placed[k] = Math.min(placed[k]!, k === placed.length - 1 ? max : placed[k + 1]! - gap);
+  const out = Array.from({ length: ys.length }, () => 0);
+  order.forEach((o, k) => (out[o.i] = placed[k]!));
+  return out;
+}
+
+// ---------- Chart ----------
+
+export interface Series {
+  key: string;
+  slot: number;
+  /** [time, value] pairs, oldest first: raw values for one series, % change since the window's start for several. */
+  points: [number, number][];
+  /** The latest raw value, for its label. */
+  latest: number;
+}
+
+export interface ChartData {
+  series: Series[];
+  /** Several series are indexed (% change), so one axis fits them all; one series shows its values. */
+  indexed: boolean;
+  start: number;
+  end: number;
+  /** Keys the chart leaves out (beyond CHART_SERIES_MAX). */
+  hidden: number;
+}
+
+/** A price's or counter's number. */
+export const valueOf = (event: FeedEvent): number | null =>
+  event.kind === "price_tick" ? event.payload.price : event.kind === "counter" ? event.payload.value : null;
+
+/**
+ * What a chart shows: the widget's key, or the feed's first CHART_SERIES_MAX keys, over at most the
+ * last CHART_WINDOW_MS before the latest event (the server's clock, so a page's wrong clock can't empty it).
+ */
+export function chartData(feed: FeedData, key: string | null): ChartData {
+  const all = sortedKeys(feed);
+  const keys = key ? all.filter((k) => k === key) : all.slice(0, CHART_SERIES_MAX);
+  let end = 0;
+  let first = Infinity;
+  for (const k of keys) {
+    const events = feed.keys.get(k) ?? [];
+    end = Math.max(end, events.at(-1)?.ts ?? 0);
+    first = Math.min(first, events[0]?.ts ?? Infinity);
+  }
+  // The last CHART_WINDOW_MS, or all there is if that's less: a page that has just opened fills the width.
+  const start = Math.max(end - CHART_WINDOW_MS, Number.isFinite(first) ? first : end);
+  const indexed = keys.length > 1;
+  const series: Series[] = [];
+  for (const k of keys) {
+    const raw: [number, number][] = [];
+    for (const event of feed.keys.get(k) ?? []) {
+      const v = valueOf(event);
+      if (v !== null && event.ts >= start) raw.push([event.ts, v]);
+    }
+    if (raw.length === 0) continue;
+    const base = raw[0]![1];
+    const points = indexed ? raw.map(([t, v]): [number, number] => [t, base ? (v / base - 1) * 100 : 0]) : raw;
+    series.push({ key: k, slot: slotOf(feed, k), points, latest: raw[raw.length - 1]![1] });
+  }
+  return { series, indexed, start, end, hidden: key ? 0 : Math.max(0, all.length - CHART_SERIES_MAX) };
+}
+
+/** The plot's margins, in CSS pixels: room for the value axis on the left and the line names on the right. */
+export const CHART_MARGIN = { left: 52, right: 84, top: 10, bottom: 22 };
+
+export interface ChartScale {
+  x: (t: number) => number;
+  y: (v: number) => number;
+  /** Time at an x position: for hovering. */
+  t: (x: number) => number;
+  ticks: number[];
+}
+
+export function chartScale(data: ChartData, w: number, h: number): ChartScale {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of data.series) {
+    for (const [, v] of s.points) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+  }
+  if (!Number.isFinite(lo)) {
+    lo = 0;
+    hi = 1;
+  }
+  if (data.indexed) {
+    // Keep "no change" in view.
+    lo = Math.min(lo, 0);
+    hi = Math.max(hi, 0);
+  }
+  const pad = (hi - lo || Math.abs(hi) || 1) * 0.1;
+  lo -= pad;
+  hi += pad;
+  const left = CHART_MARGIN.left;
+  const right = w - CHART_MARGIN.right;
+  const top = CHART_MARGIN.top;
+  const bottom = h - CHART_MARGIN.bottom;
+  const span = data.end - data.start || 1;
+  return {
+    x: (t) => left + ((t - data.start) / span) * (right - left),
+    y: (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top),
+    t: (x) => data.start + ((x - left) / (right - left || 1)) * span,
+    ticks: niceTicks(lo, hi, 3),
+  };
+}
+
+const FONT = '11px system-ui, -apple-system, "Segoe UI", sans-serif';
+
+export function drawChart(ctx: CanvasRenderingContext2D, data: ChartData, w: number, h: number, colors: DrawColors, hoverT: number | null): void {
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = FONT;
+  if (data.series.length === 0) return;
+  const scale = chartScale(data, w, h);
+  const left = CHART_MARGIN.left;
+  const right = w - CHART_MARGIN.right;
+  // Recessive grid: hairlines at the ticks, labels in the muted ink, tabular figures.
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const tick of scale.ticks) {
+    const y = Math.round(scale.y(tick)) + 0.5;
+    ctx.strokeStyle = colors.line;
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(right, y);
+    ctx.stroke();
+    ctx.fillStyle = colors.muted;
+    ctx.fillText(data.indexed ? formatPercent(tick) : formatValue(tick), left - 6, y);
+  }
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillText(agoLabel(data.end - data.start), left, h - 6);
+  ctx.textAlign = "right";
+  ctx.fillText("now", right, h - 6);
+
+  // The lines: 2px, round joins.
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  for (const s of data.series) {
+    ctx.strokeStyle = colors.series[s.slot]!;
+    ctx.beginPath();
+    s.points.forEach(([t, v], i) => (i ? ctx.lineTo(scale.x(t), scale.y(v)) : ctx.moveTo(scale.x(t), scale.y(v))));
+    ctx.stroke();
+  }
+
+  // Each line named at its end, with its latest value: identity never by colour alone.
+  const ends = data.series.map((s) => scale.y(s.points[s.points.length - 1]![1]));
+  const labelYs = spreadLabels(ends, 14, CHART_MARGIN.top + 6, h - CHART_MARGIN.bottom - 2);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  data.series.forEach((s, i) => {
+    const [t, v] = s.points[s.points.length - 1]!;
+    const x = scale.x(t);
+    ctx.fillStyle = colors.series[s.slot]!;
+    ctx.beginPath();
+    ctx.arc(x, scale.y(v), 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = colors.card; // a ring of the surface, so the dot stands off the line
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = colors.text;
+    ctx.fillText(`${s.key} ${formatValue(s.latest)}`, right + 10, labelYs[i]!);
+  });
+
+  if (hoverT !== null) {
+    const x = Math.round(scale.x(hoverT)) + 0.5;
+    ctx.strokeStyle = colors.muted;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, CHART_MARGIN.top);
+    ctx.lineTo(x, h - CHART_MARGIN.bottom);
+    ctx.stroke();
+    for (const s of data.series) {
+      const point = nearestPoint(s.points, hoverT);
+      if (!point) continue;
+      ctx.fillStyle = colors.series[s.slot]!;
+      ctx.beginPath();
+      ctx.arc(scale.x(point[0]), scale.y(point[1]), 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = colors.card;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+}
+
+/** The point nearest time `t` (points oldest first). */
+export function nearestPoint(points: readonly [number, number][], t: number): [number, number] | null {
+  let best: [number, number] | null = null;
+  for (const p of points) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+  return best;
+}
+
+// ---------- Map ----------
+
+export interface Bounds {
+  minLat: number;
+  maxLat: number;
+  minLon: number;
+  maxLon: number;
+}
+
+/** Positions in the feed: each key's latest. */
+export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
+  return latestEvents(feed, "geo_point").filter((e) => e.kind === "geo_point");
+}
+
+/**
+ * The area a map shows: the points with a margin, widened to the box's shape so distances look
+ * right (a degree of longitude is shorter than one of latitude away from the equator). Kept while
+ * every point is still inside and fills a fair part of it, so the map doesn't jitter as things move.
+ */
+export function fitBounds(points: readonly GeoPoint[], w: number, h: number, current: Bounds | null): Bounds | null {
+  if (points.length === 0) return current;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  for (const p of points) {
+    minLat = Math.min(minLat, p.lat);
+    maxLat = Math.max(maxLat, p.lat);
+    minLon = Math.min(minLon, p.lon);
+    maxLon = Math.max(maxLon, p.lon);
+  }
+  if (current) {
+    const inside = minLat >= current.minLat && maxLat <= current.maxLat && minLon >= current.minLon && maxLon <= current.maxLon;
+    const fills = (maxLat - minLat) / (current.maxLat - current.minLat) > 0.4 || (maxLon - minLon) / (current.maxLon - current.minLon) > 0.4;
+    if (inside && fills) return current;
+  }
+  const midLat = (minLat + maxLat) / 2;
+  const kx = Math.cos((midLat * Math.PI) / 180) || 1; // km per degree of longitude, relative to latitude
+  let spanLat = Math.max(maxLat - minLat, 0.002) * 1.15;
+  let spanLon = Math.max(maxLon - minLon, 0.002) * 1.15;
+  // Match the box's shape: whichever is too narrow is widened.
+  if ((spanLon * kx) / spanLat < w / h) spanLon = (spanLat * w) / h / kx;
+  else spanLat = (spanLon * kx * h) / w;
+  const midLon = (minLon + maxLon) / 2;
+  return { minLat: midLat - spanLat / 2, maxLat: midLat + spanLat / 2, minLon: midLon - spanLon / 2, maxLon: midLon + spanLon / 2 };
+}
+
+export function project(b: Bounds, w: number, h: number, p: { lat: number; lon: number }): { x: number; y: number } {
+  return { x: ((p.lon - b.minLon) / (b.maxLon - b.minLon)) * w, y: ((b.maxLat - p.lat) / (b.maxLat - b.minLat)) * h };
+}
+
+export function drawMap(
+  ctx: CanvasRenderingContext2D,
+  points: readonly FeedEvent<"geo_point">[],
+  b: Bounds | null,
+  w: number,
+  h: number,
+  colors: DrawColors,
+  hoverKey: string | null,
+): void {
+  ctx.clearRect(0, 0, w, h);
+  if (!b) return;
+  // No base map: a faint grid, so movement reads against something.
+  ctx.strokeStyle = colors.line;
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    const x = Math.round((w * i) / 6) + 0.5;
+    const y = Math.round((h * i) / 6) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+  const color = colors.series[0]!;
+  for (const e of points) {
+    const { x, y } = project(b, w, h, e.payload);
+    const r = e.key === hoverKey ? 6 : 4;
+    if (e.payload.heading !== null) {
+      // Which way it's going: a short line ahead of the dot.
+      const a = (e.payload.heading * Math.PI) / 180;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.sin(a) * (r + 6), y - Math.cos(a) * (r + 6));
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    // Stopped: hollow, so it reads without colour.
+    ctx.fillStyle = e.payload.speed === 0 ? colors.card : color;
+    ctx.fill();
+    ctx.strokeStyle = e.payload.speed === 0 ? color : colors.card;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+}
+
+/** The point under (x, y), within `radius` pixels, nearest first. */
+export function pointNear(points: readonly FeedEvent<"geo_point">[], b: Bounds | null, w: number, h: number, x: number, y: number, radius: number) {
+  if (!b) return null;
+  let best: { event: FeedEvent<"geo_point">; d: number } | null = null;
+  for (const event of points) {
+    const p = project(b, w, h, event.payload);
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d <= radius && (!best || d < best.d)) best = { event, d };
+  }
+  return best?.event ?? null;
+}

@@ -270,6 +270,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a diagram{subject && <>:{subject}</>}</>;
     case "diagram.restored":
       return <>brought back a diagram{subject && <>:{subject}</>}</>;
+    case "widget.added":
+      return <>added a widget{subject && <>:{subject}</>}</>;
+    case "widget.edited":
+      return <>changed a widget{subject && <>, now{subject}</>}</>;
+    case "widget.moved":
+      return <>moved a widget{subject && <>:{subject}</>}</>;
+    case "widget.resized":
+      return <>resized a widget{subject && <>:{subject}</>}</>;
+    case "widget.deleted":
+      return <>deleted a widget{subject && <>:{subject}</>}</>;
+    case "widget.restored":
+      return <>brought back a widget{subject && <>:{subject}</>}</>;
   }
 }
 

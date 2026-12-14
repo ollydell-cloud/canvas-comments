@@ -48,7 +48,133 @@ export const LIMITS = {
   /** A diagram's smallest and largest width or height, in world units. */
   diagramSizeMin: 80,
   diagramSizeMax: 4000,
+  /** Live data widgets on one canvas, and a widget's smallest and largest width or height, in world units. */
+  widgetsMax: 50,
+  widgetSizeMin: 160,
+  widgetSizeMax: 2000,
+  /** A widget's `key` (the one series it shows: a symbol, a counter). */
+  feedKeyMax: 64,
+  /** How often the server sends a feed's new events, at most: one feed.batch per feed per interval. */
+  feedBatchMs: 250,
+  /** A feed nobody watches is stopped this long after the last viewer leaves (a quick reload keeps it running). */
+  feedIdleMs: 30_000,
+  /** Keys one feed keeps (vehicles, symbols, alerts): the oldest-updated are forgotten first. */
+  feedKeysMax: 500,
+  /** A connection with more than this many bytes waiting to be sent skips feed batches, then gets a fresh feed.snapshot. */
+  feedBackpressureBytes: 1_000_000,
 } as const;
+
+/**
+ * What a feed's events hold, tagged on every one: it decides which widget views can show the feed.
+ * "geo_point": something that moves (a bus, an aircraft). "price_tick": a price. "status_event": a
+ * message that happened (an alert). "counter": a number that goes up and down.
+ */
+export const FEED_KINDS = ["geo_point", "price_tick", "status_event", "counter"] as const;
+export type FeedKind = (typeof FEED_KINDS)[number];
+
+/** How a widget shows its feed. */
+export const WIDGET_VIEWS = ["map", "chart", "table", "kpi"] as const;
+export type WidgetView = (typeof WIDGET_VIEWS)[number];
+
+/** The views that can show each kind of feed; the first is a new widget's. The server refuses any other. */
+export const VIEWS_FOR_KIND: Record<FeedKind, readonly WidgetView[]> = {
+  geo_point: ["map", "table"],
+  price_tick: ["chart", "kpi", "table"],
+  status_event: ["table"],
+  counter: ["kpi", "chart", "table"],
+};
+
+/** A feed the server offers: live data from elsewhere, normalised into FeedEvents. */
+export interface FeedInfo {
+  id: string;
+  name: string;
+  kind: FeedKind;
+  /** One line about it, for the widget's feed menu. */
+  about: string;
+}
+
+/**
+ * Every feed, in menu order. The "sim." ones are made up by the server (src/server/feeds/simulated.ts),
+ * so widgets work without any outside service or key.
+ */
+export const FEEDS: readonly FeedInfo[] = [
+  { id: "sim.vehicles", name: "Buses (simulated)", kind: "geo_point", about: "Buses moving along five routes, every second" },
+  { id: "sim.prices", name: "Prices (simulated)", kind: "price_tick", about: "Four made-up share prices, several times a second" },
+  { id: "sim.alerts", name: "Service alerts (simulated)", kind: "status_event", about: "Made-up service messages, every few seconds" },
+  { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service" },
+];
+
+export const feedInfo = (feedId: string): FeedInfo | undefined => FEEDS.find((f) => f.id === feedId);
+
+/** A position: degrees, with an optional heading (degrees clockwise from north) and speed (km/h). */
+export interface GeoPoint {
+  lat: number;
+  lon: number;
+  heading: number | null;
+  speed: number | null;
+  /** What to call it ("Route 4"); the key is its id. */
+  label: string | null;
+}
+export interface PriceTick {
+  price: number;
+}
+export const STATUS_LEVELS = ["info", "warning", "critical"] as const;
+export type StatusLevel = (typeof STATUS_LEVELS)[number];
+export interface StatusEvent {
+  level: StatusLevel;
+  text: string;
+}
+export interface Counter {
+  value: number;
+  /** What it counts ("riders today"). */
+  label: string | null;
+}
+export interface FeedPayloads {
+  geo_point: GeoPoint;
+  price_tick: PriceTick;
+  status_event: StatusEvent;
+  counter: Counter;
+}
+
+/**
+ * One piece of live data, as every feed sends it whatever its source: which feed, what kind, the
+ * thing it's about (`key`: a vehicle, a symbol, an alert), when (ms since 1970), and the data.
+ */
+export type FeedEvent<K extends FeedKind = FeedKind> = K extends FeedKind
+  ? { feedId: string; kind: K; key: string; ts: number; payload: FeedPayloads[K] }
+  : never;
+
+/** A new widget's size, in world units. */
+export const WIDGET_DEFAULT_SIZE: Record<WidgetView, { w: number; h: number }> = {
+  map: { w: 480, h: 360 },
+  chart: { w: 480, h: 280 },
+  table: { w: 420, h: 300 },
+  kpi: { w: 260, h: 180 },
+};
+
+/**
+ * A live data widget on a canvas: a feed, shown one way. The widget is saved; the feed's data
+ * isn't (the server keeps recent data in memory, and sends it with feed.snapshot and feed.batch).
+ */
+export interface Widget {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  feedId: string;
+  view: WidgetView;
+  /** The one key it shows (a symbol, for a KPI or chart), or null for all of them. */
+  key: string | null;
+  /** Stacking order among the canvas's notes, diagrams and widgets: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
 
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
@@ -279,7 +405,13 @@ export type HistoryType =
   | "diagram.edited"
   | "diagram.moved"
   | "diagram.deleted"
-  | "diagram.restored";
+  | "diagram.restored"
+  | "widget.added"
+  | "widget.edited"
+  | "widget.moved"
+  | "widget.resized"
+  | "widget.deleted"
+  | "widget.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -316,6 +448,8 @@ export interface HistoryEntry {
   noteId?: string;
   /** The diagram it's about, if any (diagram.*). `subject` is then its title, or its first line. */
   diagramId?: string;
+  /** The widget it's about, if any (widget.*). `subject` is then its feed's name and view. */
+  widgetId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -397,6 +531,30 @@ export type ClientMessage =
   | { type: "diagram.delete"; diagramId: string; requestId?: string }
   /** Brings back a diagram deleted in the last LIMITS.trashTtlMs (undo). Answered with diagram.upsert. */
   | { type: "diagram.restore"; diagramId: string; requestId?: string }
+  /**
+   * A new live data widget, top left at (x, y). `view` must suit the feed's kind (VIEWS_FOR_KIND);
+   * `w` and `h` default to WIDGET_DEFAULT_SIZE. Answered with widget.upsert, then feed.snapshot if
+   * the canvas had no widget on that feed.
+   */
+  | { type: "widget.create"; x: number; y: number; feedId: string; view: WidgetView; key?: string | null; w?: number; h?: number; requestId?: string }
+  /** Changes a widget's feed, view, key, position, size or layer (any of them). Answered with widget.upsert. Comments pinned to it move with it. */
+  | {
+      type: "widget.update";
+      widgetId: string;
+      feedId?: string;
+      view?: WidgetView;
+      key?: string | null;
+      x?: number;
+      y?: number;
+      w?: number;
+      h?: number;
+      z?: number;
+      requestId?: string;
+    }
+  /** Deletes a widget; the server keeps it for LIMITS.trashTtlMs, for widget.restore. Answered with widget.remove. */
+  | { type: "widget.delete"; widgetId: string; requestId?: string }
+  /** Brings back a widget deleted in the last LIMITS.trashTtlMs (undo). Answered with widget.upsert. */
+  | { type: "widget.restore"; widgetId: string; requestId?: string }
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
   /** One person: where they're online, and what they did (on a canvas, there; on the dashboard, everywhere); answered with `person`. */
@@ -413,7 +571,20 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
-  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[] }
+  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[]; widgets: Widget[] }
+  /** A widget was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "widget.upsert"; widget: Widget; requestId?: string }
+  /** A widget was deleted, by `by`. */
+  | { type: "widget.remove"; widgetId: string; by: string; requestId?: string }
+  /**
+   * What a feed has now, replacing whatever the client had: the latest event for each key, with
+   * recent history for kinds that draw it (prices, counters), oldest first. After the canvas's
+   * snapshot for each feed its widgets use, when a widget brings a new feed onto the canvas, and
+   * after a slow connection skipped batches.
+   */
+  | { type: "feed.snapshot"; feedId: string; kind: FeedKind; events: FeedEvent[] }
+  /** A feed's new events since the last batch, oldest first: at most one per key, except status events. Not saved. */
+  | { type: "feed.batch"; feedId: string; events: FeedEvent[] }
   /** A diagram was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "diagram.upsert"; diagram: Diagram; requestId?: string }
   /** A diagram was deleted, by `by`. */

@@ -9,12 +9,14 @@ import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress
 import {
   type Canvas,
   type ClientMessage,
+  type FeedEvent,
   type HistoryEntry,
   type HistoryType,
   LIMITS,
   type ServerMessage,
   type Thread,
   type Typing,
+  feedInfo,
 } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
@@ -41,7 +43,10 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore } from "./store.js";
+import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
+import { FeedHub } from "./feeds/hub.js";
+import { simulatedSources } from "./feeds/simulated.js";
 import {
   type NoteChange,
   type StoredNote,
@@ -88,6 +93,7 @@ const HISTORY_DIR = path.resolve(DATA_ROOT, "history");
 const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const NOTES_DIR = path.resolve(DATA_ROOT, "notes");
 const DIAGRAMS_DIR = path.resolve(DATA_ROOT, "diagrams");
+const WIDGETS_DIR = path.resolve(DATA_ROOT, "widgets");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -116,6 +122,9 @@ await notes.load();
 /** Mermaid diagrams, per canvas; deleted ones kept for a day, for undo. */
 const diagrams = new DiagramStore(DIAGRAMS_DIR);
 await diagrams.load();
+/** Live data widgets, per canvas; deleted ones kept for a day, for undo. Their feeds' data is in memory only (feedHub). */
+const widgets = new WidgetStore(WIDGETS_DIR);
+await widgets.load();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -379,6 +388,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "diagram.update": "notes", // typing in the editor saves the source about once a second
   "diagram.delete": "notes",
   "diagram.restore": "notes",
+  "widget.create": "notes",
+  "widget.update": "notes",
+  "widget.delete": "notes",
+  "widget.restore": "notes",
 };
 const authors = new Map<WebSocket, string>();
 /** Connections whose cookie carries a valid session: their name is the account's. */
@@ -477,11 +490,16 @@ function publishNote(ws: WebSocket, msg: Extract<ServerMessage, { type: "note.up
 }
 
 /**
- * A `z` above every note and diagram on the canvas, for a new one. At least the time now, so it's
+ * A `z` above every note, diagram and widget on the canvas, for a new one. At least the time now, so it's
  * above items from before layers, whose `z` defaults to when they were added.
  */
 function topZ(canvasId: string): number {
-  return Math.max(Date.now(), ...notes.live(canvasId).map((n) => n.z + 1), ...diagrams.live(canvasId).map((d) => d.z + 1));
+  return Math.max(
+    Date.now(),
+    ...notes.live(canvasId).map((n) => n.z + 1),
+    ...diagrams.live(canvasId).map((d) => d.z + 1),
+    ...widgets.live(canvasId).map((w) => w.z + 1),
+  );
 }
 
 /** A note on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
@@ -558,12 +576,99 @@ async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange
   await record(diagram.canvasId, change === "source" ? "diagram.edited" : "diagram.moved", author, fields, diagram.updatedAt);
 }
 
+/** Sends a widget change to the canvas's clients; the sender's copy carries the request id. */
+function publishWidget(ws: WebSocket, msg: Extract<ServerMessage, { type: "widget.upsert" | "widget.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A widget on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireWidget(ws: WebSocket, widgetId: unknown) {
+  const canvas = currentCanvas(ws);
+  const widget = typeof widgetId === "string" ? widgets.find(canvas.id, widgetId) : undefined;
+  if (!widget || widget.deletedAt !== null) throw new UserError("That widget no longer exists.");
+  return widget;
+}
+
+/** Records a change to a widget. A new layer order isn't recorded, as for notes and diagrams. */
+async function recordWidgetChange(widget: StoredWidget, change: WidgetChange, author: string): Promise<void> {
+  if (change === "order") return;
+  const type = change === "setup" ? "widget.edited" : change === "position" ? "widget.moved" : "widget.resized";
+  await record(widget.canvasId, type, author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.updatedAt);
+}
+
+// ---------- Live data feeds ----------
+// Widgets show feeds; feedHub runs the feeds that open canvases' widgets use, and sends each
+// one's new events every LIMITS.feedBatchMs to everyone on a canvas with a widget on it.
+
+/** The feeds a canvas's widgets use. */
+function feedsOn(canvasId: string): Set<string> {
+  return new Set(widgets.live(canvasId).map((w) => w.feedId));
+}
+
+/** Runs the feeds of every canvas someone has open, and lets the others go idle. */
+function syncFeeds(): void {
+  const wanted = new Set<string>();
+  for (const canvasId of new Set(rooms.values())) if (canvasId) for (const feedId of feedsOn(canvasId)) wanted.add(feedId);
+  feedHub.want(wanted);
+}
+
+/** A feed's whole current state, to one connection. */
+function sendFeedSnapshot(ws: WebSocket, feedId: string): void {
+  const info = feedInfo(feedId);
+  if (info) send(ws, { type: "feed.snapshot", feedId, kind: info.kind, events: feedHub.snapshot(feedId) });
+}
+
+/**
+ * Connections that skipped a feed's batches because they were behind (more than
+ * LIMITS.feedBackpressureBytes waiting to go): they get a fresh snapshot of it once they catch up.
+ */
+const behind = new WeakMap<WebSocket, Set<string>>();
+
+/** A feed's new events, to everyone on a canvas with a widget on that feed. */
+function deliverFeed(feedId: string, events: FeedEvent[]): void {
+  const data = JSON.stringify({ type: "feed.batch", feedId, events } satisfies ServerMessage);
+  const uses = new Map<string, boolean>();
+  for (const [client, canvasId] of rooms) {
+    if (!canvasId || client.readyState !== WebSocket.OPEN) continue;
+    if (!uses.has(canvasId)) uses.set(canvasId, feedsOn(canvasId).has(feedId));
+    if (!uses.get(canvasId)) continue;
+    const skipped = behind.get(client) ?? behind.set(client, new Set()).get(client)!;
+    if (client.bufferedAmount > LIMITS.feedBackpressureBytes) {
+      skipped.add(feedId); // a slow connection: don't pile more on
+      continue;
+    }
+    if (skipped.delete(feedId))
+      sendFeedSnapshot(client, feedId); // caught up: the whole picture, this batch included
+    else client.send(data);
+  }
+}
+
+const feedHub = new FeedHub({
+  sources: simulatedSources(),
+  deliver: deliverFeed,
+  log: (message, err) => console.error(message, err),
+});
+
+/**
+ * After a canvas's widgets changed: runs the feeds they now use, and sends any feed new to the
+ * canvas to everyone on it, so the new widget fills at once instead of waiting for updates.
+ */
+function widgetsChanged(canvasId: string, before: Set<string>): void {
+  syncFeeds();
+  const added = [...feedsOn(canvasId)].filter((feedId) => !before.has(feedId));
+  if (added.length === 0) return;
+  for (const [client, room] of rooms) if (room === canvasId) for (const feedId of added) sendFeedSnapshot(client, feedId);
+}
+
 /** History fields for a thread: its id and first words. */
 const about = (thread: Thread) => ({ threadId: thread.id, subject: subjectOf(thread) });
 
 function broadcastPresence(canvasId: string): void {
-  // Presence changes when someone opens or leaves the canvas: start or stop its robots to match.
+  // Presence changes when someone opens or leaves the canvas: start or stop its robots and feeds to match.
   syncRobots(canvasId);
+  syncFeeds();
   broadcast({ type: "presence", authors: onlineByCanvas().get(canvasId) ?? [] }, canvasId);
   broadcastCanvases();
 }
@@ -734,11 +839,20 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     send(ws, { type: "accounts", accounts: accounts.public() });
     if (previous && previous !== canvas?.id) broadcastPresence(previous); // a second hello moved it
     if (canvas) {
-      send(ws, { type: "snapshot", canvas, threads: store.list(canvas.id), notes: notes.live(canvas.id), diagrams: diagrams.live(canvas.id) });
+      send(ws, {
+        type: "snapshot",
+        canvas,
+        threads: store.list(canvas.id),
+        notes: notes.live(canvas.id),
+        diagrams: diagrams.live(canvas.id),
+        widgets: widgets.live(canvas.id),
+      });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, { type: "cursors", cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id)] });
-      broadcastPresence(canvas.id);
+      broadcastPresence(canvas.id); // starts the canvas's feeds, if they weren't running
+      behind.delete(ws);
+      for (const feedId of feedsOn(canvas.id)) sendFeedSnapshot(ws, feedId);
     } else {
       send(ws, { type: "canvases", canvases: summaries() });
     }
@@ -770,9 +884,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         canvas.thumbnail = { ...from.thumbnail };
       } else await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
-      // Sticky notes and diagrams, with new ids; deleted ones aren't copied. Comments aren't either.
+      // Sticky notes, diagrams and widgets, with new ids; deleted ones aren't copied. Comments aren't either.
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;
@@ -807,6 +922,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await trash.removeCanvas(canvas.id);
       await notes.remove(canvas.id);
       await diagrams.remove(canvas.id);
+      await widgets.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -817,6 +933,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         rooms.delete(client);
       }
       robots.stop(canvas.id);
+      syncFeeds();
       broadcastCanvases();
       return;
     }
@@ -1004,6 +1121,71 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await record(canvas.id, "diagram.restored", author, { diagramId: diagram.id, subject: diagramSubject(diagram) });
       return;
     }
+    case "widget.create": {
+      const canvas = currentCanvas(ws);
+      if (widgets.count(canvas.id) >= LIMITS.widgetsMax) throw new UserError(`A canvas can hold at most ${LIMITS.widgetsMax} widgets.`);
+      const widget = createWidget(canvas.id, author, cleanWidgetFields(msg));
+      const before = feedsOn(canvas.id);
+      widget.z = topZ(canvas.id);
+      await widgets.put(widget);
+      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, cleanRequestId(msg.requestId));
+      widgetsChanged(canvas.id, before);
+      await record(canvas.id, "widget.added", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.createdAt);
+      return;
+    }
+    case "widget.update": {
+      const widget = requireWidget(ws, msg.widgetId);
+      const fields = cleanWidgetFields(msg);
+      const from = { x: widget.x, y: widget.y };
+      const before = feedsOn(widget.canvasId);
+      const changes = updateWidget(widget, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "widget.upsert", widget: publicWidget(widget), requestId });
+        return;
+      }
+      await widgets.put(widget);
+      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, requestId);
+      if (changes.includes("setup")) widgetsChanged(widget.canvasId, before);
+      if (changes.includes("position")) {
+        // Comments pinned to the widget go with it.
+        const moved = moveNoteThreads(store.list(widget.canvasId), widget.id, widget.x - from.x, widget.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, widget.canvasId);
+      }
+      for (const change of changes) await recordWidgetChange(widget, change, author);
+      return;
+    }
+    case "widget.delete": {
+      const widget = requireWidget(ws, msg.widgetId);
+      const before = feedsOn(widget.canvasId);
+      widget.deletedAt = new Date().toISOString();
+      widget.deletedBy = author;
+      await widgets.put(widget);
+      publishWidget(ws, { type: "widget.remove", widgetId: widget.id, by: author }, cleanRequestId(msg.requestId));
+      widgetsChanged(widget.canvasId, before);
+      await record(widget.canvasId, "widget.deleted", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.deletedAt);
+      return;
+    }
+    case "widget.restore": {
+      const canvas = currentCanvas(ws);
+      const widget = typeof msg.widgetId === "string" ? widgets.find(canvas.id, msg.widgetId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (widget && widget.deletedAt === null) {
+        if (requestId) send(ws, { type: "widget.upsert", widget: publicWidget(widget), requestId }); // already back
+        return;
+      }
+      if (!widget || !restorable(widget)) throw new UserError("That widget was deleted too long ago to bring back.");
+      if (widgets.count(canvas.id) >= LIMITS.widgetsMax) throw new UserError(`A canvas can hold at most ${LIMITS.widgetsMax} widgets.`);
+      const before = feedsOn(canvas.id);
+      widget.deletedAt = null;
+      widget.deletedBy = null;
+      await widgets.put(widget);
+      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, requestId);
+      widgetsChanged(canvas.id, before);
+      await record(canvas.id, "widget.restored", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) });
+      return;
+    }
     case "history.get": {
       const canvasId = rooms.get(ws);
       if (!canvasId) throw new UserError("Open a canvas first.");
@@ -1176,6 +1358,7 @@ const heartbeat = setInterval(() => {
   void trash.prune();
   void notes.prune();
   void diagrams.prune();
+  void widgets.prune();
 }, 30_000);
 
 server.listen(PORT, () => {
@@ -1186,6 +1369,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(`${signal} received, shutting down`);
   clearInterval(heartbeat);
   robots.stopAll();
+  feedHub.stopAll();
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();
   server.close();

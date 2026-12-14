@@ -1,0 +1,74 @@
+import { type FeedEvent, type FeedKind, type FeedPayloads, LIMITS, STATUS_LEVELS, type StatusLevel } from "../../shared/protocol.js";
+import { CONTROL_CHARS } from "../threads.js";
+
+/**
+ * What a feed's source hands over, before it's checked: its own idea of a key, a time and data.
+ * Sources wrap outside services (or simulate them), so nothing in here is trusted.
+ */
+export interface RawEvent {
+  key: unknown;
+  /** Milliseconds since 1970; missing or far off means "now". */
+  ts?: unknown;
+  payload: unknown;
+}
+
+/** An event's time is "now" if it's further than this from the server's clock: a source's clock can be wrong. */
+const CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+const STATUS_TEXT_MAX = 280;
+const LABEL_MAX = 80;
+
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places || 0;
+
+function text(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim().slice(0, max);
+  return cleaned || null;
+}
+
+function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K] | null {
+  if (typeof value !== "object" || value === null) return null;
+  const p = value as Record<string, unknown>;
+  switch (kind) {
+    case "geo_point": {
+      const { lat, lon, heading, speed } = p;
+      if (!finite(lat) || !finite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+      return {
+        lat: round(lat, 6),
+        lon: round(lon, 6),
+        heading: finite(heading) ? round(((heading % 360) + 360) % 360, 1) : null,
+        speed: finite(speed) && speed >= 0 ? round(speed, 1) : null,
+        label: text(p.label, LABEL_MAX),
+      } satisfies FeedPayloads["geo_point"] as FeedPayloads[K];
+    }
+    case "price_tick": {
+      if (!finite(p.price) || p.price <= 0) return null;
+      return { price: round(p.price, 4) } satisfies FeedPayloads["price_tick"] as FeedPayloads[K];
+    }
+    case "status_event": {
+      const body = text(p.text, STATUS_TEXT_MAX);
+      if (!body) return null;
+      const level: StatusLevel = STATUS_LEVELS.includes(p.level as StatusLevel) ? (p.level as StatusLevel) : "info";
+      return { level, text: body } satisfies FeedPayloads["status_event"] as FeedPayloads[K];
+    }
+    case "counter": {
+      if (!finite(p.value)) return null;
+      return { value: round(p.value, 4), label: text(p.label, LABEL_MAX) } satisfies FeedPayloads["counter"] as FeedPayloads[K];
+    }
+  }
+  return null;
+}
+
+/**
+ * One source event as a FeedEvent: tagged with its feed and kind, its key and payload checked and
+ * tidied. Null for anything that doesn't fit the kind (a position off the globe, a negative price):
+ * a bad event is dropped, not passed on, so one broken source can't break the widgets.
+ */
+export function normalize(feedId: string, kind: FeedKind, raw: RawEvent, now = Date.now()): FeedEvent | null {
+  const key = text(raw.key, LIMITS.feedKeyMax);
+  if (!key) return null;
+  const payload = payloadOf(kind, raw.payload);
+  if (!payload) return null;
+  const ts = finite(raw.ts) && Math.abs(raw.ts - now) <= CLOCK_SKEW_MS ? Math.round(raw.ts) : now;
+  return { feedId, kind, key, ts, payload } as FeedEvent;
+}

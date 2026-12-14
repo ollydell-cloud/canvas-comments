@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { normalize } from "./normalize.js";
+
+const NOW = Date.parse("2026-12-14T12:00:00Z");
+
+describe("normalize", () => {
+  it("tags an event with its feed and kind, and tidies its payload", () => {
+    expect(
+      normalize(
+        "f",
+        "geo_point",
+        { key: "bus-1", ts: NOW - 500, payload: { lat: 52.1234567, lon: 5.1, heading: -90, speed: 21.26, label: " Route\n1 " } },
+        NOW,
+      ),
+    ).toEqual({
+      feedId: "f",
+      kind: "geo_point",
+      key: "bus-1",
+      ts: NOW - 500,
+      payload: { lat: 52.123457, lon: 5.1, heading: 270, speed: 21.3, label: "Route 1" },
+    });
+    expect(normalize("f", "price_tick", { key: "NORD", payload: { price: 41.123456 } }, NOW)).toMatchObject({ ts: NOW, payload: { price: 41.1235 } });
+    expect(normalize("f", "counter", { key: "riders", payload: { value: 12 } }, NOW)).toMatchObject({ payload: { value: 12, label: null } });
+    expect(normalize("f", "status_event", { key: "a1", payload: { level: "panic", text: "Hi" } }, NOW)).toMatchObject({
+      payload: { level: "info", text: "Hi" },
+    });
+  });
+
+  it("drops events that don't fit their kind", () => {
+    const bad = [
+      normalize("f", "geo_point", { key: "b", payload: { lat: 91, lon: 0 } }, NOW),
+      normalize("f", "geo_point", { key: "b", payload: { lat: "52", lon: 5 } }, NOW),
+      normalize("f", "price_tick", { key: "X", payload: { price: -1 } }, NOW),
+      normalize("f", "price_tick", { key: "X", payload: { price: Number.NaN } }, NOW),
+      normalize("f", "status_event", { key: "a", payload: { text: "   " } }, NOW),
+      normalize("f", "counter", { key: "c", payload: null }, NOW),
+      normalize("f", "counter", { key: "", payload: { value: 1 } }, NOW),
+      normalize("f", "counter", { key: 7, payload: { value: 1 } }, NOW),
+    ];
+    expect(bad).toEqual(bad.map(() => null));
+  });
+
+  it("uses the server's time when the source's is missing or far off", () => {
+    expect(normalize("f", "counter", { key: "c", ts: "soon", payload: { value: 1 } }, NOW)?.ts).toBe(NOW);
+    expect(normalize("f", "counter", { key: "c", ts: NOW + 2 * 86_400_000, payload: { value: 1 } }, NOW)?.ts).toBe(NOW);
+  });
+
+  it("drops optional fields that aren't numbers", () => {
+    expect(normalize("f", "geo_point", { key: "b", payload: { lat: 0, lon: 0, heading: "N", speed: -3 } }, NOW)?.payload).toEqual({
+      lat: 0,
+      lon: 0,
+      heading: null,
+      speed: null,
+      label: null,
+    });
+  });
+});
