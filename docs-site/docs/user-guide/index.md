@@ -65,7 +65,7 @@ To change your name or avatar colour later, select **change** next to your name 
   - **System**, **Light** or **Dark**: the theme. **System** follows your device's light or dark setting. Click it to step through the three; the app remembers your choice on this device. It's on the dashboard too.
   - **Help** (this guide).
   - The button that shows or hides the comments panel.
-- **The comments panel** on the right lists every comment thread. On a phone it's hidden at first. Select **Comments** in the header to open it.
+- **The comments panel** on the right lists every comment thread. On a phone it's hidden at first, and covers the canvas when open: select **Comments** at the bottom right of the canvas to open it, and **×** to close it.
 - **The arrows** at the top left of the canvas [undo and redo](conversations.md#undo-and-redo) your own changes.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
 - **The toolbar**, at the bottom of the canvas, chooses what a click does: select, add a [sticky note](sticky-notes.md) or add a comment. You can also drag a sticky note or a comment from it onto the canvas.

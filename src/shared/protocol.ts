@@ -598,6 +598,11 @@ export type ClientMessage =
   | { type: "widget.delete"; widgetId: string; requestId?: string }
   /** Brings back a widget deleted in the last LIMITS.trashTtlMs (undo). Answered with widget.upsert. */
   | { type: "widget.restore"; widgetId: string; requestId?: string }
+  /**
+   * Watch one feed without a canvas (a widget's own page), or stop with null; one feed at a time per
+   * connection, and a new hello stops it. Answered with feed.snapshot, then feed.batch as it updates.
+   */
+  | { type: "feed.watch"; feedId: string | null; requestId?: string }
   /** The canvas's history, latest first; answered with `history`. */
   | { type: "history.get"; requestId?: string }
   /** One person: where they're online, and what they did (on a canvas, there; on the dashboard, everywhere); answered with `person`. */
@@ -622,8 +627,8 @@ export type ServerMessage =
   /**
    * What a feed has now, replacing whatever the client had: the latest event for each key, with
    * recent history for kinds that draw it (prices, counters), oldest first. After the canvas's
-   * snapshot for each feed its widgets use, when a widget brings a new feed onto the canvas, and
-   * after a slow connection skipped batches. `updatedMsAgo`: how long ago, by the server's clock,
+   * snapshot for each feed its widgets use, when a widget brings a new feed onto the canvas, after
+   * feed.watch, and after a slow connection skipped batches. `updatedMsAgo`: how long ago, by the server's clock,
    * the feed last had new data (null before any), so a page that joins between updates knows when
    * the next is due without its clock matching the server's.
    */

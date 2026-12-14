@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
-import { btnSecondary, field, hint } from "./ui.js";
+import { TOUCH, useMediaQuery } from "./media.js";
+import { btn, btnSecondary, field, hint } from "./ui.js";
 
 interface Props {
   placeholder: string;
@@ -8,14 +9,14 @@ interface Props {
   label?: string;
   /** Starting text, e.g. when editing a comment. */
   initialValue?: string;
-  /** What Enter does, shown in the hint. */
+  /** What Enter (or, on a touch screen, the button) does: shown in the hint, and the button's label capitalised. */
   action?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   /** Return false to keep the text (e.g. the send failed). */
   onSubmit: (body: string) => boolean | void;
   onCancel?: () => void;
-  /** Show a Cancel button when `onCancel` is set (default). Escape cancels either way. */
+  /** Show a Cancel button when `onCancel` is set (default). Escape cancels either way; touch screens, with no Escape key, always show it. */
   cancelButton?: boolean;
   /** Told true on each change while there is text, and false when it's emptied, sent, cancelled or left. */
   onTyping?: (active: boolean) => void;
@@ -37,6 +38,8 @@ export function Composer({
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const helpId = useId();
+  // Touch keyboards have no Shift + Enter: there Return adds a line and a button sends.
+  const touch = useMediaQuery(TOUCH);
 
   // Focus without letting the browser scroll ancestors: on the canvas that would shift the whole view.
   useEffect(() => {
@@ -76,9 +79,9 @@ export function Composer({
         maxLength={LIMITS.bodyMax}
         placeholder={placeholder}
         rows={2}
-        enterKeyHint="send"
+        enterKeyHint={touch ? "enter" : "send"}
         aria-label={label ?? placeholder.replace(/…$/, "")}
-        aria-describedby={helpId}
+        aria-describedby={touch ? undefined : helpId}
         // 14 px like the comment text with a mouse or trackpad. Touch screens keep 16 px: iOS Safari zooms into smaller text boxes.
         className={`${field} min-h-11 resize-y leading-[1.45] [@media(pointer:fine)]:text-sm`}
         onChange={(e) => {
@@ -88,7 +91,7 @@ export function Composer({
         onBlur={() => onTyping?.(false)}
         onKeyDown={(e) => {
           // Enter sends; Shift + Enter adds a line. Ignore Enter while an IME is composing text.
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
             e.preventDefault();
             submit();
           } else if (e.key === "Escape" && onCancel) {
@@ -99,12 +102,21 @@ export function Composer({
       />
       <div className="flex items-center justify-end gap-2">
         {/* Helper text for the field: read out with it by screen readers. */}
-        <p id={helpId} className={`${hint} mr-auto`}>
-          Enter to {action} · Shift + Enter for a new line
-        </p>
-        {onCancel && cancelButton && (
+        {touch ? (
+          <span className="mr-auto" />
+        ) : (
+          <p id={helpId} className={`${hint} mr-auto`}>
+            Enter to {action} · Shift + Enter for a new line
+          </p>
+        )}
+        {onCancel && (cancelButton || touch) && (
           <button type="button" className={btnSecondary} onClick={cancel}>
             Cancel
+          </button>
+        )}
+        {touch && (
+          <button type="submit" className={btn} disabled={!trimmed || disabled}>
+            {action[0]!.toUpperCase() + action.slice(1)}
           </button>
         )}
       </div>

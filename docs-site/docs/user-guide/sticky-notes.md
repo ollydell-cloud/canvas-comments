@@ -9,7 +9,7 @@ Anyone who can comment on a canvas can add sticky notes to it: short pieces of t
 
 ## The toolbar
 
-The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrower window it's at the top instead.
+The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrower window it's at the top instead, and on a phone the colours go on a second row under the tools.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|

@@ -392,6 +392,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "widget.update": "notes",
   "widget.delete": "notes",
   "widget.restore": "notes",
+  "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
 /** Connections whose cookie carries a valid session: their name is the account's. */
@@ -607,11 +608,21 @@ function feedsOn(canvasId: string): Set<string> {
   return new Set(widgets.live(canvasId).map((w) => w.feedId));
 }
 
-/** Runs the feeds of every canvas someone has open, and lets the others go idle. */
+/** The one feed each connection watches on its own, without a canvas (a widget's page: feed.watch). */
+const watching = new Map<WebSocket, string>();
+
+/** Runs the feeds of every canvas someone has open and every watched feed, and lets the others go idle. */
 function syncFeeds(): void {
-  const wanted = new Set<string>();
+  const wanted = new Set<string>(watching.values());
   for (const canvasId of new Set(rooms.values())) if (canvasId) for (const feedId of feedsOn(canvasId)) wanted.add(feedId);
   feedHub.want(wanted);
+}
+
+/** Starts or stops watching a feed for one connection. */
+function watchFeed(ws: WebSocket, feedId: string | null): void {
+  if (feedId === null) watching.delete(ws);
+  else watching.set(ws, feedId);
+  syncFeeds();
 }
 
 /** A feed's whole current state, to one connection. */
@@ -626,14 +637,17 @@ function sendFeedSnapshot(ws: WebSocket, feedId: string): void {
  */
 const behind = new WeakMap<WebSocket, Set<string>>();
 
-/** A feed's new events, to everyone on a canvas with a widget on that feed. */
+/** A feed's new events, to everyone on a canvas with a widget on that feed, and everyone watching it on its own. */
 function deliverFeed(feedId: string, events: FeedEvent[]): void {
   const data = JSON.stringify({ type: "feed.batch", feedId, events } satisfies ServerMessage);
   const uses = new Map<string, boolean>();
   for (const [client, canvasId] of rooms) {
-    if (!canvasId || client.readyState !== WebSocket.OPEN) continue;
-    if (!uses.has(canvasId)) uses.set(canvasId, feedsOn(canvasId).has(feedId));
-    if (!uses.get(canvasId)) continue;
+    if (client.readyState !== WebSocket.OPEN) continue;
+    if (watching.get(client) !== feedId) {
+      if (!canvasId) continue;
+      if (!uses.has(canvasId)) uses.set(canvasId, feedsOn(canvasId).has(feedId));
+      if (!uses.get(canvasId)) continue;
+    }
     const skipped = behind.get(client) ?? behind.set(client, new Set()).get(client)!;
     if (client.bufferedAmount > LIMITS.feedBackpressureBytes) {
       skipped.add(feedId); // a slow connection: don't pile more on
@@ -828,6 +842,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     const canvas = msg.canvasId == null ? null : (canvases.get(String(msg.canvasId)) ?? "missing");
     const previous = rooms.get(ws);
     moveCursor(ws, null); // a second hello leaves the canvas it was on
+    if (watching.delete(ws)) syncFeeds(); // and stops watching a feed
     authors.set(ws, author);
     if (canvas === "missing") {
       // Nowhere: no threads, no list of canvases, until a hello names a canvas that exists.
@@ -1189,6 +1204,15 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await record(canvas.id, "widget.restored", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) });
       return;
     }
+    case "feed.watch": {
+      if (!rooms.has(ws)) throw new UserError("Open a canvas or the dashboard first.");
+      const feedId = msg.feedId === null ? null : typeof msg.feedId === "string" ? msg.feedId : undefined;
+      if (feedId === undefined || (feedId !== null && !feedInfo(feedId))) throw new UserError("There's no such feed.");
+      watchFeed(ws, feedId);
+      behind.get(ws)?.clear();
+      if (feedId) sendFeedSnapshot(ws, feedId); // empty if the feed has only just started: its batches follow
+      return;
+    }
     case "history.get": {
       const canvasId = rooms.get(ws);
       if (!canvasId) throw new UserError("Open a canvas first.");
@@ -1342,6 +1366,7 @@ wss.on("connection", (ws, req) => {
     cursors.forget(ws);
     const canvasId = rooms.get(ws);
     rooms.delete(ws);
+    if (watching.delete(ws)) syncFeeds();
     signedIn.delete(ws);
     if (authors.delete(ws) && canvasId) broadcastPresence(canvasId);
   });

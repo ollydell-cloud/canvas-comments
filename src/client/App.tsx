@@ -28,6 +28,8 @@ import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
+import { WIDE, useMediaQuery } from "./media.js";
+import { WidgetPage } from "./WidgetPage.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
@@ -48,8 +50,6 @@ const COLOR_KEY = "canvas-comments:avatar-color";
 const VIEW_KEY = "canvas-comments:view";
 /** Where an open thread is shown: in the side panel, or in a card beside its pin. */
 type View = "panel" | "pinned";
-/** Narrower screens always use the panel: a card beside a pin would cover most of a phone. */
-const WIDE = "(min-width: 768px)";
 const MAX_ONLINE_AVATARS = 4;
 /**
  * How long the items must stay the same before a thumbnail is captured. Items moving all the
@@ -95,6 +95,8 @@ export function App() {
   const user = { author, color: color ?? fallbackColor(author), onChange: () => setChanging(true), signedIn: !!auth.account };
   if (route.page === "index") return <CanvasIndex {...user} />;
   if (route.page === "missing") return <NotFound what="page" />;
+  // Keyed, so another feed gets its own connection and data.
+  if (route.page === "widget") return <WidgetPage key={route.feedId} feedId={route.feedId} {...user} />;
   // Keyed, so another canvas starts afresh: a new connection, no open thread, no draft.
   return <Board key={route.canvasId} canvasId={route.canvasId} {...user} />;
 }
@@ -104,6 +106,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // Changes go through undo, so the person's own can be undone and redone.
   const changes = useUndo(rt, author);
   const canvasName = rt.canvas?.name;
+  useEffect(fixPageZoom, []);
   useEffect(() => {
     document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
   }, [canvasName]);
@@ -156,13 +159,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const connected = rt.status === "open";
   const [showComments, setShowComments] = useState(() => window.matchMedia(WIDE).matches);
   const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === "pinned" ? "pinned" : "panel"));
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const onChange = () => setWide(query.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
+  // Narrower screens always use the panel, over the canvas: a card beside a pin would cover most of a phone.
+  const wide = useMediaQuery(WIDE);
   /** Pinned view: the panel is rolled up to its filters; this unrolls the list under them. */
   const [listOpen, setListOpen] = useState(false);
   const chooseView = (next: View) => {
@@ -309,6 +307,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       else if (draft) setDraft(null);
       else if (playback) setPlayback(null);
       else if (selectedId) setSelectedId(null);
+      // Over the canvas (narrow screens), the panel closes too.
+      else if (!wide && showComments) setShowComments(false);
       else setListOpen(false);
       return;
     }
@@ -735,6 +735,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   useEffect(() => {
     latestThreads.current = rt.threads;
   });
+  const hideComments = useCallback(() => setShowComments(false), []);
+  const showOnCanvasAndClose = useCallback(
+    (thread: Thread) => {
+      setShowComments(false);
+      showOnCanvas(thread);
+    },
+    [showOnCanvas],
+  );
   const selectFromList = useCallback(
     (id: string | null) => {
       pausePlayback();
@@ -777,7 +785,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     filter,
     onFilter: setFilter,
     onSelect: selectFromList,
-    onShow: showOnCanvas,
+    // Over the canvas (narrow screens), the panel gets out of the way to show the pin.
+    onShow: wide ? showOnCanvas : showOnCanvasAndClose,
+    onClose: wide ? undefined : hideComments,
     me: author,
     disabled: !connected || readOnly,
     lockedBy: readOnly ? rt.canvas!.createdBy : null,
@@ -801,7 +811,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       <AccountsContext value={rt.accounts}>
         <PersonContext value={setPerson}>
           <div className="flex h-dvh flex-col">
-            <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5">
+            <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:gap-y-1.5 compact:py-2">
               <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
                 <Tooltip side="bottom" label="Dashboard" detail="All canvases">
                   <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
@@ -836,13 +846,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   <Tooltip side="bottom" label={`${rt.online.length} online`} detail={rt.online.join(", ")}>
                     <span>
                       {rt.online.length > MAX_ONLINE_AVATARS && <span aria-hidden="true">+{rt.online.length - MAX_ONLINE_AVATARS} </span>}
-                      {rt.online.length} online
+                      <span className="compact:sr-only">{rt.online.length} online</span>
                       <span className="sr-only">: {rt.online.join(", ")}</span>
                     </span>
                   </Tooltip>
                 </span>
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
-                  <Avatar name={author} size="sm" titled={false} />
+                  <Avatar name={author} size="sm" titled={false} className="compact:hidden" />
                   {author} · <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
                 </span>
                 {wide && (
@@ -874,7 +884,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   </button>
                 </Tooltip>
                 <Tooltip side="bottom" label="Keyboard shortcuts" keys={["?"]}>
-                  <button className="cursor-pointer text-muted hover:text-accent" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
+                  {/* Not on phones, which have no keyboard to use them with. */}
+                  <button className="cursor-pointer text-muted hover:text-accent compact:hidden" onClick={() => setShowShortcuts(true)} aria-haspopup="dialog">
                     Shortcuts
                   </button>
                 </Tooltip>
@@ -886,7 +897,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     label={showComments ? "Hide the comments panel" : "Show the comments panel"}
                     detail={showComments ? "More room for the canvas" : `${openCount} open`}
                   >
-                    <button className={btnSecondary} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments} aria-controls="comments-panel">
+                    {/* Narrow screens have a button on the canvas instead, within reach of a thumb. */}
+                    <button
+                      className={`${btnSecondary} max-md:hidden`}
+                      onClick={() => setShowComments((v) => !v)}
+                      aria-expanded={showComments}
+                      aria-controls="comments-panel"
+                    >
                       {showComments ? "Hide comments" : `Comments (${openCount})`}
                     </button>
                   </Tooltip>
@@ -1010,6 +1027,27 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   disabled={!connected || readOnly}
                 />
                 <UndoNoticeBar notice={changes.notice} />
+                {!pinnedView && !showComments && rt.canvas && (
+                  // Narrow screens: the comments panel's button, at the bottom right where a thumb reaches it.
+                  <button
+                    className="absolute right-4 bottom-4 z-10 flex h-10 cursor-pointer items-center gap-2 rounded-full bg-accent pr-4 pl-3.5 text-sm font-medium text-white shadow-lg hover:brightness-110 md:hidden"
+                    onClick={() => setShowComments(true)}
+                    aria-expanded={false}
+                    aria-controls="comments-panel"
+                  >
+                    <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M5 5h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                    Comments <span className="tabular-nums opacity-85">{openCount}</span>
+                    <span className="sr-only">open</span>
+                  </button>
+                )}
                 {moving && (
                   // Moving a thread with Move: a fixed-width bar, so it doesn't shift as it appears.
                   <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-4">
@@ -1107,7 +1145,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 <aside
                   id="comments-panel"
                   aria-label="Comments"
-                  className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
+                  // Over the canvas on narrow screens: above its controls, which would otherwise cover the panel's top.
+                  className="flex w-[380px] shrink-0 flex-col gap-3 overflow-y-auto overscroll-contain border-l border-line bg-bg p-4 max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-full max-md:max-w-[380px] max-md:shadow-xl"
                 >
                   {errorBanner}
                   <CommentsPanel {...panelProps} />
@@ -1174,6 +1213,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 }
 
 /** Replaces the address with `to` (for `/`, which the server also redirects). */
+/**
+ * On a canvas page the canvas does all zooming, so the browser mustn't zoom the page: iOS Safari
+ * zooms in to any text box under 16 px when it's focused (a sticky note, the diagram editor), which
+ * leaves the page zoomed and the canvas's controls off screen. Other pages can still be zoomed.
+ * Returns the effect's cleanup, which puts the page's own setting back.
+ */
+function fixPageZoom() {
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+  if (!meta) return;
+  const before = meta.content;
+  meta.content = `${before}, maximum-scale=1`;
+  return () => {
+    meta.content = before;
+  };
+}
+
 function Redirect({ to }: { to: string }) {
   useEffect(() => navigate(to, true), [to]);
   return null;

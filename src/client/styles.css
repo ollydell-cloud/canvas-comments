@@ -2,6 +2,16 @@
 
 @import "./tokens.css";
 
+/* Phones, either way up: narrow, or short (in landscape). The canvas page's header leaves out what it can spare. */
+@custom-variant compact {
+  @media (max-width: 639px) {
+    @slot;
+  }
+  @media (max-height: 500px) {
+    @slot;
+  }
+}
+
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
 @keyframes pin-preview {
   from {

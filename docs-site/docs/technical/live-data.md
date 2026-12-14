@@ -61,7 +61,7 @@ Every `LIMITS.feedBatchMs` (250 ms) the hub adds each pending batch to its buffe
 
 ## Running only while watched
 
-`syncFeeds()` in `index.ts` works out which feeds are wanted (`feedsOn()`: the feeds of the widgets on every canvas with someone on it) and tells the hub (`want()`). It runs when people join or leave a canvas (`broadcastPresence()`), and when a widget is added, changed or deleted (`widgetsChanged()`).
+`syncFeeds()` in `index.ts` works out which feeds are wanted (`feedsOn()`: the feeds of the widgets on every canvas with someone on it, and every feed in `watching`: those watched on a widget's own page) and tells the hub (`want()`). It runs when people join or leave a canvas (`broadcastPresence()`), when a widget is added, changed or deleted (`widgetsChanged()`), and when a connection starts or stops watching a feed (`watchFeed()`: `feed.watch`, a new `hello`, or closing).
 
 - A wanted feed that isn't running starts: its source's `start(emit)` is called.
 - A feed no longer wanted keeps running for `LIMITS.feedIdleMs` (30 s), so a reload or a quick visit elsewhere doesn't reconnect to a service; then it's stopped and its buffer dropped.
@@ -74,6 +74,8 @@ A viewer never starts with an empty map:
 1. After `hello`, the server sends the canvas's `snapshot` (with its `widgets`), then a `feed.snapshot` of each feed they use (`sendFeedSnapshot()`).
 2. Then `feed.batch` messages, to everyone on each canvas that uses the feed (`deliverFeed()`).
 3. When a widget brings a feed new to its canvas, everyone there gets that feed's `feed.snapshot` (`widgetsChanged()`).
+
+A widget's own page works the same way for one feed: `feed.watch` puts the connection in `watching`, it gets the feed's `feed.snapshot` at once, and `deliverFeed()` sends it every batch of that feed, whatever canvas (if any) it's on.
 
 A feed that is still starting gives an empty snapshot; its first batch follows.
 
@@ -138,6 +140,7 @@ The aircraft feed first used the OpenSky Network, which drops connections from c
 - **Colours:** series colours are `--series-1` to `--series-8` in `tokens.css`, in a fixed order, with their own dark values; they were checked for colour blindness and contrast. A key keeps its colour (by its place among the feed's keys). Text is never drawn in a series colour.
 - **Charts:** one axis. Several series are shown as the change in % since the start of the window, so different prices can share it; each line is named at its end, with at most four lines (the rest are listed as "+N more"). The window is the last two minutes, or less while the feed is young.
 - **Thumbnails:** each view registers a snapshot with `registerSnapshot()`, so the canvas's thumbnail shows the drawing (see [Canvas internals](canvas.md#thumbnails)).
+- **A widget on its own page** (`/widgets/<feed id>`, `WidgetPage.tsx`): `useRealtime(author, color, null, feedId)` connects like the dashboard and sends `feed.watch` after every `hello`. `StandaloneWidget` in `Widgets.tsx` shows the same header and views as on a canvas, sized by a `ResizeObserver`, with a `WorldContext` whose points are the body's own pixels (for the hover tips). Its view and key are the page's state, kept in the address (`?view=`, `?key=`; `widgetPath()` in `route.tsx`) with `history.replaceState()`, not saved. The dashboard lists every feed in `FEEDS` with a link to its page (`WidgetList` in `CanvasIndex.tsx`).
 - **Live or paused:** the header shows **Live**, **Waiting** (no data yet) or **Paused** (nothing for `pausedAfterMs()` of the feed's `everyMs`; see [Real feeds](#real-feeds)).
 
 ## Adding a real source

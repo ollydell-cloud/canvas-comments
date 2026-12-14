@@ -11,6 +11,8 @@ You can have several canvases, each with its own comments. For example, one per 
 
 When you open the app, you see the dashboard (its address ends in `/dashboard`). At the top, **Start a new canvas** shows each kind of canvas with a picture of what's on it. Below it, **Canvases** lists every canvas. Each one shows:
 
+Under the canvases, **Live data widgets** lists every live data feed: select one to watch it on its own page, without a canvas (see [Live data widgets](widgets.md#watch-a-widget-on-its-own-page)).
+
 ![The dashboard: canvas types to start from, and a list of canvases with who's online, when each was last active and its owner](img/dashboard.jpg)
 
 - **A small picture** of what's on the canvas: its items, without the comments. A blank canvas shows its empty grid.

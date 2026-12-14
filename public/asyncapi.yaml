@@ -111,6 +111,7 @@ channels:
       widgetUpdate: { $ref: "#/components/messages/widgetUpdate" }
       widgetDelete: { $ref: "#/components/messages/widgetDelete" }
       widgetRestore: { $ref: "#/components/messages/widgetRestore" }
+      feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
       typingSet: { $ref: "#/components/messages/typingSet" }
@@ -381,6 +382,17 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/widgetRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *widgetAnswers }
+  receiveFeedWatch:
+    action: receive
+    title: Watch one feed without a canvas (a widget's own page)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/feedWatch" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/feedSnapshot"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
   receiveHistoryGet:
     action: receive
     title: Get the canvas's history
@@ -979,6 +991,24 @@ components:
           type: { const: widget.restore }
           widgetId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    feedWatch:
+      name: feed.watch
+      title: feed.watch
+      summary: >-
+        Watch one feed on its own, without a canvas (a widget's page, /widgets/<feed id>), or stop
+        with null. One feed at a time per connection; a new hello stops it. Needs a hello first, with
+        or without a canvas. Answered with feed.snapshot, then feed.batch whenever the feed updates.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, feedId]
+        properties:
+          type: { const: feed.watch }
+          feedId:
+            oneOf:
+              - { $ref: "#/components/schemas/FeedId" }
+              - { type: "null" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     historyGet:
       name: history.get
       title: history.get
@@ -1210,7 +1240,7 @@ components:
         Everything a feed has now, replacing what the client had: each key's latest event, with up
         to 480 earlier ones for prices and counters, oldest first. Sent after the canvas's snapshot
         for each feed its widgets use, to everyone on the canvas when a widget brings a new feed,
-        and to a connection that skipped batches because it was behind (over 1 MB waiting).
+        after feed.watch, and to a connection that skipped batches because it was behind (over 1 MB waiting).
         Empty while the feed is starting. `updatedMsAgo` is how long ago, by the server's clock,
         the feed last had new data, so a page that joins between updates knows when the next is
         due (a polled feed's timer) without its clock matching the server's.
@@ -1228,7 +1258,7 @@ components:
       title: feed.batch
       summary: >-
         A feed's new events since its last batch, oldest first, at most every 250 ms, to everyone on
-        a canvas with a widget on it. At most one event per key, except status events, which are
+        a canvas with a widget on it and every connection watching it with feed.watch. At most one event per key, except status events, which are
         all sent. Not saved: the server keeps recent data in memory only.
       payload:
         type: object

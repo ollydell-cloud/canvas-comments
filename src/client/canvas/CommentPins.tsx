@@ -110,7 +110,7 @@ export function CommentPins({
                 disabled={disabled}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
-                cancelButton={false} // Escape closes it
+                cancelButton={false} // Escape closes it (touch screens show Cancel: see Composer)
               />
             </div>
           </div>
