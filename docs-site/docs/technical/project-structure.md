@@ -63,7 +63,7 @@ sidebar_label: Project structure
 │       ├── connection.ts      Checking the connection: pings, retry delays, when to say it's lost
 │       ├── online.ts          useOnline(): navigator.onLine, with useSyncExternalStore
 │       ├── App.tsx            Username gate, then the page for the address; the board: header, canvas, comments panel, state
-│       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link
+│       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link, setBeforeLeave (work to finish before leaving a page)
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
