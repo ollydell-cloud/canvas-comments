@@ -10,7 +10,7 @@ A widget shows live data on the canvas: vehicles moving on a map, prices on a ch
 Each widget shows one **feed**, a stream of live data. Three feeds are real:
 
 - **Boston buses and trains (MBTA)**: every bus, train and ferry the MBTA (Boston's public transport) is running, where it is now.
-- **Aircraft over London (OpenSky)**: aircraft around London's airports, from the OpenSky Network.
+- **Aircraft over London (adsb.lol)**: aircraft around London's airports, from adsb.lol, which shares data from volunteers' receivers.
 - **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
 
 The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
@@ -20,12 +20,12 @@ The others are **simulated**, made-up buses, prices, service alerts and rider nu
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (OpenSky)** or **Crypto prices (Coinbase)**.
+2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (adsb.lol)** or **Crypto prices (Coinbase)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
 
-The widget fills with data straight away. Its top right corner says **Live** while data is arriving, **Paused** when nothing has come for longer than usual for that feed (a few seconds for simulated and crypto feeds, about 40 seconds for the MBTA, and about 2½ minutes for aircraft), and **Waiting** before the first data arrives.
+The widget fills with data straight away. Its top right corner says **Live** while data is arriving, **Paused** when nothing has come for longer than usual for that feed (a few seconds for simulated and crypto feeds, about 40 seconds for the MBTA and aircraft), and **Waiting** before the first data arrives.
 
 ## Ways to show a feed
 
@@ -60,8 +60,8 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 - **The data isn't saved.** A widget remembers its feed and how it shows it, not the data. When you open a canvas, its widgets show the data from the last few minutes, then keep updating.
 - **Everyone sees the same data**, at the same moment.
 - **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes. The map has no streets on it yet: the dots show where vehicles are relative to each other.
-- **Aircraft update once a minute.** OpenSky allows a limited number of requests a day without an account. When they're used up, aircraft widgets say **Paused** until OpenSky allows more, usually the next day.
+- **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot.
 - **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
-- **Real feeds' data is theirs:** positions and prices come from the MBTA, the OpenSky Network and Coinbase, as they publish them, and can be late or missing.
+- **Real feeds' data is theirs:** positions and prices come from the MBTA, adsb.lol and Coinbase, as they publish them, and can be late or missing.
 - **Scrolling over a widget moves the canvas**, as it does everywhere else on it. Make a table bigger to see more rows.
 - **On a locked canvas**, widgets keep updating, but only the canvas's owner can change them.

@@ -184,7 +184,6 @@ All are optional.
 | `SESSION_SECRET` | Not set | At least 32 random characters: signs the sign-in cookies. Without it no sign-in button shows. Changing it signs everyone out |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
 | `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |
-| `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | Not set | An OpenSky API client: the aircraft feed signs in with it. Both or neither. Without them it asks anonymously, which works from home but not from cloud hosts such as Railway (see [Deployment](deployment.md#live-aircraft-opensky)) |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 
 ## Testing changes

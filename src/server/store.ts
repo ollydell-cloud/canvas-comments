@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/pro
 import path from "node:path";
 import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, type Diagram, LIMITS, type Note, type Thread, type Widget } from "../shared/protocol.js";
 import { publicDiagram, type StoredDiagram } from "./diagrams.js";
-import { publicWidget, type StoredWidget } from "./widgets.js";
+import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
@@ -279,6 +279,8 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
     dir: string,
     private readonly key: K,
     private readonly toPublic: (item: S) => P,
+    /** Brings an item saved by an older version up to date when loading; true if it changed, so the file is saved. */
+    private readonly upgradeItem: (item: S) => boolean = () => false,
   ) {
     super(dir, key, (id) => UUID.test(id) || id === DEFAULT_CANVAS_ID);
   }
@@ -302,9 +304,11 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
       const all = entry[key];
       // Saved before layers: stacked in the order they were added.
       for (const item of all) if (typeof item.z !== "number") item.z = Date.parse(item.createdAt) || 0;
+      let upgraded = false;
+      for (const item of all) upgraded = this.upgradeItem(item) || upgraded;
       const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
       this.items.set(entry.id, this.entry(entry.id, kept));
-      if (kept.length !== all.length) await this.save(this.items.get(entry.id)!);
+      if (kept.length !== all.length || upgraded) await this.save(this.items.get(entry.id)!);
     }
   }
 
@@ -359,6 +363,6 @@ export class DiagramStore extends CanvasItemStore<"diagrams", StoredDiagram, Dia
 /** Live data widgets: `<dir>/<canvasId>.json` holds `{ id, widgets: [...] }`. Only the widgets: their feeds' data isn't saved. */
 export class WidgetStore extends CanvasItemStore<"widgets", StoredWidget, Widget> {
   constructor(dir: string) {
-    super(dir, "widgets", publicWidget);
+    super(dir, "widgets", publicWidget, upgradeWidget);
   }
 }
