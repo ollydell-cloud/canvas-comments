@@ -35,7 +35,7 @@ export function noteItems(notes: readonly Note[]): CanvasItem[] {
 }
 
 /** Smaller text the more there is, so the most a note can hold still fits in it. */
-const fontSize = (text: string) => (text.length <= 60 ? 22 : text.length <= 140 ? 17 : text.length <= 260 ? 14 : 11.5);
+const fontSize = (text: string) => (text.length <= 140 ? 15 : text.length <= 260 ? 13 : 11.5);
 
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
@@ -164,7 +164,13 @@ const NoteView = memo(function NoteView({
       className={`absolute top-0 left-0 flex touch-none flex-col rounded-md p-4 text-[#2b2b2b] shadow-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
         selected || editing ? "ring-2 ring-accent" : ""
       } ${dragAt ? "shadow-xl" : ""} ${editing || readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
-      style={{ width: NOTE_SIZE, height: NOTE_SIZE, backgroundColor: NOTE_HEX[note.color], transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
+      style={{
+        width: NOTE_SIZE,
+        height: NOTE_SIZE,
+        backgroundColor: NOTE_HEX[note.color],
+        transform: `translate(${x}px, ${y}px) rotate(-1deg)`,
+        zIndex: layer,
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
