@@ -84,6 +84,7 @@ If the app is updated while you have it open, a message at the bottom of the scr
 
 - [Create and open canvases](canvases.md).
 - [Move around the canvas](canvas.md): pan and zoom.
+- [Add live data widgets](widgets.md): maps, charts, tables and numbers that update by themselves.
 - [Add a comment](adding-comments.md) to a spot on the canvas.
 - [Reply, edit, like and delete](conversations.md) comments.
 - [Find and resolve comments](finding-and-resolving.md).

@@ -11,7 +11,7 @@ const spec = readFileSync(new URL("../../public/asyncapi.yaml", import.meta.url)
 function typesOf(union: string): string[] {
   const start = protocol.indexOf(`export type ${union} =`);
   const end = protocol.indexOf(";\n\n", start) === -1 ? protocol.length : protocol.indexOf(";\n\n", start);
-  return [...protocol.slice(start, end).matchAll(/\{ type: "([^"]+)"/g)].map((m) => m[1]!);
+  return [...protocol.slice(start, end).matchAll(/\{\s*type: "([^"]+)"/g)].map((m) => m[1]!);
 }
 
 /** The `type` constants of the spec's messages, in one direction. */

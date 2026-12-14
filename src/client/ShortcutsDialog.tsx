@@ -14,9 +14,10 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
-      [["V"], "Select tool: select and move sticky notes and diagrams"],
+      [["V"], "Select tool: select and move sticky notes, diagrams and widgets"],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
       [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
+      [["W"], "Widget tool: click where a live data widget goes (press again to add one in the centre)"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
       [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
@@ -47,8 +48,18 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     ],
   },
   {
+    title: "Widgets",
+    note: "With a widget selected. Change its view and feed at its top and in the toolbar.",
+    keys: [
+      [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected widget"],
+      [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
+      [["Delete"], "Delete the selected widget"],
+      [["Esc"], "Deselect the widget"],
+    ],
+  },
+  {
     title: "Arrange",
-    note: "With a note or diagram selected: which is on top where they overlap.",
+    note: "With a note, diagram or widget selected: which is on top where they overlap.",
     keys: [
       [[MAC ? "⌘" : "Ctrl", "]"], "Bring forward"],
       [[MAC ? "⌘" : "Ctrl", "["], "Send backward"],

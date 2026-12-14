@@ -214,6 +214,39 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Widgets: the four simulated feeds, each shown its own way, in place of the diagram; the chart selected.
+{
+  const { Maya: maya } = people;
+  const diagramId = (await maya.ask({ type: "history.get" })).entries.find((e) => e.type === "diagram.added")?.diagramId;
+  if (diagramId) await maya.ask({ type: "diagram.delete", diagramId });
+  await maya.ask({ type: "widget.create", x: 700, y: -330, feedId: "sim.vehicles", view: "map", w: 440, h: 330 });
+  await maya.ask({ type: "widget.create", x: 1160, y: -330, feedId: "sim.prices", view: "chart", w: 460, h: 330 });
+  await maya.ask({ type: "widget.create", x: 700, y: 20, feedId: "sim.alerts", view: "table", w: 440, h: 250 });
+  await maya.ask({ type: "widget.create", x: 1160, y: 20, feedId: "sim.riders", view: "kpi", w: 260, h: 180 });
+  const page = await onCanvas();
+  // Zoom in on the widgets: twice in, then pan (wheel) so their middle is in the middle of the canvas.
+  await page.keyboard.press("+");
+  await page.keyboard.press("+");
+  await wait(600);
+  const view = await page.locator('[role="region"][aria-label="Canvas"]').boundingBox();
+  const boxes = await Promise.all((await page.locator("[data-widget]").all()).map((w) => w.boundingBox()));
+  const left = Math.min(...boxes.map((b) => b.x));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const top = Math.min(...boxes.map((b) => b.y));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.wheel((left + right) / 2 - (view.x + view.width / 2), (top + bottom) / 2 - (view.y + view.height / 2));
+  await wait(8000); // a few seconds of prices for the chart
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await page
+    .locator("[data-widget]")
+    .filter({ hasText: "Prices (simulated)" })
+    .click({ position: { x: 40, y: 12 } });
+  await wait(400);
+  await save("widgets", page);
+  await done(page);
+}
+
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });

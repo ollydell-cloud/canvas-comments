@@ -691,6 +691,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** The app gets an embeddable read-only canvas, which could show the home page instead, or the page view turns out to be what most people use.
 
+### 68. Live data widgets: feeds run by the server, in memory, only while watched
+
+**Decision:** Widgets on a canvas show live data: a map, a chart, a table or a number. A widget is saved like a diagram; its data is not. The server runs each feed (`src/server/feeds/`), normalises every event into one envelope (`feedId`, `kind`, `key`, `ts`, `payload`), keeps a snapshot of each key's latest and recent events, and sends one batch per feed every 250 ms to the canvases that use it. A feed runs only while a canvas with one of its widgets is open, and 30 seconds after. New viewers get a snapshot, then batches; a connection with more than 1 MB waiting skips batches and gets a fresh snapshot once it catches up. The first feeds are simulated (buses, prices, alerts, riders). Maps and charts are drawn on a `<canvas>` by the app's own code, with a fixed, checked set of series colours.
+
+**Why:** One connection to each outside service, however many people watch, keeps within their rate limits and keeps their keys on the server. A kind on every event lets the toolbar offer only views that fit, and lets the server refuse ones that don't. Batching and merging per key cap what a busy feed costs a browser at four messages a second, and the snapshot means nobody opens an empty map. Skipping batches for a slow connection keeps the server's memory flat without losing the current state. In memory matches the single instance (decision 10): live data is worth nothing after a restart. Simulated feeds let the whole path be built, tested and benchmarked without keys or a service's terms. A canvas element per widget, drawn once per frame, keeps hundreds of points out of the DOM, and a chart library would have added weight for four simple views.
+
+**Cost:** Feed data is lost on restart and the chart's history starts again. A source has to be written for each service, in TypeScript, and redeployed. Thumbnails show the data at the moment they were captured. Charts are limited to one axis and four named lines; the views are simple and custom.
+
+**Revisit when:** A real source is added (step 2: a GTFS-Realtime transit feed, polled), people want data from before they opened the canvas (store history), or the app runs on more than one instance (a message bus between servers).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, Diagram, Note, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -25,12 +25,17 @@ export type Step =
   | { kind: "noteRestore"; noteId: string }
   | { kind: "diagram"; diagramId: string; fields: DiagramFields }
   | { kind: "diagramDelete"; diagramId: string }
-  | { kind: "diagramRestore"; diagramId: string };
+  | { kind: "diagramRestore"; diagramId: string }
+  | { kind: "widget"; widgetId: string; fields: WidgetFields }
+  | { kind: "widgetDelete"; widgetId: string }
+  | { kind: "widgetRestore"; widgetId: string };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
 /** The parts of a diagram a step can set. */
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a widget a step can set. */
+export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -49,6 +54,7 @@ export interface State {
   threads: ReadonlyMap<string, Thread>;
   notes: ReadonlyMap<string, Note>;
   diagrams: ReadonlyMap<string, Diagram>;
+  widgets: ReadonlyMap<string, Widget>;
   canvas: Canvas | null;
 }
 
@@ -63,12 +69,18 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields>(item: { x: number; y: number }, fields: F): F =>
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields>(item: { x: number; y: number }, fields: F): F =>
   "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields;
 /** w and h go together in diagram.update. */
-const withBothSizes = (diagram: Diagram, fields: DiagramFields): DiagramFields =>
-  "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? diagram.w, h: fields.h ?? diagram.h } : fields;
+const withBothSizes = <F extends DiagramFields | WidgetFields>(item: { w: number; h: number }, fields: F): F =>
+  "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? item.w, h: fields.h ?? item.h } : fields;
 const diagramPairs = (diagram: Diagram, fields: DiagramFields) => withBothSizes(diagram, withBothCoordinates(diagram, fields));
+/** A widget's feed, view and key go together: a view must suit its feed, and a key belongs to one feed. */
+const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
+  "feedId" in fields || "view" in fields || "key" in fields
+    ? { ...fields, feedId: fields.feedId ?? widget.feedId, view: fields.view ?? widget.view, key: fields.key !== undefined ? fields.key : widget.key }
+    : fields;
+const widgetPairs = (widget: Widget, fields: WidgetFields) => withWholeSetup(widget, withBothSizes(widget, withBothCoordinates(widget, fields)));
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
 
 /**
@@ -143,6 +155,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "diagramRestore":
       if (state.diagrams.has(step.diagramId)) return "unchanged";
       return { type: "diagram.restore", diagramId: step.diagramId };
+    case "widget": {
+      const widget = state.widgets.get(step.widgetId);
+      if (!widget) return { type: "widget.update", widgetId: step.widgetId, ...step.fields }; // gone: the server says so
+      const fields = differing(widget, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "widget.update", widgetId: step.widgetId, ...widgetPairs(widget, fields) };
+    }
+    case "widgetDelete":
+      if (!state.widgets.has(step.widgetId)) return "unchanged";
+      return { type: "widget.delete", widgetId: step.widgetId };
+    case "widgetRestore":
+      if (state.widgets.has(step.widgetId)) return "unchanged";
+      return { type: "widget.restore", widgetId: step.widgetId };
   }
 }
 
@@ -193,6 +218,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "diagramRestore", diagramId: step.diagramId };
     case "diagramRestore":
       return { kind: "diagramDelete", diagramId: step.diagramId };
+    case "widget": {
+      const widget = state.widgets.get(step.widgetId);
+      return widget ? { ...step, fields: currentOf(widget, widgetPairs(widget, step.fields)) } : null;
+    }
+    case "widgetDelete":
+      return { kind: "widgetRestore", widgetId: step.widgetId };
+    case "widgetRestore":
+      return { kind: "widgetDelete", widgetId: step.widgetId };
   }
 }
 
@@ -252,6 +285,21 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "diagram.delete":
       return state.diagrams.has(msg.diagramId) ? { step: { kind: "diagramRestore", diagramId: msg.diagramId }, label: "delete diagram" } : null;
+    case "widget.update": {
+      const { type: _type, widgetId, ...fields } = msg;
+      const step = inverse({ kind: "widget", widgetId, fields }, state);
+      const label =
+        "feedId" in fields || "view" in fields || "key" in fields
+          ? "widget setup"
+          : "x" in fields
+            ? "move widget"
+            : "z" in fields
+              ? "layer order"
+              : "resize widget";
+      return step && { step, label };
+    }
+    case "widget.delete":
+      return state.widgets.has(msg.widgetId) ? { step: { kind: "widgetRestore", widgetId: msg.widgetId }, label: "delete widget" } : null;
     default:
       return null;
   }

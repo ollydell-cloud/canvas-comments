@@ -1,0 +1,670 @@
+import { memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type FeedEvent,
+  type FeedKind,
+  LIMITS,
+  STATUS_LEVELS,
+  type StatusLevel,
+  VIEWS_FOR_KIND,
+  type Widget,
+  type WidgetView,
+  feedInfo,
+} from "../../shared/protocol.js";
+import { useDragCursor } from "../dragCursor.js";
+import { type FeedData, type FeedStore, latestEvents, sortedKeys } from "../feeds.js";
+import { useTheme } from "../theme.js";
+import type { CanvasItem } from "./items.js";
+import type { Tool } from "./Notes.js";
+import { registerSnapshot } from "./thumbnail.js";
+import {
+  type Bounds,
+  CHART_MARGIN,
+  chartData,
+  chartScale,
+  drawChart,
+  drawMap,
+  durationLabel,
+  fitBounds,
+  formatPercent,
+  formatValue,
+  mapPoints,
+  nearestPoint,
+  pointNear,
+  slotOf,
+  valueOf,
+  widgetColors,
+} from "./widgetDraw.js";
+import { WorldContext } from "./world.js";
+
+/** Each view's name, in menus and labels. */
+export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number" };
+
+/** "Prices (simulated) · Chart": the widget's name, above its frame and for screen readers. */
+export function widgetLabel(widget: Pick<Widget, "feedId" | "view" | "key">): string {
+  const feed = feedInfo(widget.feedId)?.name ?? "Unknown feed";
+  return `${feed}${widget.key ? ` · ${widget.key}` : ""} · ${VIEW_NAMES[widget.view]}`;
+}
+
+/** Widgets as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
+export function widgetItems(widgets: readonly Widget[]): CanvasItem[] {
+  return widgets.map((w) => ({ id: w.id, kind: "widget", label: widgetLabel(w), feedId: w.feedId, view: w.view, x: w.x, y: w.y, w: w.w, h: w.h }));
+}
+
+/** The view a widget gets on a new feed: its own if that suits the feed, or the feed's first. */
+export function viewFor(feedId: string, current: WidgetView): WidgetView {
+  const views = VIEWS_FOR_KIND[feedInfo(feedId)?.kind ?? "status_event"];
+  return views.includes(current) ? current : views[0]!;
+}
+
+/** Room around a widget's content, and its header's height, in world units. */
+const PAD = 12;
+const HEADER = 32;
+/** A press that moves less than this many screen pixels is a click, not a drag. */
+const CLICK_SLOP = 4;
+/** No data for this long: the header says it's waiting instead of live. */
+const STALE_MS = 5000;
+/** The drawing's resolution: more than the screen's, so it stays sharp when zoomed in a little. */
+const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
+
+/** Re-renders when the feed changes; returns its data (mutated in place: read it now, don't keep it). */
+function useFeed(feeds: FeedStore, feedId: string): FeedData | undefined {
+  useSyncExternalStore(
+    (cb) => feeds.subscribe(feedId, cb),
+    () => feeds.versionOf(feedId),
+  );
+  return feeds.get(feedId);
+}
+
+export interface WidgetHandlers {
+  onSelect: (id: string | null) => void;
+  /** Moves or resizes a widget; resolves once the server has answered. */
+  onMove: (id: string, x: number, y: number) => Promise<unknown> | null;
+  onResize: (id: string, w: number, h: number) => Promise<unknown> | null;
+  /** Changes how a widget shows its feed: its view, or the one key it shows. */
+  onSetup: (id: string, fields: { view?: WidgetView; key?: string | null }) => void;
+  /** A click on a widget with the comment tool: comment on it there. */
+  onComment: (at: { x: number; y: number; zoom: number }) => void;
+}
+
+interface LayerProps extends WidgetHandlers {
+  widgets: readonly Widget[];
+  feeds: FeedStore;
+  tool: Tool;
+  selectedId: string | null;
+  /** Locked by someone else, or not connected: widgets can't be changed. */
+  readOnly: boolean;
+  /** Each note's, diagram's and widget's place in the stack (layerRanks()), its z-index. */
+  layers: ReadonlyMap<string, number>;
+}
+
+/** The canvas's live data widgets, in world space, stacked with the notes and diagrams by `layers`. */
+export function WidgetsLayer({ widgets, selectedId, layers, ...rest }: LayerProps) {
+  return (
+    <>
+      {widgets.map((widget) => (
+        <WidgetFrame key={widget.id} widget={widget} layer={layers.get(widget.id) ?? 0} selected={widget.id === selectedId} {...rest} />
+      ))}
+    </>
+  );
+}
+
+interface FrameProps extends WidgetHandlers {
+  widget: Widget;
+  feeds: FeedStore;
+  layer: number;
+  selected: boolean;
+  tool: Tool;
+  readOnly: boolean;
+}
+
+const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, tool, readOnly, onSelect, onMove, onResize, onSetup, onComment }: FrameProps) {
+  const world = use(WorldContext);
+  /** Where and how big it's shown while dragged or resized, and until the server has the change. */
+  const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
+  const [sizing, setSizing] = useState<{ w: number; h: number } | null>(null);
+  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; at: { x: number; y: number } | null } | null>(null);
+  const resize = useRef<{ start: { x: number; y: number }; size: { w: number; h: number } | null } | null>(null);
+  const dragCursor = useDragCursor();
+  const x = dragAt?.x ?? widget.x;
+  const y = dragAt?.y ?? widget.y;
+  const w = sizing?.w ?? widget.w;
+  const h = sizing?.h ?? widget.h;
+  const label = widgetLabel(widget);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button, select, [data-resize]")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const grab = world.toWorld(e.clientX, e.clientY);
+    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    if (!p || readOnly) return;
+    if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
+    if (!p.at) dragCursor("grabbing");
+    const at = world.toWorld(e.clientX, e.clientY);
+    p.at = { x: Math.round((at.x - p.grab.x) * 10) / 10, y: Math.round((at.y - p.grab.y) * 10) / 10 };
+    setDragAt(p.at);
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
+    dragCursor(null);
+    if (p.at) {
+      const sent = onMove(widget.id, p.at.x, p.at.y);
+      if (!sent) return setDragAt(null);
+      void sent.finally(() => setDragAt(null));
+      onSelect(widget.id);
+      return;
+    }
+    if (e.type !== "pointerup") return;
+    if (tool === "comment") onComment({ ...world.toWorld(e.clientX, e.clientY), zoom: world.zoom() });
+    else onSelect(widget.id);
+  };
+
+  // The corner handle: drag to resize, within the limits.
+  const onResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resize.current = { start: world.toWorld(e.clientX, e.clientY), size: null };
+  };
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = resize.current;
+    if (!r) return;
+    const at = world.toWorld(e.clientX, e.clientY);
+    const clamp = (v: number) => Math.round(Math.min(LIMITS.widgetSizeMax, Math.max(LIMITS.widgetSizeMin, v)));
+    r.size = { w: clamp(widget.w + at.x - r.start.x), h: clamp(widget.h + at.y - r.start.y) };
+    setSizing(r.size);
+  };
+  const onResizeUp = () => {
+    const r = resize.current;
+    resize.current = null;
+    if (!r?.size) return;
+    const sent = onResize(widget.id, r.size.w, r.size.h);
+    if (!sent) return setSizing(null);
+    void sent.finally(() => setSizing(null));
+  };
+
+  const bodyW = w - PAD * 2;
+  const bodyH = h - PAD * 2 - HEADER;
+  return (
+    <div
+      data-no-pan
+      data-widget={widget.id}
+      role="group"
+      aria-label={label}
+      tabIndex={0}
+      className={`absolute top-0 left-0 touch-none rounded-xl border border-line bg-card shadow-sm outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
+        selected ? "ring-2 ring-accent" : ""
+      } ${dragAt ? "shadow-xl" : ""} ${readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
+      style={{ width: w, height: h, padding: PAD, transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      // Keyboard: Tab selects a widget (Delete then deletes it).
+      onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(widget.id)}
+    >
+      <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={onSetup} />
+      <div className="relative" style={{ width: bodyW, height: bodyH }}>
+        {bodyW > 0 && bodyH > 0 && <WidgetBody widget={widget} feeds={feeds} w={bodyW} h={bodyH} origin={{ x: x + PAD, y: y + PAD + HEADER }} />}
+      </div>
+      {selected && !readOnly && (
+        <div
+          data-resize
+          aria-hidden="true"
+          className="absolute -right-1.5 -bottom-1.5 size-4 cursor-nwse-resize rounded-sm border-2 border-accent bg-card"
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeUp}
+          onPointerCancel={onResizeUp}
+        />
+      )}
+    </div>
+  );
+});
+
+/** The widget's name and whether data is arriving; when selected, its view and key. */
+function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; feeds: FeedStore; editable: boolean; onSetup: WidgetHandlers["onSetup"] }) {
+  const feed = useFeed(feeds, widget.feedId);
+  const info = feedInfo(widget.feedId);
+  const kind = info?.kind ?? "status_event";
+  // Checks every couple of seconds whether data is still arriving: a feed can stop without a message.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 2000);
+    return () => clearInterval(timer);
+  }, []);
+  const live = feed?.receivedAt != null && now - feed.receivedAt < STALE_MS;
+  const views = VIEWS_FOR_KIND[kind];
+  // A key can be chosen for charts and numbers of prices and counters.
+  const keys = feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? sortedKeys(feed) : [];
+  const shownKey = widget.view === "kpi" ? (widget.key ?? keys[0] ?? null) : widget.key;
+  const control = "h-6 cursor-pointer rounded-md border border-line bg-card px-1.5 text-xs text-fg hover:border-accent";
+
+  return (
+    <div className="flex items-center gap-2 overflow-hidden" style={{ height: HEADER - 8, marginBottom: 8 }}>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{info?.name ?? "Unknown feed"}</span>
+      {editable ? (
+        <>
+          {views.length > 1 && (
+            <div role="radiogroup" aria-label="Show as" className="flex shrink-0 rounded-md border border-line p-0.5">
+              {views.map((v) => (
+                <button
+                  key={v}
+                  role="radio"
+                  aria-checked={widget.view === v}
+                  className={`h-5 cursor-pointer rounded px-1.5 text-xs ${widget.view === v ? "bg-accent text-white" : "text-muted hover:text-fg"}`}
+                  onClick={() => widget.view !== v && onSetup(widget.id, { view: v })}
+                >
+                  {VIEW_NAMES[v]}
+                </button>
+              ))}
+            </div>
+          )}
+          {keys.length > 1 && (
+            <select aria-label="Which one" className={control} value={shownKey ?? ""} onChange={(e) => onSetup(widget.id, { key: e.target.value || null })}>
+              {widget.view === "chart" && <option value="">All</option>}
+              {keys.map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+          )}
+        </>
+      ) : (
+        <span className="shrink-0 text-xs text-muted">{VIEW_NAMES[widget.view]}</span>
+      )}
+      <span className={`flex shrink-0 items-center gap-1 text-xs ${live ? "text-fg" : "text-muted"}`} role="status">
+        <span className={`size-2 rounded-full ${live ? "bg-accent" : "border border-muted"}`} aria-hidden="true" />
+        {live ? "Live" : feed ? "Paused" : "Waiting"}
+      </span>
+    </div>
+  );
+}
+
+interface BodyProps {
+  widget: Widget;
+  feeds: FeedStore;
+  w: number;
+  h: number;
+  /** The body's top left corner in world coordinates: pointer positions are worked out from it. */
+  origin: { x: number; y: number };
+}
+
+function WidgetBody(props: BodyProps) {
+  switch (props.widget.view) {
+    case "map":
+      return <MapView {...props} />;
+    case "chart":
+      return <ChartView {...props} />;
+    case "table":
+      return <TableView {...props} />;
+    case "kpi":
+      return <KpiView {...props} />;
+  }
+}
+
+const Empty = ({ text }: { text: string }) => <div className="grid size-full place-items-center text-sm text-muted">{text}</div>;
+
+/**
+ * A canvas for a drawn view: sized to the body at resolution(), redrawn on the next animation
+ * frame after the feed, the theme, the size or `extra` change (not on every message), and
+ * registered for the canvas's thumbnail.
+ */
+function useDrawing(feeds: FeedStore, feedId: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D, feed: FeedData) => void, extra: unknown) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const theme = useTheme();
+  /** `width` and `height` from the effect that scheduled it; `_cause` names the other things that call for a redraw. */
+  const paint = useEffectEvent((width: number, height: number, _cause: unknown) => {
+    const el = canvas.current;
+    const feed = feeds.get(feedId);
+    const ctx = el?.getContext("2d");
+    if (!el || !ctx) return;
+    const scale = resolution();
+    if (el.width !== Math.round(width * scale) || el.height !== Math.round(height * scale)) {
+      el.width = Math.round(width * scale);
+      el.height = Math.round(height * scale);
+    }
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    if (feed) draw(ctx, feed);
+    else ctx.clearRect(0, 0, width, height);
+  });
+  useEffect(() => {
+    let frame = 0;
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          paint(w, h, [theme, extra]);
+        });
+    };
+    schedule();
+    const unsubscribe = feeds.subscribe(feedId, schedule);
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+    };
+  }, [feeds, feedId, w, h, theme, extra]);
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    return registerSnapshot(el, () => {
+      paint(w, h, null);
+      return el.toDataURL();
+    });
+  }, [w, h]);
+  return canvas;
+}
+
+/** Where the pointer is over a view, in its own pixels. */
+function usePointer(origin: { x: number; y: number }) {
+  const world = use(WorldContext);
+  return (e: React.PointerEvent) => {
+    const at = world.toWorld(e.clientX, e.clientY);
+    return { x: at.x - origin.x, y: at.y - origin.y };
+  };
+}
+
+const Tip = ({ x, y, w, children }: { x: number; y: number; w: number; children: React.ReactNode }) => (
+  <div
+    className="pointer-events-none absolute z-10 rounded-md border border-line bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md"
+    // Beside the point, on whichever side has room.
+    style={{ top: y + 10, ...(x > w / 2 ? { right: w - x + 10 } : { left: x + 10 }) }}
+  >
+    {children}
+  </div>
+);
+
+// ---------- Map ----------
+
+function MapView({ widget, feeds, w, h, origin }: BodyProps) {
+  const bounds = useRef<Bounds | null>(null);
+  const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+  const feed = useFeed(feeds, widget.feedId);
+  const canvas = useDrawing(
+    feeds,
+    widget.feedId,
+    w,
+    h,
+    (ctx, data) => {
+      const points = mapPoints(data);
+      bounds.current = fitBounds(
+        points.map((p) => p.payload),
+        w,
+        h,
+        bounds.current,
+      );
+      drawMap(ctx, points, bounds.current, w, h, widgetColors(), hover?.key ?? null);
+    },
+    hover?.key,
+  );
+  const pointer = usePointer(origin);
+  const hovered = hover && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
+  const count = feed?.keys.size ?? 0;
+  return (
+    <>
+      <canvas
+        ref={canvas}
+        aria-hidden="true"
+        className="size-full rounded-md"
+        style={{ width: w, height: h }}
+        onPointerMove={(e) => {
+          if (!feed) return;
+          const at = pointer(e);
+          const near = pointNear(mapPoints(feed), bounds.current, w, h, at.x, at.y, 12);
+          setHover(near ? { key: near.key, ...at } : null);
+        }}
+        onPointerLeave={() => setHover(null)}
+      />
+      {!feed?.keys.size && <div className="absolute inset-0">{<Empty text="Waiting for positions…" />}</div>}
+      {hovered?.kind === "geo_point" && hover && (
+        <Tip x={hover.x} y={hover.y} w={w}>
+          <div className="font-medium">{hovered.payload.label ?? hovered.key}</div>
+          <div className="text-muted">
+            {hovered.key} ·{" "}
+            {hovered.payload.speed === null ? "speed unknown" : hovered.payload.speed === 0 ? "stopped" : `${Math.round(hovered.payload.speed)} km/h`}
+          </div>
+        </Tip>
+      )}
+      <p className="pointer-events-none absolute bottom-1 left-2 text-xs text-muted">
+        {count} {count === 1 ? "vehicle" : "vehicles"} · hollow: stopped
+      </p>
+      <VisuallyHiddenTable widget={widget} feed={feed} />
+    </>
+  );
+}
+
+// ---------- Chart ----------
+
+function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const feed = useFeed(feeds, widget.feedId);
+  const data = feed ? chartData(feed, widget.key) : null;
+  const scale = data ? chartScale(data, w, h) : null;
+  const hoverT = hoverX !== null && scale && data ? Math.min(data.end, Math.max(data.start, scale.t(hoverX))) : null;
+  const canvas = useDrawing(
+    feeds,
+    widget.feedId,
+    w,
+    h,
+    (ctx, f) => drawChart(ctx, chartData(f, widget.key), w, h, widgetColors(), hoverT),
+    `${hoverT}-${widget.key}`,
+  );
+  const pointer = usePointer(origin);
+  const inPlot = (x: number) => x >= CHART_MARGIN.left && x <= w - CHART_MARGIN.right;
+  return (
+    <>
+      <canvas
+        ref={canvas}
+        aria-hidden="true"
+        className="size-full"
+        style={{ width: w, height: h }}
+        onPointerMove={(e) => {
+          const { x } = pointer(e);
+          setHoverX(inPlot(x) ? x : null);
+        }}
+        onPointerLeave={() => setHoverX(null)}
+      />
+      {!data?.series.length && <div className="absolute inset-0">{<Empty text="Waiting for data…" />}</div>}
+      {data && hoverT !== null && hoverX !== null && (
+        <Tip x={hoverX} y={CHART_MARGIN.top} w={w}>
+          <div className="text-muted">{new Date(hoverT).toLocaleTimeString()}</div>
+          {data.series.map((s) => {
+            const p = nearestPoint(s.points, hoverT);
+            const raw = feed && p ? feed.keys.get(s.key)?.find((ev) => ev.ts === p[0]) : undefined;
+            const value = raw ? valueOf(raw) : null;
+            return (
+              <div key={s.key} className="flex items-center gap-1.5 tabular-nums">
+                <span className="size-2 rounded-full" style={{ background: `var(--series-${s.slot + 1})` }} aria-hidden="true" />
+                <span className="font-medium">{s.key}</span>
+                <span>{value !== null ? formatValue(value) : "–"}</span>
+                {data.indexed && p && <span className="text-muted">{formatPercent(p[1])}</span>}
+              </div>
+            );
+          })}
+        </Tip>
+      )}
+      {data && data.hidden > 0 && <p className="pointer-events-none absolute right-2 bottom-1 text-xs text-muted">+{data.hidden} more: choose one above</p>}
+      <VisuallyHiddenTable widget={widget} feed={feed} />
+    </>
+  );
+}
+
+/** The drawn views' data as a table for screen readers: the latest value of each key. */
+function VisuallyHiddenTable({ widget, feed }: { widget: Widget; feed: FeedData | undefined }) {
+  if (!feed) return null;
+  return (
+    <div className="sr-only">
+      <DataTable widget={widget} feed={feed} rows={50} />
+    </div>
+  );
+}
+
+// ---------- Table ----------
+
+const ROW = 26;
+
+function TableView({ widget, feeds, h }: BodyProps) {
+  const feed = useFeed(feeds, widget.feedId);
+  if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
+  const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
+  return <DataTable widget={widget} feed={feed} rows={rows} />;
+}
+
+const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", critical: "⛔" };
+const STATUS_NAME: Record<StatusLevel, string> = { info: "Info", warning: "Warning", critical: "Critical" };
+/** Text stays in the text colours: the icon and the word carry the level. */
+const STATUS_COLOR: Record<StatusLevel, string> = { info: "text-muted", warning: "font-medium text-fg", critical: "font-medium text-danger" };
+
+const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** The latest of each key as rows (alerts newest first, others by key), as many as fit, and how many more there are. */
+function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; rows: number }) {
+  const kind: FeedKind = feed.kind;
+  const latest = latestEvents(feed);
+  const ordered =
+    kind === "status_event" ? [...latest].sort((a, b) => b.ts - a.ts) : [...latest].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+  const shown = ordered.slice(0, rows);
+  const more = ordered.length - shown.length;
+  const th = "px-2 py-1 text-left text-xs font-medium text-muted";
+  const td = "px-2 py-1 truncate";
+  const first = (key: string) => feed.keys.get(key)?.[0];
+  return (
+    <div className="flex size-full flex-col overflow-hidden text-sm">
+      <table className="w-full table-fixed border-collapse">
+        <caption className="sr-only">{widgetLabel(widget)}</caption>
+        <thead>
+          <tr className="border-b border-line" style={{ height: ROW }}>
+            {kind === "geo_point" && (
+              <>
+                <th className={th}>Vehicle</th>
+                <th className={th}>Route</th>
+                <th className={`${th} text-right`}>Speed</th>
+                <th className={`${th} text-right`}>Updated</th>
+              </>
+            )}
+            {kind === "price_tick" && (
+              <>
+                <th className={th}>Symbol</th>
+                <th className={`${th} text-right`}>Price</th>
+                <th className={`${th} text-right`}>Change</th>
+              </>
+            )}
+            {kind === "counter" && (
+              <>
+                <th className={th}>Name</th>
+                <th className={`${th} text-right`}>Value</th>
+              </>
+            )}
+            {kind === "status_event" && (
+              <>
+                <th className={`${th} w-24`}>Level</th>
+                <th className={th}>Message</th>
+                <th className={`${th} w-28 text-right`}>Time</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody className="tabular-nums">
+          {shown.map((e) => (
+            <tr key={e.key} className="border-b border-line/60" style={{ height: ROW }}>
+              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {more > 0 && <p className="mt-auto pt-1 text-xs text-muted">and {more} more</p>}
+    </div>
+  );
+}
+
+function Row({ event, first, slot, td }: { event: FeedEvent; first: FeedEvent | undefined; slot: number; td: string }) {
+  switch (event.kind) {
+    case "geo_point":
+      return (
+        <>
+          <td className={td}>{event.key}</td>
+          <td className={td}>{event.payload.label ?? "–"}</td>
+          <td className={`${td} text-right`}>
+            {event.payload.speed === null ? "–" : event.payload.speed === 0 ? "stopped" : `${Math.round(event.payload.speed)} km/h`}
+          </td>
+          <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>
+        </>
+      );
+    case "price_tick": {
+      const base = first?.kind === "price_tick" ? first.payload.price : event.payload.price;
+      const change = base ? (event.payload.price / base - 1) * 100 : 0;
+      return (
+        <>
+          <td className={td}>
+            <span className="mr-1.5 inline-block size-2 rounded-full align-middle" style={{ background: `var(--series-${slot + 1})` }} aria-hidden="true" />
+            {event.key}
+          </td>
+          <td className={`${td} text-right`}>{formatValue(event.payload.price)}</td>
+          <td className={`${td} text-right text-muted`}>
+            {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
+            {formatPercent(change)}
+          </td>
+        </>
+      );
+    }
+    case "counter":
+      return (
+        <>
+          <td className={td}>{event.payload.label ?? event.key}</td>
+          <td className={`${td} text-right`}>{formatValue(event.payload.value)}</td>
+        </>
+      );
+    case "status_event": {
+      const level = STATUS_LEVELS.includes(event.payload.level) ? event.payload.level : "info";
+      return (
+        <>
+          {/* A status is an icon and a word, never colour alone. */}
+          <td className={`${td} ${STATUS_COLOR[level]}`}>
+            <span aria-hidden="true">{STATUS_ICON[level]} </span>
+            {STATUS_NAME[level]}
+          </td>
+          <td className={td} title={event.payload.text}>
+            {event.payload.text}
+          </td>
+          <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>
+        </>
+      );
+    }
+  }
+}
+
+// ---------- Number ----------
+
+/** One key's latest value, large, with its change over the time the page has, and a small line of it. */
+function KpiView({ widget, feeds, w, h }: BodyProps) {
+  const feed = useFeed(feeds, widget.feedId);
+  const key = widget.key ?? (feed ? sortedKeys(feed)[0] : undefined);
+  const events = key ? (feed?.keys.get(key) ?? []) : [];
+  const last = events.at(-1);
+  const value = last ? valueOf(last) : null;
+  if (!feed || !key || value === null) return <Empty text="Waiting for data…" />;
+  const firstValue = valueOf(events[0]!) ?? value;
+  const change = value - firstValue;
+  const label = last?.kind === "counter" ? (last.payload.label ?? key) : key;
+  const size = Math.max(20, Math.min(h * 0.38, w / Math.max(4, formatValue(value).length * 0.62)));
+
+  return (
+    <div className="flex size-full flex-col justify-center">
+      <p className="truncate text-sm text-muted">{label}</p>
+      <p className="leading-tight font-semibold" style={{ fontSize: size }}>
+        {formatValue(value)}
+      </p>
+      <p className="text-sm text-muted tabular-nums">
+        {change > 0 ? "▲ " : change < 0 ? "▼ " : ""}
+        {change > 0 ? "+" : change < 0 ? "−" : ""}
+        {formatValue(Math.abs(change))}
+        {firstValue ? ` (${formatPercent((change / firstValue) * 100)})` : ""} in {durationLabel(last!.ts - events[0]!.ts)}
+      </p>
+    </div>
+  );
+}

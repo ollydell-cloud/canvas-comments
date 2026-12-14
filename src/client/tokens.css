@@ -27,6 +27,16 @@
   --accent: #3a5bd9;
   --danger: #c4314b;
   --like: #d6336c;
+  /* Chart series, in fixed order (live data widgets): a categorical palette validated for colour-vision
+     deficiency on this card colour, in both themes. Each series is also named, never colour alone. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
 }
 
 /* Set on <html> by index.html's script and theme.tsx: the browser's setting, or the person's choice. */
@@ -40,4 +50,12 @@
   --accent: #7d95f0;
   --danger: #f0708a;
   --like: #f07aa8;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
 }

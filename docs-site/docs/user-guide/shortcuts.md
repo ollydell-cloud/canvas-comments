@@ -21,10 +21,11 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, to select and move [sticky notes](sticky-notes.md) and [diagrams](diagrams.md) |
+| **V** | Choose the **Select** tool, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md) and [widgets](widgets.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
-| **⌘ + V** (Mac) or **Ctrl + V** | Paste a note or diagram you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
+| **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram or widget you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
 | **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
 | **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
 | **?** | Show the keyboard shortcuts |
@@ -51,7 +52,16 @@ With a diagram selected:
 | **Delete** | Delete the selected diagram |
 | **Escape** | Close the editor, or the samples menu in it; then deselect the diagram |
 
-With a note or diagram selected, to choose [which is on top](sticky-notes.md#which-is-on-top):
+With a widget selected:
+
+| Key | Action |
+|---|---|
+| **⌘ + C** (Mac) or **Ctrl + C** | Copy the selected widget |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
+| **Delete** | Delete the selected widget |
+| **Escape** | Deselect the widget |
+
+With a note, diagram or widget selected, to choose [which is on top](sticky-notes.md#which-is-on-top):
 
 | Key | Action |
 |---|---|
@@ -79,7 +89,7 @@ While typing a comment:
 
 Everything can be done with the keyboard, and screen readers announce each control by name.
 
-- Press **Tab** to move to the canvas buttons. Each shows its tooltip, with its key, as it gets the focus: zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"), and the toolbar. Choosing **Comment**, **Sticky note** or **Diagram** in the toolbar with **Enter** or **Space** adds one in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
+- Press **Tab** to move to the canvas buttons. Each shows its tooltip, with its key, as it gets the focus: zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"), and the toolbar. Choosing **Comment**, **Sticky note**, **Diagram** or **Widget** in the toolbar with **Enter** or **Space** adds one in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
 - Each pin is a button. Its name says who started the thread and what they wrote, whether it's resolved, and who is typing.
 - When a thread opens, the keyboard focus moves to it. When it closes, focus goes back to the pin or list entry you opened it from.
 - During playback, each comment is read out as playback reaches it.

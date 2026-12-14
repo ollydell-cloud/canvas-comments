@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
+import type { Anchor, Canvas, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 0, y: 0, zoom: 1 };
@@ -32,11 +32,12 @@ function thread(id: string, comments: Comment[], extra: Partial<Thread> = {}): T
     ...extra,
   };
 }
-const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = [], diagrams: Diagram[] = []): State => ({
+const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = [], diagrams: Diagram[] = [], widgets: Widget[] = []): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
   notes: new Map(notes.map((n) => [n.id, n])),
   diagrams: new Map(diagrams.map((d) => [d.id, d])),
+  widgets: new Map(widgets.map((w) => [w.id, w])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -284,5 +285,57 @@ describe("diagrams", () => {
       h: 320,
     });
     expect(messageFor({ kind: "diagram", diagramId: "d1", fields: { source: d1.source } }, withDiagram(d1))).toBe("unchanged");
+  });
+});
+
+describe("widgets", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const w1: Widget = {
+    id: "w1",
+    canvasId: "c1",
+    x: 0,
+    y: 0,
+    w: 480,
+    h: 280,
+    feedId: "sim.prices",
+    view: "chart",
+    key: null,
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+  };
+  const withWidget = (w: Widget | null) => state([], CANVAS, "Ann", [], [], w ? [w] : []);
+
+  it("undoes a change of view by putting back the whole setup: feed, view and key", () => {
+    expect(undoFor({ type: "widget.update", widgetId: "w1", view: "kpi", key: "NORD" }, withWidget(w1))).toEqual({
+      step: { kind: "widget", widgetId: "w1", fields: { feedId: "sim.prices", view: "chart", key: null } },
+      label: "widget setup",
+    });
+    expect(undoFor({ type: "widget.update", widgetId: "w1", x: 5, y: 6 }, withWidget(w1))).toMatchObject({ label: "move widget" });
+    expect(undoFor({ type: "widget.update", widgetId: "w1", w: 500, h: 300 }, withWidget(w1))).toMatchObject({ label: "resize widget" });
+  });
+
+  it("sends feed and view together, so the server can check they suit each other", () => {
+    const now = { ...w1, feedId: "sim.vehicles", view: "map" as const };
+    expect(messageFor({ kind: "widget", widgetId: "w1", fields: { feedId: "sim.prices", view: "chart", key: null } }, withWidget(now))).toEqual({
+      type: "widget.update",
+      widgetId: "w1",
+      feedId: "sim.prices",
+      view: "chart",
+      key: null,
+    });
+    expect(messageFor({ kind: "widget", widgetId: "w1", fields: { view: "chart" } }, withWidget(w1))).toBe("unchanged");
+  });
+
+  it("undoes a delete by restoring it, and the reverse", () => {
+    expect(undoFor({ type: "widget.delete", widgetId: "w1" }, withWidget(w1))).toEqual({
+      step: { kind: "widgetRestore", widgetId: "w1" },
+      label: "delete widget",
+    });
+    expect(inverse({ kind: "widgetRestore", widgetId: "w1" }, withWidget(null))).toEqual({ kind: "widgetDelete", widgetId: "w1" });
+    expect(messageFor({ kind: "widgetRestore", widgetId: "w1" }, withWidget(w1))).toBe("unchanged");
+    expect(messageFor({ kind: "widgetDelete", widgetId: "w1" }, withWidget(null))).toBe("unchanged");
   });
 });

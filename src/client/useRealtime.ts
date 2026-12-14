@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { othersTyping } from "./typingState.js";
 import { appVersion } from "./appVersion.js";
 import { CursorStore, cursorSender } from "./cursors.js";
+import { FeedStore } from "./feeds.js";
 import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } from "./connection.js";
 import { useOnline } from "./online.js";
 import {
@@ -22,6 +23,7 @@ import {
   type ServerMessage,
   type Thread,
   type Typing,
+  type Widget,
 } from "../shared/protocol.js";
 
 /**
@@ -53,6 +55,10 @@ export interface Realtime {
   notes: Note[];
   /** The canvas's Mermaid diagrams, oldest first (later ones on top). */
   diagrams: Diagram[];
+  /** The canvas's live data widgets, oldest first. */
+  widgets: Widget[];
+  /** The live data of the feeds the canvas's widgets show; outside React state (see FeedStore). */
+  feeds: FeedStore;
   online: string[];
   /** Username → avatar colour, for everyone who has chosen one. */
   avatars: Avatars;
@@ -115,6 +121,7 @@ export interface Now {
   threads: ReadonlyMap<string, Thread>;
   notes: ReadonlyMap<string, Note>;
   diagrams: ReadonlyMap<string, Diagram>;
+  widgets: ReadonlyMap<string, Widget>;
   canvas: Canvas | null;
 }
 
@@ -131,7 +138,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -163,12 +170,21 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   // The same threads and canvas, updated as each message arrives, so undo can read them at once.
   const [notes, setNotes] = useState<Map<string, Note>>(new Map());
   const [diagrams, setDiagrams] = useState<Map<string, Diagram>>(new Map());
-  const latest = useRef<{ threads: Map<string, Thread>; notes: Map<string, Note>; diagrams: Map<string, Diagram>; canvas: Canvas | null }>({
+  const [widgets, setWidgets] = useState<Map<string, Widget>>(new Map());
+  const latest = useRef<{
+    threads: Map<string, Thread>;
+    notes: Map<string, Note>;
+    diagrams: Map<string, Diagram>;
+    widgets: Map<string, Widget>;
+    canvas: Canvas | null;
+  }>({
     threads: new Map(),
     notes: new Map(),
     diagrams: new Map(),
+    widgets: new Map(),
     canvas: null,
   });
+  const [feeds] = useState(() => new FeedStore());
   const [online, setOnline] = useState<string[]>([]);
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
@@ -307,12 +323,15 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               threads: new Map(msg.threads.map((t) => [t.id, t])),
               notes: new Map((msg.notes ?? []).map((n) => [n.id, n])),
               diagrams: new Map((msg.diagrams ?? []).map((d) => [d.id, d])),
+              widgets: new Map((msg.widgets ?? []).map((w) => [w.id, w])),
               canvas: msg.canvas,
             };
+            feeds.clear(); // the feeds' snapshots follow
             setCanvas(msg.canvas);
             setThreads(latest.current.threads);
             setNotes(latest.current.notes);
             setDiagrams(latest.current.diagrams);
+            setWidgets(latest.current.widgets);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -376,6 +395,25 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
+          case "widget.upsert":
+            latest.current.widgets = new Map(latest.current.widgets).set(msg.widget.id, msg.widget);
+            setWidgets(latest.current.widgets);
+            if (msg.requestId) settle(msg.requestId, msg.widget);
+            break;
+          case "widget.remove": {
+            const next = new Map(latest.current.widgets);
+            next.delete(msg.widgetId);
+            latest.current.widgets = next;
+            setWidgets(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "feed.snapshot":
+            feeds.snapshot(msg.feedId, msg.kind, msg.events);
+            break;
+          case "feed.batch":
+            feeds.batch(msg.feedId, msg.events);
+            break;
           case "ok":
             settle(msg.requestId, null);
             break;
@@ -487,7 +525,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       cursorOut.current = null;
       socket.current = null;
     };
-  }, [author, color, canvasId, cursors]);
+  }, [author, color, canvasId, cursors, feeds]);
 
   // The network came back or went (navigator.onLine): reconnect at once, or check the connection.
   useEffect(() => {
@@ -559,6 +597,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const sorted = [...threads.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const noteList = useMemo(() => [...notes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
   const diagramList = useMemo(() => [...diagrams.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [diagrams]);
+  const widgetList = useMemo(() => [...widgets.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [widgets]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
     status: status !== "open" && !isOnline ? "offline" : status,
@@ -573,6 +612,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     threads: sorted,
     notes: noteList,
     diagrams: diagramList,
+    widgets: widgetList,
+    feeds,
     online,
     avatars,
     accounts,

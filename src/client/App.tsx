@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import { type Anchor, DIAGRAM_DEFAULT_SIZE, NOTE_COLORS, NOTE_SIZE, type NoteColor, type Thread } from "../shared/protocol.js";
+import {
+  type Anchor,
+  DIAGRAM_DEFAULT_SIZE,
+  FEEDS,
+  NOTE_COLORS,
+  NOTE_SIZE,
+  type NoteColor,
+  type Thread,
+  WIDGET_DEFAULT_SIZE,
+  type WidgetView,
+} from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
 import { HistoryPanel } from "./HistoryPanel.js";
@@ -27,6 +37,7 @@ import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 import { CanvasToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
+import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
@@ -98,15 +109,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   }, [canvasName]);
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
-  // One stack for notes and diagrams (shared/layers.ts): each one's z-index, and moving the selected one.
-  const layers = useMemo(() => layerRanks([...rt.notes, ...rt.diagrams]), [rt.notes, rt.diagrams]);
+  // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
+  const stacked = useMemo(() => [...rt.notes, ...rt.diagrams, ...rt.widgets], [rt.notes, rt.diagrams, rt.widgets]);
+  const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
-   * The sticky notes and diagrams as items: comments can be pinned to them, and the thumbnail shows
-   * them. Bottom first, so the thumbnail's fingerprint changes with their layer order too.
+   * The sticky notes, diagrams and widgets as items: comments can be pinned to them, and the thumbnail
+   * shows them. Bottom first, so the thumbnail's fingerprint changes with their layer order too.
    */
   const noteItems = useMemo(
-    () => [...diagramsAsItems(rt.diagrams), ...asItems(rt.notes)].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, layers],
+    () => [...widgetsAsItems(rt.widgets), ...diagramsAsItems(rt.diagrams), ...asItems(rt.notes)].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
+    [rt.notes, rt.diagrams, rt.widgets, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -188,6 +200,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [editingDiagram, setEditingDiagram] = useState<{ diagramId: string; session: string } | null>(null);
   const selectedDiagram = rt.diagrams.find((d) => d.id === selectedDiagramId) ?? null;
   const openDiagram = editingDiagram ? (rt.diagrams.find((d) => d.id === editingDiagram.diagramId) ?? null) : null;
+  /** The selected widget, and the feed new widgets show. */
+  const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
+  const [widgetFeed, setWidgetFeed] = useState<string>(FEEDS[0]!.id);
+  const selectedWidget = rt.widgets.find((w) => w.id === selectedWidgetId) ?? null;
   const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
@@ -365,15 +381,27 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
-  /** Selects one note or diagram, never both. */
+  /** Selects one note, diagram or widget, never two. */
   const selectNote = useCallback((id: string | null) => {
     setSelectedNoteId(id);
     if (id) setSelectedDiagramId(null);
+    if (id) setSelectedWidgetId(null);
   }, []);
   const selectDiagram = useCallback((id: string | null) => {
     setSelectedDiagramId(id);
     if (id) setSelectedNoteId(null);
+    if (id) setSelectedWidgetId(null);
   }, []);
+  const selectWidget = useCallback((id: string | null) => {
+    setSelectedWidgetId(id);
+    if (id) setSelectedNoteId(null);
+    if (id) setSelectedDiagramId(null);
+  }, []);
+  const deselectAll = () => {
+    setSelectedNoteId(null);
+    setSelectedDiagramId(null);
+    setSelectedWidgetId(null);
+  };
   /** Adds a diagram centred on a world point; a new one from the toolbar opens in the editor. */
   const addDiagram = useCallback(
     (x: number, y: number, source: string, open: boolean) => {
@@ -410,23 +438,54 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     },
     [deleteDiagram],
   );
+  // ---------- Widgets ----------
+  const { createWidget, updateWidget, deleteWidget } = changes;
+  /** Adds a widget of the chosen feed, in its first view, centred on a world point, and selects it. */
+  const addWidget = useCallback(
+    (x: number, y: number, feedId: string) => {
+      const view = viewFor(feedId, "map");
+      const { w, h } = WIDGET_DEFAULT_SIZE[view];
+      const created = createWidget({ x: Math.round(x - w / 2), y: Math.round(y - h / 2), feedId, view });
+      chooseTool("select");
+      created?.then(
+        (widget) => selectWidget(widget.id),
+        () => {},
+      );
+    },
+    [createWidget, chooseTool, selectWidget],
+  );
+  const moveWidget = useCallback((id: string, x: number, y: number) => updateWidget(id, { x, y }), [updateWidget]);
+  const resizeWidget = useCallback((id: string, w: number, h: number) => updateWidget(id, { w, h }), [updateWidget]);
+  const setupWidget = useCallback((id: string, fields: { view?: WidgetView; key?: string | null }) => void updateWidget(id, fields), [updateWidget]);
+  /** The feed menu in the toolbar: the selected widget's (keeping its view if it suits the new feed), or new widgets'. */
+  const pickWidgetFeed = (feedId: string) => {
+    setWidgetFeed(feedId);
+    if (selectedWidget && selectedWidget.feedId !== feedId)
+      void updateWidget(selectedWidget.id, { feedId, view: viewFor(feedId, selectedWidget.view), key: null });
+  };
+  const removeWidget = (id: string) => {
+    deleteWidget(id);
+    setSelectedWidgetId(null);
+  };
+
   // ---------- Layer order ----------
-  const selectedItem = selectedNote ?? selectedDiagram;
+  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
-    () => (selectedItemId && !notesReadOnly ? arrangeOptions([...rt.notes, ...rt.diagrams], selectedItemId) : null),
-    [selectedItemId, notesReadOnly, rt.notes, rt.diagrams],
+    () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
+    [selectedItemId, notesReadOnly, stacked],
   );
   const arrangeSelected = (to: Arrange) => {
     if (!selectedItem || notesReadOnly) return;
-    const z = arrangedZ([...rt.notes, ...rt.diagrams], selectedItem.id, to);
+    const z = arrangedZ(stacked, selectedItem.id, to);
     if (z === null) return;
     if (selectedNote) void updateNote(selectedNote.id, { z });
     else if (selectedDiagram) void updateDiagram(selectedDiagram.id, { z });
+    else if (selectedWidget) void updateWidget(selectedWidget.id, { z });
   };
 
-  /** Delete in the toolbar or on the keyboard: the selected note or diagram. */
-  const removeSelected = () => (selectedDiagram ? removeDiagram(selectedDiagram.id) : removeSelectedNote());
+  /** Delete in the toolbar or on the keyboard: the selected note, diagram or widget. */
+  const removeSelected = () => (selectedWidget ? removeWidget(selectedWidget.id) : selectedDiagram ? removeDiagram(selectedDiagram.id) : removeSelectedNote());
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -438,6 +497,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       }
       setSelectedNoteId(null);
       setSelectedDiagramId(null);
+      setSelectedWidgetId(null);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
         return;
@@ -450,6 +510,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         if (!readOnly) addDiagram(x, y, STARTER_DIAGRAM, true);
         return;
       }
+      if (toolRef.current === "widget") {
+        if (!readOnly) addWidget(x, y, widgetFeed);
+        return;
+      }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
@@ -458,7 +522,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram],
+    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram, addWidget, widgetFeed],
   );
 
   // A click on a note with the comment tool comments on it: the same as a click on the canvas there.
@@ -481,6 +545,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (!at) return;
     if (what === "note") return addNote(at.x, at.y);
     if (what === "diagram") return addDiagram(at.x, at.y, STARTER_DIAGRAM, true);
+    if (what === "widget") return addWidget(at.x, at.y, widgetFeed);
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -504,20 +569,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "d") {
       if (toolRef.current !== "diagram") chooseTool("diagram");
       else if (connected && canvas.current) addDiagram(canvas.current.centre().x, canvas.current.centre().y, STARTER_DIAGRAM, true);
+    } else if (key === "w") {
+      if (toolRef.current !== "widget") chooseTool("widget");
+      else if (connected && canvas.current) addWidget(canvas.current.centre().x, canvas.current.centre().y, widgetFeed);
     } else if (key === "c") {
       chooseTool("comment");
       return; // the canvas then adds a comment in the centre
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
-    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram)) {
+    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram || selectedWidget)) {
       removeSelected();
     } else if (key === "Enter" && selectedDiagram && !target.closest?.("button, a")) {
       editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (key === "Escape" && (selectedNote || selectedDiagram)) {
-      setSelectedNoteId(null);
-      setSelectedDiagramId(null);
+    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget)) {
+      deselectAll();
     } else if (key === "Escape" && toolRef.current !== "comment") {
       chooseTool("comment");
     } else {
@@ -556,7 +623,19 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
       : selectedDiagram
         ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
-        : null;
+        : selectedWidget
+          ? {
+              kind: "widget",
+              x: selectedWidget.x,
+              y: selectedWidget.y,
+              w: selectedWidget.w,
+              h: selectedWidget.h,
+              feedId: selectedWidget.feedId,
+              view: selectedWidget.view,
+              key: selectedWidget.key,
+              label: widgetLabel(selectedWidget),
+            }
+          : null;
     if (!item) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", clipboardText(item));
@@ -566,6 +645,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Pastes a copied note or diagram, a step right of and below the last one, and selects it. One undo step each. */
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
+    if (item.kind === "widget") {
+      const { x, y, w, h, feedId, view, key } = item;
+      createWidget({ x, y, w, h, feedId, view, key })?.then(
+        (widget) => selectWidget(widget.id),
+        () => {},
+      );
+      return;
+    }
     if (item.kind === "diagram") {
       const { x, y, w, h, source } = item;
       createDiagram({ x, y, w, h, source })?.then(
@@ -816,6 +903,19 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     noteItems={noteItems}
                     notes={
                       <>
+                        <WidgetsLayer
+                          widgets={rt.widgets}
+                          feeds={rt.feeds}
+                          tool={tool}
+                          selectedId={selectedWidgetId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectWidget}
+                          onMove={moveWidget}
+                          onResize={resizeWidget}
+                          onSetup={setupWidget}
+                          onComment={commentOnNote}
+                        />
                         <DiagramsLayer
                           diagrams={rt.diagrams}
                           tool={tool}
@@ -924,7 +1024,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 )}
                 {rt.canvas && !readOnly && !playback && (
                   // Bottom centre where there's room beside the zoom controls; at the top on narrow canvases.
-                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[54rem]:top-auto @min-[54rem]:bottom-4">
+                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[57rem]:top-auto @min-[57rem]:bottom-4">
                     <div className="pointer-events-auto">
                       <CanvasToolbar
                         tool={tool}
@@ -933,6 +1033,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onColor={pickNoteColor}
                         selectedNote={selectedNote}
                         selectedDiagram={selectedDiagram}
+                        selectedWidget={selectedWidget}
+                        widgetFeed={widgetFeed}
+                        onWidgetFeed={pickWidgetFeed}
                         onDelete={removeSelected}
                         arrange={arrangeable}
                         onArrange={arrangeSelected}

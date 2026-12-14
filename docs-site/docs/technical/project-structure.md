@@ -11,8 +11,9 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   ├── feeds.ts           Live data limits shared by server and client: history per key, keys per feed, which kinds merge
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
-│   │   ├── layers.ts          Layer order of notes and diagrams: sorting, ranks for z-index, Bring forward/Send backward
+│   │   ├── layers.ts          Layer order of notes, diagrams and widgets: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
@@ -24,8 +25,16 @@ sidebar_label: Project structure
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
-│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore and DiagramStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
-│   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note and deleted-comment files
+│   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
+│   │   ├── widgets.test.ts    Tests for the widget rules
+│   │   ├── feeds/             Live data (see Live data)
+│   │   │   ├── hub.ts         FeedHub: runs feeds while watched, batches every 250 ms, keeps snapshots, idle stop
+│   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
+│   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
+│   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders
+│   │   │   └── *.test.ts      Tests for each, with a fake clock
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore and WidgetStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)
 │   │   ├── range.test.ts      Tests for Range headers
 │   │   ├── thumbnails.ts      ThumbnailStore: canvas thumbnail images, one file per canvas
@@ -73,7 +82,7 @@ sidebar_label: Project structure
 │       ├── undo.test.ts       Tests for the undo rules
 │       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
-│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, diagram, comment), note colours or a diagram's actions, and Delete
+│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, diagram, widget, comment), note colours, a diagram's actions or a widget's feed, and Delete
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
@@ -100,6 +109,8 @@ sidebar_label: Project structure
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
 │       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
 │       ├── cursors.test.ts    Tests for the cursor store and throttling
+│       ├── feeds.ts           Live data received: FeedStore (each feed's keys and recent events, outside React state)
+│       ├── feeds.test.ts      Tests for the feed store
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
@@ -118,7 +129,10 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
-│           ├── clipboard.ts        Copying and pasting a selected note or diagram (the last copy in the tab, paste offsets)
+│           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
+│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: scales, ticks, labels, colours, hit testing
+│           ├── widgetDraw.test.ts  Tests for the drawing maths
+│           ├── clipboard.ts        Copying and pasting a selected note, diagram or widget (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
 │           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas

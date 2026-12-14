@@ -17,7 +17,7 @@ export const NOTE_NAMES: Record<NoteColor, string> = { yellow: "Yellow", orange:
 export { NOTE_COLORS };
 
 /** The tool a click on the canvas uses. */
-export type Tool = "comment" | "select" | "note" | "diagram";
+export type Tool = "comment" | "select" | "note" | "diagram" | "widget";
 
 /** Notes as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function noteItems(notes: readonly Note[]): CanvasItem[] {
