@@ -33,8 +33,39 @@ function subscribe(listener: () => void) {
   };
 }
 
+/** The most navigate() waits for the page's work before leaving (see setBeforeLeave). */
+const LEAVE_WAIT_MS = 1000;
+let beforeLeave: (() => Promise<unknown> | null) | null = null;
+
+/**
+ * Work the page must finish before navigate() leaves it, such as sending a canvas's thumbnail
+ * while its items are still on screen. `work` returns a promise when there's something to do, or
+ * null; navigate() waits for it, but at most LEAVE_WAIT_MS. Returns a function that removes it.
+ * The browser's back and forward buttons don't wait.
+ */
+export function setBeforeLeave(work: () => Promise<unknown> | null): () => void {
+  beforeLeave = work;
+  return () => {
+    if (beforeLeave === work) beforeLeave = null;
+  };
+}
+
 /** Goes to a page of the app without reloading it; with `replace`, without a new history entry. */
 export function navigate(path: string, replace = false) {
+  if (path === location.pathname) return;
+  const pending = beforeLeave?.();
+  if (pending) {
+    beforeLeave = null;
+    const timeout = new Promise((done) => setTimeout(done, LEAVE_WAIT_MS));
+    void Promise.race([pending, timeout])
+      .catch(() => {})
+      .then(() => go(path, replace));
+    return;
+  }
+  go(path, replace);
+}
+
+function go(path: string, replace: boolean) {
   if (path === location.pathname) return;
   if (replace) history.replaceState(null, "", path);
   else history.pushState(null, "", path);

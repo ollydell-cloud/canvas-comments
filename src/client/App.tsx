@@ -19,7 +19,7 @@ import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
-import { DASHBOARD, Link, navigate, useRoute } from "./route.js";
+import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
@@ -42,9 +42,10 @@ const WIDE = "(min-width: 768px)";
 const MAX_ONLINE_AVATARS = 4;
 /**
  * How long the items must stay the same before a thumbnail is captured. Items moving all the
- * time restart the wait, so there's one capture when they stop, not one per change.
+ * time restart the wait, so there's one capture when they stop, not one per change. Leaving the
+ * canvas, or hiding its tab, captures at once.
  */
-const THUMBNAIL_DELAY_MS = 5000;
+const THUMBNAIL_DELAY_MS = 1500;
 const NO_ITEMS: CanvasItem[] = [];
 
 export function App() {
@@ -97,33 +98,47 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   }, [canvasName]);
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
-  /** The sticky notes as items: comments can be pinned to them, and the thumbnail shows them. */
-  const noteItems = useMemo(() => {
-    const notes = asItems(rt.notes);
-    return rt.diagrams.length ? [...diagramsAsItems(rt.diagrams), ...notes] : notes;
-  }, [rt.notes, rt.diagrams]);
+  // One stack for notes and diagrams (shared/layers.ts): each one's z-index, and moving the selected one.
+  const layers = useMemo(() => layerRanks([...rt.notes, ...rt.diagrams]), [rt.notes, rt.diagrams]);
+  /**
+   * The sticky notes and diagrams as items: comments can be pinned to them, and the thumbnail shows
+   * them. Bottom first, so the thumbnail's fingerprint changes with their layer order too.
+   */
+  const noteItems = useMemo(
+    () => [...diagramsAsItems(rt.diagrams), ...asItems(rt.notes)].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
+    [rt.notes, rt.diagrams, layers],
+  );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
 
   // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
-  // has none), capture them once they've stayed the same for a while, and send the picture.
+  // has none), capture them once they've stayed the same for a while, and send the picture. Leaving
+  // the canvas in the app, or hiding its tab, doesn't wait: the items are captured at once.
   const itemsKey = fingerprint(allItems);
   const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
-  const canSendThumbnail = rt.status === "open" && !readOnly;
-  const { notify } = rt;
+  const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
+  /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
+  const sending = useRef<string | null>(null);
+  const sendThumbnail = useEffectEvent(async (key: string) => {
+    if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
+    sending.current = key;
+    const image = await canvas.current?.captureItems().catch(() => null);
+    if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
+    else sending.current = null;
+  });
   useEffect(() => {
-    if (!itemsKey || itemsKey === thumbnailKey || !canSendThumbnail) return;
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      const image = await canvas.current?.captureItems().catch(() => null);
-      if (image && !cancelled) notify({ type: "canvas.thumbnail", canvasId, key: itemsKey, image });
-    }, THUMBNAIL_DELAY_MS);
+    if (!thumbnailDue || !itemsKey) return;
+    const timer = setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
+    const onHide = () => document.visibilityState === "hidden" && void sendThumbnail(itemsKey);
+    document.addEventListener("visibilitychange", onHide);
+    const removeBeforeLeave = setBeforeLeave(() => sendThumbnail(itemsKey));
     return () => {
-      cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      removeBeforeLeave();
     };
-  }, [itemsKey, thumbnailKey, canSendThumbnail, canvasId, notify]);
+  }, [thumbnailDue, itemsKey]);
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
@@ -396,8 +411,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     [deleteDiagram],
   );
   // ---------- Layer order ----------
-  // One stack for notes and diagrams (shared/layers.ts): each one's z-index, and moving the selected one.
-  const layers = useMemo(() => layerRanks([...rt.notes, ...rt.diagrams]), [rt.notes, rt.diagrams]);
   const selectedItem = selectedNote ?? selectedDiagram;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(

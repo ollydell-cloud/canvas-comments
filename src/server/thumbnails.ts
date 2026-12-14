@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { CanvasTemplate, CanvasThumbnail, ThumbnailType } from "../shared/protocol.js";
@@ -24,8 +25,10 @@ export class ThumbnailStore {
   /** Replaces the canvas's thumbnail; `previous` is the type of the one it replaces, whose file goes. */
   async save(canvasId: string, type: ThumbnailType, data: Buffer, previous?: ThumbnailType): Promise<void> {
     const file = this.file(canvasId, type);
-    await writeFile(`${file}.tmp`, data);
-    await rename(`${file}.tmp`, file);
+    // A temporary file of its own: two browsers can send the same canvas's thumbnail at once.
+    const temp = `${file}.${randomUUID()}.tmp`;
+    await writeFile(temp, data);
+    await rename(temp, file);
     if (previous && previous !== type) await this.remove(canvasId, previous);
   }
 
