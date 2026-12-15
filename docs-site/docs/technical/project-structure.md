@@ -136,6 +136,8 @@ sidebar_label: Project structure
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── media.ts           useMediaQuery(), and the WIDE and TOUCH queries (phones, touch screens)
 │       ├── WidgetPage.tsx     A live data widget on its own page (/widgets/<feed id>), watched with feed.watch
+│       ├── WidgetsIndex.tsx   The widgets page (/widgets): every feed by kind, aircraft near every airport, Find a widget
+│       ├── WidgetCard.tsx     A feed as a card linking to its page, on the dashboard and the widgets page
 │       ├── time.ts            "5 minutes ago" formatting
 │       ├── styles.css         Tailwind import, the app's own styles and animations
 │       ├── tokens.css         Colour tokens, light and dark palettes; shared with the website

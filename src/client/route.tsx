@@ -2,12 +2,15 @@ import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from
 
 /** The dashboard: the list of canvases. `/` is the website (site/); the app only gets `/` under Vite, and goes here. */
 export const DASHBOARD = "/dashboard";
+/** The widgets page: every live data feed, aircraft near each airport included. */
+export const WIDGETS = "/widgets";
 
 /**
- * The pages: the dashboard, one canvas at `/c/<id>`, one live data widget on its own at
- * `/widgets/<feed id>`, and `/`, which redirects to the dashboard when the app gets it.
+ * The pages: the dashboard, one canvas at `/c/<id>`, the widgets page at `/widgets`, one live data
+ * widget on its own at `/widgets/<feed id>`, and `/`, which redirects to the dashboard when the app gets it.
  */
-export type Route = { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "widget"; feedId: string } | { page: "missing" };
+export type Route =
+  { page: "home" } | { page: "index" } | { page: "canvas"; canvasId: string } | { page: "widgets" } | { page: "widget"; feedId: string } | { page: "missing" };
 
 export const canvasPath = (canvasId: string) => `/c/${encodeURIComponent(canvasId)}`;
 
@@ -23,6 +26,7 @@ export function widgetPath(feedId: string, view?: string | null, key?: string | 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { page: "home" };
   if (pathname === DASHBOARD || pathname === `${DASHBOARD}/`) return { page: "index" };
+  if (pathname === WIDGETS || pathname === `${WIDGETS}/`) return { page: "widgets" };
   const match = /^\/(c|widgets)\/([^/]+)\/?$/.exec(pathname);
   if (match) {
     try {

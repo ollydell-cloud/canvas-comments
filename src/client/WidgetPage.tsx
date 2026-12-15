@@ -3,7 +3,7 @@ import { VIEWS_FOR_KIND, type WidgetView, feedInfo } from "../shared/protocol.js
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { type User, ChangeName, HelpLink, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
-import { DASHBOARD, Link, navigate, widgetPath } from "./route.js";
+import { DASHBOARD, Link, WIDGETS, navigate, widgetPath } from "./route.js";
 import { ThemeButton } from "./theme.js";
 import { Tooltip } from "./Tooltip.js";
 import { useRealtime } from "./useRealtime.js";
@@ -52,6 +52,14 @@ export function WidgetPage({ author, color, onChange, signedIn, feedId }: User &
               <Tooltip side="bottom" label="Dashboard" detail="All canvases and widgets">
                 <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
                   Dashboard
+                </Link>
+              </Tooltip>
+              <span aria-hidden="true" className="text-muted">
+                /
+              </span>
+              <Tooltip side="bottom" label="Widgets" detail="Every live data widget">
+                <Link href={WIDGETS} className="shrink-0 text-muted hover:text-accent">
+                  Widgets
                 </Link>
               </Tooltip>
               <span aria-hidden="true" className="text-muted">

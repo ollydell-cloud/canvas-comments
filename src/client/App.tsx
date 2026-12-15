@@ -31,6 +31,7 @@ import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
 import { WIDE, useMediaQuery } from "./media.js";
 import { WidgetPage } from "./WidgetPage.js";
+import { WidgetsIndex } from "./WidgetsIndex.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
 import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
@@ -96,6 +97,7 @@ export function App() {
   const user = { author, color: color ?? fallbackColor(author), onChange: () => setChanging(true), signedIn: !!auth.account };
   if (route.page === "index") return <CanvasIndex {...user} />;
   if (route.page === "missing") return <NotFound what="page" />;
+  if (route.page === "widgets") return <WidgetsIndex {...user} />;
   // Keyed, so another feed gets its own connection and data.
   if (route.page === "widget") {
     // An old address (aircraft.london is now aircraft.LHR): the same page under its new one, keeping ?view= and ?key=.

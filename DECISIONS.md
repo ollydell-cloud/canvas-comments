@@ -833,6 +833,12 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want real logos: that needs each airline's permission or a licensed logo set.
 
+### 82. A widgets page, with every airport, besides the dashboard's list
+
+**Decision:** `/widgets` lists every live data feed by what it shows (maps, prices, alerts, counts), and then every airport whose aircraft can be watched, with a search box. The dashboard keeps its list of feeds, with **All widgets** linking to the page.
+
+**Why:** The dashboard lists only the feeds in `FEEDS`, which has aircraft for one airport; the other 129 airports could be reached only by changing airport inside a widget. Listing them on the dashboard would bury the canvases, so they get a page of their own, where they come last so the other kinds stay in view. The search uses the airport search the aircraft widgets already have, so a city, code or country finds the same airports in both places. The page opens no connection, as nothing on it changes.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
