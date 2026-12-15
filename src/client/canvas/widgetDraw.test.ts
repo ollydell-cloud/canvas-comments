@@ -188,10 +188,15 @@ describe("staticMap", () => {
     expect(new URL(staticMap(view, 2000, 400, "KEY", false)!.url).searchParams.get("size")).toBe("500x100");
   });
 
-  it("styles the dark theme, and draws nothing for a zoom it can't ask for", () => {
+  it("styles each theme, and draws nothing for a zoom it can't ask for", () => {
     const styles = (dark: boolean) => new URL(staticMap(view, 400, 300, "KEY", dark)!.url).searchParams.getAll("style");
-    expect(styles(true).length).toBeGreaterThan(styles(false).length);
     expect(styles(true)).toContain("feature:water|element:geometry|color:0x10151c");
+    expect(styles(false)).toContain("feature:water|element:geometry|color:0xd5dce3");
+    // Road shields go; towns' names, which need their icons when zoomed out, stay.
+    for (const dark of [false, true]) {
+      expect(styles(dark)).toContain("feature:road|element:labels.icon|visibility:off");
+      expect(styles(dark).filter((s) => s.includes("labels.icon") && !s.startsWith("feature:road|"))).toEqual([]);
+    }
     expect(staticMap({ ...view, zoom: 10.5 }, 400, 300, "KEY", false)).toBeNull();
     expect(staticMap({ ...view, zoom: 0 }, 1000, 300, "KEY", false)).toBeNull();
   });
