@@ -2,7 +2,7 @@ import { AIRCRAFT_RADIUS_NM, airportByCode, feedInfo } from "../../shared/protoc
 import { adsbLolAircraft } from "./adsbLol.js";
 import { coinbasePrices } from "./coinbase.js";
 import type { FeedSource } from "./hub.js";
-import { gtfsVehicles } from "./gtfsVehicles.js";
+import { gtfsVehicles, mbtaVehicleKind } from "./gtfsVehicles.js";
 import { type Presence, presenceSource } from "./presence.js";
 import { simulatedSources } from "./simulated.js";
 
@@ -22,7 +22,7 @@ export function feedSources(
   const listed: Record<string, FeedSource> = {
     ...simulatedSources(),
     "app.online": presenceSource(presence),
-    "mbta.vehicles": gtfsVehicles({ url: MBTA_VEHICLES_URL, everyMs: 15_000, log }),
+    "mbta.vehicles": gtfsVehicles({ url: MBTA_VEHICLES_URL, everyMs: 15_000, kind: mbtaVehicleKind, log }),
     "coinbase.crypto": coinbasePrices({ log }),
   };
   return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, log));

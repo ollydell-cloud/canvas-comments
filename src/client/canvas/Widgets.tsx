@@ -7,6 +7,7 @@ import {
   type StatusLevel,
   VIEWS_FOR_KIND,
   GEO_WORDS,
+  TOP_SPEED,
   type Widget,
   type WidgetView,
   airportFeedId,
@@ -15,9 +16,10 @@ import {
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
+import { PointSummary } from "./PointSummary.js";
+import { airlineFor, aircraftType } from "../aircraft.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
-import { CloseButton } from "../CloseButton.js";
 import { useConfig } from "../config.js";
 import { TOUCH, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
@@ -28,7 +30,6 @@ import {
   type MapView as MapArea,
   CHART_MARGIN,
   chartData,
-  compassPoint,
   chartRight,
   chartScale,
   drawChart,
@@ -518,6 +519,14 @@ function useSettled<T>(value: T, ms: number, same: (a: T, b: T) => boolean): T {
   return settled;
 }
 
+/** In a map's hover tip: an aircraft's airline and type, when known ("American Airlines · Boeing 737 MAX 8"). */
+function AircraftLine({ label, type }: { label: string | null; type: string | null }) {
+  const airline = airlineFor(label);
+  const known = aircraftType(type);
+  const text = [airline?.name, known ? `${known.maker} ${known.model}` : type].filter(Boolean).join(" · ");
+  return text ? <div>{text}</div> : null;
+}
+
 const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
 
 function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps) {
@@ -538,7 +547,8 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
   const [failed, setFailed] = useState<string | null>(null);
   const showing = image !== null && loaded === image.url;
   const feed = useFeed(feeds, widget.feedId);
-  const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
+  const info = feedInfo(widget.feedId);
+  const words = info?.words ?? GEO_WORDS;
   const canvas = useDrawing(
     feeds,
     widget.feedId,
@@ -622,6 +632,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
       {hovered?.kind === "geo_point" && hover && (
         <Tip x={hover.x} y={hover.y} w={w}>
           <div className="font-medium">{hovered.payload.label ?? hovered.key}</div>
+          {hovered.payload.aircraft && <AircraftLine label={hovered.payload.label} type={hovered.payload.aircraft.type} />}
           <div className="text-muted">
             {hovered.key} ·{" "}
             {hovered.payload.speed === null ? "speed unknown" : hovered.payload.speed === 0 ? "stopped" : `${Math.round(hovered.payload.speed)} km/h`}
@@ -629,7 +640,16 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
         </Tip>
       )}
       {pickedEvent && pickedAt && (
-        <PointSummary event={pickedEvent} x={pickedAt.x} y={pickedAt.y} w={w} h={h} one={words.one} onClose={() => setPicked(null)} />
+        <PointSummary
+          event={pickedEvent}
+          x={pickedAt.x}
+          y={pickedAt.y}
+          w={w}
+          h={h}
+          one={words.one}
+          topSpeed={info?.topSpeed ?? TOP_SPEED}
+          onClose={() => setPicked(null)}
+        />
       )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
       <p className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm">
@@ -637,88 +657,6 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
       </p>
       <VisuallyHiddenTable widget={widget} feed={feed} />
     </>
-  );
-}
-
-/** The time now, again every second: for "updated 5 s ago". */
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
-const SUMMARY_W = 224;
-
-/**
- * A map point's summary, opened by tapping or clicking it: what it is, its speed, heading, position
- * and when it last reported. Beside the point, on the side with room, and following it as it moves.
- */
-function PointSummary({
-  event,
-  x,
-  y,
-  w,
-  h,
-  one,
-  onClose,
-}: {
-  event: FeedEvent<"geo_point">;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  one: string;
-  onClose: () => void;
-}) {
-  const now = useNow();
-  const p = event.payload;
-  const title = p.label ?? event.key;
-  const width = Math.min(SUMMARY_W, w - 8);
-  const left = Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
-  // Escape closes it, as it does other panels.
-  const close = useEffectEvent(onClose);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-  const rows: [string, string][] = [
-    ["Speed", p.speed === null ? "Unknown" : p.speed === 0 ? "Stopped" : `${Math.round(p.speed)} km/h`],
-    ["Heading", p.heading === null ? "Unknown" : `${compassPoint(p.heading)} (${Math.round(p.heading)}°)`],
-    ["Position", `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`],
-    ["Updated", `${durationLabel(Math.max(0, now - event.ts))} ago`],
-  ];
-  return (
-    <div
-      data-no-pan
-      role="dialog"
-      aria-label={`${title}: details`}
-      className="absolute z-20 cursor-default rounded-lg border border-line bg-card p-3 text-xs shadow-lg"
-      style={{ width, left, ...(y > h / 2 ? { bottom: Math.max(4, h - y + 14) } : { top: Math.max(4, y + 14) }) }}
-      // Not a press on the widget: it doesn't select, move or comment on it.
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <div className="flex items-start gap-1">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{title}</div>
-          <div className="truncate text-muted">
-            {capitalise(one)} {event.key}
-          </div>
-        </div>
-        <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
-      </div>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        {rows.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="text-muted">{name}</dt>
-            <dd className="tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
   );
 }
 

@@ -95,6 +95,7 @@ export function simulatedVehicles({ clock = realClock, random = Math.random }: S
             heading: bearing(a, b),
             speed: bus.stopped > 0 ? 0 : bus.speed,
             label: `Route ${route.name}`,
+            vehicle: "bus",
           },
         };
       };

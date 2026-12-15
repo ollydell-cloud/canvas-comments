@@ -1,5 +1,6 @@
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
+import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
 
 /**
  * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
@@ -480,6 +481,8 @@ export function drawMap(
   const color = colors.series[0]!;
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
+    const marker = markerFor(e.payload);
+    if (marker) return drawMarker(ctx, x, y, e.payload, marker, picked, picked || e.key === hoverKey, color, colors.card);
     const r = picked || e.key === hoverKey ? 6 : 4;
     if (picked) {
       // The one whose summary is open: a ring around it, on the card's colour so it shows on any map.
@@ -519,6 +522,70 @@ export function drawMap(
   }
   // Last, so it's on top.
   if (picked) draw(picked, true);
+}
+
+const markerPaths = new Map<MarkerKind, Path2D>();
+
+/**
+ * An aircraft or vehicle seen from above (markerFor()), nose along its heading, `size` pixels long:
+ * filled with the series colour and outlined in the card's, or hollow when stopped. A helicopter
+ * has its rotor's disc.
+ */
+function drawMarker(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  p: GeoPoint,
+  { kind, size }: { kind: MarkerKind; size: number },
+  picked: boolean,
+  large: boolean,
+  color: string,
+  card: string,
+) {
+  let path = markerPaths.get(kind);
+  if (!path) markerPaths.set(kind, (path = new Path2D(MARKERS[kind])));
+  const half = (size / 2) * (large ? 1.3 : 1);
+  if (picked) {
+    ctx.beginPath();
+    ctx.arc(x, y, half + 5, 0, Math.PI * 2);
+    ctx.strokeStyle = card;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  const stopped = p.speed === 0;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(((p.heading ?? 0) * Math.PI) / 180);
+  ctx.scale(half, half);
+  ctx.lineJoin = "round";
+  if (kind === "heli") {
+    ctx.beginPath();
+    ctx.arc(0, -0.2, 0.85, 0, Math.PI * 2);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1.25 / half;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  if (stopped) {
+    // Hollow, so it reads without colour, as stopped dots do.
+    ctx.fillStyle = card;
+    ctx.fill(path);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5 / half;
+    ctx.stroke(path);
+  } else {
+    // The outline first, twice as wide, so half of it shows around the fill.
+    ctx.strokeStyle = card;
+    ctx.lineWidth = 3 / half;
+    ctx.stroke(path);
+    ctx.fillStyle = color;
+    ctx.fill(path);
+  }
+  ctx.restore();
 }
 
 /** A heading in degrees as one of eight compass points: 0 is "N", 90 "E". */

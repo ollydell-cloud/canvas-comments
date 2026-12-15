@@ -39,6 +39,7 @@ sidebar_label: Project structure
 │   │   │   ├── presence.test.ts  Tests for counting, keys and labels, and the source's timing
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
 │   │   │   ├── adsbLol.ts     Aircraft around a point (an airport) from adsb.lol's open API
+│   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
@@ -124,6 +125,8 @@ sidebar_label: Project structure
 │       ├── feeds.test.ts      Tests for the feed store
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
+│       ├── aircraft.ts        Aircraft types (maker, model, seats, shape) by ICAO designator, airlines by callsign: aircraftType(), airlineFor()
+│       ├── aircraft.test.ts   Tests for the aircraft and airline tables
 │       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
 │       ├── airports.test.ts   Tests for the airport search
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once
@@ -145,6 +148,12 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
+│           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
+│           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
+│           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above
+│           ├── aircraftShapes.test.ts  Tests that every type draws in its box, and the markers' kinds and sizes
+│           ├── markers.ts          Map markers seen from above for aircraft and vehicles (car, truck, bus, tram, train, boat, ship…): markerFor()
+│           ├── markers.test.ts     Tests that every kind has a marker, and which marker a point gets
 │           ├── AirportPicker.tsx   An aircraft widget's airport button and its searchable list of airports
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
 │           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing

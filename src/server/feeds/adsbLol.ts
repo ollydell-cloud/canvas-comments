@@ -16,6 +16,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 /** When adsb.lol says to slow down without saying for how long. */
 const DEFAULT_RETRY_MS = 5 * 60_000;
 const KNOTS_TO_KMH = 1.852;
+const FEET_TO_M = 0.3048;
 /** An unchanged aircraft is sent again after this long, well within CURRENT_FOR_MS. */
 const RESEND_MS = 2 * 60_000;
 
@@ -34,7 +35,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
  * Aircraft as positions, from adsb.lol's answer (readsb's JSON: `ac`, one object per aircraft, and
  * `now`, ms). Key the transponder's address (`hex`), label the callsign (`flight`) or else the
  * registration (`r`), speed from knots (`gs`) to km/h, heading the track; on the ground and not
- * moving is stopped. The time is when the position was seen: `now` less `seen_pos` seconds.
+ * moving is stopped. The time is when the position was seen: `now` less `seen_pos` seconds. Its
+ * type (`t`), registration (`r`), ADS-B category and altitude (`alt_baro`, feet, to metres) go in
+ * `aircraft`, for its summary and its shape on the map.
  */
 export function aircraftToEvents(body: unknown): RawEvent[] {
   const { ac, now } = (body ?? {}) as { ac?: unknown; now?: unknown };
@@ -51,10 +54,24 @@ export function aircraftToEvents(body: unknown): RawEvent[] {
     const onGround = a.alt_baro === "ground";
     const speed = onGround && (knots === null || knots < 1) ? 0 : knots === null ? null : knots * KNOTS_TO_KMH;
     const seen = num(a.seen_pos);
+    const feet = num(a.alt_baro);
     events.push({
       key,
       ts: at === null ? undefined : at - (seen ?? 0) * 1000,
-      payload: { lat, lon, heading: num(a.track), speed, label: text(a.flight) || text(a.r) || null },
+      payload: {
+        lat,
+        lon,
+        heading: num(a.track),
+        speed,
+        label: text(a.flight) || text(a.r) || null,
+        aircraft: {
+          type: text(a.t) || null,
+          reg: text(a.r) || null,
+          category: text(a.category) || null,
+          altitude: onGround ? null : feet === null ? null : feet * FEET_TO_M,
+          ground: onGround,
+        },
+      },
     });
   }
   return events;
