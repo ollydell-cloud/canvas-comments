@@ -851,9 +851,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** glTF is the open, widely read format for 3D models, so the files can be downloaded and opened in other apps, and three.js loads them directly. Generating them keeps the library reproducible from code, with no third-party models or licences, and lets a model be changed and rebuilt. Writing the GLB ourselves is a few dozen lines; three.js's exporter needs a browser. Storing six numbers instead of a reshaped mesh keeps each model a few hundred bytes on the server and in every message, lets everyone undo and redo it like any other change, and keeps the library's files shared and cached. A canvas can have 100 models, and browsers allow only about 16 WebGL contexts, so the template models' one renderer each (decision on 3D models) doesn't scale; one renderer drawing into 2D canvases does, and those canvases keep their pictures for thumbnails.
 
-**Cost:** Reshaping is limited to what the six numbers can say: no free-form sculpting or vertex editing, and no uploading your own models. Each model is redrawn on the CPU when its shape changes and copied from the shared renderer every frame while on screen, so a screenful of large models costs more than one big WebGL view would. The library's pictures and files must be regenerated (two commands) when a model changes.
+**Cost:** Reshaping is limited to what the six numbers can say: no free-form sculpting or vertex editing, and no uploading your own models. Each model is redrawn on the CPU when its shape changes and copied from the shared renderer whenever it's drawn, so a screenful of large models costs more than one big WebGL view would. The library's pictures and files must be regenerated (two commands) when a model changes.
 
 **Revisit when:** People want to upload their own models (validate and size-limit glTF uploads, store them per canvas), or to sculpt freely (store the mesh, not numbers).
+
+### 85. 3D models stand still, turned by an X, Y and Z orientation
+
+**Decision:** Models no longer turn by themselves, library and template models alike. Each library model stores an `orientation`, three whole-degree angles about x, y and z applied in three.js "XYZ" order, that anyone can change in the model's editor with a turning pad (drag, or the arrow keys) or an X, Y and Z slider each. It's a field of its own, not part of `shape`, and has its own history entry (`model.turned`) and undo label ("turn model").
+
+**Why:** People asked to choose which way a model faces rather than watch it spin, which also makes a canvas calmer and the same for everyone. Three angles are what people expect from 3D tools, fit the sliders directly and are a few bytes to store and send; the pad gives a quick, direct way to turn, the sliders exact angles. Keeping orientation out of `shape` means turning never rebuilds the geometry, only the mesh's rotation, and drawing happens only when something changes, so models cost nothing while nobody touches them.
+
+**Cost:** Euler angles have gimbal lock: with Y at ±90°, X and Z turn about the same axis. The pad turns by changing X and Y, which is not quite turning the model about the screen's axes once it's tipped far. Template models can't be turned.
+
+**Revisit when:** People want free trackball turning that always follows the pointer (store a quaternion and show angles derived from it), or to turn template models too.
 
 ## Not done yet
 

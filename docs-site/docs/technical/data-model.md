@@ -142,6 +142,7 @@ interface CanvasModel {
   color: string;           // "#rrggbb", lower case; new ones the library's colour for that model
   finish: Finish;          // "glossy" | "matte" | "faceted" | "metal" | "glow"
   shape: ModelShape;       // { stretchX, stretchY, stretchZ, pinch, twist, bulge }; DEFAULT_SHAPE (1, 1, 1, 0, 0, 0) is the library's own
+  orientation: ModelOrientation; // { x, y, z }: whole degrees about each axis, -180 to 180, three.js "XYZ" order; new ones DEFAULT_ORIENTATION (25, -30, 0). Models don't turn by themselves
   z: number;               // layer order, shared with notes, diagrams and widgets (see Sticky note)
   createdBy: string;
   createdAt: string;
@@ -155,11 +156,11 @@ The library itself isn't stored: `MODEL_ASSETS` lists each model's id, name, cat
 Rules, in `src/server/models.ts`, the same as widgets where they overlap:
 
 - **Anyone** who can comment can add, change, move, resize or delete any model; on a locked canvas, only the owner.
-- **Cleaning:** `cleanModelFields()`: `assetId` must be in the library; `color` like `#3366ff` (stored in lower case); `finish` one of `FINISHES`; `shape` given whole, every number within `SHAPE_LIMITS` (stretch 0.25–4, pinch and bulge −1–1, twist −360–360 degrees), rounded to 1/1000 and twist to whole degrees; coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 60–2,000.
-- **Changes:** `updateModel()` says what changed: `look` (library model, colour or finish), `shape`, `position`, `size`, `order`. Nothing changed means nothing saved and `ok`; shapes are compared by value. Comments pinned to a model move with it.
+- **Cleaning:** `cleanModelFields()`: `assetId` must be in the library; `color` like `#3366ff` (stored in lower case); `finish` one of `FINISHES`; `shape` given whole, every number within `SHAPE_LIMITS` (stretch 0.25–4, pinch and bulge −1–1, twist −360–360 degrees), rounded to 1/1000 and twist to whole degrees; `orientation` given whole (`cleanOrientation()`), each angle within −180–180 degrees (`ORIENTATION_LIMITS`), rounded to whole degrees; coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 60–2,000.
+- **Changes:** `updateModel()` says what changed: `look` (library model, colour or finish), `shape`, `orientation`, `position`, `size`, `order`. Nothing changed means nothing saved and `ok`; shapes and orientations are compared by value. Comments pinned to a model move with it.
 - **Deleting** keeps the model for a day for `model.restore`, like notes, diagrams and widgets.
 - **Limit:** 100 models a canvas (`LIMITS.modelsMax`), not counting deleted ones.
-- **Upgrading:** `upgradeModel()` fills a missing `finish` or shape value with the library's, for files saved before they existed.
+- **Upgrading:** `upgradeModel()` fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
 
 ## Thread
 
@@ -289,7 +290,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Sticky notes | 500 a canvas (`notesMax`); text up to 400 characters (`noteTextMax`); coordinates within ±1,000,000 (`noteRange`), rounded to 0.1 |
 | Diagrams | 200 a canvas (`diagramsMax`); Mermaid text up to 20,000 characters (`diagramSourceMax`); size 80–4,000 (`diagramSizeMin`, `diagramSizeMax`); coordinates as notes |
 | Widgets | 50 a canvas (`widgetsMax`); size 160–2,000 (`widgetSizeMin`, `widgetSizeMax`); `key` up to 64 characters (`feedKeyMax`); coordinates as notes |
-| 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; coordinates as notes |
+| 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
 | Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |
 
 Cleaning removes control characters and trims whitespace. Usernames also have internal whitespace collapsed to single spaces. A failed check throws `UserError`, whose message is sent back to the client that caused it.
@@ -349,7 +350,7 @@ interface HistoryEntry {
                        // note.deleted, note.restored, diagram.added, diagram.edited, diagram.moved,
                        // diagram.deleted, diagram.restored, widget.added, widget.edited (feed, view or key),
                        // widget.moved, widget.resized, widget.deleted, widget.restored, model.added,
-                       // model.edited (library model, colour or finish), model.reshaped, model.moved,
+                       // model.edited (library model, colour or finish), model.reshaped, model.turned, model.moved,
                        // model.resized, model.deleted, model.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
@@ -366,7 +367,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, and reshapings, by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, reshapings, and turns (`model.turned`), by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

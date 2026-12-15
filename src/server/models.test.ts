@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SHAPE, MODEL_ASSETS, SHAPE_LIMITS } from "../shared/modelLibrary.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS, SHAPE_LIMITS } from "../shared/modelLibrary.js";
 import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
   cleanAssetId,
@@ -7,6 +7,7 @@ import {
   cleanModelColor,
   cleanModelFields,
   cleanModelSize,
+  cleanOrientation,
   cleanShape,
   createModel,
   modelSubject,
@@ -43,6 +44,16 @@ describe("cleaning a model's fields", () => {
     expect(cleanShape({ ...DEFAULT_SHAPE, melt: 3 })).toEqual(DEFAULT_SHAPE);
   });
 
+  it("needs a whole orientation, within ±180 degrees, in whole degrees", () => {
+    expect(cleanOrientation({ x: 10.4, y: -179.6, z: -0.2 })).toEqual({ x: 10, y: -180, z: 0 });
+    expect(Object.is(cleanOrientation({ x: -0.2, y: 0, z: 0 }).x, 0)).toBe(true);
+    expect(() => cleanOrientation({ x: 0, y: 0 })).toThrow(/z turn/);
+    expect(() => cleanOrientation({ x: 181, y: 0, z: 0 })).toThrow(/x turn/);
+    expect(() => cleanOrientation({ x: 0, y: Number.POSITIVE_INFINITY, z: 0 })).toThrow(/y turn/);
+    expect(() => cleanOrientation("up")).toThrow(/orientation/);
+    expect(cleanModelFields({ orientation: { x: 0, y: 90, z: 0 } })).toEqual({ orientation: { x: 0, y: 90, z: 0 } });
+  });
+
   it("rounds sizes within the limits and refuses others", () => {
     expect(cleanModelSize(280.4)).toBe(280);
     expect(() => cleanModelSize(LIMITS.modelSizeMin - 1)).toThrow(/size/);
@@ -72,8 +83,10 @@ describe("createModel and updateModel", () => {
       color: asset.color,
       finish: asset.finish,
       shape: DEFAULT_SHAPE,
+      orientation: DEFAULT_ORIENTATION,
     });
     expect(m.shape).not.toBe(DEFAULT_SHAPE);
+    expect(m.orientation).not.toBe(DEFAULT_ORIENTATION);
     expect(() => createModel("c1", "Ann", { x: 1, y: 1 })).toThrow(/library/);
   });
 
@@ -93,6 +106,11 @@ describe("createModel and updateModel", () => {
     expect(m.shape).not.toBe(twisted);
     expect(updateModel(m, { assetId: "gear" }, "Bob")).toEqual(["look"]);
     expect(updateModel(m, { finish: "glow" }, "Bob")).toEqual(["look"]);
+    expect(updateModel(m, { orientation: { ...DEFAULT_ORIENTATION } }, "Bob")).toEqual([]);
+    const turned = { x: 0, y: 90, z: 45 };
+    expect(updateModel(m, { orientation: turned }, "Bob")).toEqual(["orientation"]);
+    expect(m.orientation).toEqual(turned);
+    expect(m.orientation).not.toBe(turned);
   });
 
   it("gives an older saved model the fields it lacks", () => {
@@ -100,6 +118,7 @@ describe("createModel and updateModel", () => {
     expect(upgradeModel(old)).toBe(true);
     expect(old.shape).toEqual({ ...DEFAULT_SHAPE, stretchX: 2 });
     expect(old.finish).toBe("glossy");
+    expect(old.orientation).toEqual(DEFAULT_ORIENTATION);
     expect(upgradeModel(old)).toBe(false);
   });
 

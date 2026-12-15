@@ -1,7 +1,7 @@
 // Types and limits shared by the server and the browser client.
 
 import { type Airport, AIRPORTS } from "./airports.js";
-import type { Finish, ModelShape } from "./modelLibrary.js";
+import type { Finish, ModelOrientation, ModelShape } from "./modelLibrary.js";
 
 export const LIMITS = {
   authorMax: 40,
@@ -371,7 +371,7 @@ export const MODEL_DEFAULT_SIZE = 280;
 export interface CanvasModel {
   id: string;
   canvasId: string;
-  /** Top left corner and size, in world coordinates. The model is fitted inside, turning slowly. */
+  /** Top left corner and size, in world coordinates. The model is fitted inside. */
   x: number;
   y: number;
   w: number;
@@ -383,6 +383,8 @@ export interface CanvasModel {
   finish: Finish;
   /** How it's stretched, pinched, twisted and bulged (DEFAULT_SHAPE for none). */
   shape: ModelShape;
+  /** Which way it faces (DEFAULT_ORIENTATION for a new one). It doesn't turn by itself. */
+  orientation: ModelOrientation;
   /** Stacking order among the canvas's notes, diagrams, widgets and models: higher is on top (see shared/layers.ts). */
   z: number;
   createdBy: string;
@@ -630,6 +632,7 @@ export type HistoryType =
   | "model.added"
   | "model.edited"
   | "model.reshaped"
+  | "model.turned"
   | "model.moved"
   | "model.resized"
   | "model.deleted"
@@ -781,7 +784,8 @@ export type ClientMessage =
   | { type: "widget.restore"; widgetId: string; requestId?: string }
   /**
    * A new 3D model from the model library, top left at (x, y). `color` and `finish` default to the
-   * library's, `shape` to DEFAULT_SHAPE, `w` and `h` to MODEL_DEFAULT_SIZE. Answered with model.upsert.
+   * library's, `shape` to DEFAULT_SHAPE, `orientation` to DEFAULT_ORIENTATION, `w` and `h` to
+   * MODEL_DEFAULT_SIZE. Answered with model.upsert.
    */
   | {
       type: "model.create";
@@ -791,13 +795,14 @@ export type ClientMessage =
       color?: string;
       finish?: Finish;
       shape?: ModelShape;
+      orientation?: ModelOrientation;
       w?: number;
       h?: number;
       requestId?: string;
     }
   /**
-   * Changes a model's shape in the library, colour, finish, reshaping, position, size or layer (any
-   * of them; `shape` whole). Answered with model.upsert. Comments pinned to it move with it.
+   * Changes a model's shape in the library, colour, finish, reshaping, orientation, position, size or
+   * layer (any of them; `shape` and `orientation` whole). Answered with model.upsert. Comments pinned to it move with it.
    */
   | {
       type: "model.update";
@@ -806,6 +811,7 @@ export type ClientMessage =
       color?: string;
       finish?: Finish;
       shape?: ModelShape;
+      orientation?: ModelOrientation;
       x?: number;
       y?: number;
       w?: number;

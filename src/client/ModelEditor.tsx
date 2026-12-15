@@ -1,9 +1,23 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { DEFAULT_SHAPE, FINISHES, FINISH_NAMES, type Finish, type ModelShape, SHAPE_LIMITS, isDefaultShape, modelAsset } from "../shared/modelLibrary.js";
+import {
+  DEFAULT_ORIENTATION,
+  DEFAULT_SHAPE,
+  FINISHES,
+  FINISH_NAMES,
+  type Finish,
+  type ModelOrientation,
+  type ModelShape,
+  ORIENTATION_LIMITS,
+  SHAPE_LIMITS,
+  isDefaultOrientation,
+  isDefaultShape,
+  modelAsset,
+} from "../shared/modelLibrary.js";
 import type { CanvasModel } from "../shared/protocol.js";
 import { CloseButton } from "./CloseButton.js";
 import type { ModelPreview } from "./canvas/Models.js";
-import { btnSecondary } from "./ui.js";
+import { btnLink, btnSecondary } from "./ui.js";
+import { axesOf, dragged, wrapDegrees } from "./canvas/orientation.js";
 
 /** Colours to pick with one click; any other with the colour picker. */
 export const MODEL_COLORS = [
@@ -34,7 +48,12 @@ const SLIDERS: { key: keyof ModelShape; label: string; step: number; format: (v:
   { key: "twist", label: "Twist", step: 5, format: (v) => `${Math.round(v)}°` },
 ];
 
-type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "shape">>;
+type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "shape" | "orientation">>;
+
+/** Each axis's colour, as in most 3D apps: x red, y green, z blue. */
+const AXIS_COLORS = { x: "#e03131", y: "#2b8a3e", z: "#1c7ed6" } as const;
+/** How far an arrow key turns the model on the turning pad, in degrees. */
+const KEY_TURN = 15;
 
 interface Props {
   model: CanvasModel;
@@ -50,7 +69,7 @@ interface Props {
 let sessions = 0;
 
 /**
- * The selected model's colour, finish and shape: stretched along each axis, pinched, bulged and
+ * The selected model's colour, finish, orientation and shape: stretched along each axis, pinched, bulged and
  * twisted. Changes show at once and are sent when they rest; a run of changes to the same thing
  * is one undo step.
  */
@@ -62,6 +81,7 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   const color = draft.color ?? model.color;
   const finish = draft.finish ?? model.finish;
   const shape = draft.shape ?? model.shape;
+  const orientation = draft.orientation ?? model.orientation;
 
   const send = () => {
     const p = pending.current;
@@ -159,6 +179,14 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
         ))}
       </div>
 
+      <div className="mt-3 flex items-baseline justify-between">
+        <h3 className={label}>Orientation</h3>
+        <button className={`${btnLink} text-xs`} disabled={isDefaultOrientation(orientation)} onClick={() => change({ orientation: DEFAULT_ORIENTATION })}>
+          Reset
+        </button>
+      </div>
+      <OrientationControl value={orientation} onChange={(o) => change({ orientation: o })} />
+
       <h3 className={`${label} mt-3`}>Shape</h3>
       <div className="mt-1 grid grid-cols-[4rem_1fr_2.75rem] items-center gap-x-2 gap-y-0.5">
         {SLIDERS.map(({ key, label, step, format }) => (
@@ -211,6 +239,94 @@ function SliderRow({
       />
       <output htmlFor={id} className="text-right text-xs text-muted tabular-nums">
         {format(value)}
+      </output>
+    </>
+  );
+}
+
+/**
+ * Which way the model faces: a pad to drag it round (across turns it about its upright axis, down
+ * and up tips it), showing where its x, y and z axes point, beside a slider for each axis.
+ */
+function OrientationControl({ value, onChange }: { value: ModelOrientation; onChange: (o: ModelOrientation) => void }) {
+  const press = useRef<{ x: number; y: number; from: ModelOrientation } | null>(null);
+  const axes = axesOf(value);
+  const R = 34;
+  // Farthest first, so the nearer axes are drawn over them.
+  const order = (["x", "y", "z"] as const).slice().sort((a, b) => axes[a][2] - axes[b][2]);
+  return (
+    <div className="mt-1.5 flex items-center gap-3">
+      <div
+        role="application"
+        aria-label="Turning pad: drag to turn the model, or use the arrow keys"
+        tabIndex={0}
+        className="size-[5.5rem] shrink-0 cursor-grab touch-none rounded-lg border border-line bg-bg outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent active:cursor-grabbing"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          press.current = { x: e.clientX, y: e.clientY, from: value };
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (p) onChange(dragged(p.from, e.clientX - p.x, e.clientY - p.y));
+        }}
+        onPointerUp={() => (press.current = null)}
+        onPointerCancel={() => (press.current = null)}
+        onKeyDown={(e) => {
+          const turn = { ArrowLeft: [-KEY_TURN, 0], ArrowRight: [KEY_TURN, 0], ArrowUp: [0, -KEY_TURN], ArrowDown: [0, KEY_TURN] }[e.key];
+          if (!turn) return;
+          e.preventDefault();
+          onChange(dragged(value, turn[0]!, turn[1]!));
+        }}
+      >
+        <svg viewBox="-44 -44 88 88" className="size-full" aria-hidden="true">
+          <circle r={R} fill="none" className="stroke-line" strokeDasharray="2 3" />
+          {order.map((axis) => {
+            const [x, y, z] = axes[axis];
+            const away = z < -0.05;
+            return (
+              <g key={axis} opacity={away ? 0.45 : 1}>
+                <line x2={x * R} y2={-y * R} stroke={AXIS_COLORS[axis]} strokeWidth={2.5} strokeLinecap="round" strokeDasharray={away ? "3 3" : undefined} />
+                <circle cx={x * R} cy={-y * R} r={6.5} fill={AXIS_COLORS[axis]} />
+                <text x={x * R} y={-y * R} dy="0.35em" textAnchor="middle" fontSize="8" fontWeight="700" fill="#fff">
+                  {axis.toUpperCase()}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="grid min-w-0 flex-1 grid-cols-[1rem_1fr_2.5rem] items-center gap-x-2 gap-y-0.5">
+        {(["x", "y", "z"] as const).map((axis) => (
+          <AxisRow key={axis} axis={axis} value={value[axis]} onChange={(v) => onChange({ ...value, [axis]: wrapDegrees(v) })} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AxisRow({ axis, value, onChange }: { axis: "x" | "y" | "z"; value: number; onChange: (v: number) => void }) {
+  const id = useId();
+  return (
+    <>
+      <label htmlFor={id} className="text-xs font-bold" style={{ color: AXIS_COLORS[axis] }}>
+        {axis.toUpperCase()}
+        <span className="sr-only"> turn</span>
+      </label>
+      <input
+        id={id}
+        type="range"
+        min={ORIENTATION_LIMITS.min}
+        max={ORIENTATION_LIMITS.max}
+        step={1}
+        value={value}
+        aria-valuetext={`${value} degrees`}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="h-6 w-full cursor-pointer"
+        style={{ accentColor: AXIS_COLORS[axis] }}
+      />
+      <output htmlFor={id} className="text-right text-xs text-muted tabular-nums">
+        {value}°
       </output>
     </>
   );

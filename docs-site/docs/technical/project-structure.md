@@ -159,6 +159,8 @@ sidebar_label: Project structure
 │           ├── modelScene.ts       One shared WebGL renderer drawing every library model into its own 2D canvas; loading .glb files
 │           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
 │           ├── reshape.test.ts     Tests for reshaping
+│           ├── orientation.ts      A model's orientation: wrapping angles, turning by a drag, where its axes point
+│           ├── orientation.test.ts Tests for orientation, checked against three.js
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space

@@ -736,6 +736,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 color: selectedModel.color,
                 finish: selectedModel.finish,
                 shape: selectedModel.shape,
+                orientation: selectedModel.orientation,
                 label: modelLabel(selectedModel),
               }
             : null;
@@ -749,8 +750,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
     if (item.kind === "model") {
-      const { x, y, size, assetId, color, finish, shape } = item;
-      createModel({ x, y, w: size, h: size, assetId, color, finish, shape })?.then(
+      const { x, y, size, assetId, color, finish, shape, orientation } = item;
+      createModel({ x, y, w: size, h: size, assetId, color, finish, shape, orientation })?.then(
         (model) => selectModel(model.id),
         () => {},
       );

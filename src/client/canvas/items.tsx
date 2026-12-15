@@ -3,7 +3,7 @@ import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHO
 import type { CanvasTemplate } from "../../shared/protocol.js";
 import type { Rect } from "./camera.js";
 import type { Finish, ModelKind } from "./Model3D.js";
-import type { Finish as LibraryFinish, ModelShape } from "../../shared/modelLibrary.js";
+import type { Finish as LibraryFinish, ModelOrientation, ModelShape } from "../../shared/modelLibrary.js";
 import landscapeUrl from "./assets/landscape.svg";
 
 const Model3D = lazy(() => import("./Model3D.js"));
@@ -16,7 +16,7 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "diagram"; source: string }
     | { kind: "widget"; feedId: string; view: string }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
-    | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape }
+    | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape; orientation: ModelOrientation }
   );
 
 /**
