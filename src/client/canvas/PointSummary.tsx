@@ -5,6 +5,7 @@ import { countryName } from "../airports.js";
 import { CloseButton } from "../CloseButton.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
+import { TailFin } from "./TailFin.js";
 import { compassPoint, durationLabel } from "./widgetDraw.js";
 
 const WIDTH = 224;
@@ -27,7 +28,7 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
 /**
  * A map point's summary, opened by tapping or clicking it: what it is, a speed gauge up to the
  * feed's top speed, a compass with its heading, where it is and when it last reported. An aircraft's
- * also has its airline (from its callsign), its type drawn from the side, and the type's typical
+ * also has its airline (from its callsign) with its tail fin in its colours, its type drawn from the side, and the type's typical
  * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
  * following it as it moves; scrolls if the widget is too short.
  */
@@ -103,12 +104,14 @@ export function PointSummary({
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="flex items-start gap-1">
+      <div className="flex items-start gap-2">
+        {airline && <TailFin airline={airline} />}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{title}</div>
           <div className="truncate text-muted">
             {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
           </div>
+          {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
         </div>
         <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
       </div>

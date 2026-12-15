@@ -823,6 +823,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Trafikverket's open train positions (which need a key too) cover more trains, or Oxyfi allows filters or several connections per key.
 
+### 81. Airlines' tail colours, not their logos
+
+**Decision:** An aircraft's summary shows a small tail fin in its airline's colours, from a hand-written table of about 125 airlines' tail colours, drawn in the app's own style. Regional airlines that fly for bigger ones show whom they fly as, and that airline's colours.
+
+**Why:** A fin in the right colours is how people recognise an airline at a glance, and it fits the schematic side views (decision 77). Logos are their owners' trademarks and would need permission and a source of images; colours are facts about a livery and need neither. adsb.lol gives no operator, so the airline still comes from the callsign; a regional's callsign (ENY, SKW) names the carrier, not the brand on the aircraft, so the summary names both.
+
+**Cost:** The colours are approximate and drawn the same way for every airline (diagonal bands), not the real tail art. Liveries change and need updating by hand. Airlines not in the table, and regionals flying for several brands, show a plain fin.
+
+**Revisit when:** People want real logos: that needs each airline's permission or a licensed logo set.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

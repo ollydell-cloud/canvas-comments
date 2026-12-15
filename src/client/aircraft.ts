@@ -340,9 +340,18 @@ export function crewLabel(type: AircraftType, freighter = false): string {
 
 /** An airline: its name, country (ISO 3166 code), and whether it flies only freight. */
 export interface Airline {
+  /** Its ICAO code, the callsign's first three letters ("BAW"). */
+  code: string;
   name: string;
   country: string;
   cargo: boolean;
+  /**
+   * Its tail's colours, for a fin drawn in them: the fin's own colour, then up to three bands
+   * across it, as CSS colours. Null when not known, or when it flies in other airlines' colours.
+   */
+  tail: string[] | null;
+  /** For a regional airline, whose flights it flies and in whose colours ("United Express"). */
+  flies: string | null;
 }
 
 // By ICAO airline code, the first three letters of a flight's callsign.
@@ -540,12 +549,195 @@ const AIRLINES: Record<string, [name: string, country: string, cargo?: "cargo"]>
   FJI: ["Fiji Airways", "FJ"],
 };
 
+// Approximate tail colours by ICAO code: the fin's colour, then the bands across it, written by
+// hand from each airline's current livery. Colours, not logos: logos are their owners' trademarks.
+const AA = "#1f3a60 #c8102e #ffffff";
+const DELTA = "#0b2a5b #c8102e";
+const UNITED = "#05164d #0a5bd6";
+const ALASKA = "#01426a #64ccc9";
+const AIR_CANADA = "#000000 #d22630";
+const AEROMEXICO = "#0b2343 #c0c6cc";
+const LATAM = "#1b0088 #e8114b";
+const BA = "#ffffff #cc142b #1b2a5c";
+const EASYJET = "#ff6600 #ffffff";
+const RYANAIR = "#073590 #f1c933";
+const AIR_FRANCE = "#ffffff #002157 #e01e2c";
+const KLM_BLUE = "#00a1e4 #ffffff";
+const TRANSAVIA = "#00d26a #ffffff";
+const LUFTHANSA = "#05164d #ffffff";
+const DHL = "#ffcc00 #d40511";
+const SWISS = "#e30613 #ffffff";
+const IBERIA = "#d7192d #ffc72c";
+const WIZZ = "#c6007e #2a2a6d";
+const JETSTAR = "#ff5a00 #ffffff";
+const AIRASIA = "#ff0000 #ffffff";
+const QANTAS = "#e40000 #ffffff";
+const TUI_BLUE = "#70cbf4 #d40e14";
+const NORWEGIAN = "#d81939 #ffffff";
+
+const TAILS: Record<string, string> = {
+  AAL: AA,
+  DAL: DELTA,
+  UAL: UNITED,
+  SWA: "#304cb2 #e31837 #ffbf27",
+  JBU: "#00205b #0057b8",
+  ASA: ALASKA,
+  QXE: ALASKA,
+  HAL: "#413691 #d6246e",
+  NKS: "#ffec00 #231f20",
+  FFT: "#006747 #ffffff",
+  AAY: "#00467f #f7a800",
+  SCX: "#1b2a4a #f46a25",
+  MXY: "#002b5c #00a3e0",
+  VXP: "#3e2a72 #ffc72c",
+  EDV: DELTA,
+  ENY: AA,
+  PDT: AA,
+  JIA: AA,
+  ASH: UNITED,
+  GJS: UNITED,
+  FDX: "#4d148c #ff6600",
+  UPS: "#351c15 #ffb500",
+  RCH: "#8a8f96",
+  ACA: AIR_CANADA,
+  JZA: AIR_CANADA,
+  ROU: AIR_CANADA,
+  WJA: "#00a3ad #0b2341",
+  POE: "#00264d #ffffff",
+  AMX: AEROMEXICO,
+  SLI: AEROMEXICO,
+  VOI: "#8e2a87 #ffffff",
+  VIV: "#00a94f #ffffff",
+  CMP: "#00205b #c9a227",
+  AVA: "#e4002b #ffffff",
+  LAN: LATAM,
+  TAM: LATAM,
+  LPE: LATAM,
+  ARE: LATAM,
+  GLO: "#ff7020 #ffffff",
+  AZU: "#0a2a5c #00a3e0",
+  JAT: "#1b1464 #e30613",
+  BAW: BA,
+  SHT: BA,
+  CFE: BA,
+  VIR: "#da291c #ffffff",
+  EZY: EASYJET,
+  EJU: EASYJET,
+  EZS: EASYJET,
+  TOM: TUI_BLUE,
+  TUI: TUI_BLUE,
+  EXS: "#e0001b #ffffff",
+  RYR: RYANAIR,
+  RUK: RYANAIR,
+  EIN: "#00575c #78be20",
+  AFR: AIR_FRANCE,
+  HOP: AIR_FRANCE,
+  TVF: TRANSAVIA,
+  TRA: TRANSAVIA,
+  KLM: KLM_BLUE,
+  KLC: KLM_BLUE,
+  DLH: LUFTHANSA,
+  CLH: LUFTHANSA,
+  GEC: LUFTHANSA,
+  BCS: DHL,
+  BOX: DHL,
+  DHK: DHL,
+  SWR: SWISS,
+  EDW: SWISS,
+  AUA: "#e30613 #ffffff #e30613",
+  SAS: "#00008b #ffffff",
+  NOZ: NORWEGIAN,
+  NAX: NORWEGIAN,
+  FIN: "#ffffff #0b1560",
+  ICE: "#002e6d #ffbf00",
+  IBE: IBERIA,
+  IBS: IBERIA,
+  ANE: IBERIA,
+  VLG: "#ffcc00 #5b5b5b",
+  TAP: "#007b3e #e2001a",
+  WZZ: WIZZ,
+  WUK: WIZZ,
+  LOT: "#11397e #ffffff",
+  AEE: "#002c5b #62b5e5",
+  THY: "#c70a0c #ffffff",
+  AFL: "#ffffff #0039a6 #d52b1e",
+  BTI: "#c3d600 #ffffff",
+  UAE: "#ffffff #d71921 #00732f #000000",
+  FDB: "#1a2a5b #f26522",
+  ABY: "#e31b23 #ffffff",
+  QTR: "#5c0632 #ffffff",
+  OMA: "#00797a #c6a15b",
+  RJA: "#1a1a1a #c8a24a",
+  MSR: "#002f6c #c9a227",
+  RAM: "#c1272d #006233",
+  ETH: "#078930 #fcdd09 #da121a",
+  SAA: "#002395 #de3831 #007a4d #ffb612",
+  ANA: "#13448f #00a3d9",
+  JAL: "#ffffff #cc0000",
+  APJ: "#e4007f #ffffff",
+  JJP: JETSTAR,
+  JST: JETSTAR,
+  SFJ: "#000000 #ffffff",
+  KAL: "#ffffff #00256c #c60c30",
+  TWB: "#d0021b #ffffff",
+  CCA: "#ffffff #c8102e",
+  CES: "#ffffff #c8102e #1a3c7a",
+  CSN: "#0067b1 #e60012",
+  CHH: "#c8102e #f0b323",
+  CPA: "#006564 #ffffff",
+  CAL: "#ffffff #e4007f",
+  EVA: "#006747 #f7a600",
+  SIA: "#00266b #f2a900",
+  TGW: "#ffd200 #000000",
+  MAS: "#ffffff #cc0000 #003399",
+  AXM: AIRASIA,
+  AIQ: AIRASIA,
+  THA: "#5c2d91 #e4007f #f0b323",
+  VJC: "#ed1c24 #ffd400",
+  PAL: "#ffffff #0038a8 #ce1126 #fcd116",
+  LNI: "#ffffff #e30613",
+  SEJ: "#e31837 #ffd200",
+  AKJ: "#ff6d38 #ffffff",
+  QFA: QANTAS,
+  QLK: QANTAS,
+  ANZ: "#000000 #ffffff",
+};
+
+/** Regional airlines that fly other airlines' flights, in their colours. */
+const FLIES_AS: Record<string, string> = {
+  RPA: "American Eagle, Delta Connection and United Express",
+  SKW: "United Express, Delta Connection, American Eagle and Alaska",
+  EDV: "Delta Connection",
+  ENY: "American Eagle",
+  PDT: "American Eagle",
+  JIA: "American Eagle",
+  ASH: "United Express",
+  GJS: "United Express",
+  QXE: "Alaska Airlines",
+  JZA: "Air Canada Express",
+  SLI: "Aeroméxico Connect",
+  CFE: "British Airways",
+  SHT: "British Airways",
+  KLC: "KLM",
+  CLH: "Lufthansa",
+  ANE: "Iberia Regional",
+  HOP: "Air France",
+  QLK: "Qantas",
+  BOX: "DHL",
+  BCS: "DHL",
+  DHK: "DHL",
+};
+
+/** Every airline code with tail colours, for tests. */
+export const airlinesWithTails = (): string[] => Object.keys(TAILS);
+
 /**
  * The airline flying a callsign, from its first three letters when a flight number follows
  * ("AAL1163", "BAW12K"). Null for callsigns that are registrations ("N700LE") or unknown codes.
  */
 export function airlineFor(callsign: string | null | undefined): Airline | null {
-  const match = callsign ? /^([A-Z]{3})\d/.exec(callsign) : null;
-  const row = match ? AIRLINES[match[1]!] : undefined;
-  return row ? { name: row[0], country: row[1], cargo: row[2] === "cargo" } : null;
+  const code = callsign ? /^([A-Z]{3})\d/.exec(callsign)?.[1] : undefined;
+  const row = code ? AIRLINES[code] : undefined;
+  if (!code || !row) return null;
+  return { code, name: row[0], country: row[1], cargo: row[2] === "cargo", tail: TAILS[code]?.split(" ") ?? null, flies: FLIES_AS[code] ?? null };
 }
