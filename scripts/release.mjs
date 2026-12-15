@@ -61,15 +61,24 @@ const tagsAt = (sha) => [
   ...[...planned].filter(([, at]) => at === sha).map(([tag]) => tag),
 ];
 
-/** The latest successful production deployment of this commit that Railway recorded on GitHub, if any. */
+/**
+ * This commit's production deployment as Railway recorded it on GitHub: the latest successful one
+ * (`at`: when it succeeded), else the latest Railway started but never reported finished
+ * (`startedAt`: when it was recorded; Railway sometimes leaves one "in_progress" though it went
+ * live), else null if Railway recorded none.
+ */
 function deploymentOf(sha) {
   const deployments = JSON.parse(gh("api", `repos/${repo}/deployments?sha=${sha}&per_page=100`));
+  let started = null;
   for (const d of deployments.filter((d) => /production/i.test(d.environment))) {
     const statuses = JSON.parse(gh("api", `repos/${repo}/deployments/${d.id}/statuses`));
     const ok = statuses.find((s) => s.state === "success");
-    if (ok) return { at: ok.created_at, environment: d.environment };
+    if (ok) return { at: ok.created_at, startedAt: null, environment: d.environment };
+    // Newest first: one that failed or was replaced did go out, so it isn't "started".
+    const failed = statuses.some((s) => ["failure", "error", "inactive"].includes(s.state));
+    if (!failed) started ??= { at: null, startedAt: d.created_at, environment: d.environment };
   }
-  return null;
+  return started;
 }
 
 function release(ref) {
@@ -91,8 +100,19 @@ function release(ref) {
   const subject = git("log", "-1", "--format=%s", sha);
   const deployment = deploymentOf(sha);
   const title = titleOf(version, prs, subject);
-  const notes = notesOf({ version, previous, sha, subject, deployedAt: deployment?.at ?? null, environment: deployment?.environment ?? "", prs, repo });
-  console.log(`${version} ← ${sha.slice(0, 7)} ${prs.map((p) => `#${p.number}`).join(" ")} ${deployment ? "(deployed)" : "(no deployment)"}`);
+  const notes = notesOf({
+    version,
+    previous,
+    sha,
+    subject,
+    deployedAt: deployment?.at ?? null,
+    startedAt: deployment?.startedAt ?? null,
+    environment: deployment?.environment ?? "",
+    prs,
+    repo,
+  });
+  const state = deployment?.at ? "(deployed)" : deployment ? "(deployment not reported finished)" : "(no deployment)";
+  console.log(`${version} ← ${sha.slice(0, 7)} ${prs.map((p) => `#${p.number}`).join(" ")} ${state}`);
   if (dryRun) {
     planned.set(version, sha);
     return console.log(`    ${title}\n` + notes.replace(/^/gm, "    "));

@@ -57,14 +57,19 @@ export function titleOf(version, prs, subject) {
 /**
  * The release's notes: where and when it was deployed, its commit (what Railway shows for the
  * deployment), the PRs it contains, and a link to compare with the previous release. No @mentions.
+ * `deployedAt`: when Railway reported the deployment successful; else `startedAt`: when Railway
+ * recorded one it never reported finished; neither: Railway recorded none.
  */
-export function notesOf({ version, previous, sha, subject, deployedAt, environment, prs, repo }) {
+export function notesOf({ version, previous, sha, subject, deployedAt, startedAt = null, environment, prs, repo }) {
   const short = sha.slice(0, 7);
+  const minute = (at) => `${at.replace("T", " ").slice(0, 16)} UTC`;
   const lines = [];
   lines.push(
     deployedAt
-      ? `Deployed to Railway (${environment}) at ${deployedAt.replace("T", " ").slice(0, 16)} UTC.`
-      : "Railway didn't record a deployment of this commit: it went out with a later one, or hasn't been deployed yet.",
+      ? `Deployed to Railway (${environment}) at ${minute(deployedAt)}.`
+      : startedAt
+        ? `Railway (${environment}) started deploying this commit at ${minute(startedAt)} but didn't report it finished, so this release was made by hand.`
+        : "Railway didn't record a deployment of this commit: it went out with a later one, or hasn't been deployed yet.",
   );
   lines.push("");
   lines.push(deployedAt ? `In Railway, this is the deployment of commit \`${short}\` (“${subject}”).` : `Its commit is \`${short}\` (“${subject}”).`);

@@ -90,3 +90,22 @@ describe("notes without a deployment", () => {
     expect(notes).not.toContain("this is the deployment");
   });
 });
+
+describe("notes for a deployment Railway didn't report finished", () => {
+  it("says when it started, not that there was none", () => {
+    const notes = notesOf({
+      version: "v1.46.0",
+      previous: "v1.45.0",
+      sha: "e5584c2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      subject: "Map trails",
+      deployedAt: null,
+      startedAt: "2026-12-15T18:18:05Z",
+      environment: "zooming-fulfillment / production",
+      prs: [],
+      repo: "o/r",
+    });
+    expect(notes).toContain("Railway (zooming-fulfillment / production) started deploying this commit at 2026-12-15 18:18 UTC but didn't report it finished");
+    expect(notes).not.toContain("didn't record");
+    expect(notes).toContain("Its commit is `e5584c2`");
+  });
+});
