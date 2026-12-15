@@ -13,6 +13,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 2. Once a username is set, it renders the page for the address (`useRoute()` in `route.tsx`):
    - `/dashboard`: `CanvasIndex`, the dashboard: canvas types to start from, and every canvas.
    - `/c/<id>`: `Board` for that canvas, keyed by the id. The server sends this page with the canvas's link-preview tags; the client then sets `document.title` itself as the canvas is renamed.
+   - `/widgets`: `WidgetsIndex`, the widgets page: every feed, by kind, and aircraft near every airport. See [Live data](live-data.md#on-the-client).
    - `/widgets/<feed id>`: `WidgetPage`, one live data feed on its own, keyed by the feed (`NotFound` "Widget not found" for an unknown one). See [Live data](live-data.md#on-the-client).
    - Anything else: `NotFound` ("Page not found").
 3. `Board`:
@@ -25,7 +26,7 @@ The client is React 19, built with Vite. Entry: `src/client/main.tsx` → `App`.
 
 `src/client/route.tsx` is a small router, with no library:
 
-- `parseRoute(pathname)` reads the address into `{ page: "home" }` (`/`), `{ page: "index" }` (`DASHBOARD`, `/dashboard`), `{ page: "canvas", canvasId }`, `{ page: "widget", feedId }` (`/widgets/<feed id>`) or `{ page: "missing" }`. `canvasPath(id)` builds `/c/<id>`; `widgetPath(feedId, view?, key?)` builds a widget's page, with `?view=` and `?key=` when given.
+- `parseRoute(pathname)` reads the address into `{ page: "home" }` (`/`), `{ page: "index" }` (`DASHBOARD`, `/dashboard`), `{ page: "canvas", canvasId }`, `{ page: "widgets" }` (`WIDGETS`, `/widgets`), `{ page: "widget", feedId }` (`/widgets/<feed id>`) or `{ page: "missing" }`. `canvasPath(id)` builds `/c/<id>`; `widgetPath(feedId, view?, key?)` builds a widget's page, with `?view=` and `?key=` when given.
 - `useRoute()` reads `location.pathname` with `useSyncExternalStore`, re-rendering on `navigate()` and on the browser's back and forward buttons (`popstate`).
 - `navigate(path, replace?)` calls `history.pushState` (or `replaceState`), which doesn't fire `popstate`, so it tells the subscribers itself.
 - `Link` is an `<a>` with a real `href`: a plain click navigates in place, and Ctrl, Cmd, Shift or middle click keep the browser's own behaviour.

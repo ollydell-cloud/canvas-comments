@@ -15,6 +15,11 @@ describe("parseRoute", () => {
     expect(parseRoute(canvasPath(id))).toEqual({ page: "canvas", canvasId: id });
   });
 
+  it("reads the widgets page", () => {
+    expect(parseRoute("/widgets")).toEqual({ page: "widgets" });
+    expect(parseRoute("/widgets/")).toEqual({ page: "widgets" });
+  });
+
   it("reads a widget's page, and round-trips its path", () => {
     expect(parseRoute("/widgets/sim.prices")).toEqual({ page: "widget", feedId: "sim.prices" });
     expect(parseRoute("/widgets/sim.prices/")).toEqual({ page: "widget", feedId: "sim.prices" });
@@ -28,7 +33,7 @@ describe("parseRoute", () => {
   });
 
   it("treats anything else as missing, including malformed escapes", () => {
-    for (const path of ["/c", "/c/", "/c/a/b", "/canvas/demo", "/c/%E0%A4%A", "/widgets", "/widgets/", "/widgets/a/b", "/widgets/%E0%A4%A"])
+    for (const path of ["/c", "/c/", "/c/a/b", "/canvas/demo", "/c/%E0%A4%A", "/widgets/a/b", "/widgets/%E0%A4%A"])
       expect(parseRoute(path)).toEqual({ page: "missing" });
   });
 });

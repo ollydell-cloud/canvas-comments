@@ -1,14 +1,14 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import { type Canvas, type CanvasSummary, type CanvasTemplate, type FeedKind, LIMITS, VIEWS_FOR_KIND, thumbnailUrl } from "../shared/protocol.js";
+import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { PROVIDER_LABELS, signOut } from "./auth.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { useRelease } from "./appVersion.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OWNERS, type Owner, SORTS, type Sort, arrange, keepOrder, sameOrder } from "./dashboard.js";
-import { DASHBOARD, Link, canvasPath, navigate, widgetPath } from "./route.js";
-import { VIEW_NAMES } from "./canvas/Widgets.js";
+import { DASHBOARD, Link, WIDGETS, canvasPath, navigate } from "./route.js";
+import { WidgetCard } from "./WidgetCard.js";
 import { timeAgo } from "./time.js";
 import { btn, btnLink, btnSecondary, field, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
@@ -249,46 +249,29 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
   );
 }
 
-/** An icon for each kind of feed: a pin for positions, a line for prices, a bell for alerts, bars for counts. */
-const KIND_ICON: Record<FeedKind, ReactNode> = {
-  geo_point: <path d="M12 21s-6-5.5-6-10a6 6 0 0 1 12 0c0 4.5-6 10-6 10Zm0-8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" />,
-  price_tick: <path d="M4 17l5-5 3 3 7-8M15 7h4v4" />,
-  status_event: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Zm4 4h4" />,
-  counter: <path d="M5 20V12M10 20V6M15 20v-9M20 20V4" />,
-};
-
 /**
- * Every live data feed, each linking to its widget's own page (`/widgets/<feed id>`), where it can be
- * watched without putting it on a canvas.
+ * The featured live data feeds, each linking to its widget's own page (`/widgets/<feed id>`), where
+ * it can be watched without putting it on a canvas; **All widgets** opens the widgets page (`/widgets`).
  */
 function WidgetList() {
   const feeds = useFeeds();
   return (
     <section aria-labelledby="widgets-heading" className="flex flex-col gap-4">
-      <div>
-        <h2 id="widgets-heading" className="text-xl font-semibold">
-          Live data widgets<span className="ml-2 text-base font-normal text-muted">{feeds.length}</span>
-        </h2>
-        <p className={`${hint} mt-1`}>Open one on its own page, or add it to a canvas with the Widget tool.</p>
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+        <div>
+          <h2 id="widgets-heading" className="text-xl font-semibold">
+            Live data widgets<span className="ml-2 text-base font-normal text-muted">{feeds.length}</span>
+          </h2>
+          <p className={`${hint} mt-1`}>Open one on its own page, or add it to a canvas with the Widget tool.</p>
+        </div>
+        <Link href={WIDGETS} className="text-[13px] text-accent hover:underline">
+          All widgets<span aria-hidden="true"> →</span>
+        </Link>
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {feeds.map((feed) => (
           <li key={feed.id}>
-            <Link
-              href={widgetPath(feed.id)}
-              className="group flex h-full gap-3 rounded-[10px] border border-line bg-card p-3.5 hover:border-accent focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">
-                <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  {KIND_ICON[feed.kind]}
-                </svg>
-              </span>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="font-medium group-hover:text-accent">{feed.name}</span>
-                <span className="text-[13px] text-muted">{feed.about}</span>
-                <span className="mt-1 text-xs text-muted">{VIEWS_FOR_KIND[feed.kind].map((v) => VIEW_NAMES[v]).join(" · ")}</span>
-              </span>
-            </Link>
+            <WidgetCard feed={feed} />
           </li>
         ))}
       </ul>

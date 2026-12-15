@@ -28,13 +28,18 @@ You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-
 
 ## Watch a widget on its own page
 
-You don't need a canvas to watch a feed. The dashboard lists every feed under **Live data widgets**: select one to open it on its own page, as large as your window.
+You don't need a canvas to watch a feed. The dashboard lists the feeds under **Live data widgets**: select one to open it on its own page, as large as your window.
+
+To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**, a list of every airport you can watch aircraft around, with its code, city and country.
+
+- Type in **Find a widget** to narrow the list. You can type a widget's name, a city (`tokyo`), an airport code (`LHR`) or a country (`finland`). The line under the box says how many widgets match.
+- The page's address keeps what you typed, so the browser's back button returns to the same list.
 
 - Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
 - For aircraft, choose the airport with the button showing its code, such as **LHR** (see [Choose the airport](#choose-the-airport)). Each airport has its own page and address.
 - The page's address keeps your choice, so you can bookmark it or send it to someone and it opens the same way.
 - Nothing on the page is saved and there's nothing to comment on. To discuss the data, add the widget to a canvas.
-- Select **Dashboard** at the top left to go back.
+- Select **Widgets** at the top left to go back to every widget, or **Dashboard** to go back to your canvases.
 
 ## Add a widget
 
