@@ -1011,7 +1011,10 @@ export function NotFound({ what, by }: { what: keyof typeof MISSING; by?: string
   );
 }
 
-/** **change**, after your name in the top bar: picks another name. */
+/**
+ * After your name in the top bar: **sign out** (signOut(): forgets the name on this device and goes
+ * to the home page), with **change** before it for a typed name, to pick another.
+ */
 export function ChangeName({ author, onChange, signedIn = false }: { author: string; onChange: () => void; signedIn?: boolean }) {
   const account = useContext(AccountsContext)[author];
   if (signedIn) {
@@ -1024,11 +1027,19 @@ export function ChangeName({ author, onChange, signedIn = false }: { author: str
     );
   }
   return (
-    <Tooltip side="bottom" label="Change your name" detail={`You're shown to others as ${author}`}>
-      <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
-        change
-      </button>
-    </Tooltip>
+    <>
+      <Tooltip side="bottom" label="Change your name" detail={`You're shown to others as ${author}`}>
+        <button className={btnLink} onClick={onChange} aria-label={`Change username (you are ${author})`}>
+          change
+        </button>
+      </Tooltip>
+      {" · "}
+      <Tooltip side="bottom" label="Sign out" detail="Forget your name on this device and go to the home page">
+        <button className={btnLink} onClick={() => void signOut()} aria-label={`Sign out (you are ${author})`}>
+          sign out
+        </button>
+      </Tooltip>
+    </>
   );
 }
 

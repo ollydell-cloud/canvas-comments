@@ -155,6 +155,10 @@ export function UsernameGate({ initialName = "", initialColor = null, onSubmit, 
             ? "No account needed. A typed name isn't protected: anyone can type it too. Signing in keeps your name yours."
             : "Demo only: there are no passwords, so anyone can use any name."}
         </p>
+        {/* A way out without a name: the website at /, a full page load (the app would redirect it). */}
+        <a href="/" className="mt-1 self-start text-[13px] text-muted hover:text-accent">
+          <span aria-hidden="true">← </span>Home page
+        </a>
       </form>
     </div>
   );

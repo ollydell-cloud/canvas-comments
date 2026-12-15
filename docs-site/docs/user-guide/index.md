@@ -17,7 +17,7 @@ On the name screen, select **Continue with Google** or **Continue with GitHub**,
 
 - **Your name is yours:** nobody else can use it by typing it, so only you can edit your comments and change the canvases you own.
 - **Your name in the app** is the name on your account when you first sign in. If someone already uses that name, yours gets "(GitHub)" or "(Google)" added, for example "Maya (GitHub)".
-- **Staying signed in:** your browser stays signed in for 30 days. To sign out, select **sign out** next to your name at the top right.
+- **Staying signed in:** your browser stays signed in for 30 days. To sign out, select **sign out** next to your name at the top right (see [Sign out](#sign-out)).
 - **What the app keeps:** your name and the address of your picture. Not your email address or anything else from your account.
 
 If signing in doesn't work, the name screen says so; try again or type a name instead.
@@ -50,7 +50,13 @@ Your avatar is a coloured circle with your initials. It appears next to your nam
 Someone else could type the same name as you, and the app can't tell you apart. Sign in to keep your name yours. Either way, don't share anything private in it.
 :::
 
-To change your name or avatar colour later, select **change** next to your name at the top right (signed in, it says **sign out** instead). The screen opens with your current choices; select **×** at the top right to keep them. Others see your new colour straight away.
+To change your name or avatar colour later, select **change** next to your name at the top right (signed in with Google or GitHub, there's only **sign out**). The screen opens with your current choices; select **×** at the top right to keep them. Others see your new colour straight away.
+
+### Sign out
+
+Select **sign out** next to your name at the top right, whether you signed in or typed a name. The app forgets your name and colour on this device and takes you to the home page, where you can read about the app without a name. Your comments and canvases stay as they are. To come back, open the app and pick a name or sign in again.
+
+On the name screen, **Home page** at the bottom also takes you to the home page without picking a name.
 
 ## What's on the screen
 
@@ -59,7 +65,7 @@ To change your name or avatar colour later, select **change** next to your name 
   - **Dashboard**, which goes back to the list of canvases, and the canvas's name, with its **⋯** menu: **Rename…**, **Share…**, **Copy this canvas**, and for your own canvases **Lock** and **Delete…**. See [Canvases](canvases.md).
   - **Live**, **Connecting…**, **Reconnecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**. See [When you're offline](conversations.md#when-youre-offline).
   - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names. Their mouse pointers show on the canvas too (see [Moving around the canvas](canvas.md#see-where-others-are-pointing)).
-  - Your avatar and name, and **change** to change them.
+  - Your avatar and name, **change** to change them, and **sign out**. On a phone, only **change** and **sign out** show.
   - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
   - **Shortcuts**, which lists the keyboard shortcuts.
   - **System**, **Light** or **Dark**: the theme. **System** follows your device's light or dark setting. Click it to step through the three; the app remembers your choice on this device. It's on the dashboard too.
