@@ -3,7 +3,7 @@ import { VIEWS_FOR_KIND, type WidgetView, feedInfo } from "../shared/protocol.js
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { type User, ChangeName, HelpLink, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
-import { DASHBOARD, Link, widgetPath } from "./route.js";
+import { DASHBOARD, Link, navigate, widgetPath } from "./route.js";
 import { ThemeButton } from "./theme.js";
 import { Tooltip } from "./Tooltip.js";
 import { useRealtime } from "./useRealtime.js";
@@ -33,7 +33,9 @@ export function WidgetPage({ author, color, onChange, signedIn, feedId }: User &
 
   if (!info) return <NotFound what="widget" />;
 
-  const setup = (_id: string, fields: { view?: WidgetView; key?: string | null }) => {
+  const setup = (_id: string, fields: { view?: WidgetView; key?: string | null; feedId?: string }) => {
+    // Another airport is another feed's page.
+    if (fields.feedId) return navigate(widgetPath(fields.feedId, fields.view ?? shown.view));
     const next = { view: fields.view ?? shown.view, key: fields.key !== undefined ? fields.key : shown.key };
     setShown(next);
     // The address follows, without a new history entry for each change.

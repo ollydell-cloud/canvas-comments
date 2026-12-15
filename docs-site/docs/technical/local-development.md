@@ -121,6 +121,16 @@ npm run icons   # favicon-32.png, apple-touch-icon.png (180 px), icon-512.png an
 
 `index.html` links them; `icon-512.png` is also the link-preview image of a canvas without a thumbnail. The docs site uses copies in `docs-site/static/img/` (`favicon.ico`, and `logo.svg` from `favicon.svg`).
 
+## Update the airports
+
+The airports an aircraft widget can show are `src/shared/airports.ts`, made from [OurAirports](https://ourairports.com/data/)' public-domain data. To add or remove one, change `CODES` (IATA codes, by region) in `scripts/airports.mjs`, and `CITIES` if OurAirports names the airport's town rather than the city it serves, then run the script and commit the result:
+
+```bash
+npm run airports   # downloads airports.csv from GitHub and writes src/shared/airports.ts
+```
+
+It stops if a code isn't found. See [Live data](live-data.md#real-feeds).
+
 ## Update the canvas type pictures
 
 The pictures of each canvas type, in the dashboard and the **New canvas** form, are made from real canvases. After changing a type's items (`TEMPLATE_ITEMS` in `items.tsx`):

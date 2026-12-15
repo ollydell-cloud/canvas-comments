@@ -33,6 +33,7 @@
     "docs-images": "node scripts/docs-images.mjs",
     "site-images": "node scripts/site-images.mjs",
     "icons": "node scripts/icons.mjs",
+    "airports": "node scripts/airports.mjs",
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {

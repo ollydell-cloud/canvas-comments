@@ -1478,9 +1478,18 @@ components:
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
     FeedId:
-      type: string
-      enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, aircraft.london, app.online, coinbase.crypto]
-      description: A feed the server offers (FEEDS in protocol.ts). The sim. ones are simulated by the server; mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, aircraft.london aircraft from adsb.lol, coinbase.crypto prices from Coinbase's public WebSocket, app.online the people online on each canvas of this app.
+      oneOf:
+        - type: string
+          enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, app.online, coinbase.crypto]
+        - type: string
+          pattern: "^aircraft\\.[A-Z]{3}$"
+          examples: [aircraft.LHR, aircraft.JFK]
+      description: >-
+        A feed the server offers (FEEDS and feedInfo() in protocol.ts). The sim. ones are simulated by the server;
+        mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, coinbase.crypto prices from Coinbase's public
+        WebSocket, app.online the people online on each canvas of this app. aircraft.<IATA code> is aircraft from adsb.lol
+        within 60 nautical miles of an airport: one of the airports in AIRPORTS (src/shared/airports.ts), such as aircraft.LHR
+        for London Heathrow; other codes are refused. The old ids aircraft.london and opensky.london are read as aircraft.LHR.
     FeedKind:
       type: string
       enum: [geo_point, price_tick, status_event, counter]

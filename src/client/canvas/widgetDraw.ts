@@ -457,6 +457,7 @@ export function drawMap(
   h: number,
   colors: DrawColors,
   hoverKey: string | null,
+  pickedKey: string | null,
   grid: boolean,
 ): void {
   ctx.clearRect(0, 0, w, h);
@@ -477,9 +478,20 @@ export function drawMap(
     }
   }
   const color = colors.series[0]!;
-  for (const e of points) {
+  const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
-    const r = e.key === hoverKey ? 6 : 4;
+    const r = picked || e.key === hoverKey ? 6 : 4;
+    if (picked) {
+      // The one whose summary is open: a ring around it, on the card's colour so it shows on any map.
+      ctx.beginPath();
+      ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+      ctx.strokeStyle = colors.card;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
     if (e.payload.heading !== null) {
       // Which way it's going: a short line ahead of the dot.
       const a = (e.payload.heading * Math.PI) / 180;
@@ -499,7 +511,20 @@ export function drawMap(
     ctx.strokeStyle = e.payload.speed === 0 ? color : colors.card;
     ctx.lineWidth = 2;
     ctx.stroke();
+  };
+  let picked: FeedEvent<"geo_point"> | null = null;
+  for (const e of points) {
+    if (e.key === pickedKey) picked = e;
+    else draw(e, false);
   }
+  // Last, so it's on top.
+  if (picked) draw(picked, true);
+}
+
+/** A heading in degrees as one of eight compass points: 0 is "N", 90 "E". */
+export function compassPoint(heading: number): string {
+  const points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  return points[Math.round((((heading % 360) + 360) % 360) / 45) % 8]!;
 }
 
 /** The point under (x, y), within `radius` pixels, nearest first. */

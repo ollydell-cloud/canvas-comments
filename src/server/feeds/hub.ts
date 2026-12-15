@@ -31,8 +31,11 @@ export const realClock: Clock = {
 };
 
 export interface FeedHubOptions {
-  /** Every feed this server can run, by feed id (see FEEDS). */
-  sources: Readonly<Record<string, FeedSource>>;
+  /**
+   * Every feed this server can run, by feed id (see feedInfo()): a list, or a function for feeds
+   * that aren't listed one by one (aircraft around any airport). Asked each time a feed starts.
+   */
+  sources: Readonly<Record<string, FeedSource>> | ((feedId: string) => FeedSource | undefined);
   /** A feed's batch of new events, every LIMITS.feedBatchMs while it has any. */
   deliver: (feedId: string, events: FeedEvent[]) => void;
   batchMs?: number;
@@ -112,7 +115,8 @@ export class FeedHub {
   }
 
   private start(feedId: string): void {
-    const source = this.options.sources[feedId];
+    const { sources } = this.options;
+    const source = typeof sources === "function" ? sources(feedId) : sources[feedId];
     const info = feedInfo(feedId);
     if (!source || !info) return;
     const feed: Running = { stop: () => {}, buffer: new FeedBuffer(info.kind), pending: new PendingBatch(info.kind), idle: null, updatedAt: null };

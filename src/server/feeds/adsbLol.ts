@@ -9,9 +9,6 @@ export interface Area {
   radiusNm: number;
 }
 
-/** London's airports and their approaches. */
-export const LONDON: Area = { lat: 51.5, lon: -0.2, radiusNm: 60 };
-
 /** adsb.lol's open API: no key or account (https://api.adsb.lol/docs). Its data is under the ODbL. */
 const API = "https://api.adsb.lol/v2/point";
 /** A response larger than this is refused: one area is tens of KB. */

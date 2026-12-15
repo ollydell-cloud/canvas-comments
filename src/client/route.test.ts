@@ -18,7 +18,7 @@ describe("parseRoute", () => {
   it("reads a widget's page, and round-trips its path", () => {
     expect(parseRoute("/widgets/sim.prices")).toEqual({ page: "widget", feedId: "sim.prices" });
     expect(parseRoute("/widgets/sim.prices/")).toEqual({ page: "widget", feedId: "sim.prices" });
-    expect(parseRoute(widgetPath("aircraft.london"))).toEqual({ page: "widget", feedId: "aircraft.london" });
+    expect(parseRoute(widgetPath("aircraft.JFK"))).toEqual({ page: "widget", feedId: "aircraft.JFK" });
   });
 
   it("puts a widget's view and key in the query, only when given", () => {

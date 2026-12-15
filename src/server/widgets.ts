@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import { LIMITS, VIEWS_FOR_KIND, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, type Widget, type WidgetView, feedInfo } from "../shared/protocol.js";
+import { LIMITS, VIEWS_FOR_KIND, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, type Widget, type WidgetView, feedInfo, RENAMED_FEEDS } from "../shared/protocol.js";
 
 /** A widget as saved: deleted ones are kept for LIMITS.trashTtlMs, for widget.restore (undo). */
 export type StoredWidget = Widget & { deletedAt: string | null; deletedBy: string | null };
@@ -20,12 +20,6 @@ export interface WidgetFields {
   h?: number;
   z?: number;
 }
-
-/**
- * Feeds renamed since widgets were saved: a saved widget's old id becomes the new one when it's
- * loaded (WidgetStore). OpenSky refused connections from Railway, so aircraft come from adsb.lol.
- */
-export const RENAMED_FEEDS: Readonly<Record<string, string>> = { "opensky.london": "aircraft.london" };
 
 /** Points a saved widget at its feed's current id; true if it changed. */
 export function upgradeWidget(widget: StoredWidget): boolean {

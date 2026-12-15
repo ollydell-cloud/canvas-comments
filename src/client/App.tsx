@@ -6,6 +6,7 @@ import {
   FEEDS,
   NOTE_COLORS,
   NOTE_SIZE,
+  RENAMED_FEEDS,
   type NoteColor,
   type Thread,
   WIDGET_DEFAULT_SIZE,
@@ -31,7 +32,7 @@ import { CloseButton } from "./CloseButton.js";
 import { WIDE, useMediaQuery } from "./media.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from "./playback.js";
-import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute } from "./route.js";
+import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
@@ -96,7 +97,12 @@ export function App() {
   if (route.page === "index") return <CanvasIndex {...user} />;
   if (route.page === "missing") return <NotFound what="page" />;
   // Keyed, so another feed gets its own connection and data.
-  if (route.page === "widget") return <WidgetPage key={route.feedId} feedId={route.feedId} {...user} />;
+  if (route.page === "widget") {
+    // An old address (aircraft.london is now aircraft.LHR): the same page under its new one, keeping ?view= and ?key=.
+    const renamed = RENAMED_FEEDS[route.feedId];
+    if (renamed) return <Redirect to={`${widgetPath(renamed)}${location.search}`} />;
+    return <WidgetPage key={route.feedId} feedId={route.feedId} {...user} />;
+  }
   // Keyed, so another canvas starts afresh: a new connection, no open thread, no draft.
   return <Board key={route.canvasId} canvasId={route.canvasId} {...user} />;
 }
@@ -456,7 +462,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   );
   const moveWidget = useCallback((id: string, x: number, y: number) => updateWidget(id, { x, y }), [updateWidget]);
   const resizeWidget = useCallback((id: string, w: number, h: number) => updateWidget(id, { w, h }), [updateWidget]);
-  const setupWidget = useCallback((id: string, fields: { view?: WidgetView; key?: string | null }) => void updateWidget(id, fields), [updateWidget]);
+  const setupWidget = useCallback(
+    (id: string, fields: { view?: WidgetView; key?: string | null; feedId?: string }) => {
+      // Another airport: its feed, from the start, and new widgets' too.
+      if (fields.feedId) setWidgetFeed(fields.feedId);
+      void updateWidget(id, fields.feedId ? { ...fields, key: null } : fields);
+    },
+    [updateWidget],
+  );
   /** The feed menu in the toolbar: the selected widget's (keeping its view if it suits the new feed), or new widgets'. */
   const pickWidgetFeed = (feedId: string) => {
     setWidgetFeed(feedId);

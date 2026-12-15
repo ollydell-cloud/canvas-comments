@@ -389,10 +389,15 @@ describe("WidgetStore", () => {
     const old = createWidget("demo", "Ann", { x: 0, y: 0, feedId: "sim.vehicles", view: "map" });
     old.feedId = "opensky.london"; // saved before aircraft moved to adsb.lol
     await store.put(old);
+    const london = createWidget("demo", "Ann", { x: 0, y: 0, feedId: "sim.vehicles", view: "map" });
+    london.feedId = "aircraft.london"; // saved before any airport could be chosen
+    await store.put(london);
     const reloaded = new WidgetStore(dir);
     await reloaded.load();
-    expect(reloaded.live("demo")[0]!.feedId).toBe("aircraft.london");
-    expect(JSON.stringify(await readJson("demo"))).not.toContain("opensky");
+    expect(reloaded.live("demo").map((w) => w.feedId)).toEqual(["aircraft.LHR", "aircraft.LHR"]);
+    const saved = JSON.stringify(await readJson("demo"));
+    expect(saved).not.toContain("opensky");
+    expect(saved).not.toContain("aircraft.london");
   });
 
   it("keeps a canvas's widgets in one file, and loads them back without deleted ones", async () => {

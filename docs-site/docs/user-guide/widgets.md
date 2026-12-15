@@ -10,7 +10,7 @@ A widget shows live data on the canvas: vehicles moving on a map, prices on a ch
 Each widget shows one **feed**, a stream of live data. Three feeds are real:
 
 - **Boston buses and trains (MBTA)**: every bus, train and ferry the MBTA (Boston's public transport) is running, where it is now.
-- **Aircraft over London (adsb.lol)**: aircraft around London's airports, from adsb.lol, which shares data from volunteers' receivers.
+- **Aircraft near London (LHR)**: aircraft within about 110 km (60 nautical miles) of an airport, from adsb.lol, which shares data from volunteers' receivers. It starts at London Heathrow; [choose another airport](#choose-the-airport) from a list of over a hundred of the world's busiest.
 - **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
 
 One shows this app itself:
@@ -28,6 +28,7 @@ You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-
 You don't need a canvas to watch a feed. The dashboard lists every feed under **Live data widgets**: select one to open it on its own page, as large as your window.
 
 - Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
+- For aircraft, choose the airport with the button showing its code, such as **LHR** (see [Choose the airport](#choose-the-airport)). Each airport has its own page and address.
 - The page's address keeps your choice, so you can bookmark it or send it to someone and it opens the same way.
 - Nothing on the page is saved and there's nothing to comment on. To discuss the data, add the widget to a canvas.
 - Select **Dashboard** at the top left to go back.
@@ -35,7 +36,7 @@ You don't need a canvas to watch a feed. The dashboard lists every feed under **
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft over London (adsb.lol)**, **Crypto prices (Coinbase)** or **People online (this app)**.
+2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft near London (LHR)**, **Crypto prices (Coinbase)** or **People online (this app)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
@@ -48,7 +49,7 @@ Each feed can be shown in the ways that suit its data:
 
 | Feed | Shown as |
 |---|---|
-| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot on a Google map, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Or **Table** |
+| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot on a Google map, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Tap or click a dot to open its summary: its route or flight, its number, speed, heading, position and when it last reported. The summary follows the dot as it moves; close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead. Or **Table** |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
@@ -65,11 +66,23 @@ Select it with the **Select** tool (press **V**), then:
 - **Show it another way:** choose **Map**, **Chart**, **Number** or **Table** at the top of the widget.
 - **Show one price or number:** choose it in the menu at the top of the widget. On a chart, **All** shows every line.
 - **Show another feed:** choose it in the feed menu in the toolbar. The widget keeps its way of showing data if the new feed can be shown that way.
+- **Show aircraft near another airport:** select the button with the airport's code at the top of the widget (see [Choose the airport](#choose-the-airport)).
 - **Move it:** drag it. Comments pinned to the widget move with it.
 - **Resize it:** drag the square at its bottom right corner.
 - **Copy it:** press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V** to paste a copy a little down and to the right.
 - **Delete it:** select **Delete widget** in the toolbar, or press **Delete**.
 - **Put it in front of or behind other things:** select **Arrange** in the toolbar (see [Which is on top](sticky-notes.md#which-is-on-top)).
+
+### Choose the airport
+
+An aircraft widget shows the aircraft around one airport. To change it, select the widget, then the button at its top showing the airport's code, such as **LHR**. A list of airports opens, by city:
+
+- **Pick one from the list**, or
+- **Search:** type a city (**Tokyo**), part of an airport's name (**Heathrow**), its three-letter code (**JFK**) or a country (**Japan**). Accents don't matter: **sao paulo** finds São Paulo. On a phone or tablet, tap the search box first. Use **↑** and **↓** to move through the results and **Enter** to choose, or click or tap one.
+
+The airport shown now has a tick. Press **Esc**, or click outside the list, to close it without changing anything.
+
+The widget then shows aircraft near the new airport; its name says which, such as **Aircraft near Tokyo (HND)**. Some cities have more than one airport (London, New York, Tokyo, Paris…): each is in the list, and their areas overlap. On a canvas, the airport you choose is also used for the next aircraft widget you add. Only the airports in the list can be chosen.
 
 Anyone who can comment on a canvas can add, change or delete widgets. Everyone sees the change at once. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes, including bringing back a widget you deleted.
 

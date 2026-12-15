@@ -1,5 +1,7 @@
 // Types and limits shared by the server and the browser client.
 
+import { type Airport, AIRPORTS } from "./airports.js";
+
 export const LIMITS = {
   authorMax: 40,
   bodyMax: 4000,
@@ -106,6 +108,11 @@ export interface FeedInfo {
    * a chart of several keeps their own units instead of % change.
    */
   ranked?: boolean;
+  /**
+   * For aircraft: the airport (IATA code) it's centred on. Every airport in AIRPORTS is its own
+   * feed, `aircraft.<code>`, and a widget changes airport by changing feed (airportFeedId()).
+   */
+  airport?: string;
 }
 
 /** How a map or table names a feed's positions: "607 vehicles", the Vehicle and Route columns. */
@@ -116,6 +123,41 @@ export interface GeoWords {
 }
 
 export const GEO_WORDS: GeoWords = { one: "vehicle", many: "vehicles", label: "Route" };
+
+/** Aircraft feeds' ids start with this, then the airport's IATA code: `aircraft.LHR`. */
+export const AIRCRAFT_FEED = "aircraft.";
+/** The airport a new aircraft widget is centred on, and the one listed in FEEDS. */
+export const DEFAULT_AIRPORT = "LHR";
+/** How far from its airport an aircraft feed looks, in nautical miles: its approaches and nearby airports. */
+export const AIRCRAFT_RADIUS_NM = 60;
+
+export const airportByCode = (code: string): Airport | undefined => AIRPORTS.find((a) => a.code === code);
+export const airportFeedId = (code: string) => `${AIRCRAFT_FEED}${code}`;
+
+/** The aircraft feed around one airport. */
+export function airportFeed(airport: Airport): FeedInfo {
+  return {
+    id: airportFeedId(airport.code),
+    name: `Aircraft near ${airport.city} (${airport.code})`,
+    kind: "geo_point",
+    about: `Aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles of ${airport.name}, from adsb.lol's open ADS-B data, every 15 seconds`,
+    everyMs: 15_000,
+    polled: true,
+    words: { one: "aircraft", many: "aircraft", label: "Flight" },
+    airport: airport.code,
+  };
+}
+
+/**
+ * Feeds renamed since widgets were saved, and their addresses shared: the old id stands for the new
+ * one when a widget is loaded (upgradeWidget() in src/server/widgets.ts) and on a widget's page.
+ * OpenSky refused connections from Railway, so aircraft come from adsb.lol; London's became
+ * Heathrow's when any airport could be chosen.
+ */
+export const RENAMED_FEEDS: Readonly<Record<string, string>> = {
+  "opensky.london": airportFeedId("LHR"),
+  "aircraft.london": airportFeedId("LHR"),
+};
 
 /**
  * Every feed, in menu order. The "sim." ones are made up by the server (src/server/feeds/simulated.ts),
@@ -135,15 +177,7 @@ export const FEEDS: readonly FeedInfo[] = [
     everyMs: 15_000,
     polled: true,
   },
-  {
-    id: "aircraft.london",
-    name: "Aircraft over London (adsb.lol)",
-    kind: "geo_point",
-    about: "Aircraft around London's airports, from adsb.lol's open ADS-B data, every 15 seconds",
-    everyMs: 15_000,
-    polled: true,
-    words: { one: "aircraft", many: "aircraft", label: "Flight" },
-  },
+  airportFeed(airportByCode(DEFAULT_AIRPORT)!),
   {
     id: "app.online",
     name: "People online (this app)",
@@ -161,7 +195,22 @@ export const FEEDS: readonly FeedInfo[] = [
   },
 ];
 
-export const feedInfo = (feedId: string): FeedInfo | undefined => FEEDS.find((f) => f.id === feedId);
+/** Airport feeds made so far, so each id always gives the same object (React compares them). */
+const airportFeeds = new Map<string, FeedInfo>();
+
+/**
+ * A feed by its id: one of FEEDS, or aircraft around any airport in AIRPORTS (`aircraft.JFK`),
+ * which aren't listed one by one.
+ */
+export function feedInfo(feedId: string): FeedInfo | undefined {
+  const listed = FEEDS.find((f) => f.id === feedId);
+  if (listed) return listed;
+  const airport = feedId.startsWith(AIRCRAFT_FEED) ? airportByCode(feedId.slice(AIRCRAFT_FEED.length)) : undefined;
+  if (!airport) return undefined;
+  let info = airportFeeds.get(airport.code);
+  if (!info) airportFeeds.set(airport.code, (info = airportFeed(airport)));
+  return info;
+}
 
 /** A position: degrees, with an optional heading (degrees clockwise from north) and speed (km/h). */
 export interface GeoPoint {
