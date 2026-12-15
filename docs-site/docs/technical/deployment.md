@@ -117,6 +117,16 @@ Map widgets show a Google map under their positions when the server has `GOOGLE_
 
 Each map image is one Static Maps request (see [Live data](live-data.md#google-maps)). Set a budget alert or a daily quota in Google Cloud if the app is shared widely. To turn maps off, remove the variable.
 
+## Trains in Sweden (Oxyfi)
+
+The **Trains in Sweden (Oxyfi)** feed needs a free Trafiklab key in `OXYFI_API_KEY`; without it the server has no source for it and the app doesn't list it (`keyedFeeds` in `GET /api/config`).
+
+1. **Key:** sign in at [Trafiklab](https://www.trafiklab.se/), create a project, and add an API key for **Oxyfi-Realtidspositionering**.
+2. **Set it:** add `OXYFI_API_KEY` to the service's **Variables** in Railway, then deploy.
+3. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` lists `oxyfi.trains` in `keyedFeeds`, and `/widgets/oxyfi.trains` shows trains. Few or none run at night.
+
+A key serves **one connection at a time**: Oxyfi closes the open one when another connects with the same key. Use a second key for your own computer, or production loses its trains while yours runs (and the two take turns reconnecting). The key is in the WebSocket's address, so the server never logs the address.
+
 ## Backups
 
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:

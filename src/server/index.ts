@@ -46,7 +46,7 @@ import {
 import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
-import { feedSources } from "./feeds/sources.js";
+import { feedSources, keyedFeeds } from "./feeds/sources.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -151,7 +151,7 @@ const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
 /** What the browser may know of the environment (`GET /api/config`): public by nature. */
-const CLIENT_CONFIG: ClientConfig = { googleMapsKey: process.env.GOOGLE_MAPS_API_KEY?.trim() || null };
+const CLIENT_CONFIG: ClientConfig = { googleMapsKey: process.env.GOOGLE_MAPS_API_KEY?.trim() || null, keyedFeeds: keyedFeeds(process.env) };
 const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 await accounts.load();

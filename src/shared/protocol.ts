@@ -118,6 +118,11 @@ export interface FeedInfo {
    * summary. Default TOP_SPEED.
    */
   topSpeed?: number;
+  /**
+   * The environment variable holding the key its service needs, when it needs one. Without it the
+   * server has no source for the feed, and the app doesn't list it (ClientConfig's `keyedFeeds`).
+   */
+  needsKey?: string;
 }
 
 /** A position feed's top speed when it doesn't say: a bus or a train in town, km/h. */
@@ -192,6 +197,36 @@ export const FEEDS: readonly FeedInfo[] = [
     everyMs: 15_000,
     polled: true,
     topSpeed: 130, // commuter rail, up to 80 mph
+  },
+  {
+    id: "digitraffic.ships",
+    name: "Ships off Finland (Digitraffic)",
+    kind: "geo_point",
+    about: "Ships in Finnish waters and the northern Baltic, from Fintraffic's open AIS data (Digitraffic, CC BY 4.0), every 30 seconds",
+    everyMs: 30_000,
+    polled: true,
+    words: { one: "ship", many: "ships", label: "Name" },
+    topSpeed: 70, // a fast ferry, about 38 knots
+  },
+  {
+    id: "digitraffic.trains",
+    name: "Trains in Finland (Digitraffic)",
+    kind: "geo_point",
+    about: "Passenger, commuter and freight trains running in Finland, from Fintraffic's open data (Digitraffic, CC BY 4.0), every 15 seconds",
+    everyMs: 15_000,
+    polled: true,
+    words: { one: "train", many: "trains", label: "Train" },
+    topSpeed: 220, // the Pendolino's top speed
+  },
+  {
+    id: "oxyfi.trains",
+    name: "Trains in Sweden (Oxyfi)",
+    kind: "geo_point",
+    about: "Regional trains in Värmland, Bergslagen, Norrland, Blekinge and Kalmar with Oxyfi's onboard routers, streamed every second through Trafiklab",
+    everyMs: 1000,
+    words: { one: "train", many: "trains", label: "Train" },
+    topSpeed: 200, // regional trains, up to 200 km/h
+    needsKey: "OXYFI_API_KEY",
   },
   airportFeed(airportByCode(DEFAULT_AIRPORT)!),
   {

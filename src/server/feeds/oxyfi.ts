@@ -1,0 +1,177 @@
+import type { SocketLike } from "./coinbase.js";
+import { type Clock, type FeedSource, realClock } from "./hub.js";
+import type { RawEvent } from "./normalize.js";
+
+/**
+ * Oxyfi's train positions, through Trafiklab (https://www.trafiklab.se/api/our-apis/oxyfi/): GPS
+ * positions from the routers on board regional trains, each train once a second, over a WebSocket.
+ * It needs a free key from Trafiklab, in the address. A key serves one connection: a new one with
+ * the same key closes the old, so only one server may use it.
+ */
+export const OXYFI_URL = "wss://api.oxyfi.com/trainpos/listen";
+
+/**
+ * Nothing for this long: the connection is taken as dead and replaced. Trains send every second,
+ * but none may be running at night, so it's long.
+ */
+const SILENCE_MS = 10 * 60_000;
+/** Waits before reconnecting: doubling from 5 s to at most 10 minutes, back to 5 s once data flows. */
+const RETRY_MIN_MS = 5000;
+const RETRY_MAX_MS = 10 * 60_000;
+/** A message larger than this is ignored: one is about 150 bytes. */
+const MESSAGE_MAX = 4096;
+const KNOTS_TO_KMH = 1.852;
+
+/** An NMEA position, ddmm.mmmm or dddmm.mmmm with its hemisphere, in degrees; null if it isn't one. */
+function degrees(value: string, hemisphere: string, negative: string): number | null {
+  const m = /^(\d{2,3})(\d{2}(?:\.\d+)?)$/.exec(value);
+  if (!m) return null;
+  const d = Number(m[1]) + Number(m[2]) / 60;
+  return hemisphere === negative ? -d : d;
+}
+
+/**
+ * One Oxyfi message as a position, or null. A message is NMEA 2.2's `$GPRMC` sentence (UTC time,
+ * A for a fix, latitude, longitude, speed in knots, track in degrees, date, magnetic variation,
+ * then `*` and a checksum), followed by Oxyfi's fields: one not used, the vehicle
+ * (`1421.trains.se`), one not used, its train numbers (`8955.public.trains.se@2012-12-10`, several
+ * separated by `;`, public or internal) and the data's origin. Keyed by the vehicle, which keeps
+ * its number for life; labelled with its first public train number, the one on timetables.
+ */
+export function oxyfiEvent(raw: string): RawEvent | null {
+  const message = raw.trim();
+  const star = message.indexOf("*");
+  if (!message.startsWith("$GPRMC,") || star < 0) return null;
+  const sentence = message.slice(0, star);
+  // The checksum isn't checked: Trafiklab's own sample has a wrong one. Each field is checked instead.
+  const extra = message
+    .slice(star + 1)
+    .split(",")
+    .slice(1);
+  const f = sentence.split(",");
+  if (f[2] !== "A") return null; // V: no fix
+  const lat = degrees(f[3] ?? "", f[4] ?? "", "S");
+  const lon = degrees(f[5] ?? "", f[6] ?? "", "W");
+  const vehicle = /^(\d+)\.trains\.se$/.exec(extra[1] ?? "")?.[1];
+  if (lat === null || lon === null || !vehicle) return null;
+  const knots = f[7] ? Number(f[7]) : NaN;
+  const track = f[8] ? Number(f[8]) : NaN;
+  const time = /^(\d{2})(\d{2})(\d{2}(?:\.\d+)?)$/.exec(f[1] ?? "");
+  const date = /^(\d{2})(\d{2})(\d{2})$/.exec(f[9] ?? "");
+  const ts =
+    time && date
+      ? Date.UTC(2000 + Number(date[3]), Number(date[2]) - 1, Number(date[1]), Number(time[1]), Number(time[2])) + Number(time[3]) * 1000
+      : undefined;
+  const train = (extra[3] ?? "")
+    .split(";")
+    .map((t) => /^(\d+)\.public\.trains\.se\b/.exec(t.trim())?.[1])
+    .find(Boolean);
+  return {
+    key: vehicle,
+    ts,
+    payload: {
+      lat,
+      lon,
+      heading: Number.isFinite(track) ? track : null,
+      speed: Number.isFinite(knots) ? knots * KNOTS_TO_KMH : null,
+      label: train ? `Train ${train}` : null,
+      vehicle: "train",
+    },
+  };
+}
+
+export interface OxyfiOptions {
+  /** The Trafiklab key for Oxyfi's API (OXYFI_API_KEY). Never logged. */
+  apiKey: string;
+  url?: string;
+  connect?: (url: string) => SocketLike;
+  clock?: Clock;
+  log?: (message: string, error: unknown) => void;
+}
+
+/**
+ * Trains in Sweden (geo_point) streamed from Oxyfi's WebSocket: every message is a train's
+ * position; the hub keeps each train's latest per batch. The connection is replaced when it
+ * closes, or after 10 minutes of silence, waiting longer after each failure: Oxyfi closes a
+ * connection when another opens with the same key, and the two would otherwise take turns.
+ */
+export function oxyfiTrains({
+  apiKey,
+  url = OXYFI_URL,
+  connect = (u) => new WebSocket(u) as unknown as SocketLike,
+  clock = realClock,
+  log = () => {},
+}: OxyfiOptions): FeedSource {
+  const address = `${url}?v=1&key=${encodeURIComponent(apiKey)}`;
+  return {
+    start(emit) {
+      let stopped = false;
+      let socket: SocketLike | null = null;
+      let lastMessage = clock.now();
+      let retryMs = RETRY_MIN_MS;
+      let failing = false;
+      let cancelRetry: (() => void) | null = null;
+
+      const fail = (why: string) => {
+        if (!failing) log(`Feed Oxyfi ${why}`, new Error(why));
+        failing = true;
+      };
+
+      const retry = () => {
+        if (stopped || cancelRetry) return;
+        cancelRetry = clock.after(retryMs, open);
+        retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
+      };
+
+      function open() {
+        cancelRetry = null;
+        if (stopped) return;
+        lastMessage = clock.now();
+        let s: SocketLike;
+        try {
+          s = connect(address);
+        } catch {
+          fail("couldn't connect"); // the error would include the address, and so the key
+          return retry();
+        }
+        socket = s;
+        s.onmessage = ({ data }) => {
+          if (socket !== s || typeof data !== "string" || data.length > MESSAGE_MAX) return;
+          lastMessage = clock.now();
+          const event = oxyfiEvent(data);
+          if (!event) return;
+          if (failing) log("Feed Oxyfi is working again", null);
+          failing = false;
+          retryMs = RETRY_MIN_MS;
+          emit([event]);
+        };
+        s.onerror = () => {}; // followed by onclose
+        s.onclose = () => {
+          if (socket !== s || stopped) return;
+          socket = null;
+          fail("closed the connection");
+          retry();
+        };
+      }
+
+      open();
+      const stopWatching = clock.every(SILENCE_MS / 5, () => {
+        if (socket && clock.now() - lastMessage > SILENCE_MS) {
+          fail("went quiet");
+          const s = socket;
+          socket = null;
+          s.close();
+          retry();
+        }
+      });
+      return () => {
+        stopped = true;
+        stopWatching();
+        cancelRetry?.();
+        const s = socket;
+        socket = null;
+        s?.close();
+      };
+    },
+  };
+}

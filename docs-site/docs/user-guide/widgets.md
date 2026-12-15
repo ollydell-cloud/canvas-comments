@@ -7,9 +7,12 @@ sidebar_label: Live data widgets
 
 A widget shows live data on the canvas: vehicles moving on a map, prices on a chart, alerts in a table, or one big number. The data updates by itself, several times a second, for everyone who has the canvas open. You can pin comments to a widget like to anything else on the canvas.
 
-Each widget shows one **feed**, a stream of live data. Three feeds are real:
+Each widget shows one **feed**, a stream of live data. These are real:
 
 - **Boston buses and trains (MBTA)**: every bus, train and ferry the MBTA (Boston's public transport) is running, where it is now.
+- **Ships off Finland (Digitraffic)**: ships in Finnish waters and the northern Baltic, from Fintraffic, Finland's traffic agency: cargo ships, tankers, ferries, icebreakers, tugs and smaller boats, each with its name.
+- **Trains in Finland (Digitraffic)**: every train running in Finland, also from Fintraffic: intercity trains (**IC 27**), Pendolinos (**S 47**), Helsinki's commuter trains by line (**A train**), night trains and freight trains.
+- **Trains in Sweden (Oxyfi)**: regional trains in Värmland, Bergslagen, Norrland, Blekinge and Kalmar, each updated every second, from the routers on board, through Trafiklab. SJ's intercity trains aren't included. This feed is listed only where the app has been given a Trafiklab key.
 - **Aircraft near London (LHR)**: aircraft within about 110 km (60 nautical miles) of an airport, from adsb.lol, which shares data from volunteers' receivers. It starts at London Heathrow; [choose another airport](#choose-the-airport) from a list of over a hundred of the world's busiest.
 - **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
 
@@ -49,7 +52,7 @@ Each feed can be shown in the ways that suit its data:
 
 | Feed | Shown as |
 |---|---|
-| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle is a dot on a Google map, with a short line showing which way it's going; each aircraft is a small plane (or helicopter) pointing the way it's flying, larger for bigger aircraft. Boston's vehicles are drawn as what they are: buses, trams, subway trains, commuter trains and ferries, each pointing the way it's going. Other feeds can show cars, trucks, boats, ships and tankers the same way. A hollow one has stopped (an aircraft parked on the ground). Point at one to see its route or flight, and its speed. Tap or click one to open [its summary](#a-vehicles-or-aircrafts-summary). Or **Table** |
+| **Buses**, **Boston buses and trains**, **Ships**, **Trains in Finland**, **Trains in Sweden**, **Aircraft** | **Map**: each vehicle is a dot on a Google map, with a short line showing which way it's going; each aircraft is a small plane (or helicopter) pointing the way it's flying, larger for bigger aircraft. Boston's vehicles are drawn as what they are: buses, trams, subway trains, commuter trains and ferries, each pointing the way it's going. Ships are drawn as cargo ships, tankers, ferries or boats, by the type each ship reports, and Finland's trains as trains. Other feeds can show cars and trucks the same way. A hollow one has stopped (an aircraft parked on the ground). Point at one to see its route or flight, and its speed. Tap or click one to open [its summary](#a-vehicles-or-aircrafts-summary). Or **Table** |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
@@ -110,6 +113,9 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 - **The data isn't saved.** A widget remembers its feed and how it shows it, not the data. When you open a canvas, its widgets show the data from the last few minutes, then keep updating.
 - **Everyone sees the same data**, at the same moment.
 - **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes.
+- **Ships update about every 30 seconds.** A ship at sea reports every few seconds, one moored or at anchor every few minutes; a hollow ship is moored, at anchor or barely moving. Ships that stop reporting, or are far out of range, leave the map after 5 minutes.
+- **Finland's trains update about every 15 seconds.** A train's direction is worked out from how it moved, so a train that has only just appeared, or hasn't moved since, shows its direction as **Unknown** until it moves.
+- **Sweden's trains update every second**, so they glide along the map. Few run at night, when the map may be empty.
 - **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot.
 - **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
 - **Maps come from Google Maps**, with Google's name at the bottom, and follow the light or dark theme. Their colours are muted so the vehicles stand out. The map zooms to fit the vehicles, and moves only when one leaves it, so it doesn't jump around. If maps aren't set up where the app runs, or Google doesn't send one, a faint grid shows instead: the dots still show where things are relative to each other.

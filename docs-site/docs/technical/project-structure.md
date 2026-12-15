@@ -40,6 +40,8 @@ sidebar_label: Project structure
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
 │   │   │   ├── adsbLol.ts     Aircraft around a point (an airport) from adsb.lol's open API
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
+│   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
+│   │   │   ├── oxyfi.ts       Trains in Sweden from Oxyfi's WebSocket (Trafiklab): NMEA positions
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
