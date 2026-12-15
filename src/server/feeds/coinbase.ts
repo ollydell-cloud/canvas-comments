@@ -18,7 +18,8 @@ const MESSAGE_MAX = 64 * 1024;
 export interface SocketLike {
   onopen: (() => void) | null;
   onmessage: ((event: { data: unknown }) => void) | null;
-  onclose: (() => void) | null;
+  /** With the close's code and reason, when the socket gives them. */
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null;
   onerror: (() => void) | null;
   send(data: string): void;
   close(): void;

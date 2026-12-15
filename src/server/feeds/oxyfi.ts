@@ -80,6 +80,17 @@ export function oxyfiEvent(raw: string): RawEvent | null {
   };
 }
 
+/**
+ * Text from Oxyfi made safe for a log line: one line, at most 120 characters, and never the key
+ * (in case a reply quotes the address).
+ */
+export function loggable(text: string, apiKey: string): string {
+  const printable = Array.from(text, (c) => (c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 ? " " : c)).join("");
+  const line = printable.replace(/ {2,}/g, " ").trim();
+  const safe = apiKey ? line.split(apiKey).join("…") : line;
+  return safe.length > 120 ? `${safe.slice(0, 119)}…` : safe;
+}
+
 export interface OxyfiOptions {
   /** The Trafiklab key for Oxyfi's API (OXYFI_API_KEY). Never logged. */
   apiKey: string;
@@ -111,11 +122,19 @@ export function oxyfiTrains({
       let retryMs = RETRY_MIN_MS;
       let failing = false;
       let cancelRetry: (() => void) | null = null;
+      /** Oxyfi's last reply that wasn't a position, such as "authincorrect" for a wrong key: logged when it closes. */
+      let reply = "";
+      /** Whether a position that couldn't be read has been logged since this start: once is enough. */
+      let unreadLogged = false;
 
+      let failedWith = "";
+      /** Logs a failure once, and again only when the reason changes, so a retry every few minutes doesn't fill the log. */
       const fail = (why: string) => {
-        if (!failing) log(`Feed Oxyfi ${why}`, new Error(why));
+        if (!failing || why !== failedWith) log(`Feed Oxyfi ${why}`, new Error(why));
         failing = true;
+        failedWith = why;
       };
+      let connectedLogged = false;
 
       const retry = () => {
         if (stopped || cancelRetry) return;
@@ -135,21 +154,35 @@ export function oxyfiTrains({
           return retry();
         }
         socket = s;
+        reply = "";
+        s.onopen = () => {
+          if (socket !== s || connectedLogged) return;
+          connectedLogged = true; // once per start: a connection that opens but sends nothing shows as this alone
+          log("Feed Oxyfi connected", null);
+        };
         s.onmessage = ({ data }) => {
           if (socket !== s || typeof data !== "string" || data.length > MESSAGE_MAX) return;
           lastMessage = clock.now();
           const event = oxyfiEvent(data);
-          if (!event) return;
+          if (!event) {
+            if (!data.startsWith("$GP")) reply = loggable(data, apiKey);
+            else if (!unreadLogged) {
+              unreadLogged = true;
+              log(`Feed Oxyfi sent a position it couldn't read: ${loggable(data, apiKey)}`, null);
+            }
+            return;
+          }
           if (failing) log("Feed Oxyfi is working again", null);
           failing = false;
           retryMs = RETRY_MIN_MS;
           emit([event]);
         };
         s.onerror = () => {}; // followed by onclose
-        s.onclose = () => {
+        s.onclose = (closed) => {
           if (socket !== s || stopped) return;
           socket = null;
-          fail("closed the connection");
+          const code = closed?.code ? ` (code ${closed.code}${closed.reason ? `, ${loggable(closed.reason, apiKey)}` : ""})` : "";
+          fail(`closed the connection${code}${reply ? `; Oxyfi said "${reply}"` : ""}${reply === "authincorrect" ? ": check OXYFI_API_KEY" : ""}`);
           retry();
         };
       }

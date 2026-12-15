@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SocketLike } from "./coinbase.js";
 import { normalize } from "./normalize.js";
-import { OXYFI_URL, oxyfiEvent, oxyfiTrains } from "./oxyfi.js";
+import { OXYFI_URL, loggable, oxyfiEvent, oxyfiTrains } from "./oxyfi.js";
 import { fakeClock } from "./testkit.js";
 
 // Trafiklab's sample message (its checksum is wrong: it should be 76).
@@ -11,7 +11,7 @@ const SAMPLE =
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
   send() {}
@@ -103,5 +103,66 @@ describe("oxyfiTrains", () => {
     expect(sockets[0]!.closed).toBe(true);
     expect(sockets).toHaveLength(2);
     stop();
+  });
+
+  it("logs when it connects, and why Oxyfi closed the connection, never with the key", () => {
+    const { clock, advance } = fakeClock();
+    const sockets: FakeSocket[] = [];
+    const logged: string[] = [];
+    const stop = oxyfiTrains({
+      apiKey: "secret-key",
+      connect: () => {
+        const s = new FakeSocket();
+        sockets.push(s);
+        return s;
+      },
+      clock,
+      log: (m) => logged.push(m),
+    }).start(() => {});
+    sockets[0]!.onopen!();
+    sockets[0]!.onmessage!({ data: "authincorrect" });
+    sockets[0]!.onclose!({ code: 1006, reason: "" });
+    expect(logged).toEqual(["Feed Oxyfi connected", 'Feed Oxyfi closed the connection (code 1006); Oxyfi said "authincorrect": check OXYFI_API_KEY']);
+    advance(5000);
+    sockets[1]!.onopen!(); // logged once per start
+    sockets[1]!.onmessage!({ data: "authincorrect" });
+    sockets[1]!.onclose!({ code: 1006 });
+    expect(logged).toHaveLength(2); // the same reason again: not logged again
+    advance(10_000);
+    sockets[2]!.onclose!({ code: 1008, reason: "bad key secret-key" });
+    expect(logged[2]).toBe("Feed Oxyfi closed the connection (code 1008, bad key …)");
+    sockets.length = 0;
+    advance(20_000);
+    sockets[0]!.onmessage!({ data: SAMPLE });
+    expect(logged[3]).toBe("Feed Oxyfi is working again");
+    expect(logged.join(" ")).not.toContain("secret-key");
+    stop();
+  });
+
+  it("logs a position it can't read once", () => {
+    const { clock } = fakeClock();
+    const sockets: FakeSocket[] = [];
+    const logged: string[] = [];
+    const stop = oxyfiTrains({
+      apiKey: "k",
+      connect: () => {
+        const s = new FakeSocket();
+        sockets.push(s);
+        return s;
+      },
+      clock,
+      log: (m) => logged.push(m),
+    }).start(() => {});
+    sockets[0]!.onmessage!({ data: "$GPRMC,142937,A,bad" });
+    sockets[0]!.onmessage!({ data: "$GPRMC,142937,A,worse" });
+    expect(logged).toEqual(["Feed Oxyfi sent a position it couldn't read: $GPRMC,142937,A,bad"]);
+    stop();
+  });
+});
+
+describe("loggable", () => {
+  it("makes one short line without the key", () => {
+    expect(loggable("  no\r\nkey abc123 here ", "abc123")).toBe("no key … here");
+    expect(loggable("x".repeat(200), "k")).toHaveLength(120);
   });
 });
