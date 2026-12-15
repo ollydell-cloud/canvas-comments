@@ -124,6 +124,11 @@ The **Trains in Sweden (Oxyfi)** feed needs a free Trafiklab key in `OXYFI_API_K
 1. **Key:** sign in at [Trafiklab](https://www.trafiklab.se/), create a project, and add an API key for **Oxyfi-Realtidspositionering**.
 2. **Set it:** add `OXYFI_API_KEY` to the service's **Variables** in Railway, then deploy.
 3. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` lists `oxyfi.trains` in `keyedFeeds`, and `/widgets/oxyfi.trains` shows trains. Few or none run at night.
+4. **If no trains show**, open `/widgets/oxyfi.trains` (the feed runs only while someone watches it), then search the service's **Deploy Logs** in Railway for `Feed Oxyfi`:
+   - `Feed Oxyfi connected` and nothing after: the connection is open, but no equipped train is sending.
+   - `closed the connection …; Oxyfi said "authincorrect": check OXYFI_API_KEY`: Oxyfi refused the key. Check it in Trafiklab and in Railway's Variables.
+   - `closed the connection` again and again with no reason: something else may be connected with the same key.
+   - `sent a position it couldn't read`: Oxyfi's message format has changed; the line shows one.
 
 A key serves **one connection at a time**: Oxyfi closes the open one when another connects with the same key. Use a second key for your own computer, or production loses its trains while yours runs (and the two take turns reconnecting). The key is in the WebSocket's address, so the server never logs the address.
 
