@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { MAC } from "./UndoButtons.js";
-import { type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import { type CanvasModel, type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import { modelAsset } from "../shared/modelLibrary.js";
+import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
@@ -17,11 +19,20 @@ interface Props {
   selectedNote: Note | null;
   selectedDiagram: Diagram | null;
   selectedWidget: Widget | null;
+  selectedModel: CanvasModel | null;
+  /** The library model new 3D models are, shown when no model is selected. */
+  modelAssetId: string;
+  /** Opens the model library: for new models, or to change the selected one. */
+  onBrowseModels: () => void;
+  /** Opens the selected model's editor: colour, finish and shape. */
+  onEditModel: () => void;
+  /** Whether the model editor is open. */
+  editingModel: boolean;
   /** The feed new widgets show, shown when no widget is selected. */
   widgetFeed: string;
   /** Sets the feed of the selected widget, or of new widgets when none is. */
   onWidgetFeed: (feedId: string) => void;
-  /** Deletes the selected note, diagram or widget. */
+  /** Deletes the selected note, diagram, widget or model. */
   onDelete: () => void;
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
@@ -37,7 +48,7 @@ interface Props {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -53,7 +64,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams and widgets. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets and 3D models. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -94,6 +105,18 @@ const TOOLS: {
     ),
   },
   {
+    tool: "model",
+    label: "3D model",
+    key: "O",
+    title: "A shape from the 3D model library: click where it goes, or drag it onto the canvas. Choose which beside the tools",
+    icon: (
+      <>
+        <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  {
     tool: "comment",
     label: "Comment",
     key: "C",
@@ -114,6 +137,11 @@ export function CanvasToolbar({
   selectedNote,
   selectedDiagram,
   selectedWidget,
+  selectedModel,
+  modelAssetId,
+  onBrowseModels,
+  onEditModel,
+  editingModel,
   widgetFeed,
   onWidgetFeed,
   onDelete,
@@ -125,7 +153,9 @@ export function CanvasToolbar({
   onPlace,
 }: Props) {
   const shown = selectedNote?.color ?? color;
-  const deleteLabel = selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
+  const deleteLabel = selectedModel ? "Delete model" : selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
+  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel);
+  const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another is chosen (in the widget's header), list that one instead.
   const airportShown = feedInfo(feedId)?.airport ? feedInfo(feedId)! : null;
@@ -191,7 +221,7 @@ export function CanvasToolbar({
     <div
       role="toolbar"
       aria-label="Canvas tools"
-      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg @max-[34rem]:w-[19rem] @max-[34rem]:flex-wrap @max-[34rem]:justify-center @max-[34rem]:rounded-3xl"
+      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg @max-[34rem]:w-[21rem] @max-[34rem]:flex-wrap @max-[34rem]:justify-center @max-[34rem]:rounded-3xl"
     >
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} label={t.label} keys={[t.key]} detail={t.title}>
@@ -215,7 +245,36 @@ export function CanvasToolbar({
       <span className="mx-1 h-6 w-px bg-line @max-[34rem]:hidden" />
       {/* The colours, a selected diagram's actions, or a widget's feed: the same width, so the bar doesn't move. */}
       <div className="flex h-9 w-[11.75rem] items-center justify-center gap-1 @max-[34rem]:order-last">
-        {selectedWidget || (tool === "widget" && !selectedNote && !selectedDiagram) ? (
+        {selectedModel || (tool === "model" && !anySelected) ? (
+          <>
+            <Tooltip
+              label={selectedModel ? "Change the model" : "Model of new ones"}
+              detail={selectedModel ? "Another shape from the library, keeping its colour" : "Choose from the 3D model library"}
+            >
+              <button
+                className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
+                onClick={onBrowseModels}
+                disabled={disabled}
+                aria-haspopup="dialog"
+                aria-label={`${selectedModel ? "Change the model" : "Model of new ones"}: ${modelAsset(shownAsset)?.name ?? shownAsset}`}
+              >
+                <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
+                <span className="truncate">{modelAsset(shownAsset)?.name ?? shownAsset}</span>
+              </button>
+            </Tooltip>
+            {selectedModel && (
+              <Tooltip label="Edit model" keys={["Enter"]} detail="Colour, finish, stretch, pinch and twist. Or double-click it">
+                <button className={button} onClick={onEditModel} aria-label="Edit model" aria-pressed={editingModel} aria-haspopup="dialog">
+                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  </svg>
+                </button>
+              </Tooltip>
+            )}
+          </>
+        ) : selectedWidget || (tool === "widget" && !selectedNote && !selectedDiagram) ? (
           <Tooltip label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"} detail={feedInfo(feedId)?.about}>
             <select
               aria-label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
@@ -270,14 +329,10 @@ export function CanvasToolbar({
           </div>
         )}
       </div>
-      <span className="mx-1 h-6 w-px bg-line" />
+      <span className="mx-1 h-6 w-px bg-line @max-[34rem]:hidden" />
       <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={button} />
-      <Tooltip
-        label={deleteLabel}
-        keys={["Delete"]}
-        detail={selectedNote || selectedDiagram || selectedWidget ? undefined : "Select a note, diagram or widget first"}
-      >
-        <button className={button} onClick={onDelete} disabled={disabled || !(selectedNote || selectedDiagram || selectedWidget)} aria-label={deleteLabel}>
+      <Tooltip label={deleteLabel} keys={["Delete"]} detail={anySelected ? undefined : "Select a note, diagram, widget or model first"}>
+        <button className={button} onClick={onDelete} disabled={disabled || !anySelected} aria-label={deleteLabel}>
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -290,7 +345,9 @@ export function CanvasToolbar({
           style={{ transform: `translate(${ghost.x}px, ${ghost.y}px)` }}
           aria-hidden="true"
         >
-          {ghost.tool === "diagram" || ghost.tool === "widget" ? (
+          {ghost.tool === "model" ? (
+            <img src={previewUrl(modelAssetId)} alt="" className="size-16 -translate-x-1/2 -translate-y-1/2 opacity-90" />
+          ) : ghost.tool === "diagram" || ghost.tool === "widget" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -353,7 +410,7 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
 
   return (
     <div ref={root} className="relative">
-      <Tooltip label="Arrange" detail={arrange ? "Bring the selected item forward or send it back" : "Select a note, diagram or widget first"}>
+      <Tooltip label="Arrange" detail={arrange ? "Bring the selected item forward or send it back" : "Select a note, diagram, widget or model first"}>
         <button
           ref={trigger}
           className={button}

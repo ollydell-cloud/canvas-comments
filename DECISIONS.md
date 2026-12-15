@@ -845,6 +845,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** The key the app already has is set up for the Static API. The page only needs a picture of the world to point at, not panning or zooming, and the JavaScript API would add a large script and another product to enable on the key. Dots over an image are ordinary links, so they work with the keyboard and screen readers, and they show over a plain background where there's no key. A world map is too small to tell London's three airports apart, or many of Europe's on a phone, so merged dots list their airports rather than hiding all but one.
 
+### 84. A 3D model library as glTF files we generate, reshaped in the browser
+
+**Decision:** People add 3D models from a library of 42 shapes (`MODEL_ASSETS`), stored as glTF 2.0 binary files in `public/models/`. `scripts/model-assets.mjs` builds them with three.js and writes the files itself. A placed model stores which library model it is, its colour, its finish and six reshaping numbers (stretch along each axis, pinch, bulge, twist); the browser reshapes the library's model from them. One WebGL renderer draws every library model on a page, each copied into its own 2D canvas.
+
+**Why:** glTF is the open, widely read format for 3D models, so the files can be downloaded and opened in other apps, and three.js loads them directly. Generating them keeps the library reproducible from code, with no third-party models or licences, and lets a model be changed and rebuilt. Writing the GLB ourselves is a few dozen lines; three.js's exporter needs a browser. Storing six numbers instead of a reshaped mesh keeps each model a few hundred bytes on the server and in every message, lets everyone undo and redo it like any other change, and keeps the library's files shared and cached. A canvas can have 100 models, and browsers allow only about 16 WebGL contexts, so the template models' one renderer each (decision on 3D models) doesn't scale; one renderer drawing into 2D canvases does, and those canvases keep their pictures for thumbnails.
+
+**Cost:** Reshaping is limited to what the six numbers can say: no free-form sculpting or vertex editing, and no uploading your own models. Each model is redrawn on the CPU when its shape changes and copied from the shared renderer every frame while on screen, so a screenful of large models costs more than one big WebGL view would. The library's pictures and files must be regenerated (two commands) when a model changes.
+
+**Revisit when:** People want to upload their own models (validate and size-limit glTF uploads, store them per canvas), or to sculpt freely (store the mesh, not numbers).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

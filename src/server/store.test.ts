@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { LIMITS } from "../shared/protocol.js";
-import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { createModel } from "./models.js";
+import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { createWidget } from "./widgets.js";
 import { createDiagram } from "./diagrams.js";
 import { createNote } from "./notes.js";
@@ -418,5 +420,35 @@ describe("WidgetStore", () => {
     expect(reloaded.live("demo").map((w) => w.id)).toEqual([a.id]);
     expect(reloaded.live("demo")[0]).not.toHaveProperty("deletedAt");
     expect(reloaded.find("demo", b.id)?.deletedBy).toBe("Bob");
+  });
+});
+
+describe("ModelStore", () => {
+  it("keeps a canvas's models in one file, and loads them back without deleted ones", async () => {
+    const store = new ModelStore(dir);
+    await store.load();
+    const a = createModel("demo", "Ann", { x: 0, y: 0, assetId: "cube" });
+    const b = createModel("demo", "Bob", { x: 50, y: 50, assetId: "gear" });
+    await store.put(a);
+    await store.put(b);
+    b.deletedAt = new Date(Date.now() - LIMITS.trashTtlMs - 1000).toISOString();
+    b.deletedBy = "Bob";
+    await store.put(b);
+    const reloaded = new ModelStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo").map((m) => m.assetId)).toEqual(["cube"]);
+    expect(reloaded.live("demo")[0]).not.toHaveProperty("deletedAt");
+  });
+
+  it("gives models saved without a shape the default one when loading, and saves the file", async () => {
+    const store = new ModelStore(dir);
+    await store.load();
+    const old = createModel("demo", "Ann", { x: 0, y: 0, assetId: "cube" });
+    delete (old as Partial<typeof old>).shape;
+    await store.put(old);
+    const reloaded = new ModelStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo")[0]!.shape).toEqual(DEFAULT_SHAPE);
+    expect(JSON.stringify(await readJson("demo"))).toContain("stretchX");
   });
 });

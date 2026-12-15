@@ -35,7 +35,7 @@ The server sends updates only after it has applied and saved a change. The clien
 |---|---|---|
 | `hello` | `author`, `color?`, `canvasId?` | Sets the connection's username, optionally its avatar colour (`#rrggbb`), and the canvas it shows (none for the index). Must come first; sending it again moves the connection |
 | `canvas.create` | `name`, `template`, `robots?`, `requestId?` | New canvas. `template` is one of `CANVAS_TEMPLATES` (`"blank"`, `"demo"`, `"shapes"`, `"planets"`, `"ceramics"`, `"workshop"`). `robots`: how many [robot users](#robot-users), 0 to 50, default 0. Answered with `canvas.upsert` |
-| `canvas.copy` | `canvasId`, `requestId?` | A copy of any canvas, locked or not, owned by the sender: named "Copy of …" (`copyName()`), unlocked, with the original's type, robots, thumbnail, and live sticky notes, diagrams and widgets (new ids). Comments and history aren't copied; its history starts with `canvas.copied`. Answered with `canvas.upsert` |
+| `canvas.copy` | `canvasId`, `requestId?` | A copy of any canvas, locked or not, owned by the sender: named "Copy of …" (`copyName()`), unlocked, with the original's type, robots, thumbnail, and live sticky notes, diagrams, widgets and 3D models (new ids). Comments and history aren't copied; its history starts with `canvas.copied`. Answered with `canvas.upsert` |
 | `canvas.rename` | `canvasId`, `name`, `requestId?` | Anyone can rename an unlocked canvas; on a locked one, only its owner |
 | `canvas.lock` | `canvasId`, `locked`, `requestId?` | Owner only. While locked, the server refuses every change to the canvas or its threads from anyone else. Answered with `canvas.upsert` |
 | `canvas.delete` | `canvasId` | Owner only. Deletes the canvas, its threads and its thumbnail. Answered with `canvas.remove` |
@@ -60,6 +60,10 @@ The server sends updates only after it has applied and saved a change. The clien
 | `widget.update` | `widgetId`, `feedId?`, `view?`, `key?`, `x?`, `y?`, `w?`, `h?`, `z?`, `requestId?` | Changes a widget's feed, view, key, position, size (`x` with `y`, `w` with `h`) or layer order `z`. The feed and view it ends up with must suit each other, or nothing changes; a new feed without a `key` clears the key. Anyone. Comments pinned to it move with it. Answered with `widget.upsert`; a change that changes nothing with `ok` |
 | `widget.delete` | `widgetId`, `requestId?` | Deletes a widget; the server keeps it for a day. Answered with `widget.remove` |
 | `widget.restore` | `widgetId`, `requestId?` | Brings back a widget deleted in the last 24 hours (undo). Answered with `widget.upsert` |
+| `model.create` | `x`, `y`, `assetId`, `color?`, `finish?`, `shape?`, `w?`, `h?`, `requestId?` | Adds a [3D model](data-model.md#3d-model) from the library (`MODEL_ASSETS`) with its top left corner at `x`, `y`. `color` and `finish` default to the library's for that model, `shape` to `DEFAULT_SHAPE`, `w` and `h` to `MODEL_DEFAULT_SIZE` (280). At most 100 a canvas. Answered with `model.upsert` |
+| `model.update` | `modelId`, `assetId?`, `color?`, `finish?`, `shape?`, `x?`, `y?`, `w?`, `h?`, `z?`, `requestId?` | Changes a model's library shape, colour, finish, reshaping (`shape`, whole), position, size (`x` with `y`, `w` with `h`) or layer order `z`. Anyone. Comments pinned to it move with it. Answered with `model.upsert`; a change that changes nothing with `ok` |
+| `model.delete` | `modelId`, `requestId?` | Deletes a model; the server keeps it for a day. Answered with `model.remove` |
+| `model.restore` | `modelId`, `requestId?` | Brings back a model deleted in the last 24 hours (undo). Answered with `model.upsert` |
 | `feed.watch` | `feedId`, `requestId?` | Watches one feed on its own, without a canvas (a widget's page, `/widgets/<feed id>`), or stops with `null`. One feed at a time per connection; a new `hello` stops it. After a `hello`, with or without a canvas. Answered with `feed.snapshot`, then `feed.batch` as the feed updates. An unknown feed is an `error` |
 | `history.get` | `requestId?` | The canvas's history; answered with `history` |
 | `person.get` | `name`, `requestId?` | One person's panel; answered with `person`. From a canvas, only that canvas's activity; from the dashboard, every canvas's |
@@ -71,7 +75,7 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `snapshot` | `canvas`, `threads`, `notes`, `diagrams`, `widgets` | After a `hello` with a canvas, to that client only: the canvas, its threads, its sticky notes, its diagrams and its widgets. A `feed.snapshot` follows for each feed the widgets use |
+| `snapshot` | `canvas`, `threads`, `notes`, `diagrams`, `widgets`, `models` | After a `hello` with a canvas, to that client only: the canvas, its threads, its sticky notes, its diagrams, its widgets and its 3D models. A `feed.snapshot` follows for each feed the widgets use |
 | `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
 | `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.copy`, `canvas.rename`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
@@ -84,6 +88,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `diagram.remove` | `diagramId`, `by`, `requestId?` | To everyone on the canvas, after a diagram is deleted |
 | `widget.upsert` | `widget`, `requestId?` | To everyone on the canvas, after a widget is added, changed or brought back; the sender's copy carries its `requestId` |
 | `widget.remove` | `widgetId`, `by`, `requestId?` | To everyone on the canvas, after a widget is deleted |
+| `model.upsert` | `model`, `requestId?` | To everyone on the canvas, after a 3D model is added, changed or brought back; the sender's copy carries its `requestId` |
+| `model.remove` | `modelId`, `by`, `requestId?` | To everyone on the canvas, after a 3D model is deleted |
 | `feed.snapshot` | `feedId`, `kind`, `events`, `updatedMsAgo` | Everything a feed has now, replacing what the client had: each key's latest event, with recent history for prices and counters, oldest first. After the canvas's `snapshot`, for each feed its widgets use; to everyone on a canvas when a widget brings a feed new to it; after `feed.watch`; and to a connection that skipped batches (see [Live data feeds](#live-data-feeds)). Empty while a feed is starting. `updatedMsAgo`: how long ago, by the server's clock, the feed last had new data (null before any), so a page that joins between updates knows when the next is due without its clock matching the server's |
 | `feed.batch` | `feedId`, `events` | A feed's new events since its last batch, oldest first, at most every 250 ms (`LIMITS.feedBatchMs`), to everyone on a canvas with a widget on that feed, and to every connection watching it with `feed.watch`. At most one event per key, except status events. Not saved |
 | `history` | `entries`, `since`, `requestId?` | To the sender of `history.get`: up to 500 entries, latest first, recorded and rebuilt (see [Data model](data-model.md#history)). `since` is when recording began, or null |
@@ -207,7 +213,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create`, `canvas.copy` | Bursts of 3, then 3 a minute, together | `error`: "You're creating canvases too quickly. Try again in N s." |
 | `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `feed.watch`, `canvas.rename`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
-| `note.*`, `diagram.*`, `widget.*` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
+| `note.*`, `diagram.*`, `widget.*`, `model.*` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 | `ping` | Bursts of 10, then 10 a minute: a tab sends one every 25 s, and more when it wakes | `error`, which still proves the connection works; the client doesn't show it |

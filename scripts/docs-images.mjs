@@ -247,6 +247,56 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// 3D models: four from the library in place of the widgets, one twisted and stretched, its editor open.
+{
+  const { Maya: maya } = people;
+  for (const e of (await maya.ask({ type: "history.get" })).entries.filter((e) => e.type === "widget.added")) {
+    await maya.ask({ type: "widget.delete", widgetId: e.widgetId }).catch(() => {});
+  }
+  await maya.ask({ type: "model.create", x: 760, y: -320, assetId: "seashell", w: 300, h: 300 });
+  await maya.ask({ type: "model.create", x: 1100, y: -320, assetId: "gear", w: 300, h: 300 });
+  await maya.ask({ type: "model.create", x: 760, y: 20, assetId: "mushroom", w: 300, h: 300 });
+  const knot = await maya.ask({
+    type: "model.create",
+    x: 1100,
+    y: 20,
+    assetId: "torus-knot",
+    color: "#12b886",
+    finish: "metal",
+    shape: { stretchX: 1, stretchY: 1.4, stretchZ: 1, pinch: 0.3, twist: 60, bulge: 0 },
+    w: 300,
+    h: 300,
+  });
+  const page = await onCanvas();
+  await page.keyboard.press("+");
+  await wait(600);
+  const view = await page.locator('[role="region"][aria-label="Canvas"]').boundingBox();
+  const boxes = await Promise.all((await page.locator("[data-model]").all()).map((m) => m.boundingBox()));
+  const middle = (a, b) => (Math.min(...a) + Math.max(...b)) / 2;
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.wheel(
+    middle(
+      boxes.map((b) => b.x),
+      boxes.map((b) => b.x + b.width),
+    ) -
+      (view.x + view.width / 2) -
+      120,
+    middle(
+      boxes.map((b) => b.y),
+      boxes.map((b) => b.y + b.height),
+    ) -
+      (view.y + view.height / 2),
+  );
+  await wait(1500);
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await page.locator(`[data-model="${knot.model.id}"]`).dblclick();
+  await page.getByRole("dialog", { name: /Edit torus knot/ }).waitFor();
+  await page.mouse.move(view.x + 5, view.y + view.height - 5); // off the models, so no name shows on hover
+  await wait(1500);
+  await save("3d-models", page);
+  await done(page);
+}
+
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });

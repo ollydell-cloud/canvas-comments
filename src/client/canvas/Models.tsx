@@ -1,0 +1,210 @@
+import { lazy, memo, Suspense, use, useRef, useState } from "react";
+import { LIMITS, type CanvasModel } from "../../shared/protocol.js";
+import { modelAsset } from "../../shared/modelLibrary.js";
+import { useDragCursor } from "../dragCursor.js";
+import type { CanvasItem } from "./items.js";
+import type { Tool } from "./Notes.js";
+import { SettledZoomContext, WorldContext } from "./world.js";
+
+const LibraryModel = lazy(() => import("./LibraryModel.js"));
+
+/** "3D model · Torus knot": a model's name, above it and for screen readers. */
+export const modelLabel = (model: Pick<CanvasModel, "assetId">) => `3D model · ${modelAsset(model.assetId)?.name ?? "Unknown"}`;
+
+/** Models as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
+export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
+  return models.map((m) => ({
+    id: m.id,
+    kind: "asset",
+    label: modelLabel(m),
+    assetId: m.assetId,
+    color: m.color,
+    finish: m.finish,
+    shape: m.shape,
+    x: m.x,
+    y: m.y,
+    w: m.w,
+    h: m.h,
+  }));
+}
+
+/** A change being tried out in the model editor, shown before it's sent. */
+export type ModelPreview = { id: string } & Partial<Pick<CanvasModel, "color" | "finish" | "shape">>;
+
+/** A press that moves less than this many screen pixels is a click, not a drag. */
+const CLICK_SLOP = 4;
+
+export interface ModelHandlers {
+  onSelect: (id: string | null) => void;
+  /** Moves or resizes a model; resolves once the server has answered. */
+  onMove: (id: string, x: number, y: number) => Promise<unknown> | null;
+  onResize: (id: string, size: number) => Promise<unknown> | null;
+  /** A double-click: open the editor. */
+  onEdit: (id: string) => void;
+  /** A click on a model with the comment tool: comment on it there. */
+  onComment: (at: { x: number; y: number; zoom: number }) => void;
+}
+
+interface LayerProps extends ModelHandlers {
+  models: readonly CanvasModel[];
+  tool: Tool;
+  selectedId: string | null;
+  preview: ModelPreview | null;
+  readOnly: boolean;
+  /** Each item's place in the stack (layerRanks()), its z-index. */
+  layers: ReadonlyMap<string, number>;
+}
+
+/** The canvas's 3D models from the library, in world space, stacked with the notes, diagrams and widgets by `layers`. */
+export function ModelsLayer({ models, selectedId, preview, layers, ...rest }: LayerProps) {
+  return (
+    <>
+      {models.map((model) => (
+        <ModelFrame
+          key={model.id}
+          model={model}
+          preview={preview?.id === model.id ? preview : null}
+          layer={layers.get(model.id) ?? 0}
+          selected={model.id === selectedId}
+          {...rest}
+        />
+      ))}
+    </>
+  );
+}
+
+interface FrameProps extends ModelHandlers {
+  model: CanvasModel;
+  preview: ModelPreview | null;
+  layer: number;
+  selected: boolean;
+  tool: Tool;
+  readOnly: boolean;
+}
+
+const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, tool, readOnly, onSelect, onMove, onResize, onEdit, onComment }: FrameProps) {
+  const world = use(WorldContext);
+  const zoom = use(SettledZoomContext);
+  /** Where and how big it's shown while dragged or resized, and until the server has the change. */
+  const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
+  const [sizing, setSizing] = useState<number | null>(null);
+  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; at: { x: number; y: number } | null } | null>(null);
+  const resize = useRef<{ start: { x: number; y: number }; size: number | null } | null>(null);
+  const dragCursor = useDragCursor();
+  const x = dragAt?.x ?? model.x;
+  const y = dragAt?.y ?? model.y;
+  const size = sizing ?? model.w;
+  const label = modelLabel(model);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("[data-resize]")) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const grab = world.toWorld(e.clientX, e.clientY);
+    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - model.x, y: grab.y - model.y }, at: null };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    if (!p || readOnly) return;
+    if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
+    if (!p.at) dragCursor("grabbing");
+    const at = world.toWorld(e.clientX, e.clientY);
+    p.at = { x: Math.round((at.x - p.grab.x) * 10) / 10, y: Math.round((at.y - p.grab.y) * 10) / 10 };
+    setDragAt(p.at);
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const p = press.current;
+    press.current = null;
+    if (!p) return;
+    dragCursor(null);
+    if (p.at) {
+      const sent = onMove(model.id, p.at.x, p.at.y);
+      if (!sent) return setDragAt(null);
+      void sent.finally(() => setDragAt(null));
+      onSelect(model.id);
+      return;
+    }
+    if (e.type !== "pointerup") return;
+    if (tool === "comment") onComment({ ...world.toWorld(e.clientX, e.clientY), zoom: world.zoom() });
+    else onSelect(model.id);
+  };
+
+  // The corner handle: drag to resize, keeping it square, within the limits.
+  const onResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resize.current = { start: world.toWorld(e.clientX, e.clientY), size: null };
+  };
+  const onResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = resize.current;
+    if (!r) return;
+    const at = world.toWorld(e.clientX, e.clientY);
+    const grow = Math.max(at.x - r.start.x, at.y - r.start.y);
+    r.size = Math.round(Math.min(LIMITS.modelSizeMax, Math.max(LIMITS.modelSizeMin, model.w + grow)));
+    setSizing(r.size);
+  };
+  const onResizeUp = () => {
+    const r = resize.current;
+    resize.current = null;
+    if (!r?.size) return;
+    const sent = onResize(model.id, r.size);
+    if (!sent) return setSizing(null);
+    void sent.finally(() => setSizing(null));
+  };
+
+  return (
+    <div
+      data-no-pan
+      data-model={model.id}
+      role="group"
+      aria-label={label}
+      tabIndex={0}
+      className={`group absolute top-0 left-0 touch-none rounded-xl outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
+        selected ? "ring-2 ring-accent" : "hover:ring-1 hover:ring-line"
+      } ${readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
+      style={{ width: size, height: size, transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      onDoubleClick={() => !readOnly && onEdit(model.id)}
+      // Keyboard: Tab selects a model (Delete then deletes it, Enter edits it).
+      onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(model.id)}
+    >
+      <div
+        className={`pointer-events-none absolute -top-6 left-0 max-w-full truncate text-xs font-medium whitespace-nowrap text-muted ${
+          selected ? "" : "opacity-0 group-hover:opacity-100"
+        }`}
+      >
+        {label}
+      </div>
+      <Suspense
+        fallback={
+          <div data-loading className="grid size-full place-items-center text-sm text-muted">
+            Loading 3D…
+          </div>
+        }
+      >
+        <LibraryModel
+          assetId={model.assetId}
+          color={preview?.color ?? model.color}
+          finish={preview?.finish ?? model.finish}
+          shape={preview?.shape ?? model.shape}
+          size={size}
+          zoom={zoom}
+        />
+      </Suspense>
+      {selected && !readOnly && (
+        <div
+          data-resize
+          aria-hidden="true"
+          className="absolute -right-1.5 -bottom-1.5 size-4 cursor-nwse-resize rounded-sm border-2 border-accent bg-card"
+          onPointerDown={onResizeDown}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeUp}
+          onPointerCancel={onResizeUp}
+        />
+      )}
+    </div>
+  );
+});

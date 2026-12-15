@@ -43,7 +43,8 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, DiagramStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { type ModelChange, type StoredModel, cleanModelFields, createModel, modelSubject, publicModel, updateModel } from "./models.js";
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
@@ -96,6 +97,7 @@ const TRASH_DIR = path.resolve(DATA_ROOT, "trash");
 const NOTES_DIR = path.resolve(DATA_ROOT, "notes");
 const DIAGRAMS_DIR = path.resolve(DATA_ROOT, "diagrams");
 const WIDGETS_DIR = path.resolve(DATA_ROOT, "widgets");
+const MODELS_DIR = path.resolve(DATA_ROOT, "models");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -127,6 +129,9 @@ await diagrams.load();
 /** Live data widgets, per canvas; deleted ones kept for a day, for undo. Their feeds' data is in memory only (feedHub). */
 const widgets = new WidgetStore(WIDGETS_DIR);
 await widgets.load();
+/** 3D models from the model library, per canvas; deleted ones kept for a day, for undo. */
+const models = new ModelStore(MODELS_DIR);
+await models.load();
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -397,6 +402,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "widget.update": "notes",
   "widget.delete": "notes",
   "widget.restore": "notes",
+  "model.create": "notes",
+  "model.update": "notes", // the editor sends a change when a slider or colour is let go, not while dragging
+  "model.delete": "notes",
+  "model.restore": "notes",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -496,7 +505,7 @@ function publishNote(ws: WebSocket, msg: Extract<ServerMessage, { type: "note.up
 }
 
 /**
- * A `z` above every note, diagram and widget on the canvas, for a new one. At least the time now, so it's
+ * A `z` above every note, diagram, widget and model on the canvas, for a new one. At least the time now, so it's
  * above items from before layers, whose `z` defaults to when they were added.
  */
 function topZ(canvasId: string): number {
@@ -505,6 +514,7 @@ function topZ(canvasId: string): number {
     ...notes.live(canvasId).map((n) => n.z + 1),
     ...diagrams.live(canvasId).map((d) => d.z + 1),
     ...widgets.live(canvasId).map((w) => w.z + 1),
+    ...models.live(canvasId).map((m) => m.z + 1),
   );
 }
 
@@ -602,6 +612,37 @@ async function recordWidgetChange(widget: StoredWidget, change: WidgetChange, au
   if (change === "order") return;
   const type = change === "setup" ? "widget.edited" : change === "position" ? "widget.moved" : "widget.resized";
   await record(widget.canvasId, type, author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.updatedAt);
+}
+
+/** Sends a model change to the canvas's clients; the sender's copy carries the request id. */
+function publishModel(ws: WebSocket, msg: Extract<ServerMessage, { type: "model.upsert" | "model.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A 3D model on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireModel(ws: WebSocket, modelId: unknown) {
+  const canvas = currentCanvas(ws);
+  const model = typeof modelId === "string" ? models.find(canvas.id, modelId) : undefined;
+  if (!model || model.deletedAt !== null) throw new UserError("That model no longer exists.");
+  return model;
+}
+
+/**
+ * Records a change to a model. A new layer order isn't recorded, as for notes. New looks or
+ * reshapings by the same person to the same model within NOTE_EDIT_WINDOW_MS of the last such
+ * entry are one entry: trying colours or shapes is one change.
+ */
+async function recordModelChange(model: StoredModel, change: ModelChange, author: string): Promise<void> {
+  if (change === "order") return;
+  const type = change === "look" ? "model.edited" : change === "shape" ? "model.reshaped" : change === "position" ? "model.moved" : "model.resized";
+  if (type === "model.edited" || type === "model.reshaped") {
+    const last = (await history.read(model.canvasId)).at(-1);
+    if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS)
+      return;
+  }
+  await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
 }
 
 // ---------- Live data feeds ----------
@@ -880,6 +921,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         notes: notes.live(canvas.id),
         diagrams: diagrams.live(canvas.id),
         widgets: widgets.live(canvas.id),
+        models: models.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -922,6 +964,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const model of models.live(from.id))
+        await models.put({ ...model, shape: { ...model.shape }, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;
@@ -957,6 +1001,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await notes.remove(canvas.id);
       await diagrams.remove(canvas.id);
       await widgets.remove(canvas.id);
+      await models.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -1220,6 +1265,63 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await record(canvas.id, "widget.restored", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) });
       return;
     }
+    case "model.create": {
+      const canvas = currentCanvas(ws);
+      if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
+      const model = createModel(canvas.id, author, cleanModelFields(msg));
+      model.z = topZ(canvas.id);
+      await models.put(model);
+      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
+      return;
+    }
+    case "model.update": {
+      const model = requireModel(ws, msg.modelId);
+      const fields = cleanModelFields(msg);
+      const from = { x: model.x, y: model.y };
+      const changes = updateModel(model, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "model.upsert", model: publicModel(model), requestId });
+        return;
+      }
+      await models.put(model);
+      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the model go with it.
+        const moved = moveNoteThreads(store.list(model.canvasId), model.id, model.x - from.x, model.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, model.canvasId);
+      }
+      for (const change of changes) await recordModelChange(model, change, author);
+      return;
+    }
+    case "model.delete": {
+      const model = requireModel(ws, msg.modelId);
+      model.deletedAt = new Date().toISOString();
+      model.deletedBy = author;
+      await models.put(model);
+      publishModel(ws, { type: "model.remove", modelId: model.id, by: author }, cleanRequestId(msg.requestId));
+      await record(model.canvasId, "model.deleted", author, { modelId: model.id, subject: modelSubject(model) }, model.deletedAt);
+      return;
+    }
+    case "model.restore": {
+      const canvas = currentCanvas(ws);
+      const model = typeof msg.modelId === "string" ? models.find(canvas.id, msg.modelId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (model && model.deletedAt === null) {
+        if (requestId) send(ws, { type: "model.upsert", model: publicModel(model), requestId }); // already back
+        return;
+      }
+      if (!model || !restorable(model)) throw new UserError("That model was deleted too long ago to bring back.");
+      if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
+      model.deletedAt = null;
+      model.deletedBy = null;
+      await models.put(model);
+      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, requestId);
+      await record(canvas.id, "model.restored", author, { modelId: model.id, subject: modelSubject(model) });
+      return;
+    }
     case "feed.watch": {
       if (!rooms.has(ws)) throw new UserError("Open a canvas or the dashboard first.");
       const feedId = msg.feedId === null ? null : typeof msg.feedId === "string" ? msg.feedId : undefined;
@@ -1403,6 +1505,7 @@ const heartbeat = setInterval(() => {
   void notes.prune();
   void diagrams.prune();
   void widgets.prune();
+  void models.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

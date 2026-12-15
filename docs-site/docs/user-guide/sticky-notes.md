@@ -13,7 +13,7 @@ The toolbar at the bottom of the canvas chooses what a click on the canvas does.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|
-| **Select** | **V** | Selects a sticky note, diagram or widget. Clicking empty canvas selects nothing |
+| **Select** | **V** | Selects a sticky note, diagram, widget or 3D model. Clicking empty canvas selects nothing |
 | **Sticky note** | **N** | Adds a sticky note there |
 | **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
 | **Widget** | **W** | Adds a live data widget there (see [Live data widgets](widgets.md)) |
@@ -48,14 +48,14 @@ Anyone can change, move or delete any note, not only the person who added it. Hi
 
 ## Which is on top
 
-Where notes, diagrams and widgets overlap, the one added last is on top. To change that, select one with the **Select** tool, then select **Arrange** in the toolbar and choose:
+Where notes, diagrams, widgets and 3D models overlap, the one added last is on top. To change that, select one with the **Select** tool, then select **Arrange** in the toolbar and choose:
 
 - **Bring to front** (**⌥ + ⌘ + ]** on a Mac, **Ctrl + Shift + ]** elsewhere)
 - **Bring forward**, one step up (**⌘ + ]** or **Ctrl + ]**)
 - **Send backward**, one step down (**⌘ + [** or **Ctrl + [**)
 - **Send to back** (**⌥ + ⌘ + [** or **Ctrl + Shift + [**)
 
-Everyone sees the new order straight away, and you can undo it. Comments always stay on top of notes, diagrams and widgets.
+Everyone sees the new order straight away, and you can undo it. Comments always stay on top of notes, diagrams, widgets and models.
 
 ## Comment on a note
 

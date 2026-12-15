@@ -1,8 +1,20 @@
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { type Anchor, type Canvas, type Comment, DEFAULT_CANVAS_ID, type Diagram, LIMITS, type Note, type Thread, type Widget } from "../shared/protocol.js";
+import {
+  type Anchor,
+  type Canvas,
+  type Comment,
+  DEFAULT_CANVAS_ID,
+  type Diagram,
+  LIMITS,
+  type Note,
+  type Thread,
+  type Widget,
+  type CanvasModel,
+} from "../shared/protocol.js";
 import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
+import { publicModel, type StoredModel, upgradeModel } from "./models.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
@@ -258,7 +270,7 @@ export class TrashStore extends JsonStore<TrashEntry> {
 
 const expired = (entry: TrashEntry, now: number) => !(now - Date.parse(entry.at) <= LIMITS.trashTtlMs);
 
-/** One canvas's items of one kind (sticky notes, diagrams or widgets), deleted ones included (for a day). */
+/** One canvas's items of one kind (sticky notes, diagrams, widgets or 3D models), deleted ones included (for a day). */
 type CanvasItems<K extends string, S> = { id: string } & { [key in K]: S[] };
 
 interface DeletableItem {
@@ -270,7 +282,7 @@ interface DeletableItem {
 }
 
 /**
- * Items that belong to a canvas and change together (sticky notes, diagrams, widgets), one file per canvas
+ * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models), one file per canvas
  * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
  * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
@@ -364,5 +376,12 @@ export class DiagramStore extends CanvasItemStore<"diagrams", StoredDiagram, Dia
 export class WidgetStore extends CanvasItemStore<"widgets", StoredWidget, Widget> {
   constructor(dir: string) {
     super(dir, "widgets", publicWidget, upgradeWidget);
+  }
+}
+
+/** 3D models from the model library: `<dir>/<canvasId>.json` holds `{ id, models: [...] }`. */
+export class ModelStore extends CanvasItemStore<"models", StoredModel, CanvasModel> {
+  constructor(dir: string) {
+    super(dir, "models", publicModel, upgradeModel);
   }
 }

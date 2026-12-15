@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -28,7 +28,10 @@ export type Step =
   | { kind: "diagramRestore"; diagramId: string }
   | { kind: "widget"; widgetId: string; fields: WidgetFields }
   | { kind: "widgetDelete"; widgetId: string }
-  | { kind: "widgetRestore"; widgetId: string };
+  | { kind: "widgetRestore"; widgetId: string }
+  | { kind: "model"; modelId: string; fields: ModelFields }
+  | { kind: "modelDelete"; modelId: string }
+  | { kind: "modelRestore"; modelId: string };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
@@ -36,6 +39,8 @@ export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a widget a step can set. */
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a 3D model a step can set. */
+export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "x" | "y" | "w" | "h" | "z">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -55,6 +60,7 @@ export interface State {
   notes: ReadonlyMap<string, Note>;
   diagrams: ReadonlyMap<string, Diagram>;
   widgets: ReadonlyMap<string, Widget>;
+  models: ReadonlyMap<string, CanvasModel>;
   canvas: Canvas | null;
 }
 
@@ -81,6 +87,14 @@ const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
     ? { ...fields, feedId: fields.feedId ?? widget.feedId, view: fields.view ?? widget.view, key: fields.key !== undefined ? fields.key : widget.key }
     : fields;
 const widgetPairs = (widget: Widget, fields: WidgetFields) => withWholeSetup(widget, withBothSizes(widget, withBothCoordinates(widget, fields)));
+const modelPairs = (model: CanvasModel, fields: ModelFields) => withBothSizes(model, withBothCoordinates(model, fields));
+/** A model's fields that differ from `fields`: its shape is an object, compared by its values. */
+const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) =>
+      key === "shape" ? JSON.stringify(model.shape) !== JSON.stringify(value) : model[key as keyof CanvasModel] !== value,
+    ),
+  ) as ModelFields;
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
 
 /**
@@ -168,6 +182,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "widgetRestore":
       if (state.widgets.has(step.widgetId)) return "unchanged";
       return { type: "widget.restore", widgetId: step.widgetId };
+    case "model": {
+      const model = state.models.get(step.modelId);
+      if (!model) return { type: "model.update", modelId: step.modelId, ...step.fields }; // gone: the server says so
+      const fields = modelDiffering(model, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "model.update", modelId: step.modelId, ...modelPairs(model, fields) };
+    }
+    case "modelDelete":
+      if (!state.models.has(step.modelId)) return "unchanged";
+      return { type: "model.delete", modelId: step.modelId };
+    case "modelRestore":
+      if (state.models.has(step.modelId)) return "unchanged";
+      return { type: "model.restore", modelId: step.modelId };
   }
 }
 
@@ -226,6 +253,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "widgetRestore", widgetId: step.widgetId };
     case "widgetRestore":
       return { kind: "widgetDelete", widgetId: step.widgetId };
+    case "model": {
+      const model = state.models.get(step.modelId);
+      return model ? { ...step, fields: currentOf(model, modelPairs(model, step.fields)) } : null;
+    }
+    case "modelDelete":
+      return { kind: "modelRestore", modelId: step.modelId };
+    case "modelRestore":
+      return { kind: "modelDelete", modelId: step.modelId };
   }
 }
 
@@ -300,6 +335,27 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "widget.delete":
       return state.widgets.has(msg.widgetId) ? { step: { kind: "widgetRestore", widgetId: msg.widgetId }, label: "delete widget" } : null;
+    case "model.update": {
+      const { type: _type, modelId, ...fields } = msg;
+      const step = inverse({ kind: "model", modelId, fields }, state);
+      const label =
+        "assetId" in fields
+          ? "model shape"
+          : "color" in fields
+            ? "model colour"
+            : "finish" in fields
+              ? "model finish"
+              : "shape" in fields
+                ? "reshape model"
+                : "x" in fields
+                  ? "move model"
+                  : "z" in fields
+                    ? "layer order"
+                    : "resize model";
+      return step && { step, label };
+    }
+    case "model.delete":
+      return state.models.has(msg.modelId) ? { step: { kind: "modelRestore", modelId: msg.modelId }, label: "delete model" } : null;
     default:
       return null;
   }

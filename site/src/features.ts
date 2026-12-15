@@ -25,7 +25,7 @@ export const FEATURES: Feature[] = [
   {
     id: "canvas",
     title: "An infinite canvas",
-    summary: "Pan and zoom over notes, checklists, images and live 3D models, from 10% to 6,400%.",
+    summary: "Pan and zoom over notes, checklists, images and live 3D models from a library of 42, from 10% to 6,400%.",
     points: [
       "Drag or scroll to move around; pinch, or hold ⌘/Ctrl and scroll, to zoom at the pointer",
       "Mouse, trackpad, touch screen or keyboard, with Safari's own pinch",

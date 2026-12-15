@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import {
   type Anchor,
+  type CanvasModel,
   type ClientMessage,
   type Diagram,
   LIMITS,
@@ -15,6 +16,7 @@ import {
   type Change,
   type DiagramFields,
   type Entry,
+  type ModelFields,
   type NoteFields,
   type State,
   type WidgetFields,
@@ -46,6 +48,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "widget.create",
   "widget.update",
   "widget.delete",
+  "model.create",
+  "model.update",
+  "model.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -81,6 +86,11 @@ export interface Undo {
   /** Changes a widget; resolves once the server has answered. */
   updateWidget: (widgetId: string, fields: WidgetFields) => Promise<Answer> | null;
   deleteWidget: (widgetId: string) => boolean;
+  /** Adds a 3D model from the library; resolves with it. */
+  createModel: (fields: NewModel) => Promise<CanvasModel> | null;
+  /** Changes a model; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
+  updateModel: (modelId: string, fields: ModelFields, merge?: string) => Promise<Answer> | null;
+  deleteModel: (modelId: string) => boolean;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -100,10 +110,14 @@ export interface NewWidget {
   h?: number;
 }
 
+/** What a new model needs: a place and a library model; the rest defaults to the library's. */
+export type NewModel = { x: number; y: number; assetId: string } & ModelFields;
+
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
 const isDiagram = (answer: Answer): answer is Diagram => answer !== null && !Array.isArray(answer) && "source" in answer;
 const isWidget = (answer: Answer): answer is Widget => answer !== null && !Array.isArray(answer) && "feedId" in answer && "view" in answer;
+const isModel = (answer: Answer): answer is CanvasModel => answer !== null && !Array.isArray(answer) && "assetId" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -151,7 +165,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isDiagram(answer)) record({ step: { kind: "diagramDelete", diagramId: answer.id }, label: "new diagram" });
           } else if (msg.type === "widget.create") {
             if (isWidget(answer)) record({ step: { kind: "widgetDelete", widgetId: answer.id }, label: "new widget" });
-          } else if ((msg.type === "note.update" || msg.type === "diagram.update" || msg.type === "widget.update") && answer === null) {
+          } else if (msg.type === "model.create") {
+            if (isModel(answer)) record({ step: { kind: "modelDelete", modelId: answer.id }, label: "new model" });
+          } else if (
+            (msg.type === "note.update" || msg.type === "diagram.update" || msg.type === "widget.update" || msg.type === "model.update") &&
+            answer === null
+          ) {
             // Nothing changed ("ok"): nothing to undo.
           } else if (msg.type === "thread.create" || msg.type === "comment.add") {
             if (isThread(answer)) record(addedStep(answer, before.threads.get(answer.id), me));
@@ -198,6 +217,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const createWidget = useCallback((fields: NewWidget) => change({ type: "widget.create", ...fields }) as Promise<Widget> | null, [change]);
   const updateWidget = useCallback((widgetId: string, fields: WidgetFields) => change({ type: "widget.update", widgetId, ...fields }), [change]);
   const deleteWidget = useCallback((widgetId: string) => change({ type: "widget.delete", widgetId }) !== null, [change]);
+  const createModel = useCallback((fields: NewModel) => change({ type: "model.create", ...fields }) as Promise<CanvasModel> | null, [change]);
+  const updateModel = useCallback(
+    (modelId: string, fields: ModelFields, merge?: string) => change({ type: "model.update", modelId, ...fields }, merge),
+    [change],
+  );
+  const deleteModel = useCallback((modelId: string) => change({ type: "model.delete", modelId }) !== null, [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -267,6 +292,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createWidget,
     updateWidget,
     deleteWidget,
+    createModel,
+    updateModel,
+    deleteModel,
     undo,
     redo,
     undoLabel: labels.undo,

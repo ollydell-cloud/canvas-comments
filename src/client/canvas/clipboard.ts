@@ -1,11 +1,13 @@
 import type { NoteColor, WidgetView } from "../../shared/protocol.js";
+import type { Finish, ModelShape } from "../../shared/modelLibrary.js";
 
-/** What copying a sticky note, diagram or widget keeps: enough to make another one like it. */
+/** What copying a sticky note, diagram, widget or 3D model keeps: enough to make another one like it. */
 export type CopiedItem =
   | { kind: "note"; x: number; y: number; text: string; color: NoteColor }
   | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string }
   /** `label`: its name, the text other apps get. */
-  | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string };
+  | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string }
+  | { kind: "model"; x: number; y: number; size: number; assetId: string; color: string; finish: Finish; shape: ModelShape; label: string };
 
 /** How far each paste lands from the one before, in screen pixels at the zoom when pasting. */
 export const PASTE_OFFSET = 24;

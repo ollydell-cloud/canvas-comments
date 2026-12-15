@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
 const ANCHOR: Anchor = { objectId: null, x: 0, y: 0, zoom: 1 };
@@ -32,12 +33,21 @@ function thread(id: string, comments: Comment[], extra: Partial<Thread> = {}): T
     ...extra,
   };
 }
-const state = (threads: Thread[], canvas: Canvas | null = CANVAS, me = "Ann", notes: Note[] = [], diagrams: Diagram[] = [], widgets: Widget[] = []): State => ({
+const state = (
+  threads: Thread[],
+  canvas: Canvas | null = CANVAS,
+  me = "Ann",
+  notes: Note[] = [],
+  diagrams: Diagram[] = [],
+  widgets: Widget[] = [],
+  models: CanvasModel[] = [],
+): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
   notes: new Map(notes.map((n) => [n.id, n])),
   diagrams: new Map(diagrams.map((d) => [d.id, d])),
   widgets: new Map(widgets.map((w) => [w.id, w])),
+  models: new Map(models.map((m) => [m.id, m])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -337,5 +347,57 @@ describe("widgets", () => {
     expect(inverse({ kind: "widgetRestore", widgetId: "w1" }, withWidget(null))).toEqual({ kind: "widgetDelete", widgetId: "w1" });
     expect(messageFor({ kind: "widgetRestore", widgetId: "w1" }, withWidget(w1))).toBe("unchanged");
     expect(messageFor({ kind: "widgetDelete", widgetId: "w1" }, withWidget(null))).toBe("unchanged");
+  });
+});
+
+describe("3D models", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const m1: CanvasModel = {
+    id: "m1",
+    canvasId: "c1",
+    x: 0,
+    y: 0,
+    w: 280,
+    h: 280,
+    assetId: "cube",
+    color: "#f59f00",
+    finish: "matte",
+    shape: { ...DEFAULT_SHAPE },
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+  };
+  const withModel = (m: CanvasModel | null) => state([], CANVAS, "Ann", [], [], [], m ? [m] : []);
+
+  it("undoes a new colour, finish, library shape or reshaping by setting them back, each with its label", () => {
+    expect(undoFor({ type: "model.update", modelId: "m1", color: "#000000" }, withModel(m1))).toEqual({
+      step: { kind: "model", modelId: "m1", fields: { color: "#f59f00" } },
+      label: "model colour",
+    });
+    expect(undoFor({ type: "model.update", modelId: "m1", finish: "metal" }, withModel(m1))).toMatchObject({ label: "model finish" });
+    expect(undoFor({ type: "model.update", modelId: "m1", assetId: "gear" }, withModel(m1))).toMatchObject({
+      step: { fields: { assetId: "cube" } },
+      label: "model shape",
+    });
+    expect(undoFor({ type: "model.update", modelId: "m1", shape: { ...DEFAULT_SHAPE, twist: 90 } }, withModel(m1))).toEqual({
+      step: { kind: "model", modelId: "m1", fields: { shape: DEFAULT_SHAPE } },
+      label: "reshape model",
+    });
+    expect(undoFor({ type: "model.update", modelId: "m1", x: 5, y: 6 }, withModel(m1))).toMatchObject({ label: "move model" });
+    expect(undoFor({ type: "model.update", modelId: "m1", w: 400, h: 400 }, withModel(m1))).toMatchObject({ label: "resize model" });
+  });
+
+  it("compares a shape by its values, and sends x with y", () => {
+    expect(messageFor({ kind: "model", modelId: "m1", fields: { shape: { ...DEFAULT_SHAPE } } }, withModel(m1))).toBe("unchanged");
+    expect(messageFor({ kind: "model", modelId: "m1", fields: { x: 9 } }, withModel(m1))).toEqual({ type: "model.update", modelId: "m1", x: 9, y: 0 });
+  });
+
+  it("undoes a delete by restoring, and skips what's already so", () => {
+    expect(undoFor({ type: "model.delete", modelId: "m1" }, withModel(m1))).toEqual({ step: { kind: "modelRestore", modelId: "m1" }, label: "delete model" });
+    expect(inverse({ kind: "modelRestore", modelId: "m1" }, withModel(null))).toEqual({ kind: "modelDelete", modelId: "m1" });
+    expect(messageFor({ kind: "modelRestore", modelId: "m1" }, withModel(m1))).toBe("unchanged");
+    expect(messageFor({ kind: "modelDelete", modelId: "m1" }, withModel(null))).toBe("unchanged");
   });
 });

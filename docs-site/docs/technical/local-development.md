@@ -153,6 +153,17 @@ npm run sample-previews   # writes public/samples/mermaid/<sample>.webp
 
 Commit what it writes. It needs Google Chrome, but not a build: it draws each sample with the installed Mermaid, as the app does in the light theme. A test in `mermaid.test.ts` fails until every offered sample has its thumbnail.
 
+## Update the 3D model library
+
+The library's models are generated, not drawn by hand. After adding or changing a model (its builder in `scripts/model-assets.mjs` and its entry in `MODEL_ASSETS`, `src/shared/modelLibrary.ts`):
+
+```bash
+npm run model-assets     # writes public/models/<id>.glb (glTF 2.0); --check only builds them
+npm run model-previews   # writes public/models/<id>.webp, the library's pictures
+```
+
+Commit what they write, and add a new model's id to `ModelAssetId` in `public/asyncapi.yaml`. `model-previews` needs Google Chrome, but not a build. A test in `modelLibrary.test.ts` fails until every model has both files, and nothing else is in `public/models/`.
+
 ## Update the README, user guide and website pictures
 
 The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:

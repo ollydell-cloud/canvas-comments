@@ -88,7 +88,7 @@ export interface MapColors {
 
 /** A light fill for each kind of item, like the item itself: models and notes in their colour. */
 function fillOf(item: CanvasItem, colors: MapColors): string {
-  if (item.kind === "model") return item.color;
+  if (item.kind === "model" || item.kind === "asset") return item.color;
   if (item.kind === "note") return item.color ?? "#ffe58a"; // the sticky note's own yellow
   if (item.kind === "image") return "#e8916b";
   return colors.card;
@@ -119,7 +119,7 @@ export function drawContent(
     ctx.beginPath();
     ctx.roundRect(a.x, a.y, iw, ih, Math.min(3, iw / 4, ih / 4));
     ctx.fillStyle = fillOf(item, colors);
-    ctx.globalAlpha = item.kind === "model" ? 0.75 : 1;
+    ctx.globalAlpha = item.kind === "model" || item.kind === "asset" ? 0.75 : 1;
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = colors.line;
