@@ -75,7 +75,7 @@ An aircraft's summary also shows:
 
 The app knows about 200 common types, from airliners to light aircraft and helicopters. For another type it says the type's code (such as **Type B1**) and draws a typical aircraft of its size, if the aircraft reports one.
 
-The summary follows its vehicle or aircraft as it moves, and scrolls if the widget is too short for all of it. Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead.
+On a computer, with a wide enough map, the summary opens as a panel down the right side of the map, so it doesn't cover what's around the vehicle; the vehicle you chose is circled on the map. On a phone or tablet, or a small widget, it opens beside the vehicle and follows it as it moves. It scrolls if the widget is too short for all of it. Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead.
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
 

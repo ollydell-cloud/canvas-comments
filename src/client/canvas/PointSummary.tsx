@@ -11,6 +11,8 @@ import { compassPoint, durationLabel } from "./widgetDraw.js";
 const WIDTH = 224;
 const AIRCRAFT_WIDTH = 288;
 const M_TO_FEET = 1 / 0.3048;
+/** Room a docked panel leaves at the bottom of the map, for Google's map credit, which must stay visible. */
+const CREDIT_ROOM = 22;
 
 /** The time now, every second, for "Updated 10 s ago". */
 function useNow(): number {
@@ -30,7 +32,7 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
  * feed's top speed, a compass with its heading, where it is and when it last reported. An aircraft's
  * also has its airline (from its callsign) with its tail fin in its colours, its type drawn from the side, and the type's typical
  * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
- * following it as it moves; scrolls if the widget is too short.
+ * following it as it moves, or `docked` as a panel at the map's right; scrolls if the widget is too short.
  */
 export function PointSummary({
   event,
@@ -40,6 +42,7 @@ export function PointSummary({
   h,
   one,
   topSpeed,
+  docked = false,
   onClose,
 }: {
   event: FeedEvent<"geo_point">;
@@ -50,6 +53,11 @@ export function PointSummary({
   one: string;
   /** The end of the speed gauge, km/h. */
   topSpeed: number;
+  /**
+   * A panel at the map's right, its full height, rather than beside the point: on wide screens with
+   * a mouse, so it covers the edge of the map rather than what's around the point.
+   */
+  docked?: boolean;
   onClose: () => void;
 }) {
   const now = useNow();
@@ -59,7 +67,7 @@ export function PointSummary({
   const airline = facts ? airlineFor(p.label) : null;
   const type = facts ? aircraftType(facts.type) : null;
   const width = Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
-  const left = Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
+  const left = docked ? w - width - 4 : Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
 
   // Its height, to centre it on the point as far as the widget allows.
   const card = useRef<HTMLDivElement>(null);
@@ -70,7 +78,8 @@ export function PointSummary({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const top = Math.max(4, Math.min(h - 4 - height, y - height / 2));
+  const panelHeight = Math.max(0, h - 8 - CREDIT_ROOM);
+  const top = docked ? 4 : Math.max(4, Math.min(h - 4 - height, y - height / 2));
 
   // Escape closes it, as it does other panels.
   const close = useEffectEvent(onClose);
@@ -100,7 +109,7 @@ export function PointSummary({
       role="dialog"
       aria-label={`${title}: details`}
       className="absolute z-20 cursor-default overflow-y-auto overscroll-contain rounded-lg border border-line bg-card p-3 text-xs shadow-lg"
-      style={{ width, left, top, maxHeight: h - 8, visibility: height ? "visible" : "hidden" }}
+      style={{ width, left, top, maxHeight: docked ? panelHeight : h - 8, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => e.stopPropagation()}
     >
