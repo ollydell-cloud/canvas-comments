@@ -21,7 +21,7 @@ import { airlineFor, aircraftType } from "../aircraft.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
 import { useConfig } from "../config.js";
-import { TOUCH, useMediaQuery } from "../media.js";
+import { TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -78,6 +78,9 @@ const CLICK_SLOP = 4;
 const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 
 /** Re-renders when the feed changes; returns its data (mutated in place: read it now, don't keep it). */
+/** A map at least this wide (CSS pixels) shows a point's summary as a panel at its right, leaving most of the map in view. */
+const DOCK_MIN_WIDTH = 560;
+
 function useFeed(feeds: FeedStore, feedId: string): FeedData | undefined {
   useSyncExternalStore(
     (cb) => feeds.subscribe(feedId, cb),
@@ -540,6 +543,8 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
   const [picked, setPicked] = useState<string | null>(null);
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
+  // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
+  const docked = useMediaQuery(WIDE) && !touch && w >= DOCK_MIN_WIDTH;
   // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.
   const size = useSettled({ w, h }, 400, sameSize);
   const image = googleMapsKey && shownArea ? staticMap(shownArea, size.w, size.h, googleMapsKey, theme === "dark") : null;
@@ -648,6 +653,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
           h={h}
           one={words.one}
           topSpeed={info?.topSpeed ?? TOP_SPEED}
+          docked={docked}
           onClose={() => setPicked(null)}
         />
       )}
