@@ -10,6 +10,7 @@ sidebar_label: Project structure
 ├── src/
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
+│   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the Google Maps key)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
@@ -37,7 +38,7 @@ sidebar_label: Project structure
 │   │   │   ├── presence.ts    People online (app.online): who's on each canvas, the dashboard and in all, every 2 s
 │   │   │   ├── presence.test.ts  Tests for counting, keys and labels, and the source's timing
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
-│   │   │   ├── adsbLol.ts     Aircraft over London from adsb.lol's open API
+│   │   │   ├── adsbLol.ts     Aircraft around a point (an airport) from adsb.lol's open API
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
@@ -123,6 +124,8 @@ sidebar_label: Project structure
 │       ├── feeds.test.ts      Tests for the feed store
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
+│       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
+│       ├── airports.test.ts   Tests for the airport search
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
@@ -142,6 +145,7 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
+│           ├── AirportPicker.tsx   An aircraft widget's airport button and its searchable list of airports
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
 │           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
@@ -154,6 +158,7 @@ sidebar_label: Project structure
 │           └── assets/             Images used by items
 ├── scripts/
 │   ├── bench-canvas.mjs       Canvas performance benchmark (npm run bench:canvas)
+│   ├── airports.mjs           The airports list, src/shared/airports.ts, from OurAirports' data (npm run airports)
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
 │   ├── sample-previews.mjs    Thumbnails of the sample diagrams, into public/samples/mermaid/ (npm run sample-previews)

@@ -9,13 +9,17 @@ import {
   GEO_WORDS,
   type Widget,
   type WidgetView,
+  airportFeedId,
   feedInfo,
 } from "../../shared/protocol.js";
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
+import { AirportButton } from "./AirportPicker.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
+import { CloseButton } from "../CloseButton.js";
 import { useConfig } from "../config.js";
+import { TOUCH, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -24,6 +28,7 @@ import {
   type MapView as MapArea,
   CHART_MARGIN,
   chartData,
+  compassPoint,
   chartRight,
   chartScale,
   drawChart,
@@ -33,6 +38,7 @@ import {
   formatPercent,
   formatValue,
   mapPoints,
+  project,
   nearestPoint,
   pointNear,
   slotOf,
@@ -85,7 +91,7 @@ export interface WidgetHandlers {
   onMove: (id: string, x: number, y: number) => Promise<unknown> | null;
   onResize: (id: string, w: number, h: number) => Promise<unknown> | null;
   /** Changes how a widget shows its feed: its view, or the one key it shows. */
-  onSetup: (id: string, fields: { view?: WidgetView; key?: string | null }) => void;
+  onSetup: (id: string, fields: { view?: WidgetView; key?: string | null; feedId?: string }) => void;
   /** A click on a widget with the comment tool: comment on it there. */
   onComment: (at: { x: number; y: number; zoom: number }) => void;
 }
@@ -213,7 +219,9 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     >
       <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={onSetup} />
       <div className="relative" style={{ width: bodyW, height: bodyH }}>
-        {bodyW > 0 && bodyH > 0 && <WidgetBody widget={widget} feeds={feeds} w={bodyW} h={bodyH} origin={{ x: x + PAD, y: y + PAD + HEADER }} />}
+        {bodyW > 0 && bodyH > 0 && (
+          <WidgetBody widget={widget} feeds={feeds} w={bodyW} h={bodyH} origin={{ x: x + PAD, y: y + PAD + HEADER }} commenting={tool === "comment"} />
+        )}
       </div>
       {selected && !readOnly && (
         <div
@@ -339,6 +347,7 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
               ))}
             </div>
           )}
+          {info?.airport && <AirportButton code={info.airport} onPick={(code) => onSetup(widget.id, { feedId: airportFeedId(code) })} />}
           {keys.length > 1 && (
             <select aria-label="Which one" className={control} value={shownKey ?? ""} onChange={(e) => onSetup(widget.id, { key: e.target.value || null })}>
               {widget.view === "chart" && <option value="">All</option>}
@@ -408,6 +417,8 @@ interface BodyProps {
   h: number;
   /** The body's top left corner in world coordinates: pointer positions are worked out from it. */
   origin: { x: number; y: number };
+  /** The canvas's comment tool is on: a click adds a comment, and doesn't open a map point's summary. */
+  commenting?: boolean;
 }
 
 function WidgetBody(props: BodyProps) {
@@ -509,13 +520,17 @@ function useSettled<T>(value: T, ms: number, same: (a: T, b: T) => boolean): T {
 
 const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
 
-function MapView({ widget, feeds, w, h, origin }: BodyProps) {
+function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps) {
   const { googleMapsKey } = useConfig();
   const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+  // The point whose summary is open, by its key: tapped or clicked.
+  const [picked, setPicked] = useState<string | null>(null);
+  const world = use(WorldContext);
+  const touch = useMediaQuery(TOUCH);
   // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.
   const size = useSettled({ w, h }, 400, sameSize);
   const image = googleMapsKey && shownArea ? staticMap(shownArea, size.w, size.h, googleMapsKey, theme === "dark") : null;
@@ -544,12 +559,33 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
         area.current = next;
         setShownArea(next);
       }
-      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, !showing);
+      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing);
     },
-    `${hover?.key}-${showing}-${googleMapsKey}`,
+    `${hover?.key}-${picked}-${showing}-${googleMapsKey}`,
   );
   const pointer = usePointer(origin);
-  const hovered = hover && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
+  // How near a point the pointer must be, in the body's pixels: farther for a finger, and the same on screen at any zoom.
+  const reach = () => (touch ? 22 : 12) / world.zoom();
+  const nearest = (at: { x: number; y: number }) => (feed ? pointNear(mapPoints(feed), area.current, w, h, at.x, at.y, reach()) : null);
+  // A tap or click (not a drag, which moves the canvas or the widget) opens the point's summary, or closes it.
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || commenting) return;
+    const { pointerId, clientX, clientY } = e;
+    const at = pointer(e);
+    // On window, while capturing: the widget's frame captures the pointer, so the up doesn't reach the map.
+    const up = (u: PointerEvent) => {
+      if (u.pointerId !== pointerId) return;
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      if (u.type === "pointerup" && Math.hypot(u.clientX - clientX, u.clientY - clientY) <= CLICK_SLOP) setPicked(nearest(at)?.key ?? null);
+    };
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  };
+  // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
+  const pickedEvent = picked && feed ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  const pickedAt = pickedEvent && shownArea ? project(shownArea, w, h, pickedEvent.payload) : null;
+  const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
   const count = feed?.keys.size ?? 0;
   return (
     <>
@@ -576,10 +612,11 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
         onPointerMove={(e) => {
           if (!feed) return;
           const at = pointer(e);
-          const near = pointNear(mapPoints(feed), area.current, w, h, at.x, at.y, 12);
+          const near = nearest(at);
           setHover(near ? { key: near.key, ...at } : null);
         }}
         onPointerLeave={() => setHover(null)}
+        onPointerDown={onPointerDown}
       />
       {!feed?.keys.size && <div className="absolute inset-0">{<Empty text="Waiting for positions…" />}</div>}
       {hovered?.kind === "geo_point" && hover && (
@@ -591,12 +628,97 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
           </div>
         </Tip>
       )}
+      {pickedEvent && pickedAt && (
+        <PointSummary event={pickedEvent} x={pickedAt.x} y={pickedAt.y} w={w} h={h} one={words.one} onClose={() => setPicked(null)} />
+      )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
       <p className="pointer-events-none absolute top-1 left-2 rounded bg-card/85 px-1 text-xs text-muted">
         {count} {count === 1 ? words.one : words.many} · hollow: stopped
       </p>
       <VisuallyHiddenTable widget={widget} feed={feed} />
     </>
+  );
+}
+
+/** The time now, again every second: for "updated 5 s ago". */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+const SUMMARY_W = 224;
+
+/**
+ * A map point's summary, opened by tapping or clicking it: what it is, its speed, heading, position
+ * and when it last reported. Beside the point, on the side with room, and following it as it moves.
+ */
+function PointSummary({
+  event,
+  x,
+  y,
+  w,
+  h,
+  one,
+  onClose,
+}: {
+  event: FeedEvent<"geo_point">;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  one: string;
+  onClose: () => void;
+}) {
+  const now = useNow();
+  const p = event.payload;
+  const title = p.label ?? event.key;
+  const width = Math.min(SUMMARY_W, w - 8);
+  const left = Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
+  // Escape closes it, as it does other panels.
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const rows: [string, string][] = [
+    ["Speed", p.speed === null ? "Unknown" : p.speed === 0 ? "Stopped" : `${Math.round(p.speed)} km/h`],
+    ["Heading", p.heading === null ? "Unknown" : `${compassPoint(p.heading)} (${Math.round(p.heading)}°)`],
+    ["Position", `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`],
+    ["Updated", `${durationLabel(Math.max(0, now - event.ts))} ago`],
+  ];
+  return (
+    <div
+      data-no-pan
+      role="dialog"
+      aria-label={`${title}: details`}
+      className="absolute z-20 cursor-default rounded-lg border border-line bg-card p-3 text-xs shadow-lg"
+      style={{ width, left, ...(y > h / 2 ? { bottom: Math.max(4, h - y + 14) } : { top: Math.max(4, y + 14) }) }}
+      // Not a press on the widget: it doesn't select, move or comment on it.
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">{title}</div>
+          <div className="truncate text-muted">
+            {capitalise(one)} {event.key}
+          </div>
+        </div>
+        <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
+      </div>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {rows.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted">{name}</dt>
+            <dd className="tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

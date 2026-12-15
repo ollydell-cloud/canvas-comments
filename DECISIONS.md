@@ -773,6 +773,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to explore a map (zoom into a street, follow a vehicle): that needs the Maps JavaScript API, or Map Tiles, with its own handling of pointer input.
 
+### 76. Aircraft near any of a list of airports, one feed each
+
+**Decision:** An aircraft widget can be centred on any of about 130 busy airports, chosen in its header from a list by city that can be searched by city, airport name, code or country. Each airport is its own feed, `aircraft.<IATA code>` (Heathrow, `aircraft.LHR`, by default), 60 nautical miles around it. The list, `AIRPORTS`, is generated from OurAirports' public-domain data by `scripts/airports.mjs` and committed. The old id `aircraft.london` becomes `aircraft.LHR`.
+
+**Why:** People wanted aircraft somewhere other than London. A feed per airport, rather than a position saved on each widget, keeps one poll per place however many widgets and pages show it, reuses the feed's snapshot, timer and page, and gives each airport its own address to share. A fixed list keeps the server from polling anywhere a client names, keeps adsb.lol's load to known places, and lets a search work offline in the browser; a list of major airports covers what people ask for ("show me JFK") with about 14 KB of data. Airports rather than cities, because a city's airports are where the aircraft are, and a code is what people search for.
+
+**Cost:** Only listed airports can be chosen; a smaller one needs a line in the script. Cities with several airports have overlapping areas, so the same aircraft appear in both. `FEEDS` lists only Heathrow's, so the dashboard and the toolbar's menu don't list every airport: they're reached from a widget's header. Each airport someone watches is another poll of adsb.lol every 15 seconds.
+
+**Revisit when:** People want any place (a map to click on, or any airport by code), a radius of their own, or several airports in one widget.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

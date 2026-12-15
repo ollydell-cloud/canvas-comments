@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
-import { LONDON, adsbLolAircraft, aircraftToEvents } from "./adsbLol.js";
+import { adsbLolAircraft, aircraftToEvents } from "./adsbLol.js";
+
+const LONDON = { lat: 51.5, lon: -0.2, radiusNm: 60 };
 import { normalize } from "./normalize.js";
 import { fakeClock } from "./testkit.js";
 
@@ -18,8 +20,8 @@ describe("aircraftToEvents", () => {
     expect((events[0]!.payload as { speed: number }).speed).toBeCloseTo(171.5, 1); // 92.6 knots
     // On the ground and not moving: stopped; no callsign: the registration.
     expect(events[1]).toMatchObject({ key: "4079f7", ts: NOW, payload: { speed: 0, label: "G-EUPT" } });
-    const kind = FEEDS.find((f) => f.id === "aircraft.london")!.kind;
-    for (const e of events) expect(normalize("aircraft.london", kind, e, NOW)).not.toBeNull();
+    const kind = FEEDS.find((f) => f.id === "aircraft.LHR")!.kind;
+    for (const e of events) expect(normalize("aircraft.LHR", kind, e, NOW)).not.toBeNull();
   });
 
   it("skips aircraft without a position, and copes with an empty or odd answer", () => {

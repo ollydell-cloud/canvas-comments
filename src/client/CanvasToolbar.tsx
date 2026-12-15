@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { MAC } from "./UndoButtons.js";
-import { type Diagram, FEEDS, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import { type Diagram, FEEDS, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
@@ -125,6 +125,10 @@ export function CanvasToolbar({
 }: Props) {
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
+  const feedId = selectedWidget?.feedId ?? widgetFeed;
+  // FEEDS lists aircraft near one airport; when another is chosen (in the widget's header), list that one instead.
+  const airportShown = feedInfo(feedId)?.airport ? feedInfo(feedId)! : null;
+  const feedOptions = FEEDS.map((f) => (f.airport && airportShown ? airportShown : f));
   // Dragging a tool onto the canvas: the press, and a preview that follows the pointer.
   const press = useRef<{
     tool: Placeable;
@@ -207,18 +211,15 @@ export function CanvasToolbar({
       {/* The colours, a selected diagram's actions, or a widget's feed: the same width, so the bar doesn't move. */}
       <div className="flex h-9 w-[11.75rem] items-center justify-center gap-1 @max-[34rem]:order-last">
         {selectedWidget || (tool === "widget" && !selectedNote && !selectedDiagram) ? (
-          <Tooltip
-            label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
-            detail={FEEDS.find((f) => f.id === (selectedWidget?.feedId ?? widgetFeed))?.about}
-          >
+          <Tooltip label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"} detail={feedInfo(feedId)?.about}>
             <select
               aria-label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
               disabled={disabled}
-              value={selectedWidget?.feedId ?? widgetFeed}
+              value={feedId}
               onChange={(e) => onWidgetFeed(e.target.value)}
               className="h-8 w-full cursor-pointer rounded-full border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
             >
-              {FEEDS.map((f) => (
+              {feedOptions.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
                 </option>

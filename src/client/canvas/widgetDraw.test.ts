@@ -8,6 +8,7 @@ import {
   CHART_MARGIN,
   chartData,
   chartRight,
+  compassPoint,
   MAX_MAP_ZOOM,
   fitView,
   formatPercent,
@@ -159,6 +160,17 @@ describe("map views", () => {
     // A view from before there was a key isn't kept once whole zooms are needed.
     const any = fitView(pts, 400, 300, null)!;
     expect(Number.isInteger(fitView(pts, 400, 300, any, true)!.zoom)).toBe(true);
+  });
+});
+
+describe("compassPoint", () => {
+  it("names the nearest of eight directions, for any number of degrees", () => {
+    expect([0, 45, 90, 135, 180, 225, 270, 315].map(compassPoint)).toEqual(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
+    expect(compassPoint(22)).toBe("N");
+    expect(compassPoint(23)).toBe("NE");
+    expect(compassPoint(359)).toBe("N");
+    expect(compassPoint(360)).toBe("N");
+    expect(compassPoint(-90)).toBe("W");
   });
 });
 
