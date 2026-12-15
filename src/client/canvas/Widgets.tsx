@@ -144,9 +144,20 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   const w = sizing?.w ?? widget.w;
   const h = sizing?.h ?? widget.h;
   const label = widgetLabel(widget);
+  // A table row chosen to show on the map: the map opens with its summary (see showOnMap()).
+  const [pick, setPick] = useState<string | null>(null);
+  const showOnMap = (key: string) => {
+    setPick(key);
+    onSetup(widget.id, { view: "map" });
+  };
+  // Choosing a view in the header forgets the row, so the map doesn't open it again later.
+  const setup: WidgetHandlers["onSetup"] = (id, fields) => {
+    if (fields.view) setPick(null);
+    onSetup(id, fields);
+  };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button, select, [data-resize]")) return;
+    if (e.button !== 0 || (e.target as Element).closest("button, select, [data-resize], [data-show-on-map]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
     press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null };
@@ -221,10 +232,20 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
       // Keyboard: Tab selects a widget (Delete then deletes it).
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(widget.id)}
     >
-      <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={onSetup} />
+      <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={setup} />
       <div className="relative" style={{ width: bodyW, height: bodyH }}>
         {bodyW > 0 && bodyH > 0 && (
-          <WidgetBody widget={widget} feeds={feeds} w={bodyW} h={bodyH} origin={{ x: x + PAD, y: y + PAD + HEADER }} commenting={tool === "comment"} />
+          <WidgetBody
+            widget={widget}
+            feeds={feeds}
+            w={bodyW}
+            h={bodyH}
+            origin={{ x: x + PAD, y: y + PAD + HEADER }}
+            commenting={tool === "comment"}
+            // Not on a read-only canvas (the view can't change), nor with the comment tool (a click comments).
+            onShowOnMap={readOnly || tool === "comment" ? undefined : showOnMap}
+            pick={pick}
+          />
         )}
       </div>
       {selected && !readOnly && (
@@ -278,6 +299,15 @@ export function StandaloneWidget({
     },
     zoom: () => 1,
   }));
+  const [pick, setPick] = useState<string | null>(null);
+  const showOnMap = (key: string) => {
+    setPick(key);
+    onSetup("page", { view: "map" });
+  };
+  const setup: WidgetHandlers["onSetup"] = (id, fields) => {
+    if (fields.view) setPick(null);
+    onSetup(id, fields);
+  };
   const now = new Date(0).toISOString();
   const widget: Widget = {
     id: "page",
@@ -302,10 +332,12 @@ export function StandaloneWidget({
       className="flex size-full flex-col rounded-xl border border-line bg-card shadow-sm"
       style={{ padding: PAD }}
     >
-      <WidgetHeader widget={widget} feeds={feeds} editable onSetup={onSetup} />
+      <WidgetHeader widget={widget} feeds={feeds} editable onSetup={setup} />
       <div ref={body} className="relative min-h-0 flex-1">
         <WorldContext value={world}>
-          {size && size.w > 0 && size.h > 0 && <WidgetBody widget={widget} feeds={feeds} w={size.w} h={size.h} origin={{ x: 0, y: 0 }} />}
+          {size && size.w > 0 && size.h > 0 && (
+            <WidgetBody widget={widget} feeds={feeds} w={size.w} h={size.h} origin={{ x: 0, y: 0 }} onShowOnMap={showOnMap} pick={pick} />
+          )}
         </WorldContext>
       </div>
     </div>
@@ -423,6 +455,10 @@ interface BodyProps {
   origin: { x: number; y: number };
   /** The canvas's comment tool is on: a click adds a comment, and doesn't open a map point's summary. */
   commenting?: boolean;
+  /** A position table's row was chosen: switch to the map with that key picked. Absent: rows can't be chosen. */
+  onShowOnMap?: (key: string) => void;
+  /** The key the map opens with its summary open (a row chosen in the table), if any. */
+  pick?: string | null;
 }
 
 function WidgetBody(props: BodyProps) {
@@ -532,7 +568,7 @@ function AircraftLine({ label, type }: { label: string | null; type: string | nu
 
 const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
 
-function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps) {
+function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null }: BodyProps) {
   const { googleMapsKey } = useConfig();
   const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
@@ -540,7 +576,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
   // The point whose summary is open, by its key: tapped or clicked.
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(pick);
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
@@ -741,11 +777,11 @@ function VisuallyHiddenTable({ widget, feed }: { widget: Widget; feed: FeedData 
 
 const ROW = 26;
 
-function TableView({ widget, feeds, h }: BodyProps) {
+function TableView({ widget, feeds, h, onShowOnMap }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
   const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
-  return <DataTable widget={widget} feed={feed} rows={rows} />;
+  return <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} />;
 }
 
 const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", critical: "⛔" };
@@ -760,8 +796,12 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key), as many as fit, and how many more there are. */
-function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; rows: number }) {
+/**
+ * The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key),
+ * as many as fit, and how many more there are. With `onShowOnMap`, a row is chosen by a click
+ * anywhere on it, or its key's button from the keyboard.
+ */
+function DataTable({ widget, feed, rows, onShowOnMap }: { widget: Widget; feed: FeedData; rows: number; onShowOnMap?: (key: string) => void }) {
   const kind: FeedKind = feed.kind;
   const latest = latestEvents(feed);
   // Alerts newest first; a ranked feed's largest first (people on each canvas); the rest by key.
@@ -816,8 +856,15 @@ function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; row
         </thead>
         <tbody className="tabular-nums">
           {shown.map((e) => (
-            <tr key={e.key} className="border-b border-line/60" style={{ height: ROW }}>
-              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} />
+            <tr
+              key={e.key}
+              className={`border-b border-line/60 ${onShowOnMap ? "cursor-pointer hover:bg-accent/10" : ""}`}
+              style={{ height: ROW }}
+              // The frame doesn't start a drag here, so the click reaches the row.
+              data-show-on-map={onShowOnMap ? "" : undefined}
+              onClick={onShowOnMap && (() => onShowOnMap(e.key))}
+            >
+              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} onShowOnMap={onShowOnMap} />
             </tr>
           ))}
         </tbody>
@@ -827,12 +874,41 @@ function DataTable({ widget, feed, rows }: { widget: Widget; feed: FeedData; row
   );
 }
 
-function Row({ event, first, slot, td }: { event: FeedEvent; first: FeedEvent | undefined; slot: number; td: string }) {
+function Row({
+  event,
+  first,
+  slot,
+  td,
+  onShowOnMap,
+}: {
+  event: FeedEvent;
+  first: FeedEvent | undefined;
+  slot: number;
+  td: string;
+  onShowOnMap?: (key: string) => void;
+}) {
   switch (event.kind) {
     case "geo_point":
       return (
         <>
-          <td className={td}>{event.key}</td>
+          <td className={td}>
+            {onShowOnMap ? (
+              // The row's click does it; the button is for the keyboard and screen readers.
+              <button
+                type="button"
+                aria-label={`Show ${event.key} on the map`}
+                className="max-w-full cursor-pointer truncate text-left text-accent hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onShowOnMap(event.key);
+                }}
+              >
+                {event.key}
+              </button>
+            ) : (
+              event.key
+            )}
+          </td>
           <td className={td}>{event.payload.label ?? "–"}</td>
           <td className={`${td} text-right`}>
             {event.payload.speed === null ? "–" : event.payload.speed === 0 ? "stopped" : `${Math.round(event.payload.speed)} km/h`}
