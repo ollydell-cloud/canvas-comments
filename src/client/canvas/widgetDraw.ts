@@ -397,15 +397,27 @@ export function project(view: MapView, w: number, h: number, p: { lat: number; l
 export const STATIC_MAP_MAX = 640;
 
 /**
- * Colours for the dark theme, in the Maps Static API's `style` parameters: dark land, darker water,
- * muted labels. Both themes hide points of interest, so the positions stand out.
+ * The map's look, as the Maps Static API's `style` parameters. Muted in both themes, so the positions
+ * stand out: no points of interest or road-number shields, grey land, pale or dark water. Only road
+ * icons are hidden: hiding every label icon also hides towns' names when zoomed out, where a town is
+ * a dot and its name.
  */
-const MAP_STYLE_COMMON = ["feature:poi|visibility:off", "feature:poi.park|visibility:simplified"];
+const MAP_STYLE_COMMON = ["feature:poi|visibility:off", "feature:poi.park|visibility:simplified", "feature:road|element:labels.icon|visibility:off"];
+const MAP_STYLE_LIGHT = [
+  "element:geometry|color:0xf1f1ee",
+  "element:labels.text.fill|color:0x5f636a",
+  "element:labels.text.stroke|color:0xffffff",
+  "feature:administrative|element:geometry|color:0xc4c7cc",
+  "feature:poi.park|element:geometry|color:0xe2e9dc",
+  "feature:road|element:geometry|color:0xffffff",
+  "feature:road.highway|element:geometry|color:0xdfe1e5",
+  "feature:transit|element:geometry|color:0xd2d5da",
+  "feature:water|element:geometry|color:0xd5dce3",
+];
 const MAP_STYLE_DARK = [
   "element:geometry|color:0x1f2329",
   "element:labels.text.fill|color:0x8a9099",
   "element:labels.text.stroke|color:0x1f2329",
-  "element:labels.icon|visibility:off",
   "feature:administrative|element:geometry|color:0x3a3f47",
   "feature:landscape.man_made|element:geometry|color:0x252a31",
   "feature:poi.park|element:geometry|color:0x1f3029",
@@ -433,7 +445,7 @@ export function staticMap(view: MapView, w: number, h: number, key: string, dark
     scale: "2",
     key,
   });
-  for (const style of [...MAP_STYLE_COMMON, ...(dark ? MAP_STYLE_DARK : [])]) params.append("style", style);
+  for (const style of [...MAP_STYLE_COMMON, ...(dark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT)]) params.append("style", style);
   return { url: `https://maps.googleapis.com/maps/api/staticmap?${params}`, width: sw * k, height: sh * k };
 }
 

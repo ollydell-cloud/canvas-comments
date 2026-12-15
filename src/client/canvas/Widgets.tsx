@@ -592,7 +592,7 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
         </Tip>
       )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
-      <p className="pointer-events-none absolute top-1 left-2 rounded bg-card/85 px-1 text-xs text-muted">
+      <p className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm">
         {count} {count === 1 ? words.one : words.many} · hollow: stopped
       </p>
       <VisuallyHiddenTable widget={widget} feed={feed} />
