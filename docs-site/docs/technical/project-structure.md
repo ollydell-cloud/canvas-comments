@@ -152,6 +152,7 @@ sidebar_label: Project structure
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
+│           ├── TailFin.tsx         An airline's tail fin in its colours, for an aircraft's summary
 │           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above
 │           ├── aircraftShapes.test.ts  Tests that every type draws in its box, and the markers' kinds and sizes
 │           ├── markers.ts          Map markers seen from above for aircraft and vehicles (car, truck, bus, tram, train, boat, ship…): markerFor()

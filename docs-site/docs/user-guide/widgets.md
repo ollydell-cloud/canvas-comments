@@ -62,7 +62,7 @@ Each feed can be shown in the ways that suit its data:
 
 Tap or click a vehicle or aircraft on a map to open its summary beside it. It shows:
 
-- **Its name:** the route and what it is (**Bus**, **Ferry**), or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines).
+- **Its name:** the route and what it is (**Bus**, **Ferry**), or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines), with a small tail fin in the airline's colours (a plain grey fin if the app doesn't know them). A regional airline that flies for a bigger one says so, such as **Flies as American Eagle**, and its fin has that airline's colours. The fins show colours only, not airlines' logos.
 - **Speed:** a gauge filling up to the fastest that feed's vehicles usually go: 120 km/h for buses, 130 km/h for Boston's trains, and 1,000 km/h for aircraft, a little above an airliner's cruising speed. On an aircraft's gauge a small mark shows its type's usual cruising speed.
 - **Heading:** a compass with the vehicle or aircraft turned the way it's going, and the direction in words and degrees (**SW · 229°**).
 - **Position**, and how long ago it last reported.

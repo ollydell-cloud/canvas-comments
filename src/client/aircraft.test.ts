@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aircraftType, airlineFor, crewLabel, enginesLabel, knownTypes, seatsLabel, shapeForCategory } from "./aircraft.js";
+import { aircraftType, airlineFor, airlinesWithTails, crewLabel, enginesLabel, knownTypes, seatsLabel, shapeForCategory } from "./aircraft.js";
 
 describe("aircraft types", () => {
   it("knows the common types by their ICAO designators", () => {
@@ -47,7 +47,7 @@ describe("aircraft types", () => {
 
 describe("airlineFor", () => {
   it("reads the airline from a callsign's first three letters", () => {
-    expect(airlineFor("AAL1163")).toEqual({ name: "American Airlines", country: "US", cargo: false });
+    expect(airlineFor("AAL1163")).toMatchObject({ code: "AAL", name: "American Airlines", country: "US", cargo: false, flies: null });
     expect(airlineFor("FDX1206")?.cargo).toBe(true);
     expect(airlineFor("BAW12K")?.name).toBe("British Airways");
   });
@@ -57,5 +57,23 @@ describe("airlineFor", () => {
     expect(airlineFor("GCLGA")).toBeNull();
     expect(airlineFor("XQZ123")).toBeNull();
     expect(airlineFor(null)).toBeNull();
+  });
+});
+
+describe("airline tails", () => {
+  it("has colours only for listed airlines, as a fin colour and up to three bands", () => {
+    for (const code of airlinesWithTails()) {
+      const airline = airlineFor(`${code}123`);
+      expect(airline, code).not.toBeNull();
+      expect(airline!.tail!.length, code).toBeGreaterThanOrEqual(1);
+      expect(airline!.tail!.length, code).toBeLessThanOrEqual(4);
+      for (const colour of airline!.tail!) expect(colour, code).toMatch(/^#[0-9a-f]{6}$/);
+    }
+  });
+
+  it("gives a regional airline its partner's colours and name", () => {
+    expect(airlineFor("EDV5021")).toMatchObject({ name: "Endeavor Air", flies: "Delta Connection", tail: airlineFor("DAL1")!.tail });
+    expect(airlineFor("SKW3512")).toMatchObject({ tail: null, flies: expect.stringContaining("United Express") });
+    expect(airlineFor("BAW12K")!.tail![0]).toBe("#ffffff");
   });
 });
