@@ -1,18 +1,32 @@
 import { describe, expect, it } from "vitest";
 import type { FeedEvent } from "../../shared/protocol.js";
 import { FeedBuffer, HISTORY_PER_KEY, KEYS_MAX, PendingBatch } from "./buffer.js";
+import { TRAIL_POINTS, TRAIL_STEP_MS } from "../../shared/feeds.js";
 
 const price = (key: string, ts: number, p = 1): FeedEvent => ({ feedId: "f", kind: "price_tick", key, ts, payload: { price: p } });
 const alert = (key: string, ts: number): FeedEvent => ({ feedId: "f", kind: "status_event", key, ts, payload: { level: "info", text: key } });
-const point = (key: string, ts: number): FeedEvent => ({
+const point = (key: string, ts: number, lat = 0): FeedEvent => ({
   feedId: "f",
   kind: "geo_point",
   key,
   ts,
-  payload: { lat: 0, lon: 0, heading: null, speed: null, label: null },
+  payload: { lat, lon: 0, heading: null, speed: null, label: null },
 });
 
 describe("FeedBuffer", () => {
+  it("keeps each position's trail for new viewers, and forgets it with the position", () => {
+    const points = new FeedBuffer("geo_point");
+    for (let i = 0; i <= TRAIL_POINTS + 2; i++) points.add(point("bus", i * TRAIL_STEP_MS, i));
+    points.add(point("parked", 0));
+    const trail = points.trails().bus!;
+    expect(trail).toHaveLength(TRAIL_POINTS);
+    expect(trail.at(-1)).toEqual([TRAIL_POINTS + 2, 0, (TRAIL_POINTS + 2) * TRAIL_STEP_MS]);
+    expect(points.events().filter((e) => e.key === "bus")).toHaveLength(1); // still only the latest event
+    expect(points.trails().parked).toBeUndefined(); // one place is no trail
+    points.prune((TRAIL_POINTS + 2) * TRAIL_STEP_MS + 5 * 60_000 + 1);
+    expect(points.trails()).toEqual({});
+  });
+
   it("prune() forgets positions not updated for 5 minutes, and never prices", () => {
     const points = new FeedBuffer("geo_point");
     points.add(point("old", 0));

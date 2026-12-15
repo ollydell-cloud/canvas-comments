@@ -861,7 +861,19 @@ export type ServerMessage =
    * the feed last had new data (null before any), so a page that joins between updates knows when
    * the next is due without its clock matching the server's.
    */
-  | { type: "feed.snapshot"; feedId: string; kind: FeedKind; events: FeedEvent[]; updatedMsAgo: number | null }
+  | {
+      type: "feed.snapshot";
+      feedId: string;
+      kind: FeedKind;
+      events: FeedEvent[];
+      updatedMsAgo: number | null;
+      /**
+       * A position feed's trails: each key's earlier places as [lat, lon, ts], oldest first, at
+       * most TRAIL_POINTS, kept while the feed runs (extendTrail() in shared/feeds.ts). Left out
+       * when there are none.
+       */
+      trails?: Record<string, [lat: number, lon: number, ts: number][]>;
+    }
   /** A feed's new events since the last batch, oldest first: at most one per key, except status events. Not saved. */
   | { type: "feed.batch"; feedId: string; events: FeedEvent[] }
   /** A diagram was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

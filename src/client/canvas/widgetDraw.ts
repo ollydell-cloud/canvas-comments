@@ -1,5 +1,6 @@
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type FeedData, type TrailPoint, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
+import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
+import type { TrailPoint } from "../../shared/feeds.js";
 import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
 
 /**
@@ -547,9 +548,9 @@ function drawTrail(
   strong: boolean,
 ): void {
   if (!trail?.length) return;
-  const path = [...trail];
+  const path = trail.map(([lat, lon]) => ({ lat, lon }));
   const last = path[path.length - 1]!;
-  if (last.lat !== now.lat || last.lon !== now.lon) path.push({ ...now, ts: 0 });
+  if (last.lat !== now.lat || last.lon !== now.lon) path.push(now);
   if (path.length < 2) return;
   ctx.save();
   ctx.strokeStyle = color;

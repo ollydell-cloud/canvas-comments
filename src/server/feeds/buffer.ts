@@ -1,5 +1,5 @@
 import type { FeedEvent, FeedKind } from "../../shared/protocol.js";
-import { COALESCE, HISTORY_PER_KEY, KEYS_MAX, isCurrent } from "../../shared/feeds.js";
+import { COALESCE, HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent } from "../../shared/feeds.js";
 
 export { COALESCE, HISTORY_PER_KEY, KEYS_MAX };
 
@@ -10,6 +10,8 @@ export { COALESCE, HISTORY_PER_KEY, KEYS_MAX };
  */
 export class FeedBuffer {
   private readonly keys = new Map<string, FeedEvent[]>();
+  /** Each position's earlier places (extendTrail()), for a new viewer's map. */
+  private readonly trailsByKey = new Map<string, TrailPoint[]>();
 
   constructor(readonly kind: FeedKind) {}
 
@@ -20,23 +22,39 @@ export class FeedBuffer {
     const keep = HISTORY_PER_KEY[this.kind];
     if (list.length > keep) list.splice(0, list.length - keep);
     this.keys.set(event.key, list);
+    if (event.kind === "geo_point") {
+      const { lat, lon } = (event as FeedEvent<"geo_point">).payload;
+      this.trailsByKey.set(event.key, extendTrail(this.trailsByKey.get(event.key) ?? [], [lat, lon, event.ts]));
+    }
     const max = KEYS_MAX[this.kind];
     for (const key of this.keys.keys()) {
       if (this.keys.size <= max) break;
-      this.keys.delete(key);
+      this.forget(key);
     }
+  }
+
+  private forget(key: string): void {
+    this.keys.delete(key);
+    this.trailsByKey.delete(key);
   }
 
   /** Forgets keys whose latest event no longer counts (isCurrent): a vehicle that stopped reporting. */
   prune(now: number): void {
     for (const [key, list] of this.keys) {
-      if (!isCurrent(list[list.length - 1]!, now)) this.keys.delete(key);
+      if (!isCurrent(list[list.length - 1]!, now)) this.forget(key);
     }
   }
 
   /** Every kept event, oldest first. */
   events(): FeedEvent[] {
     return [...this.keys.values()].flat().sort((a, b) => a.ts - b.ts);
+  }
+
+  /** Each kept position's trail with two places or more (one is just where it is), by key: for feed.snapshot. */
+  trails(): Record<string, TrailPoint[]> {
+    const out: Record<string, TrailPoint[]> = {};
+    for (const [key, trail] of this.trailsByKey) if (trail.length > 1) out[key] = trail;
+    return out;
   }
 
   get size(): number {

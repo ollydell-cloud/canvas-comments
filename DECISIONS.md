@@ -865,15 +865,15 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want free trackball turning that always follows the pointer (store a quaternion and show angles derived from it), or to turn template models too.
 
-### 86. Map trails are kept by each page, not by the server
+### 86. Map trails are kept on the server while a feed runs
 
-**Decision:** Moving markers on map widgets draw a light, fading trail through their earlier positions. Each page keeps the trails itself, from the positions it receives (`extendTrail()` in `src/client/feeds.ts`): one every 5 seconds at most, up to 24 (two minutes for a fast feed), none older than 10 minutes. The server still keeps only each position's latest event.
+**Decision:** Moving markers on map widgets draw a light, fading trail through their earlier positions. The server keeps each position's trail in the feed's buffer while the feed runs (`extendTrail()` in `src/shared/feeds.ts`: one place every 5 seconds at most, up to 12, none older than 10 minutes) and sends it in `feed.snapshot` as compact `[lat, lon, ts]` points; each page then extends it by the same rules as batches arrive. Positions themselves still keep only their latest event.
 
-**Why:** Keeping positions on the server would make every map's snapshot many times larger (a feed can have 1000 vehicles) for something that is only decoration. Spacing points by time gives fast feeds a couple of minutes of trail and slow ones (ships) their last few reports, with a bounded cost to draw.
+**Why:** Someone opening a map that others are watching should see where things have been, not wait for trails to grow. Trails apart from the events, as three numbers a point, keep a snapshot far smaller than keeping the events (a feed can have 1000 vehicles); 12 points (a minute for a fast feed, the last few reports for ships) bound it at a few hundred kB for the busiest feed, before compression. Spacing points by time keeps fast and slow feeds comparable.
 
-**Cost:** A page that has just opened has no trails; they grow as it watches, so two people can see different lengths. Points less than 5 seconds apart aren't kept, so a trail cuts corners a little.
+**Cost:** Trails live only as long as the feed runs: it stops 30 seconds after its last viewer leaves, and nothing is saved, so the first viewer after that, or after a restart, starts with none. Points less than 5 seconds apart aren't kept, so a trail cuts corners a little.
 
-**Revisit when:** People want a vehicle's route since long before they opened the page (keep a short trail per key on the server and send it with the snapshot).
+**Revisit when:** People want a longer route, or one from before anyone was watching (keep feeds running, or store positions).
 
 ## Not done yet
 
