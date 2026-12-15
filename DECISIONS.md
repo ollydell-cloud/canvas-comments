@@ -839,6 +839,12 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** The dashboard lists only the feeds in `FEEDS`, which has aircraft for one airport; the other 129 airports could be reached only by changing airport inside a widget. Listing them on the dashboard would bury the canvases, so they get a page of their own, where they come last so the other kinds stay in view. The search uses the airport search the aircraft widgets already have, so a city, code or country finds the same airports in both places. The page opens no connection, as nothing on it changes.
 
+### 83. The airport map is a static image with links, not Google's interactive map
+
+**Decision:** The widgets page's world map is one Maps Static API image, the same kind the map widgets use, with the airports as links placed over it. It isn't Google's Maps JavaScript API. Cities with several airports, and airports too close together at the map's size, share a dot that lists them.
+
+**Why:** The key the app already has is set up for the Static API. The page only needs a picture of the world to point at, not panning or zooming, and the JavaScript API would add a large script and another product to enable on the key. Dots over an image are ordinary links, so they work with the keyboard and screen readers, and they show over a plain background where there's no key. A world map is too small to tell London's three airports apart, or many of Europe's on a phone, so merged dots list their airports rather than hiding all but one.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

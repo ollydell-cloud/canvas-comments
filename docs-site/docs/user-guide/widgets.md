@@ -30,9 +30,12 @@ You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-
 
 You don't need a canvas to watch a feed. The dashboard lists the feeds under **Live data widgets**: select one to open it on its own page, as large as your window.
 
-To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**, a list of every airport you can watch aircraft around, with its code, city and country.
+To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**: a map of the world with a dot on each airport, then a list of every airport with its code, city and country.
 
-- Type in **Find a widget** to narrow the list. You can type a widget's name, a city (`tokyo`), an airport code (`LHR`) or a country (`finland`). The line under the box says how many widgets match.
+- **On the map,** point at a dot to see its airport. Select it to open that airport's aircraft.
+- **A city with several airports,** such as London or Tokyo, has one dot. So do airports too close together to tell apart on a small map, such as many of Europe's on a phone. Selecting the dot lists its airports: choose one. Press **Esc** or click elsewhere to close the list.
+
+- Type in **Find a widget** to narrow the list. You can type a widget's name, a city (`tokyo`), an airport code (`LHR`) or a country (`finland`). The line under the box says how many widgets match, and the map shows only the matching airports.
 - The page's address keeps what you typed, so the browser's back button returns to the same list.
 
 - Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
