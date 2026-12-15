@@ -282,6 +282,20 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a widget{subject && <>:{subject}</>}</>;
     case "widget.restored":
       return <>brought back a widget{subject && <>:{subject}</>}</>;
+    case "model.added":
+      return <>added a 3D model{subject && <>:{subject}</>}</>;
+    case "model.edited":
+      return <>changed the look of a 3D model{subject && <>:{subject}</>}</>;
+    case "model.reshaped":
+      return <>reshaped a 3D model{subject && <>:{subject}</>}</>;
+    case "model.moved":
+      return <>moved a 3D model{subject && <>:{subject}</>}</>;
+    case "model.resized":
+      return <>resized a 3D model{subject && <>:{subject}</>}</>;
+    case "model.deleted":
+      return <>deleted a 3D model{subject && <>:{subject}</>}</>;
+    case "model.restored":
+      return <>brought back a 3D model{subject && <>:{subject}</>}</>;
   }
 }
 

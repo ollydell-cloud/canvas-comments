@@ -28,6 +28,8 @@
     "profile:renders": "node scripts/profile-renders.mjs",
     "template-previews": "node scripts/template-previews.mjs",
     "sample-previews": "node scripts/sample-previews.mjs",
+    "model-assets": "node scripts/model-assets.mjs",
+    "model-previews": "node scripts/model-previews.mjs",
     "readme-images": "node scripts/readme-images.mjs",
     "readme-demo": "node scripts/readme-demo.mjs",
     "docs-images": "node scripts/docs-images.mjs",

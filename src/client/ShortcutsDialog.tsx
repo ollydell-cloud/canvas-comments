@@ -14,10 +14,11 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
-      [["V"], "Select tool: select and move sticky notes, diagrams and widgets"],
+      [["V"], "Select tool: select and move sticky notes, diagrams, widgets and 3D models"],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
       [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
       [["W"], "Widget tool: click where a live data widget goes (press again to add one in the centre)"],
+      [["O"], "3D model tool: click where a model goes (press again to add one in the centre)"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
       [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
@@ -58,8 +59,19 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     ],
   },
   {
+    title: "3D models",
+    note: "With a model selected. Choose another from the library in the toolbar.",
+    keys: [
+      [["Enter"], "Edit the selected model: colour, finish and shape (or double-click it)"],
+      [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected model"],
+      [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
+      [["Delete"], "Delete the selected model"],
+      [["Esc"], "Close the editor, deselect the model"],
+    ],
+  },
+  {
     title: "Arrange",
-    note: "With a note, diagram or widget selected: which is on top where they overlap.",
+    note: "With a note, diagram, widget or model selected: which is on top where they overlap.",
     keys: [
       [[MAC ? "⌘" : "Ctrl", "]"], "Bring forward"],
       [[MAC ? "⌘" : "Ctrl", "["], "Send backward"],

@@ -15,7 +15,8 @@ sidebar_label: Project structure
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
-│   │   ├── layers.ts          Layer order of notes, diagrams and widgets: sorting, ranks for z-index, Bring forward/Send backward
+│   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
+│   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
@@ -29,6 +30,9 @@ sidebar_label: Project structure
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
 │   │   ├── widgets.test.ts    Tests for the widget rules
+│   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject
+│   │   ├── models.test.ts     Tests for the 3D model rules
+│   │   ├── modelLibrary.test.ts  Tests that every library model has its .glb and picture, and is in the AsyncAPI document
 │   │   ├── feeds/             Live data (see Live data)
 │   │   │   ├── hub.ts         FeedHub: runs feeds while watched, batches every 250 ms, keeps snapshots, idle stop
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
@@ -106,6 +110,8 @@ sidebar_label: Project structure
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
+│       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
+│       ├── ModelEditor.tsx    The selected 3D model's colour, finish and shape (stretch, pinch, bulge, twist)
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code
 │       ├── share.test.ts      Tests for the embed code
@@ -147,7 +153,12 @@ sidebar_label: Project structure
 │           ├── camera.ts           Pure pan and zoom maths
 │           ├── items.tsx           The item sets of each kind of canvas, and their rendering
 │           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
-│           ├── Model3D.tsx         three.js models (lazy-loaded chunk)
+│           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)
+│           ├── Models.tsx          3D models from the library on the canvas: frame, dragging, resizing, selecting
+│           ├── LibraryModel.tsx    One library model, drawn by modelScene.ts (lazy-loaded with three.js)
+│           ├── modelScene.ts       One shared WebGL renderer drawing every library model into its own 2D canvas; loading .glb files
+│           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
+│           ├── reshape.test.ts     Tests for reshaping
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
@@ -164,10 +175,10 @@ sidebar_label: Project structure
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
 │           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
-│           ├── clipboard.ts        Copying and pasting a selected note, diagram or widget (the last copy in the tab, paste offsets)
+│           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
-│           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas
+│           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas; SettledZoomContext
 │           ├── minimap.ts          The minimap's maths (frame, layout, view) and drawing
 │           ├── minimap.test.ts     Tests for the minimap's maths
 │           └── assets/             Images used by items
@@ -177,6 +188,8 @@ sidebar_label: Project structure
 │   ├── icons.mjs              The app icon's PNG and ICO sizes, from public/favicon.svg (npm run icons)
 │   ├── template-previews.mjs  Pictures of each canvas type, into public/templates/ (npm run template-previews)
 │   ├── sample-previews.mjs    Thumbnails of the sample diagrams, into public/samples/mermaid/ (npm run sample-previews)
+│   ├── model-assets.mjs       The 3D model library's glTF files, built with three.js, into public/models/ (npm run model-assets)
+│   ├── model-previews.mjs     A picture of each library model, into public/models/ (npm run model-previews)
 │   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
@@ -191,6 +204,7 @@ sidebar_label: Project structure
 ├── public/favicon.svg         The app icon (the source); favicon.ico, favicon-32.png, apple-touch-icon.png and icon-512.png are made from it
 ├── public/asyncapi.yaml       The WebSocket API as an AsyncAPI 3.0 document, served at /asyncapi.yaml
 ├── public/samples/mermaid/    Each sample diagram's thumbnail, for the editor's Start from a sample menu
+├── public/models/             The 3D model library: <id>.glb (glTF 2.0) and <id>.webp for each model
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── site/                      The website at / (Astro): see [The website](website.md)

@@ -111,6 +111,10 @@ channels:
       widgetUpdate: { $ref: "#/components/messages/widgetUpdate" }
       widgetDelete: { $ref: "#/components/messages/widgetDelete" }
       widgetRestore: { $ref: "#/components/messages/widgetRestore" }
+      modelCreate: { $ref: "#/components/messages/modelCreate" }
+      modelUpdate: { $ref: "#/components/messages/modelUpdate" }
+      modelDelete: { $ref: "#/components/messages/modelDelete" }
+      modelRestore: { $ref: "#/components/messages/modelRestore" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -132,6 +136,8 @@ channels:
       diagramRemove: { $ref: "#/components/messages/diagramRemove" }
       widgetUpsert: { $ref: "#/components/messages/widgetUpsert" }
       widgetRemove: { $ref: "#/components/messages/widgetRemove" }
+      modelUpsert: { $ref: "#/components/messages/modelUpsert" }
+      modelRemove: { $ref: "#/components/messages/modelRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -382,6 +388,40 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/widgetRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *widgetAnswers }
+  receiveModelCreate:
+    action: receive
+    title: Add a 3D model from the library
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &modelAnswers
+        - $ref: "#/channels/socket/messages/modelUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveModelUpdate:
+    action: receive
+    title: Change a 3D model's library shape, colour, finish, reshaping, position, size or layer (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
+  receiveModelDelete:
+    action: receive
+    title: Delete a 3D model (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/modelRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveModelRestore:
+    action: receive
+    title: Bring back a deleted 3D model (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -505,6 +545,16 @@ operations:
     title: A widget was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/widgetRemove" }]
+  sendModelUpsert:
+    action: send
+    title: A 3D model was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelUpsert" }]
+  sendModelRemove:
+    action: send
+    title: A 3D model was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelRemove" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -991,6 +1041,78 @@ components:
           type: { const: widget.restore }
           widgetId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    modelCreate:
+      name: model.create
+      title: model.create
+      summary: >-
+        Add a 3D model from the model library (ModelAssetId) with its top left corner at a world
+        point. color and finish default to the library's for that model, shape to the library's own
+        (no reshaping), w and h to 280. At most 100 models a canvas. Answered with model.upsert.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y, assetId]
+        dependentRequired: { w: [h], h: [w] }
+        properties:
+          type: { const: model.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          assetId: { $ref: "#/components/schemas/ModelAssetId" }
+          color: { $ref: "#/components/schemas/ModelColor" }
+          finish: { $ref: "#/components/schemas/ModelFinish" }
+          shape: { $ref: "#/components/schemas/ModelShape" }
+          w: { $ref: "#/components/schemas/ModelSize" }
+          h: { $ref: "#/components/schemas/ModelSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelUpdate:
+      name: model.update
+      title: model.update
+      summary: >-
+        Change any of a 3D model's library shape, colour, finish, reshaping (shape, given whole),
+        position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
+        it (threads.upsert). A change that changes nothing is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, modelId]
+        dependentRequired: { x: [y], y: [x], w: [h], h: [w] }
+        properties:
+          type: { const: model.update }
+          modelId: { $ref: "#/components/schemas/Id" }
+          assetId: { $ref: "#/components/schemas/ModelAssetId" }
+          color: { $ref: "#/components/schemas/ModelColor" }
+          finish: { $ref: "#/components/schemas/ModelFinish" }
+          shape: { $ref: "#/components/schemas/ModelShape" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ModelSize" }
+          h: { $ref: "#/components/schemas/ModelSize" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelDelete:
+      name: model.delete
+      title: model.delete
+      summary: Delete a 3D model. The server keeps it for a day for model.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, modelId]
+        properties:
+          type: { const: model.delete }
+          modelId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelRestore:
+      name: model.restore
+      title: model.restore
+      summary: Bring back a 3D model deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, modelId]
+        properties:
+          type: { const: model.restore }
+          modelId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     feedWatch:
       name: feed.watch
       title: feed.watch
@@ -1090,7 +1212,7 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes, diagrams, widgets]
+        required: [type, canvas, threads, notes, diagrams, widgets, models]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
@@ -1098,6 +1220,7 @@ components:
           notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
           diagrams: { type: array, items: { $ref: "#/components/schemas/Diagram" } }
           widgets: { type: array, items: { $ref: "#/components/schemas/Widget" }, description: "Followed by a feed.snapshot for each feed they use." }
+          models: { type: array, items: { $ref: "#/components/schemas/CanvasModel" } }
     canvases:
       name: canvases
       title: canvases
@@ -1231,6 +1354,29 @@ components:
         properties:
           type: { const: widget.remove }
           widgetId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelUpsert:
+      name: model.upsert
+      title: model.upsert
+      summary: A 3D model was added, changed or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, model]
+        properties:
+          type: { const: model.upsert }
+          model: { $ref: "#/components/schemas/CanvasModel" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelRemove:
+      name: model.remove
+      title: model.remove
+      summary: A 3D model was deleted.
+      payload:
+        type: object
+        required: [type, modelId, by]
+        properties:
+          type: { const: model.remove }
+          modelId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     feedSnapshot:
@@ -1456,7 +1602,7 @@ components:
       minimum: -1000000000000000
       maximum: 1000000000000000
       description: >-
-        Stacking order among a canvas's notes, diagrams and widgets: higher is drawn on top; ties go by
+        Stacking order among a canvas's notes, diagrams, widgets and 3D models: higher is drawn on top; ties go by
         createdAt, then id. Only the order matters, not the values, so gaps are fine. New items
         go on top; Bring forward picks a value between the next two items.
     DiagramSize: { type: number, minimum: 80, maximum: 4000, description: World units, rounded. }
@@ -1517,6 +1663,51 @@ components:
         feedId: { $ref: "#/components/schemas/FeedId" }
         view: { $ref: "#/components/schemas/WidgetView" }
         key: { $ref: "#/components/schemas/WidgetKey" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    ModelAssetId:
+      type: string
+      enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, ringed-planet, seashell, mushroom, ripple, blob, egg]
+      description: >-
+        A model in the 3D model library (MODEL_ASSETS in src/shared/modelLibrary.ts). Each is a glTF 2.0
+        binary file at /models/<id>.glb, with a picture at /models/<id>.webp.
+    ModelColor: { type: string, pattern: "^#[0-9a-fA-F]{6}$", description: "#rrggbb; stored in lower case." }
+    ModelFinish: { type: string, enum: [glossy, matte, faceted, metal, glow] }
+    ModelShape:
+      type: object
+      additionalProperties: false
+      description: >-
+        How a model is reshaped from the library's (all 1, 1, 1, 0, 0, 0). Up is y. Stretch scales along
+        each axis; pinch narrows the top and widens the bottom (negative: the other way); bulge swells
+        the middle (negative: narrows it); twist turns the top against the bottom, in degrees. The
+        client reshapes the library's model and fits it back in its frame. Rounded to 1/1000, twist to whole degrees.
+      required: [stretchX, stretchY, stretchZ, pinch, twist, bulge]
+      properties:
+        stretchX: { type: number, minimum: 0.25, maximum: 4 }
+        stretchY: { type: number, minimum: 0.25, maximum: 4 }
+        stretchZ: { type: number, minimum: 0.25, maximum: 4 }
+        pinch: { type: number, minimum: -1, maximum: 1 }
+        twist: { type: number, minimum: -360, maximum: 360 }
+        bulge: { type: number, minimum: -1, maximum: 1 }
+    ModelSize: { type: number, minimum: 60, maximum: 2000, description: World units, rounded. The app keeps w and h equal. }
+    CanvasModel:
+      type: object
+      description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turning slowly.
+      required: [id, canvasId, x, y, w, h, assetId, color, finish, shape, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/ModelSize" }
+        h: { $ref: "#/components/schemas/ModelSize" }
+        assetId: { $ref: "#/components/schemas/ModelAssetId" }
+        color: { $ref: "#/components/schemas/ModelColor" }
+        finish: { $ref: "#/components/schemas/ModelFinish" }
+        shape: { $ref: "#/components/schemas/ModelShape" }
         z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1714,6 +1905,13 @@ components:
         - widget.resized
         - widget.deleted
         - widget.restored
+        - model.added
+        - model.edited
+        - model.reshaped
+        - model.moved
+        - model.resized
+        - model.deleted
+        - model.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -1726,7 +1924,8 @@ components:
         noteId: { $ref: "#/components/schemas/Id" }
         diagramId: { $ref: "#/components/schemas/Id" }
         widgetId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, or the widget's feed and view, when it happened." }
+        modelId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, or the 3D model's library name, when it happened." }
         from: { type: string, description: "canvas.renamed: the old name." }
         to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }

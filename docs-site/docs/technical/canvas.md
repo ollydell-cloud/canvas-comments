@@ -172,11 +172,36 @@ The sets are fixed arrays, so they're stable props, and the canvas works out eac
 
 **Widgets** (live data) are stored on the server too (see [Data model](data-model.md#widget)) and drawn by `WidgetsLayer` (`Widgets.tsx`) in the same slot, before the diagrams. `Board` passes them as items (`widgetItems()`, kind `widget`, labelled by their feed and view) for "fit", the map, the thumbnail's frame and pinning comments. Their data isn't an item: it arrives from the server's feeds into a `FeedStore` (see [Live data](live-data.md)). Map and chart views draw on a `<canvas>` sized to the widget at 1.5 times the device's pixel ratio (at most 3), not at the zoom, at most once per animation frame, so moving the camera never redraws them and a feed never re-renders the canvas.
 
-**Layer order:** notes, diagrams and widgets share one stacking order by their `z` (see [Data model](data-model.md#sticky-note)). `Board` turns it into ranks 1..n each render (`layerRanks()` in `src/shared/layers.ts`, memoised on the lists) and passes them to both layers as `layers`; each note and diagram sets `z-index` to its rank. The items container has `isolate`, so those z-indexes stay inside it, under the pins and cursors. With an item selected, the toolbar's **Arrange** menu (`ArrangeMenu` in `CanvasToolbar.tsx`, items enabled by `arrangeOptions()`) and ⌘/Ctrl + `]` or `[` (with ⌥ or Shift: all the way; `onArrangeKey` in `App.tsx`, matched by `e.code` because ⌥ changes the character, and stopping ⌘[ going Back) send `note.update`, `diagram.update` or `widget.update` with the new `z` from `arrangedZ()`, through `useUndo()`, so it's undoable ("Undo layer order").
+**3D models from the library** are stored on the server too (see [Data model](data-model.md#3d-model)) and drawn by `ModelsLayer` (`Models.tsx`) in the same slot, first. `Board` passes them as items (`modelItems()`, kind `asset`, labelled `3D model · <name>`), for "fit", the map (in their colour), the thumbnail and pinning comments. A model has no frame or background: its name shows above it on hover or when selected. See [3D models](#3d-models) for how they're drawn.
+
+**Layer order:** notes, diagrams, widgets and 3D models share one stacking order by their `z` (see [Data model](data-model.md#sticky-note)). `Board` turns it into ranks 1..n each render (`layerRanks()` in `src/shared/layers.ts`, memoised on the lists) and passes them to both layers as `layers`; each note and diagram sets `z-index` to its rank. The items container has `isolate`, so those z-indexes stay inside it, under the pins and cursors. With an item selected, the toolbar's **Arrange** menu (`ArrangeMenu` in `CanvasToolbar.tsx`, items enabled by `arrangeOptions()`) and ⌘/Ctrl + `]` or `[` (with ⌥ or Shift: all the way; `onArrangeKey` in `App.tsx`, matched by `e.code` because ⌥ changes the character, and stopping ⌘[ going Back) send `note.update`, `diagram.update`, `widget.update` or `model.update` with the new `z` from `arrangedZ()`, through `useUndo()`, so it's undoable ("Undo layer order").
 
 **Blank canvases:** with no items, `InfiniteCanvas` renders no `ItemsLayer`, and "fit" (on opening, **Fit** and the `1` key) uses `BLANK_BOUNDS`, 400 × 300 around the origin. The server drops `anchor.objectId` there too. `items` is fixed for the component's life: `Board` mounts the canvas only once the server has sent the canvas, and is keyed by its id.
 
 ## 3D models
+
+There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and models from the **model library** that people add (`LibraryModel.tsx`).
+
+### The model library
+
+- **The models** are listed in `MODEL_ASSETS` (`src/shared/modelLibrary.ts`, no imports, so Node scripts can read it): 42 in five categories, each with a name, a line about it, search words, and the colour and finish a new one gets. Each is a glTF 2.0 binary file, `public/models/<id>.glb`, the open format other 3D apps read, served as a static file and cached.
+- **Making them:** `npm run model-assets` (`scripts/model-assets.mjs`) builds each with three.js in Node (lathes, extrusions, tubes along curves, parametric surfaces, polyhedra), merges vertices, centres it and scales it to fit a sphere of radius 1.5, then writes the GLB itself (`toGlb()`: positions, normals, 16- or 32-bit indices and one PBR material; faceted models keep flat normals). Nothing else is needed: three.js's `GLTFExporter` wants a browser. `--check` only checks every model builds. About 3.6 MB for all 42; a page loads only the ones on its canvas.
+- **Pictures:** `npm run model-previews` (`scripts/model-previews.mjs`) renders each GLB in Chrome, with the canvas's lights, to `public/models/<id>.webp` (240 px) for the library. Rerun both after changing a model; `modelLibrary.test.ts` fails if a model's files are missing or extra, or if `public/asyncapi.yaml` lists different ids.
+- **One renderer for all:** browsers allow about 16 WebGL contexts per page, and a canvas can have 100 models, so `modelScene.ts` keeps one `WebGLRenderer`, scene (a `RoomEnvironment` for reflections, a hemisphere light and a key light) and camera. Each model is a `ModelView` drawing into its own 2D `<canvas>`: it renders its mesh into the corner of the shared WebGL canvas, then copies it with `drawImage()` straight away, before the frame is shown. One `requestAnimationFrame` loop turns every model on screen (an `IntersectionObserver` adds and removes them; none with reduced motion).
+- **Resolution:** as `Model3D`, the drawing is `devicePixelRatio × zoom` rounded up to a power of √2, read from `SettledZoomContext` (`world.ts`, given by `InfiniteCanvas`) so it changes once a zoom ends, not on every frame. At most 2048 pixels a side (`MAX_DRAW_SIDE`).
+- **Loading:** `GLTFLoader` loads each library model once a page; models sharing it share its geometry. Until it has loaded, a `[data-loading]` placeholder shows, which the thumbnail capture waits for.
+- **Colour and finish** are a `MeshStandardMaterial` per model (`materialFor()`, matching `FINISH_PBR` in the script): metal is metalness 0.9, glow emissive.
+- **Reshaping** happens in the browser: `reshapePositions()` (`reshape.ts`, tested) moves each vertex by its height t (0 at the bottom, 1 at the top): pinch scales its distance from the upright axis by 1 − pinch × (t − 0.5) × 1.6, bulge by 1 + bulge × sin(πt) × 0.8 (each at least 0.05, so it never folds through the axis), twist turns it by twist × (t − 0.5), then stretch scales each axis. The result is centred and fitted back into radius 1.5, so it always fills its frame; normals are recomputed. The server only stores the six numbers.
+- **Thumbnails:** each model's 2D canvas keeps its picture, so its snapshot is just `toDataURL()`.
+
+### Editing
+
+- **Adding:** the **3D model** tool (`O`) adds the model shown beside the tools (`modelAssetId` in `Board`, chosen in `ModelBrowser`) where the canvas is clicked, or where the tool is dropped; `O` again adds one in the centre.
+- **The library** (`ModelBrowser.tsx`) is a modal `<dialog>` with a search (`searchModels()`: every word must be in the name, category, description or tags) and category radios. Picking adds a model, sets the one new models are, or swaps the selected model's `assetId`.
+- **The editor** (`ModelEditor.tsx`) opens with **Edit model**, Enter or a double-click. It keeps a draft of colour, finish and shape, shown at once through `Board`'s `modelPreview` (passed to `ModelsLayer`), and sends it after 300 ms without changes (`SEND_AFTER_MS`), so a slider sends once when it stops, and on closing. Each send carries a merge key of the editor's session and the fields sent, so a run of changes to the same thing is one undo step; the draft stays shown until the server has answered.
+- **Moving and resizing** are as widgets', but the corner keeps it square.
+
+### Template models
 
 `Model3D.tsx` is loaded with `React.lazy`, so three.js (about 535 kB) is a separate chunk that doesn't delay the rest of the app.
 
@@ -186,7 +211,7 @@ The sets are fixed arrays, so they're stable props, and the canvas works out eac
 - Each model has its own WebGL renderer, scene, two lights, and a rotating mesh.
 - **Resolution:** the drawing buffer matches the on-screen size, `devicePixelRatio × zoom`, rounded up to the next power of √2. Small zoom changes then reuse the existing buffer instead of reallocating it. The size is capped at 4096 pixels per side (`MAX_BUFFER_SIDE`) and at the GPU's maximum viewport size. Above that, a model softens instead of using more GPU memory.
 - **Animation** runs only while the model is visible (an `IntersectionObserver`), and not at all with reduced motion.
-- Browsers allow about 16 WebGL contexts per page, so many more models would need one shared renderer.
+- Browsers allow about 16 WebGL contexts per page; the templates have few models, but the library's share one renderer (above).
 - **Snapshots:** each model registers a function with `registerSnapshot()` (`thumbnail.ts`) that draws a frame and reads it with `toDataURL()` at once. A WebGL canvas only keeps its picture until the frame is shown, and keeping it (`preserveDrawingBuffer`) would cost memory and bandwidth on every frame, up to 4096² pixels when zoomed in.
 
 ## Thumbnails

@@ -24,6 +24,7 @@ import {
   type Thread,
   type Typing,
   type Widget,
+  type CanvasModel,
 } from "../shared/protocol.js";
 
 /**
@@ -57,6 +58,8 @@ export interface Realtime {
   diagrams: Diagram[];
   /** The canvas's live data widgets, oldest first. */
   widgets: Widget[];
+  /** The canvas's 3D models from the model library, oldest first. */
+  models: CanvasModel[];
   /** The live data of the feeds the canvas's widgets show; outside React state (see FeedStore). */
   feeds: FeedStore;
   online: string[];
@@ -122,6 +125,7 @@ export interface Now {
   notes: ReadonlyMap<string, Note>;
   diagrams: ReadonlyMap<string, Diagram>;
   widgets: ReadonlyMap<string, Widget>;
+  models: ReadonlyMap<string, CanvasModel>;
   canvas: Canvas | null;
 }
 
@@ -138,7 +142,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -172,17 +176,20 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [notes, setNotes] = useState<Map<string, Note>>(new Map());
   const [diagrams, setDiagrams] = useState<Map<string, Diagram>>(new Map());
   const [widgets, setWidgets] = useState<Map<string, Widget>>(new Map());
+  const [models, setModels] = useState<Map<string, CanvasModel>>(new Map());
   const latest = useRef<{
     threads: Map<string, Thread>;
     notes: Map<string, Note>;
     diagrams: Map<string, Diagram>;
     widgets: Map<string, Widget>;
+    models: Map<string, CanvasModel>;
     canvas: Canvas | null;
   }>({
     threads: new Map(),
     notes: new Map(),
     diagrams: new Map(),
     widgets: new Map(),
+    models: new Map(),
     canvas: null,
   });
   const [feeds] = useState(() => new FeedStore());
@@ -326,6 +333,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               notes: new Map((msg.notes ?? []).map((n) => [n.id, n])),
               diagrams: new Map((msg.diagrams ?? []).map((d) => [d.id, d])),
               widgets: new Map((msg.widgets ?? []).map((w) => [w.id, w])),
+              models: new Map((msg.models ?? []).map((m) => [m.id, m])),
               canvas: msg.canvas,
             };
             feeds.clear(); // the feeds' snapshots follow
@@ -334,6 +342,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setNotes(latest.current.notes);
             setDiagrams(latest.current.diagrams);
             setWidgets(latest.current.widgets);
+            setModels(latest.current.models);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -407,6 +416,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             next.delete(msg.widgetId);
             latest.current.widgets = next;
             setWidgets(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "model.upsert":
+            latest.current.models = new Map(latest.current.models).set(msg.model.id, msg.model);
+            setModels(latest.current.models);
+            if (msg.requestId) settle(msg.requestId, msg.model);
+            break;
+          case "model.remove": {
+            const next = new Map(latest.current.models);
+            next.delete(msg.modelId);
+            latest.current.models = next;
+            setModels(next);
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
@@ -600,6 +622,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const noteList = useMemo(() => [...notes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
   const diagramList = useMemo(() => [...diagrams.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [diagrams]);
   const widgetList = useMemo(() => [...widgets.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [widgets]);
+  const modelList = useMemo(() => [...models.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [models]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
     status: status !== "open" && !isOnline ? "offline" : status,
@@ -615,6 +638,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     notes: noteList,
     diagrams: diagramList,
     widgets: widgetList,
+    models: modelList,
     feeds,
     online,
     avatars,

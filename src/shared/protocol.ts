@@ -1,6 +1,7 @@
 // Types and limits shared by the server and the browser client.
 
 import { type Airport, AIRPORTS } from "./airports.js";
+import type { Finish, ModelShape } from "./modelLibrary.js";
 
 export const LIMITS = {
   authorMax: 40,
@@ -54,6 +55,10 @@ export const LIMITS = {
   widgetsMax: 50,
   widgetSizeMin: 160,
   widgetSizeMax: 2000,
+  /** 3D models from the model library on one canvas, and a model's smallest and largest width or height, in world units. */
+  modelsMax: 100,
+  modelSizeMin: 60,
+  modelSizeMax: 2000,
   /** A widget's `key` (the one series it shows: a symbol, a counter). */
   feedKeyMax: 64,
   /** How often the server sends a feed's new events, at most: one feed.batch per feed per interval. */
@@ -355,6 +360,37 @@ export interface Widget {
   updatedAt: string;
 }
 
+/** A new 3D model's width and height, in world units. */
+export const MODEL_DEFAULT_SIZE = 280;
+
+/**
+ * A 3D model on a canvas: a shape from the model library (MODEL_ASSETS in shared/modelLibrary.ts,
+ * a glTF file each), in a colour and finish, and reshaped. Anyone who can comment can change or
+ * delete it.
+ */
+export interface CanvasModel {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. The model is fitted inside, turning slowly. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Its shape in the library (modelAsset()). */
+  assetId: string;
+  /** "#rrggbb". */
+  color: string;
+  finish: Finish;
+  /** How it's stretched, pinched, twisted and bulged (DEFAULT_SHAPE for none). */
+  shape: ModelShape;
+  /** Stacking order among the canvas's notes, diagrams, widgets and models: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -590,7 +626,14 @@ export type HistoryType =
   | "widget.moved"
   | "widget.resized"
   | "widget.deleted"
-  | "widget.restored";
+  | "widget.restored"
+  | "model.added"
+  | "model.edited"
+  | "model.reshaped"
+  | "model.moved"
+  | "model.resized"
+  | "model.deleted"
+  | "model.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -629,6 +672,8 @@ export interface HistoryEntry {
   diagramId?: string;
   /** The widget it's about, if any (widget.*). `subject` is then its feed's name and view. */
   widgetId?: string;
+  /** The 3D model it's about, if any (model.*). `subject` is then its library name ("Torus knot"). */
+  modelId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -735,6 +780,44 @@ export type ClientMessage =
   /** Brings back a widget deleted in the last LIMITS.trashTtlMs (undo). Answered with widget.upsert. */
   | { type: "widget.restore"; widgetId: string; requestId?: string }
   /**
+   * A new 3D model from the model library, top left at (x, y). `color` and `finish` default to the
+   * library's, `shape` to DEFAULT_SHAPE, `w` and `h` to MODEL_DEFAULT_SIZE. Answered with model.upsert.
+   */
+  | {
+      type: "model.create";
+      x: number;
+      y: number;
+      assetId: string;
+      color?: string;
+      finish?: Finish;
+      shape?: ModelShape;
+      w?: number;
+      h?: number;
+      requestId?: string;
+    }
+  /**
+   * Changes a model's shape in the library, colour, finish, reshaping, position, size or layer (any
+   * of them; `shape` whole). Answered with model.upsert. Comments pinned to it move with it.
+   */
+  | {
+      type: "model.update";
+      modelId: string;
+      assetId?: string;
+      color?: string;
+      finish?: Finish;
+      shape?: ModelShape;
+      x?: number;
+      y?: number;
+      w?: number;
+      h?: number;
+      z?: number;
+      requestId?: string;
+    }
+  /** Deletes a model; the server keeps it for LIMITS.trashTtlMs, for model.restore. Answered with model.remove. */
+  | { type: "model.delete"; modelId: string; requestId?: string }
+  /** Brings back a model deleted in the last LIMITS.trashTtlMs (undo). Answered with model.upsert. */
+  | { type: "model.restore"; modelId: string; requestId?: string }
+  /**
    * Watch one feed without a canvas (a widget's own page), or stop with null; one feed at a time per
    * connection, and a new hello stops it. Answered with feed.snapshot, then feed.batch as it updates.
    */
@@ -755,7 +838,11 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
-  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[]; widgets: Widget[] }
+  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[]; widgets: Widget[]; models: CanvasModel[] }
+  /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "model.upsert"; model: CanvasModel; requestId?: string }
+  /** A 3D model was deleted, by `by`. */
+  | { type: "model.remove"; modelId: string; by: string; requestId?: string }
   /** A widget was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "widget.upsert"; widget: Widget; requestId?: string }
   /** A widget was deleted, by `by`. */

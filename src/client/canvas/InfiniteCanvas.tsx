@@ -15,7 +15,7 @@ import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBou
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
-import { type World, WorldContext } from "./world.js";
+import { SettledZoomContext, type World, WorldContext } from "./world.js";
 import { useDragCursor } from "../dragCursor.js";
 import { Tooltip } from "../Tooltip.js";
 import {
@@ -799,7 +799,7 @@ export function InfiniteCanvas({
             {/* isolate: notes' and diagrams' z-index (their layer order) stays below the pins. */}
             <div ref={itemsRef} className="absolute top-0 left-0 isolate">
               {templateItems.length > 0 && <ItemsLayer items={templateItems} zoom={settledZoom} />}
-              {notes}
+              <SettledZoomContext value={settledZoom}>{notes}</SettledZoomContext>
             </div>
             <div ref={overlayRef} className="absolute top-0 left-0">
               {children}
