@@ -64,6 +64,7 @@ import {
 import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
+import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
 import {
   UserError,
@@ -149,6 +150,8 @@ const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 /** Waits for every pending write to reach the disk. */
 const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
+/** What the browser may know of the environment (`GET /api/config`): public by nature. */
+const CLIENT_CONFIG: ClientConfig = { googleMapsKey: process.env.GOOGLE_MAPS_API_KEY?.trim() || null };
 const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 await accounts.load();
@@ -257,6 +260,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { ok: true, threads: store.size, canvases: canvases.size, release: RELEASE.version, commit: RELEASE.commit });
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
+  if (url.pathname === "/api/config") return sendJson(res, 200, CLIENT_CONFIG);
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
     accounts,

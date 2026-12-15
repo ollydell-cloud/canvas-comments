@@ -48,7 +48,7 @@ Each feed can be shown in the ways that suit its data:
 
 | Feed | Shown as |
 |---|---|
-| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Or **Table** |
+| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle or aircraft is a dot on a Google map, with a short line showing which way it's going. A hollow dot has stopped (an aircraft parked on the ground). Point at a dot to see its route or flight, and its speed. Or **Table** |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
@@ -77,9 +77,10 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 
 - **The data isn't saved.** A widget remembers its feed and how it shows it, not the data. When you open a canvas, its widgets show the data from the last few minutes, then keep updating.
 - **Everyone sees the same data**, at the same moment.
-- **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes. The map has no streets on it yet: the dots show where vehicles are relative to each other.
+- **The MBTA feed updates about every 15 seconds**, as often as the MBTA publishes it, so its vehicles jump rather than glide. A small timer beside **Live** fills up until the next update is due, then starts again when it arrives. A vehicle that stops reporting, for example at the end of its shift, disappears after 5 minutes.
 - **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot.
 - **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
+- **Maps come from Google Maps**, with Google's name at the bottom, and follow the light or dark theme. The map zooms to fit the vehicles, and moves only when one leaves it, so it doesn't jump around. If maps aren't set up where the app runs, or Google doesn't send one, a faint grid shows instead: the dots still show where things are relative to each other.
 - **People online updates every 2 seconds.** A canvas that everyone leaves shows 0 once, then leaves the table. Someone with two tabs on one canvas counts once there. Robot users count as online all the time, as they do on the dashboard, so a canvas with robots is listed even when no one has it open. Point at a cut-off row to see all of it.
 - **Real feeds' data is theirs:** positions and prices come from the MBTA, adsb.lol and Coinbase, as they publish them, and can be late or missing.
 - **Scrolling over a widget moves the canvas**, as it does everywhere else on it. Make a table bigger to see more rows.

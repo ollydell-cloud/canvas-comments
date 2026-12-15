@@ -763,6 +763,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Canvases can be private, or someone wants history (busiest over a day) rather than now.
 
+### 75. Google maps under map widgets, as Static API images
+
+**Decision:** When the server has `GOOGLE_MAPS_API_KEY`, a map widget shows an image from Google's Maps Static API under its positions, which are now placed in Web Mercator to line up with it. The key reaches the browser through `GET /api/config`. Without a key, or if an image fails, the grid stays.
+
+**Why:** Dots on a grid showed where vehicles were relative to each other, not where they were. An image per view, rather than the Maps JavaScript API's live map, keeps everything the widgets already do: the positions are still drawn on one `<canvas>` per frame, a map inside a zoomed canvas doesn't fight its panning and zooming, the image scales with the canvas like everything else, thumbnails can include it, and nothing heavy loads with the page. The view only changes when a vehicle leaves it, so a widget fetches few images. The browser asks Google directly, as Google's terms expect, rather than the server fetching and keeping copies.
+
+**Cost:** Google's images come in whole zoom levels, so the vehicles can fill as little as about half the widget. The images are at most 640 pixels a side (1,280 sharp pixels), so a very large widget, or a canvas zoomed far in, shows a softer map. The key is public, protected only by its restrictions to the site and the one API, and each image is billed after Google's free monthly allowance. The map can't be panned or zoomed on its own.
+
+**Revisit when:** People want to explore a map (zoom into a street, follow a vehicle): that needs the Maps JavaScript API, or Map Tiles, with its own handling of pointer input.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
