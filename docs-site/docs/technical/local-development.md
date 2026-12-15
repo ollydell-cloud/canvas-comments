@@ -192,6 +192,7 @@ All are optional.
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Not set | Turn on **Continue with GitHub** (see [Deployment](deployment.md#sign-in-with-google-and-github)). Both needed, and `SESSION_SECRET` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Not set | Turn on **Continue with Google**. Both needed, and `SESSION_SECRET` |
 | `GOOGLE_MAPS_API_KEY` | Not set | A Google Maps Platform key for the Maps Static API: maps in widgets show Google's map under the positions (see [Deployment](deployment.md#google-maps)). It's sent to every browser, so restrict it. Without it, maps show a grid |
+| `OXYFI_API_KEY` | Not set | A Trafiklab key for Oxyfi's train positions: turns on the **Trains in Sweden (Oxyfi)** feed (see [Deployment](deployment.md#trains-in-sweden-oxyfi)). A key serves one connection at a time, so don't use production's key on your own computer: it would cut production off. Without it the feed isn't listed |
 | `SESSION_SECRET` | Not set | At least 32 random characters: signs the sign-in cookies. Without it no sign-in button shows. Changing it signs everyone out |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
 | `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |

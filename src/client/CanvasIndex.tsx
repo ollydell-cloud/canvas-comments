@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import { type Canvas, type CanvasSummary, type CanvasTemplate, FEEDS, type FeedKind, LIMITS, VIEWS_FOR_KIND, thumbnailUrl } from "../shared/protocol.js";
+import { type Canvas, type CanvasSummary, type CanvasTemplate, type FeedKind, LIMITS, VIEWS_FOR_KIND, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { PROVIDER_LABELS, signOut } from "./auth.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
@@ -13,6 +13,7 @@ import { timeAgo } from "./time.js";
 import { btn, btnLink, btnSecondary, field, hint } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
+import { useFeeds } from "./config.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
 import { ShareDialog, shareCanvas } from "./Share.js";
@@ -261,16 +262,17 @@ const KIND_ICON: Record<FeedKind, ReactNode> = {
  * watched without putting it on a canvas.
  */
 function WidgetList() {
+  const feeds = useFeeds();
   return (
     <section aria-labelledby="widgets-heading" className="flex flex-col gap-4">
       <div>
         <h2 id="widgets-heading" className="text-xl font-semibold">
-          Live data widgets<span className="ml-2 text-base font-normal text-muted">{FEEDS.length}</span>
+          Live data widgets<span className="ml-2 text-base font-normal text-muted">{feeds.length}</span>
         </h2>
         <p className={`${hint} mt-1`}>Open one on its own page, or add it to a canvas with the Widget tool.</p>
       </div>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {FEEDS.map((feed) => (
+        {feeds.map((feed) => (
           <li key={feed.id}>
             <Link
               href={widgetPath(feed.id)}

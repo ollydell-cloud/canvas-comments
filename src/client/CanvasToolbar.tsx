@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { MAC } from "./UndoButtons.js";
-import { type Diagram, FEEDS, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import { type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
+import { useFeeds } from "./config.js";
 
 interface Props {
   tool: Tool;
@@ -128,7 +129,11 @@ export function CanvasToolbar({
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another is chosen (in the widget's header), list that one instead.
   const airportShown = feedInfo(feedId)?.airport ? feedInfo(feedId)! : null;
-  const feedOptions = FEEDS.map((f) => (f.airport && airportShown ? airportShown : f));
+  const feeds = useFeeds();
+  const listed = feeds.map((f) => (f.airport && airportShown ? airportShown : f));
+  // A selected widget's feed stays in the menu even when it isn't listed (its key was removed).
+  const own = feedInfo(feedId);
+  const feedOptions = own && !listed.some((f) => f.id === feedId) ? [...listed, own] : listed;
   // Dragging a tool onto the canvas: the press, and a preview that follows the pointer.
   const press = useRef<{
     tool: Placeable;

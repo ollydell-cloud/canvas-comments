@@ -1,28 +1,46 @@
-import { AIRCRAFT_RADIUS_NM, airportByCode, feedInfo } from "../../shared/protocol.js";
+import { AIRCRAFT_RADIUS_NM, FEEDS, airportByCode, feedInfo } from "../../shared/protocol.js";
 import { adsbLolAircraft } from "./adsbLol.js";
 import { coinbasePrices } from "./coinbase.js";
+import { digitrafficShips, digitrafficTrains } from "./digitraffic.js";
 import type { FeedSource } from "./hub.js";
 import { gtfsVehicles, mbtaVehicleKind } from "./gtfsVehicles.js";
+import { oxyfiTrains } from "./oxyfi.js";
 import { type Presence, presenceSource } from "./presence.js";
 import { simulatedSources } from "./simulated.js";
 
 /** The MBTA's public vehicle positions: no key needed (https://www.mbta.com/developers/gtfs-realtime). */
 export const MBTA_VEHICLES_URL = "https://cdn.mbta.com/realtime/VehiclePositions.pb";
 
+/** Environment variables, for the keys some feeds need. */
+export type Env = Readonly<Record<string, string | undefined>>;
+
+const keyIn = (env: Env, name: string | undefined): string | null => (name ? env[name]?.trim() || null : null);
+
+/** The feeds that need a key (`needsKey` in FEEDS) and have it in `env`: listed in the app (ClientConfig). */
+export function keyedFeeds(env: Env): string[] {
+  return FEEDS.filter((f) => keyIn(env, f.needsKey)).map((f) => f.id);
+}
+
 /**
  * Every feed the server can run, by feed id (feedInfo() in shared/protocol.ts): the simulated ones,
- * those from public services, none of which needs a key, the app's own people online, read with
- * `presence`, and aircraft around any airport in AIRPORTS, made when first asked for. A source only
- * runs while someone watches it (FeedHub). Polling intervals match `everyMs` in FEEDS.
+ * those from public services, the app's own people online, read with `presence`, and aircraft
+ * around any airport in AIRPORTS, made when first asked for. A feed that needs a key has a source
+ * only when `env` has it. A source only runs while someone watches it (FeedHub). Polling intervals
+ * match `everyMs` in FEEDS.
  */
 export function feedSources(
   log?: (message: string, error: unknown) => void,
   presence: () => Presence = () => ({ canvases: [], elsewhere: [] }),
+  env: Env = process.env,
 ): (feedId: string) => FeedSource | undefined {
+  const oxyfiKey = keyIn(env, "OXYFI_API_KEY");
   const listed: Record<string, FeedSource> = {
     ...simulatedSources(),
     "app.online": presenceSource(presence),
     "mbta.vehicles": gtfsVehicles({ url: MBTA_VEHICLES_URL, everyMs: 15_000, kind: mbtaVehicleKind, log }),
+    "digitraffic.ships": digitrafficShips({ everyMs: 30_000, log }),
+    "digitraffic.trains": digitrafficTrains({ everyMs: 15_000, log }),
+    ...(oxyfiKey ? { "oxyfi.trains": oxyfiTrains({ apiKey: oxyfiKey, log }) } : {}),
     "coinbase.crypto": coinbasePrices({ log }),
   };
   return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, log));

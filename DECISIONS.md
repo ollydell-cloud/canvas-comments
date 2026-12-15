@@ -803,6 +803,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** A feed carries vehicles that don't fit a kind (bicycles, scooters, emergency vehicles), or knows each vehicle's length.
 
+### 79. Finland's ships and trains from Digitraffic, not its road maintenance vehicles
+
+**Decision:** Two feeds from Fintraffic's open Digitraffic APIs: ships in Finnish waters (AIS positions, with names and types from its vessels list) and trains in Finland (positions, with types and commuter lines from its GraphQL API). Both are polled, like the MBTA and aircraft. Its road maintenance vehicles are left out.
+
+**Why:** Digitraffic is a national agency's open data (CC BY 4.0), with no key, account or daily allowance, and it accepts requests from cloud hosts. It gives real ships and trains for the vehicle markers (decision 78). Polling every 30 s (ships) or 15 s (trains) with `from=` and gzip keeps each request to about 20 KB; Digitraffic also offers MQTT over WebSockets, but polling reuses `pollingSource()` and its timeouts and back-off, and these vehicles move slowly at a map's scale. Trains have no heading in the data, so it's worked out from how each moved. The road maintenance vehicles (snowploughs and gritters, the only road vehicles with positions) have no lasting id and report up to an hour late, so one truck would show several times in different places.
+
+**Cost:** Ship positions jump every 30 s. A train's direction is unknown until it moves. A ship type the AIS data doesn't give is drawn as a cargo ship.
+
+**Revisit when:** Positions need to glide (Digitraffic's MQTT streams), or Digitraffic gives road vehicles a lasting id.
+
+### 80. Sweden's trains from Oxyfi, listed only with a key
+
+**Decision:** A feed of Swedish regional trains from Oxyfi's WebSocket (through Trafiklab), which needs a free key in `OXYFI_API_KEY`. Feeds can now say they need a key (`needsKey`); the server runs one only with its key, and tells the browser which it can run (`keyedFeeds` in `GET /api/config`), so the app doesn't list a feed that would never show anything.
+
+**Why:** Oxyfi streams each equipped train's GPS position every second, which no other open source has for Sweden. A feed in the menu that never fills would look broken, and other copies of the app (on someone's own computer) have no key. A key serves one connection at a time, so the source waits longer after each closed connection (up to 10 minutes) rather than fighting another copy for it.
+
+**Cost:** Only trains with Oxyfi's routers: regional operators, not SJ's intercity trains. Few run at night. Running the feed on your own computer with production's key cuts production off.
+
+**Revisit when:** Trafikverket's open train positions (which need a key too) cover more trains, or Oxyfi allows filters or several connections per key.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -1480,13 +1480,15 @@ components:
     FeedId:
       oneOf:
         - type: string
-          enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, app.online, coinbase.crypto]
+          enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, digitraffic.ships, digitraffic.trains, oxyfi.trains, app.online, coinbase.crypto]
         - type: string
           pattern: "^aircraft\\.[A-Z]{3}$"
           examples: [aircraft.LHR, aircraft.JFK]
       description: >-
         A feed the server offers (FEEDS and feedInfo() in protocol.ts). The sim. ones are simulated by the server;
-        mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, coinbase.crypto prices from Coinbase's public
+        mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, digitraffic.ships and digitraffic.trains
+        Finland's ships (AIS) and trains from Fintraffic's open Digitraffic APIs, oxyfi.trains Sweden's regional trains
+        from Oxyfi (only when the server has OXYFI_API_KEY), coinbase.crypto prices from Coinbase's public
         WebSocket, app.online the people online on each canvas of this app. aircraft.<IATA code> is aircraft from adsb.lol
         within 60 nautical miles of an airport: one of the airports in AIRPORTS (src/shared/airports.ts), such as aircraft.LHR
         for London Heathrow; other codes are refused. The old ids aircraft.london and opensky.london are read as aircraft.LHR.
