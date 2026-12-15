@@ -40,7 +40,7 @@ export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "
 /** The parts of a widget a step can set. */
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a 3D model a step can set. */
-export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "x" | "y" | "w" | "h" | "z">>;
+export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -88,11 +88,11 @@ const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
     : fields;
 const widgetPairs = (widget: Widget, fields: WidgetFields) => withWholeSetup(widget, withBothSizes(widget, withBothCoordinates(widget, fields)));
 const modelPairs = (model: CanvasModel, fields: ModelFields) => withBothSizes(model, withBothCoordinates(model, fields));
-/** A model's fields that differ from `fields`: its shape is an object, compared by its values. */
+/** A model's fields that differ from `fields`: its shape and orientation are objects, compared by their values. */
 const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields =>
   Object.fromEntries(
     Object.entries(fields).filter(([key, value]) =>
-      key === "shape" ? JSON.stringify(model.shape) !== JSON.stringify(value) : model[key as keyof CanvasModel] !== value,
+      key === "shape" || key === "orientation" ? JSON.stringify(model[key]) !== JSON.stringify(value) : model[key as keyof CanvasModel] !== value,
     ),
   ) as ModelFields;
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
@@ -347,11 +347,13 @@ export function undoFor(msg: Change, state: State): Entry | null {
               ? "model finish"
               : "shape" in fields
                 ? "reshape model"
-                : "x" in fields
-                  ? "move model"
-                  : "z" in fields
-                    ? "layer order"
-                    : "resize model";
+                : "orientation" in fields
+                  ? "turn model"
+                  : "x" in fields
+                    ? "move model"
+                    : "z" in fields
+                      ? "layer order"
+                      : "resize model";
       return step && { step, label };
     }
     case "model.delete":

@@ -117,5 +117,24 @@ export const SHAPE_LIMITS: Record<keyof ModelShape, { min: number; max: number }
   bulge: { min: -1, max: 1 },
 };
 
+/**
+ * Which way a model faces: turns about the x (across), y (up) and z (towards you) axes, in
+ * degrees, applied in that order (three.js's "XYZ" Euler order). Models don't turn by themselves.
+ */
+export interface ModelOrientation {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** A new model's orientation: tipped towards you and turned a little, so three sides show. */
+export const DEFAULT_ORIENTATION: ModelOrientation = { x: 25, y: -30, z: 0 };
+
+/** Each turn is from −180 to 180 degrees, in whole degrees. */
+export const ORIENTATION_LIMITS = { min: -180, max: 180 } as const;
+
+/** Whether an orientation is a new model's. */
+export const isDefaultOrientation = (o: ModelOrientation) => o.x === DEFAULT_ORIENTATION.x && o.y === DEFAULT_ORIENTATION.y && o.z === DEFAULT_ORIENTATION.z;
+
 /** Whether a shape is the library's own, unchanged. */
 export const isDefaultShape = (shape: ModelShape) => (Object.keys(DEFAULT_SHAPE) as (keyof ModelShape)[]).every((k) => shape[k] === DEFAULT_SHAPE[k]);

@@ -288,6 +288,8 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>changed the look of a 3D model{subject && <>:{subject}</>}</>;
     case "model.reshaped":
       return <>reshaped a 3D model{subject && <>:{subject}</>}</>;
+    case "model.turned":
+      return <>turned a 3D model{subject && <>:{subject}</>}</>;
     case "model.moved":
       return <>moved a 3D model{subject && <>:{subject}</>}</>;
     case "model.resized":

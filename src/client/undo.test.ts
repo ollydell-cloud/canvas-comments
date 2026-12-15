@@ -363,6 +363,7 @@ describe("3D models", () => {
     color: "#f59f00",
     finish: "matte",
     shape: { ...DEFAULT_SHAPE },
+    orientation: { x: 25, y: -30, z: 0 },
     z: 0,
     createdBy: "Ann",
     createdAt: at,
@@ -385,12 +386,17 @@ describe("3D models", () => {
       step: { kind: "model", modelId: "m1", fields: { shape: DEFAULT_SHAPE } },
       label: "reshape model",
     });
+    expect(undoFor({ type: "model.update", modelId: "m1", orientation: { x: 0, y: 90, z: 0 } }, withModel(m1))).toEqual({
+      step: { kind: "model", modelId: "m1", fields: { orientation: { x: 25, y: -30, z: 0 } } },
+      label: "turn model",
+    });
     expect(undoFor({ type: "model.update", modelId: "m1", x: 5, y: 6 }, withModel(m1))).toMatchObject({ label: "move model" });
     expect(undoFor({ type: "model.update", modelId: "m1", w: 400, h: 400 }, withModel(m1))).toMatchObject({ label: "resize model" });
   });
 
   it("compares a shape by its values, and sends x with y", () => {
     expect(messageFor({ kind: "model", modelId: "m1", fields: { shape: { ...DEFAULT_SHAPE } } }, withModel(m1))).toBe("unchanged");
+    expect(messageFor({ kind: "model", modelId: "m1", fields: { orientation: { x: 25, y: -30, z: 0 } } }, withModel(m1))).toBe("unchanged");
     expect(messageFor({ kind: "model", modelId: "m1", fields: { x: 9 } }, withModel(m1))).toEqual({ type: "model.update", modelId: "m1", x: 9, y: 0 });
   });
 

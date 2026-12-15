@@ -4,13 +4,11 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { type Finish, type ModelShape, modelUrl } from "../../shared/modelLibrary.js";
+import { type Finish, type ModelOrientation, type ModelShape, modelUrl } from "../../shared/modelLibrary.js";
 import { reshapePositions } from "./reshape.js";
 
 /** The largest side a model is drawn at, in device pixels; beyond it, it softens rather than using more memory. */
 export const MAX_DRAW_SIDE = 2048;
-/** Turns per second about the upright axis. */
-const SPIN = 0.5;
 
 /** How each finish looks, as in the .glb files (scripts/model-assets.mjs, FINISH_PBR). */
 function materialFor(color: string, finish: Finish, doubleSided: boolean): THREE.MeshStandardMaterial {
@@ -100,16 +98,22 @@ export interface ModelLook {
   color: string;
   finish: Finish;
   shape: ModelShape;
+  orientation: ModelOrientation;
 }
 
-/** One model drawn into a 2D canvas: shown, turning while on screen, and redrawn when its look or size changes. */
+const DEGREES = Math.PI / 180;
+const sameShape = (a: ModelShape, b: ModelShape) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * One model drawn into a 2D canvas, standing still: redrawn only when its look, orientation or
+ * size changes. A new orientation alone only turns the mesh; a new colour, finish or shape rebuilds it.
+ */
 export class ModelView {
   private mesh: THREE.Mesh | null = null;
   private source: Source | null = null;
   private look: ModelLook | null = null;
   private side = 0;
   private disposed = false;
-  private angle = -0.55;
   /** Called once the model's file has loaded and it's been drawn (or failed: with the error). */
   onReady: (error?: unknown) => void = () => {};
 
@@ -132,7 +136,17 @@ export class ModelView {
       );
       return;
     }
-    if (this.source) this.build();
+    if (!this.source) return;
+    if (this.mesh && was && was.color === look.color && was.finish === look.finish && sameShape(was.shape, look.shape)) {
+      this.orient();
+      this.draw();
+    } else this.build();
+  }
+
+  /** Turns the mesh to the look's orientation. */
+  private orient(): void {
+    const o = this.look?.orientation;
+    if (this.mesh && o) this.mesh.rotation.set(o.x * DEGREES, o.y * DEGREES, o.z * DEGREES);
   }
 
   /** The canvas's side in device pixels. */
@@ -145,13 +159,6 @@ export class ModelView {
     this.draw();
   }
 
-  /** Turns while on screen (unless reduced motion is asked for). */
-  show(visible: boolean): void {
-    if (visible) views.add(this);
-    else views.delete(this);
-    loop();
-  }
-
   private build(): void {
     const { source, look } = this;
     if (!source || !look) return;
@@ -159,7 +166,7 @@ export class ModelView {
     const material = materialFor(look.color, look.finish, source.doubleSided);
     this.release();
     this.mesh = new THREE.Mesh(geometry, material);
-    this.mesh.rotation.set(0.45, this.angle, 0);
+    this.orient();
     this.draw();
   }
 
@@ -175,18 +182,11 @@ export class ModelView {
     if (size.x < side || size.y < side) r.setSize(Math.max(size.x, side), Math.max(size.y, side), false);
     const height = r.getSize(new THREE.Vector2()).y;
     r.setViewport(0, 0, side, side);
-    mesh.rotation.y = this.angle;
     scene.add(mesh);
     r.render(scene, camera);
     scene.remove(mesh);
     ctx.clearRect(0, 0, side, side);
     ctx.drawImage(r.domElement, 0, height - side, side, side, 0, 0, side, side);
-  }
-
-  /** Moves on by `dt` seconds. */
-  step(dt: number): void {
-    this.angle += dt * SPIN;
-    this.draw();
   }
 
   private release(): void {
@@ -198,29 +198,8 @@ export class ModelView {
 
   dispose(): void {
     this.disposed = true;
-    this.show(false);
     if (this.mesh && this.mesh.geometry !== this.source?.geometry) this.mesh.geometry.dispose();
     if (this.mesh) (this.mesh.material as THREE.Material).dispose();
     this.mesh = null;
   }
-}
-
-// ---------- Turning ----------
-
-const views = new Set<ModelView>();
-let frame = 0;
-let last = 0;
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/** One animation frame for every model on screen. */
-function loop(): void {
-  if (frame || views.size === 0 || reducedMotion()) return;
-  last = performance.now();
-  const tick = (now: number) => {
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    for (const view of views) view.step(dt);
-    frame = views.size ? requestAnimationFrame(tick) : 0;
-  };
-  frame = requestAnimationFrame(tick);
 }

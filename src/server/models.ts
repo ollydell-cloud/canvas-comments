@@ -1,14 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { type CanvasModel, LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
-import { DEFAULT_SHAPE, FINISHES, type Finish, type ModelShape, SHAPE_LIMITS, modelAsset } from "../shared/modelLibrary.js";
+import {
+  DEFAULT_ORIENTATION,
+  DEFAULT_SHAPE,
+  FINISHES,
+  type Finish,
+  type ModelOrientation,
+  type ModelShape,
+  ORIENTATION_LIMITS,
+  SHAPE_LIMITS,
+  modelAsset,
+} from "../shared/modelLibrary.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { UserError } from "./threads.js";
 
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
 export type StoredModel = CanvasModel & { deletedAt: string | null; deletedBy: string | null };
 
-/** What a model.update changed, for History: its library shape, colour or finish ("look"), reshaping, place, size or layer. */
-export type ModelChange = "look" | "shape" | "position" | "size" | "order";
+/** What a model.update changed, for History: its library shape, colour or finish ("look"), reshaping, orientation, place, size or layer. */
+export type ModelChange = "look" | "shape" | "orientation" | "position" | "size" | "order";
 
 /** The fields of a model.create or model.update, cleaned; only the ones given. */
 export interface ModelFields {
@@ -16,6 +26,7 @@ export interface ModelFields {
   color?: string;
   finish?: Finish;
   shape?: ModelShape;
+  orientation?: ModelOrientation;
   x?: number;
   y?: number;
   w?: number;
@@ -53,6 +64,19 @@ export function cleanShape(value: unknown): ModelShape {
   return shape;
 }
 
+/** A whole orientation: x, y and z, each a finite number of degrees within ORIENTATION_LIMITS, rounded to whole degrees. */
+export function cleanOrientation(value: unknown): ModelOrientation {
+  if (typeof value !== "object" || value === null) throw new UserError("A model's orientation must give x, y and z.");
+  const given = value as Record<string, unknown>;
+  const { min, max } = ORIENTATION_LIMITS;
+  const turn = (key: "x" | "y" | "z") => {
+    const n = given[key];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max) throw new UserError(`A model's ${key} turn must be from ${min} to ${max} degrees.`);
+    return Math.round(n) + 0; // + 0: never -0
+  };
+  return { x: turn("x"), y: turn("y"), z: turn("z") };
+}
+
 /** A width or height: a finite number from LIMITS.modelSizeMin to modelSizeMax, rounded to a whole unit. */
 export function cleanModelSize(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < LIMITS.modelSizeMin || value > LIMITS.modelSizeMax) {
@@ -66,6 +90,7 @@ export function cleanModelFields(msg: {
   color?: unknown;
   finish?: unknown;
   shape?: unknown;
+  orientation?: unknown;
   x?: unknown;
   y?: unknown;
   w?: unknown;
@@ -77,6 +102,7 @@ export function cleanModelFields(msg: {
   if (msg.color !== undefined) fields.color = cleanModelColor(msg.color);
   if (msg.finish !== undefined) fields.finish = cleanFinish(msg.finish);
   if (msg.shape !== undefined) fields.shape = cleanShape(msg.shape);
+  if (msg.orientation !== undefined) fields.orientation = cleanOrientation(msg.orientation);
   if (msg.z !== undefined) fields.z = cleanZ(msg.z);
   if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a model with both x and y.");
   if (msg.x !== undefined) {
@@ -107,6 +133,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     color: fields.color ?? asset.color,
     finish: fields.finish ?? asset.finish,
     shape: fields.shape ?? { ...DEFAULT_SHAPE },
+    orientation: fields.orientation ?? { ...DEFAULT_ORIENTATION },
     z: Date.parse(at), // the server puts a new model on top (topZ in index.ts)
     createdBy: author,
     createdAt: at,
@@ -135,6 +162,11 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
   if (fields.shape !== undefined && !sameShape(fields.shape, model.shape)) {
     model.shape = { ...fields.shape };
     changes.push("shape");
+  }
+  const o = fields.orientation;
+  if (o !== undefined && (o.x !== model.orientation.x || o.y !== model.orientation.y || o.z !== model.orientation.z)) {
+    model.orientation = { ...o };
+    changes.push("orientation");
   }
   if (fields.x !== undefined && fields.y !== undefined && (fields.x !== model.x || fields.y !== model.y)) {
     model.x = fields.x;
@@ -168,6 +200,14 @@ export function upgradeModel(model: StoredModel): boolean {
     }
   }
   model.shape = shape as ModelShape;
+  const o = (model.orientation ?? {}) as Partial<ModelOrientation>;
+  for (const key of ["x", "y", "z"] as const) {
+    if (typeof o[key] !== "number") {
+      o[key] = DEFAULT_ORIENTATION[key];
+      changed = true;
+    }
+  }
+  model.orientation = o as ModelOrientation;
   if (!FINISHES.includes(model.finish)) {
     model.finish = modelAsset(model.assetId)?.finish ?? "glossy";
     changed = true;

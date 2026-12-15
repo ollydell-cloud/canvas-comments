@@ -121,7 +121,7 @@ function ringsFor(color: string): THREE.Mesh {
   return rings;
 }
 
-/** A slowly rotating, lit 3D shape. Loaded lazily so three.js stays out of the main bundle. */
+/** A lit 3D shape, standing still. Loaded lazily so three.js stays out of the main bundle. */
 export default function Model3D({ kind, color, finish, size, zoom }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -149,7 +149,7 @@ export default function Model3D({ kind, color, finish, size, zoom }: Props) {
     mesh.rotation.set(0.5, 0.3, 0);
     const rings = kind === "ringed" ? ringsFor("#c9b38a") : null;
     if (rings) mesh.add(rings);
-    // Turned shapes stand upright and only turn, like on a wheel.
+    // Turned shapes stand upright, tipped a little towards you.
     const upright = kind === "tall-vase" || kind === "round-vase" || kind === "bowl";
     if (upright) mesh.rotation.set(0.25, 0, 0);
     if (kind === "ringed") mesh.rotation.set(0.45, 0, 0.2);
@@ -163,34 +163,11 @@ export default function Model3D({ kind, color, finish, size, zoom }: Props) {
       return canvas.toDataURL("image/png");
     });
 
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      mesh.rotation.y += dt * 0.6;
-      if (!upright && kind !== "ringed") mesh.rotation.x += dt * 0.15;
-      render();
-      frame = requestAnimationFrame(tick);
-    };
-    if (reducedMotion) render();
-
-    // Animate only while the model is on screen: when zoomed in, its drawing buffer can be large.
-    const visibility = new IntersectionObserver(([entry]) => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      if (entry?.isIntersecting && !reducedMotion) {
-        last = performance.now();
-        frame = requestAnimationFrame(tick);
-      }
-    });
-    visibility.observe(canvas);
+    // Models stand still: drawn once here, and again when the drawing buffer is resized (fitBuffer).
+    render();
 
     return () => {
       unregister();
-      visibility.disconnect();
-      cancelAnimationFrame(frame);
       geometry.dispose();
       material.dispose();
       if (rings) {

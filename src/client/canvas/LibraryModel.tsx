@@ -10,10 +10,10 @@ interface Props extends ModelLook {
 }
 
 /**
- * A library model (public/models/<id>.glb) in its colour, finish and shape, turning slowly while
- * on screen. Loaded lazily, so three.js stays out of the main bundle.
+ * A library model (public/models/<id>.glb) in its colour, finish, shape and orientation. It
+ * stands still: it's drawn again only when one of those, or its size, changes. Loaded lazily, so three.js stays out of the main bundle.
  */
-export default function LibraryModel({ assetId, color, finish, shape, size, zoom }: Props) {
+export default function LibraryModel({ assetId, color, finish, shape, orientation, size, zoom }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<ModelView | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -25,16 +25,13 @@ export default function LibraryModel({ assetId, color, finish, shape, size, zoom
     setView(created);
     // For thumbnails: a 2D canvas keeps its picture, so it can be read at any time.
     const unregister = registerSnapshot(canvas, () => canvas.toDataURL("image/png"));
-    const visibility = new IntersectionObserver(([entry]) => created.show(!!entry?.isIntersecting));
-    visibility.observe(canvas);
     return () => {
       unregister();
-      visibility.disconnect();
       created.dispose();
     };
   }, []);
 
-  useEffect(() => view?.set({ assetId, color, finish, shape }), [view, assetId, color, finish, shape]);
+  useEffect(() => view?.set({ assetId, color, finish, shape, orientation }), [view, assetId, color, finish, shape, orientation]);
 
   // Sharp when zoomed in: the drawing grows in steps of √2, so small zoom changes reuse it.
   useEffect(() => {

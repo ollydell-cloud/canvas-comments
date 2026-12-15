@@ -1047,7 +1047,7 @@ components:
       summary: >-
         Add a 3D model from the model library (ModelAssetId) with its top left corner at a world
         point. color and finish default to the library's for that model, shape to the library's own
-        (no reshaping), w and h to 280. At most 100 models a canvas. Answered with model.upsert.
+        (no reshaping), orientation to x 25, y -30, z 0, w and h to 280. At most 100 models a canvas. Answered with model.upsert.
       payload:
         type: object
         additionalProperties: false
@@ -1061,6 +1061,7 @@ components:
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           shape: { $ref: "#/components/schemas/ModelShape" }
+          orientation: { $ref: "#/components/schemas/ModelOrientation" }
           w: { $ref: "#/components/schemas/ModelSize" }
           h: { $ref: "#/components/schemas/ModelSize" }
           requestId: { $ref: "#/components/schemas/RequestId" }
@@ -1069,7 +1070,7 @@ components:
       title: model.update
       summary: >-
         Change any of a 3D model's library shape, colour, finish, reshaping (shape, given whole),
-        position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
+        orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
         it (threads.upsert). A change that changes nothing is answered with ok.
       payload:
         type: object
@@ -1083,6 +1084,7 @@ components:
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           shape: { $ref: "#/components/schemas/ModelShape" }
+          orientation: { $ref: "#/components/schemas/ModelOrientation" }
           x: { $ref: "#/components/schemas/Coordinate" }
           y: { $ref: "#/components/schemas/Coordinate" }
           w: { $ref: "#/components/schemas/ModelSize" }
@@ -1692,11 +1694,22 @@ components:
         pinch: { type: number, minimum: -1, maximum: 1 }
         twist: { type: number, minimum: -360, maximum: 360 }
         bulge: { type: number, minimum: -1, maximum: 1 }
+    ModelOrientation:
+      type: object
+      additionalProperties: false
+      description: >-
+        How a model is turned, in whole degrees about the x (right), y (up) and z (towards you) axes,
+        applied in three.js "XYZ" order. Models don't turn by themselves.
+      required: [x, y, z]
+      properties:
+        x: { type: number, minimum: -180, maximum: 180 }
+        y: { type: number, minimum: -180, maximum: 180 }
+        z: { type: number, minimum: -180, maximum: 180 }
     ModelSize: { type: number, minimum: 60, maximum: 2000, description: World units, rounded. The app keeps w and h equal. }
     CanvasModel:
       type: object
-      description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turning slowly.
-      required: [id, canvasId, x, y, w, h, assetId, color, finish, shape, z, createdBy, createdAt, updatedBy, updatedAt]
+      description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
+      required: [id, canvasId, x, y, w, h, assetId, color, finish, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -1708,6 +1721,7 @@ components:
         color: { $ref: "#/components/schemas/ModelColor" }
         finish: { $ref: "#/components/schemas/ModelFinish" }
         shape: { $ref: "#/components/schemas/ModelShape" }
+        orientation: { $ref: "#/components/schemas/ModelOrientation" }
         z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1908,6 +1922,7 @@ components:
         - model.added
         - model.edited
         - model.reshaped
+        - model.turned
         - model.moved
         - model.resized
         - model.deleted

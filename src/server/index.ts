@@ -632,12 +632,21 @@ function requireModel(ws: WebSocket, modelId: unknown) {
 /**
  * Records a change to a model. A new layer order isn't recorded, as for notes. New looks or
  * reshapings by the same person to the same model within NOTE_EDIT_WINDOW_MS of the last such
- * entry are one entry: trying colours or shapes is one change.
+ * entry are one entry: trying colours, shapes or orientations is one change.
  */
 async function recordModelChange(model: StoredModel, change: ModelChange, author: string): Promise<void> {
   if (change === "order") return;
-  const type = change === "look" ? "model.edited" : change === "shape" ? "model.reshaped" : change === "position" ? "model.moved" : "model.resized";
-  if (type === "model.edited" || type === "model.reshaped") {
+  const type =
+    change === "look"
+      ? "model.edited"
+      : change === "shape"
+        ? "model.reshaped"
+        : change === "orientation"
+          ? "model.turned"
+          : change === "position"
+            ? "model.moved"
+            : "model.resized";
+  if (type === "model.edited" || type === "model.reshaped" || type === "model.turned") {
     const last = (await history.read(model.canvasId)).at(-1);
     if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS)
       return;
@@ -965,7 +974,15 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const model of models.live(from.id))
-        await models.put({ ...model, shape: { ...model.shape }, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+        await models.put({
+          ...model,
+          shape: { ...model.shape },
+          orientation: { ...model.orientation },
+          id: randomUUID(),
+          canvasId: canvas.id,
+          deletedAt: null,
+          deletedBy: null,
+        });
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;

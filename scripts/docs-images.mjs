@@ -264,6 +264,7 @@ const dialog = (page) => page.locator("dialog[open]");
     color: "#12b886",
     finish: "metal",
     shape: { stretchX: 1, stretchY: 1.4, stretchZ: 1, pinch: 0.3, twist: 60, bulge: 0 },
+    orientation: { x: 40, y: 20, z: -15 },
     w: 300,
     h: 300,
   });
