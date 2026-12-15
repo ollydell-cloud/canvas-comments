@@ -231,6 +231,7 @@ Each limit is a `TokenBucket`: it holds up to the burst size and refills steadil
 | `GET /healthz` | `{ "ok": true, "threads": <count>, "canvases": <count>, "release": "v1.16.0" or null, "commit": "cd9098c" or null }`. Railway uses it as the health check. `release` is null until GitHub has the release (see [Deployment](deployment.md#releases)); both are null locally |
 | `GET /api/threads` | All threads, newest first (read-only); `?canvas=<id>` for one canvas |
 | `GET /api/canvases` | The same list as the `canvases` message (read-only) |
+| `GET /api/config` | Settings the browser needs from the server's environment, all public: `{ "googleMapsKey": "…" or null }` (`ClientConfig` in `src/shared/config.ts`; see [Live data](live-data.md#google-maps)) |
 | `GET /api/export` | Every data file as one gzipped JSON bundle (`exportData()` in `src/server/backup.ts`), for backups. Needs `Authorization: Bearer <EXPORT_TOKEN>`: 401 without it, 404 if the server has no `EXPORT_TOKEN` (see [Deployment](deployment.md#backups)) |
 | `GET /asyncapi.yaml` | The [AsyncAPI document](asyncapi.md) for this WebSocket API, with `Access-Control-Allow-Origin: *` |
 | `GET /asyncapi` | A redirect (302) to AsyncAPI Studio showing that document, read-only; `?edit` for Studio's editor |

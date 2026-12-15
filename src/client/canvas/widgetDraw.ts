@@ -310,11 +310,39 @@ export function nearestPoint(points: readonly [number, number][], t: number): [n
 
 // ---------- Map ----------
 
-export interface Bounds {
-  minLat: number;
-  maxLat: number;
-  minLon: number;
-  maxLon: number;
+/**
+ * What a map shows: its centre and zoom in Web Mercator, as Google Maps uses: at zoom z the world
+ * is 256 × 2^z pixels across. Positions are placed with the same maths, so they line up with
+ * Google's map image.
+ */
+export interface MapView {
+  lat: number;
+  lon: number;
+  zoom: number;
+}
+
+/** The world's size at zoom 0, in pixels. */
+const WORLD = 256;
+/** Web Mercator stops here: the world is square. */
+const MAX_LAT = 85.05112878;
+/** The smallest area a map fits, in world units: about 200 m, so one vehicle isn't zoomed into a street. */
+const MIN_SPAN = 0.0015;
+/** The deepest zoom a map fits to, as Google's maps of cities go. */
+export const MAX_MAP_ZOOM = 18;
+
+/** A longitude as x on the world at zoom 0 (0 to 256, west to east). */
+export function worldX(lon: number): number {
+  return ((lon + 180) / 360) * WORLD;
+}
+
+/** A latitude as y on the world at zoom 0 (0 to 256, north to south). */
+export function worldY(lat: number): number {
+  const s = Math.sin((Math.max(-MAX_LAT, Math.min(MAX_LAT, lat)) * Math.PI) / 180);
+  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * WORLD;
+}
+
+function latitudeOf(y: number): number {
+  return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) * 180) / Math.PI;
 }
 
 /** Positions in the feed: each key's latest. */
@@ -323,69 +351,122 @@ export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
 }
 
 /**
- * The area a map shows: the points with a margin, widened to the box's shape so distances look
- * right (a degree of longitude is shorter than one of latitude away from the equator). Kept while
- * every point is still inside and fills a fair part of it, so the map doesn't jitter as things move.
+ * The view a map shows: the points with a margin, centred. `whole` rounds the zoom down to a whole
+ * number, as Google's map images need. The current view is kept while every point is still inside it
+ * and fitting again wouldn't zoom in by a whole level, so the map doesn't jitter, or fetch a new
+ * image, as things move.
  */
-export function fitBounds(points: readonly GeoPoint[], w: number, h: number, current: Bounds | null): Bounds | null {
-  if (points.length === 0) return current;
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLon = Infinity;
-  let maxLon = -Infinity;
+export function fitView(points: readonly GeoPoint[], w: number, h: number, current: MapView | null, whole = false): MapView | null {
+  if (points.length === 0 || w <= 0 || h <= 0) return current;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
   for (const p of points) {
-    minLat = Math.min(minLat, p.lat);
-    maxLat = Math.max(maxLat, p.lat);
-    minLon = Math.min(minLon, p.lon);
-    maxLon = Math.max(maxLon, p.lon);
+    const x = worldX(p.lon);
+    const y = worldY(p.lat);
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
   }
-  if (current) {
-    const inside = minLat >= current.minLat && maxLat <= current.maxLat && minLon >= current.minLon && maxLon <= current.maxLon;
-    const fills = (maxLat - minLat) / (current.maxLat - current.minLat) > 0.4 || (maxLon - minLon) / (current.maxLon - current.minLon) > 0.4;
-    if (inside && fills) return current;
+  const spanX = Math.max(maxX - minX, MIN_SPAN) * 1.15;
+  const spanY = Math.max(maxY - minY, MIN_SPAN) * 1.15;
+  const fit = Math.min(MAX_MAP_ZOOM, Math.max(0, Math.log2(Math.min(w / spanX, h / spanY))));
+  const zoom = whole ? Math.floor(fit) : fit;
+  // Kept while every point is inside and fitting again wouldn't zoom in a whole level.
+  if (current && (!whole || Number.isInteger(current.zoom)) && zoom - current.zoom < 1) {
+    const scale = 2 ** current.zoom;
+    const inside =
+      (minX - worldX(current.lon)) * scale >= -w / 2 &&
+      (maxX - worldX(current.lon)) * scale <= w / 2 &&
+      (minY - worldY(current.lat)) * scale >= -h / 2 &&
+      (maxY - worldY(current.lat)) * scale <= h / 2;
+    if (inside) return current;
   }
-  const midLat = (minLat + maxLat) / 2;
-  const kx = Math.cos((midLat * Math.PI) / 180) || 1; // km per degree of longitude, relative to latitude
-  let spanLat = Math.max(maxLat - minLat, 0.002) * 1.15;
-  let spanLon = Math.max(maxLon - minLon, 0.002) * 1.15;
-  // Match the box's shape: whichever is too narrow is widened.
-  if ((spanLon * kx) / spanLat < w / h) spanLon = (spanLat * w) / h / kx;
-  else spanLat = (spanLon * kx * h) / w;
-  const midLon = (minLon + maxLon) / 2;
-  return { minLat: midLat - spanLat / 2, maxLat: midLat + spanLat / 2, minLon: midLon - spanLon / 2, maxLon: midLon + spanLon / 2 };
+  return { lat: latitudeOf((minY + maxY) / 2), lon: ((minX + maxX) / 2 / WORLD) * 360 - 180, zoom };
 }
 
-export function project(b: Bounds, w: number, h: number, p: { lat: number; lon: number }): { x: number; y: number } {
-  return { x: ((p.lon - b.minLon) / (b.maxLon - b.minLon)) * w, y: ((b.maxLat - p.lat) / (b.maxLat - b.minLat)) * h };
+/** Where a position is in a map of `w` × `h` pixels showing `view`. */
+export function project(view: MapView, w: number, h: number, p: { lat: number; lon: number }): { x: number; y: number } {
+  const scale = 2 ** view.zoom;
+  return { x: (worldX(p.lon) - worldX(view.lon)) * scale + w / 2, y: (worldY(p.lat) - worldY(view.lat)) * scale + h / 2 };
+}
+
+/** The largest image Google's Maps Static API makes, in either direction (before `scale=2`). */
+export const STATIC_MAP_MAX = 640;
+
+/**
+ * Colours for the dark theme, in the Maps Static API's `style` parameters: dark land, darker water,
+ * muted labels. Both themes hide points of interest, so the positions stand out.
+ */
+const MAP_STYLE_COMMON = ["feature:poi|visibility:off", "feature:poi.park|visibility:simplified"];
+const MAP_STYLE_DARK = [
+  "element:geometry|color:0x1f2329",
+  "element:labels.text.fill|color:0x8a9099",
+  "element:labels.text.stroke|color:0x1f2329",
+  "element:labels.icon|visibility:off",
+  "feature:administrative|element:geometry|color:0x3a3f47",
+  "feature:landscape.man_made|element:geometry|color:0x252a31",
+  "feature:poi.park|element:geometry|color:0x1f3029",
+  "feature:road|element:geometry|color:0x30353d",
+  "feature:road.highway|element:geometry|color:0x3d434c",
+  "feature:transit|element:geometry|color:0x3a3f47",
+  "feature:water|element:geometry|color:0x10151c",
+];
+
+/**
+ * The Maps Static API image for a map of `w` × `h` pixels showing `view` (whose zoom must be whole),
+ * and the size to show it at, centred: larger than 640 pixels, it's asked for at half the size one
+ * zoom out (or a quarter, two out), which shows the same area. Null if the view can't be drawn.
+ */
+export function staticMap(view: MapView, w: number, h: number, key: string, dark: boolean): { url: string; width: number; height: number } | null {
+  const k = 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(w, h) / STATIC_MAP_MAX)));
+  const zoom = view.zoom - Math.log2(k);
+  if (!Number.isInteger(zoom) || zoom < 0 || w < 1 || h < 1) return null;
+  const sw = Math.ceil(w / k);
+  const sh = Math.ceil(h / k);
+  const params = new URLSearchParams({
+    center: `${view.lat.toFixed(6)},${view.lon.toFixed(6)}`,
+    zoom: String(zoom),
+    size: `${sw}x${sh}`,
+    scale: "2",
+    key,
+  });
+  for (const style of [...MAP_STYLE_COMMON, ...(dark ? MAP_STYLE_DARK : [])]) params.append("style", style);
+  return { url: `https://maps.googleapis.com/maps/api/staticmap?${params}`, width: sw * k, height: sh * k };
 }
 
 export function drawMap(
   ctx: CanvasRenderingContext2D,
   points: readonly FeedEvent<"geo_point">[],
-  b: Bounds | null,
+  view: MapView | null,
   w: number,
   h: number,
   colors: DrawColors,
   hoverKey: string | null,
+  grid: boolean,
 ): void {
   ctx.clearRect(0, 0, w, h);
-  if (!b) return;
-  // No base map: a faint grid, so movement reads against something.
-  ctx.strokeStyle = colors.line;
-  ctx.lineWidth = 1;
-  for (let i = 1; i < 6; i++) {
-    const x = Math.round((w * i) / 6) + 0.5;
-    const y = Math.round((h * i) / 6) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, h);
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
+  if (!view) return;
+  // Without a map image under it: a faint grid, so movement reads against something.
+  if (grid) {
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 6; i++) {
+      const x = Math.round((w * i) / 6) + 0.5;
+      const y = Math.round((h * i) / 6) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
   }
   const color = colors.series[0]!;
   for (const e of points) {
-    const { x, y } = project(b, w, h, e.payload);
+    const { x, y } = project(view, w, h, e.payload);
     const r = e.key === hoverKey ? 6 : 4;
     if (e.payload.heading !== null) {
       // Which way it's going: a short line ahead of the dot.
@@ -410,11 +491,11 @@ export function drawMap(
 }
 
 /** The point under (x, y), within `radius` pixels, nearest first. */
-export function pointNear(points: readonly FeedEvent<"geo_point">[], b: Bounds | null, w: number, h: number, x: number, y: number, radius: number) {
-  if (!b) return null;
+export function pointNear(points: readonly FeedEvent<"geo_point">[], view: MapView | null, w: number, h: number, x: number, y: number, radius: number) {
+  if (!view) return null;
   let best: { event: FeedEvent<"geo_point">; d: number } | null = null;
   for (const event of points) {
-    const p = project(b, w, h, event.payload);
+    const p = project(view, w, h, event.payload);
     const d = Math.hypot(p.x - x, p.y - y);
     if (d <= radius && (!best || d < best.d)) best = { event, d };
   }

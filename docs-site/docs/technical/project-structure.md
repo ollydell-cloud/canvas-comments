@@ -10,6 +10,7 @@ sidebar_label: Project structure
 ├── src/
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
+│   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the Google Maps key)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
@@ -122,6 +123,7 @@ sidebar_label: Project structure
 │       ├── feeds.test.ts      Tests for the feed store
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
+│       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── media.ts           useMediaQuery(), and the WIDE and TOUCH queries (phones, touch screens)
@@ -141,7 +143,7 @@ sidebar_label: Project structure
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
-│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: scales, ticks, labels, colours, hit testing
+│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram or widget (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid

@@ -8,12 +8,16 @@ import {
   CHART_MARGIN,
   chartData,
   chartRight,
-  fitBounds,
+  MAX_MAP_ZOOM,
+  fitView,
   formatPercent,
   formatValue,
   niceTicks,
   project,
   spreadLabels,
+  staticMap,
+  worldX,
+  worldY,
 } from "./widgetDraw.js";
 
 const price = (key: string, ts: number, p: number): FeedEvent => ({ feedId: "p", kind: "price_tick", key, ts, payload: { price: p } });
@@ -103,31 +107,93 @@ describe("labels and ticks", () => {
   });
 });
 
-describe("fitBounds", () => {
+describe("map views", () => {
   const pts = [
     { lat: 52, lon: 5, heading: null, speed: null, label: null },
     { lat: 52.1, lon: 5.2, heading: null, speed: null, label: null },
   ];
 
-  it("fits every point inside the box, with true proportions", () => {
-    const b = fitBounds(pts, 400, 300, null)!;
-    for (const p of pts) {
-      const { x, y } = project(b, 400, 300, p);
-      expect(x).toBeGreaterThan(0);
-      expect(x).toBeLessThan(400);
-      expect(y).toBeGreaterThan(0);
-      expect(y).toBeLessThan(300);
-    }
-    const kmWide = (b.maxLon - b.minLon) * Math.cos((52.05 * Math.PI) / 180);
-    expect(kmWide / (b.maxLat - b.minLat)).toBeCloseTo(400 / 300, 5);
+  it("uses Google's world coordinates (Web Mercator, 256 across at zoom 0)", () => {
+    // Google's example: Chicago is at world coordinates (65.67, 95.17).
+    expect(worldX(-87.65)).toBeCloseTo(65.67111, 4);
+    expect(worldY(41.85)).toBeCloseTo(95.17493, 4);
+    expect(worldY(0)).toBeCloseTo(128, 9);
+    // A view's centre is in the middle; one world unit is 2^zoom pixels.
+    const view = { lat: 41.85, lon: -87.65, zoom: 3 };
+    expect(project(view, 400, 300, view)).toEqual({ x: 200, y: 150 });
+    expect(project(view, 400, 300, { lat: 41.85, lon: -87.65 + 360 / 256 }).x).toBeCloseTo(208, 9);
   });
 
-  it("keeps the same area while the points stay well inside it", () => {
-    const b = fitBounds(pts, 400, 300, null)!;
+  it("fits every point inside, centred, at any zoom or a whole one", () => {
+    for (const whole of [false, true]) {
+      const view = fitView(pts, 400, 300, null, whole)!;
+      expect(Number.isInteger(view.zoom)).toBe(whole);
+      const at = pts.map((p) => project(view, 400, 300, p));
+      for (const { x, y } of at) {
+        expect(x).toBeGreaterThan(0);
+        expect(x).toBeLessThan(400);
+        expect(y).toBeGreaterThan(0);
+        expect(y).toBeLessThan(300);
+      }
+      expect((at[0]!.x + at[1]!.x) / 2).toBeCloseTo(200, 6);
+      expect((at[0]!.y + at[1]!.y) / 2).toBeCloseTo(150, 6);
+    }
+    // At any zoom, the points fill the width less the margin.
+    const view = fitView(pts, 400, 300, null)!;
+    const [a, b] = pts.map((p) => project(view, 400, 300, p));
+    expect(Math.max(Math.abs(b!.x - a!.x) / 400, Math.abs(b!.y - a!.y) / 300)).toBeCloseTo(1 / 1.15, 6);
+  });
+
+  it("keeps the same view while the points stay inside and don't shrink to a deeper zoom", () => {
+    const view = fitView(pts, 400, 300, null, true)!;
     const moved = pts.map((p) => ({ ...p, lat: p.lat + 0.001 }));
-    expect(fitBounds(moved, 400, 300, b)).toBe(b);
+    expect(fitView(moved, 400, 300, view, true)).toBe(view);
     const far = [...pts, { ...pts[0]!, lat: 53 }];
-    expect(fitBounds(far, 400, 300, b)).not.toBe(b);
+    expect(fitView(far, 400, 300, view, true)).not.toBe(view);
+    const close = pts.map((p) => ({ ...p, lat: 52 + (p.lat - 52) / 8, lon: 5 + (p.lon - 5) / 8 }));
+    expect(fitView(close, 400, 300, view, true)!.zoom).toBe(view.zoom + 3);
+    // One position, or several in one place: a fixed zoom, kept.
+    const one = fitView([pts[0]!], 400, 300, null, true)!;
+    expect(fitView([pts[0]!], 400, 300, one, true)).toBe(one);
+    expect(one.zoom).toBeLessThanOrEqual(MAX_MAP_ZOOM);
+    // A view from before there was a key isn't kept once whole zooms are needed.
+    const any = fitView(pts, 400, 300, null)!;
+    expect(Number.isInteger(fitView(pts, 400, 300, any, true)!.zoom)).toBe(true);
+  });
+});
+
+describe("staticMap", () => {
+  const view = { lat: 42.36, lon: -71.06, zoom: 11 };
+
+  it("asks for the widget's size at scale 2, centred on the view", () => {
+    const map = staticMap(view, 400, 300, "KEY", false)!;
+    const url = new URL(map.url);
+    expect(url.origin + url.pathname).toBe("https://maps.googleapis.com/maps/api/staticmap");
+    expect(Object.fromEntries([...url.searchParams].filter(([k]) => k !== "style"))).toEqual({
+      center: "42.360000,-71.060000",
+      zoom: "11",
+      size: "400x300",
+      scale: "2",
+      key: "KEY",
+    });
+    expect([map.width, map.height]).toEqual([400, 300]);
+  });
+
+  it("over 640 pixels, asks for half the size one zoom out, showing the same area", () => {
+    const map = staticMap(view, 1001, 500, "KEY", false)!;
+    const url = new URL(map.url);
+    expect(url.searchParams.get("zoom")).toBe("10");
+    expect(url.searchParams.get("size")).toBe("501x250");
+    expect([map.width, map.height]).toEqual([1002, 500]);
+    expect(new URL(staticMap(view, 2000, 400, "KEY", false)!.url).searchParams.get("size")).toBe("500x100");
+  });
+
+  it("styles the dark theme, and draws nothing for a zoom it can't ask for", () => {
+    const styles = (dark: boolean) => new URL(staticMap(view, 400, 300, "KEY", dark)!.url).searchParams.getAll("style");
+    expect(styles(true).length).toBeGreaterThan(styles(false).length);
+    expect(styles(true)).toContain("feature:water|element:geometry|color:0x10151c");
+    expect(staticMap({ ...view, zoom: 10.5 }, 400, 300, "KEY", false)).toBeNull();
+    expect(staticMap({ ...view, zoom: 0 }, 1000, 300, "KEY", false)).toBeNull();
   });
 });
 

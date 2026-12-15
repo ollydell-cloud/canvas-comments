@@ -15,12 +15,13 @@ import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
+import { useConfig } from "../config.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
 import { registerSnapshot } from "./thumbnail.js";
 import {
-  type Bounds,
+  type MapView as MapArea,
   CHART_MARGIN,
   chartData,
   chartRight,
@@ -28,13 +29,14 @@ import {
   drawChart,
   drawMap,
   durationLabel,
-  fitBounds,
+  fitView,
   formatPercent,
   formatValue,
   mapPoints,
   nearestPoint,
   pointNear,
   slotOf,
+  staticMap,
   valueOf,
   widgetColors,
 } from "./widgetDraw.js";
@@ -494,9 +496,32 @@ const Tip = ({ x, y, w, children }: { x: number; y: number; w: number; children:
 
 // ---------- Map ----------
 
+/** `value`, once it has stayed the same for `ms`: a map image isn't fetched for every step of a resize. */
+function useSettled<T>(value: T, ms: number, same: (a: T, b: T) => boolean): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (same(settled, value)) return;
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, settled, ms, same]);
+  return settled;
+}
+
+const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
+
 function MapView({ widget, feeds, w, h, origin }: BodyProps) {
-  const bounds = useRef<Bounds | null>(null);
+  const { googleMapsKey } = useConfig();
+  const theme = useTheme();
+  // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
+  const area = useRef<MapArea | null>(null);
+  const [shownArea, setShownArea] = useState<MapArea | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+  // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.
+  const size = useSettled({ w, h }, 400, sameSize);
+  const image = googleMapsKey && shownArea ? staticMap(shownArea, size.w, size.h, googleMapsKey, theme === "dark") : null;
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const showing = image !== null && loaded === image.url;
   const feed = useFeed(feeds, widget.feedId);
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   const canvas = useDrawing(
@@ -506,30 +531,52 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
     h,
     (ctx, data) => {
       const points = mapPoints(data);
-      bounds.current = fitBounds(
+      // Google's images come in whole zoom levels; without one, any zoom fits better.
+      const whole = googleMapsKey !== null;
+      const next = fitView(
         points.map((p) => p.payload),
         w,
         h,
-        bounds.current,
+        area.current,
+        whole,
       );
-      drawMap(ctx, points, bounds.current, w, h, widgetColors(), hover?.key ?? null);
+      if (next !== area.current) {
+        area.current = next;
+        setShownArea(next);
+      }
+      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, !showing);
     },
-    hover?.key,
+    `${hover?.key}-${showing}-${googleMapsKey}`,
   );
   const pointer = usePointer(origin);
   const hovered = hover && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
   const count = feed?.keys.size ?? 0;
   return (
     <>
+      {image && failed !== image.url && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-md">
+          <img
+            key={image.url}
+            src={image.url}
+            crossOrigin="anonymous"
+            alt=""
+            draggable={false}
+            className={`absolute max-w-none transition-opacity ${showing ? "opacity-100" : "opacity-0"}`}
+            style={{ left: (w - image.width) / 2, top: (h - image.height) / 2, width: image.width, height: image.height }}
+            onLoad={() => setLoaded(image.url)}
+            onError={() => setFailed(image.url)}
+          />
+        </div>
+      )}
       <canvas
         ref={canvas}
         aria-hidden="true"
-        className="size-full rounded-md"
+        className="relative size-full rounded-md"
         style={{ width: w, height: h }}
         onPointerMove={(e) => {
           if (!feed) return;
           const at = pointer(e);
-          const near = pointNear(mapPoints(feed), bounds.current, w, h, at.x, at.y, 12);
+          const near = pointNear(mapPoints(feed), area.current, w, h, at.x, at.y, 12);
           setHover(near ? { key: near.key, ...at } : null);
         }}
         onPointerLeave={() => setHover(null)}
@@ -544,7 +591,8 @@ function MapView({ widget, feeds, w, h, origin }: BodyProps) {
           </div>
         </Tip>
       )}
-      <p className="pointer-events-none absolute bottom-1 left-2 text-xs text-muted">
+      {/* At the top: Google's logo and terms are at the bottom of its map. */}
+      <p className="pointer-events-none absolute top-1 left-2 rounded bg-card/85 px-1 text-xs text-muted">
         {count} {count === 1 ? words.one : words.many} · hollow: stopped
       </p>
       <VisuallyHiddenTable widget={widget} feed={feed} />
