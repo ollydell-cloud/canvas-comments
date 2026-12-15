@@ -1,7 +1,6 @@
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { SOME_AIRCRAFT, aircraftType, shapeForCategory } from "../aircraft.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
-import { MARKER_PATHS, type MarkerKind, markerKind, markerSize } from "./aircraftShapes.js";
+import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
 
 /**
  * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
@@ -482,8 +481,8 @@ export function drawMap(
   const color = colors.series[0]!;
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
-    const marker = aircraftMarker(e.payload);
-    if (marker) return drawAircraft(ctx, x, y, e.payload, marker, picked, picked || e.key === hoverKey, color, colors.card);
+    const marker = markerFor(e.payload);
+    if (marker) return drawMarker(ctx, x, y, e.payload, marker, picked, picked || e.key === hoverKey, color, colors.card);
     const r = picked || e.key === hoverKey ? 6 : 4;
     if (picked) {
       // The one whose summary is open: a ring around it, on the card's colour so it shows on any map.
@@ -525,20 +524,14 @@ export function drawMap(
   if (picked) draw(picked, true);
 }
 
-/** An aircraft's marker: its outline and size, from its type, else its ADS-B category. Null for anything else. */
-export function aircraftMarker(p: GeoPoint): { kind: MarkerKind; size: number } | null {
-  if (!p.aircraft) return null;
-  const known = aircraftType(p.aircraft.type) ?? shapeForCategory(p.aircraft.category) ?? SOME_AIRCRAFT;
-  return { kind: markerKind(known.shape), size: markerSize(known.length) };
-}
-
 const markerPaths = new Map<MarkerKind, Path2D>();
 
 /**
- * An aircraft seen from above, nose along its heading, `size` pixels long: filled with the series
- * colour and outlined in the card's, or hollow when stopped. A helicopter has its rotor's disc.
+ * An aircraft or vehicle seen from above (markerFor()), nose along its heading, `size` pixels long:
+ * filled with the series colour and outlined in the card's, or hollow when stopped. A helicopter
+ * has its rotor's disc.
  */
-function drawAircraft(
+function drawMarker(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -550,7 +543,7 @@ function drawAircraft(
   card: string,
 ) {
   let path = markerPaths.get(kind);
-  if (!path) markerPaths.set(kind, (path = new Path2D(MARKER_PATHS[kind])));
+  if (!path) markerPaths.set(kind, (path = new Path2D(MARKERS[kind])));
   const half = (size / 2) * (large ? 1.3 : 1);
   if (picked) {
     ctx.beginPath();

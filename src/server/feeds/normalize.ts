@@ -1,4 +1,14 @@
-import { type AircraftFacts, type FeedEvent, type FeedKind, type FeedPayloads, LIMITS, STATUS_LEVELS, type StatusLevel } from "../../shared/protocol.js";
+import {
+  type AircraftFacts,
+  type FeedEvent,
+  VEHICLE_KINDS,
+  type VehicleKind,
+  type FeedKind,
+  type FeedPayloads,
+  LIMITS,
+  STATUS_LEVELS,
+  type StatusLevel,
+} from "../../shared/protocol.js";
 import { CONTROL_CHARS } from "../threads.js";
 
 /**
@@ -55,6 +65,7 @@ function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K]
         speed: finite(speed) && speed >= 0 ? round(speed, 1) : null,
         label: text(p.label, LABEL_MAX),
         ...aircraftOf(p.aircraft),
+        ...(VEHICLE_KINDS.includes(p.vehicle as VehicleKind) ? { vehicle: p.vehicle as VehicleKind } : {}),
       } satisfies FeedPayloads["geo_point"] as FeedPayloads[K];
     }
     case "price_tick": {

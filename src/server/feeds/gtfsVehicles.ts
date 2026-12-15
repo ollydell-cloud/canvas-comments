@@ -1,5 +1,6 @@
 import type { Clock, FeedSource } from "./hub.js";
 import { type GtfsVehicle, decodeVehiclePositions } from "./gtfsRealtime.js";
+import type { VehicleKind } from "../../shared/protocol.js";
 import type { RawEvent } from "./normalize.js";
 import { ChangeFilter, boundedBody, pollingSource } from "./poll.js";
 
@@ -13,6 +14,11 @@ export interface GtfsVehiclesOptions {
   everyMs: number;
   /** A vehicle's label on the map, from its route and its own label. */
   label?: (vehicle: GtfsVehicle) => string | null;
+  /**
+   * What kind of vehicle it is, for its marker: VehiclePositions doesn't say (the static GTFS's
+   * route types do), so each publisher's route ids are read by a function of its own.
+   */
+  kind?: (vehicle: GtfsVehicle) => VehicleKind | null;
   /** Extra request headers: an API key some publishers want, read from an environment variable. */
   headers?: Record<string, string>;
   clock?: Clock;
@@ -23,6 +29,21 @@ export interface GtfsVehiclesOptions {
 /** The route as a label: "Route 66" for a bus number, the name as it is otherwise ("Red", "CR-Worcester"). */
 export const routeLabel = (vehicle: GtfsVehicle): string | null =>
   vehicle.routeId ? (/^\d/.test(vehicle.routeId) ? `Route ${vehicle.routeId}` : vehicle.routeId) : vehicle.label;
+
+/**
+ * The MBTA's vehicles by their route id: subway lines by colour (Red, Orange, Blue), the Green Line
+ * and Mattapan's trolleys as trams, commuter rail (CR-), ferries (Boat-), and buses otherwise
+ * (numbers, Silver Line SL, crosstown CT, and rail replacement shuttles).
+ */
+export function mbtaVehicleKind(vehicle: GtfsVehicle): VehicleKind | null {
+  const route = vehicle.routeId;
+  if (!route) return null;
+  if (route === "Red" || route === "Orange" || route === "Blue") return "subway";
+  if (route.startsWith("Green") || route === "Mattapan") return "tram";
+  if (route.startsWith("CR-")) return "train";
+  if (route.startsWith("Boat-")) return "ferry";
+  return "bus";
+}
 
 /** km/h from the feed's m/s; a vehicle at a stop with no speed given is stopped. */
 function speedOf(vehicle: GtfsVehicle): number | null {
@@ -36,7 +57,7 @@ function speedOf(vehicle: GtfsVehicle): number | null {
  * changed since the last, and asks with If-None-Match, so an unchanged file costs neither side
  * anything.
  */
-export function gtfsVehicles({ url, everyMs, label = routeLabel, headers = {}, clock, fetch = globalThis.fetch, log }: GtfsVehiclesOptions): FeedSource {
+export function gtfsVehicles({ url, everyMs, label = routeLabel, kind, headers = {}, clock, fetch = globalThis.fetch, log }: GtfsVehiclesOptions): FeedSource {
   return pollingSource({
     name: url,
     everyMs,
@@ -58,7 +79,8 @@ export function gtfsVehicles({ url, everyMs, label = routeLabel, headers = {}, c
           const ts = (v.timestamp ?? feed.timestamp ?? 0) * 1000 || undefined;
           const speed = speedOf(v);
           if (!filter.changed(key, `${v.lat},${v.lon},${v.bearing},${speed},${ts}`)) continue;
-          events.push({ key, ts, payload: { lat: v.lat, lon: v.lon, heading: v.bearing, speed, label: label(v) } });
+          const vehicle = kind?.(v);
+          events.push({ key, ts, payload: { lat: v.lat, lon: v.lon, heading: v.bearing, speed, label: label(v), ...(vehicle ? { vehicle } : {}) } });
         }
         return events;
       };

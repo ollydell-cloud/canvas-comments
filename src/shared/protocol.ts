@@ -242,7 +242,16 @@ export interface GeoPoint {
    * A7 rotorcraft), altitude (metres, barometric) and whether it's on the ground.
    */
   aircraft?: AircraftFacts;
+  /** What kind of vehicle it is, when the feed knows: its marker on the map and its name in a summary. */
+  vehicle?: VehicleKind;
 }
+
+/**
+ * Kinds of vehicle a position can be, each with its own marker on the map (aircraft have theirs,
+ * from `aircraft`). Subway and train are both trains: a subway's cars are shorter and blunt-ended.
+ */
+export const VEHICLE_KINDS = ["car", "truck", "bus", "tram", "subway", "train", "boat", "ferry", "ship", "tanker"] as const;
+export type VehicleKind = (typeof VEHICLE_KINDS)[number];
 export interface AircraftFacts {
   type: string | null;
   reg: string | null;

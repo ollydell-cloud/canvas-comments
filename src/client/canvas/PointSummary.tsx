@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type AircraftType, SOME_AIRCRAFT, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
+import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { CloseButton } from "../CloseButton.js";
 import { AircraftSide } from "./AircraftSide.js";
-import { MARKER_PATHS, markerKind } from "./aircraftShapes.js";
+import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { compassPoint, durationLabel } from "./widgetDraw.js";
 
 const WIDTH = 224;
@@ -106,7 +106,9 @@ export function PointSummary({
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{title}</div>
-          <div className="truncate text-muted">{airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(one)} ${event.key}`}</div>
+          <div className="truncate text-muted">
+            {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+          </div>
         </div>
         <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
       </div>
@@ -235,13 +237,13 @@ function SpeedGauge({ speed, top, cruise }: { speed: number | null; top: number;
 const DIAL = 64;
 
 /**
- * Heading on a compass: north at the top, and the point's own shape (an aircraft's outline, else an
- * arrow) turned the way it's going, with the compass point and degrees under it.
+ * Heading on a compass: north at the top, and the point's own marker (markerFor(): an aircraft or a
+ * vehicle, else an arrow) turned the way it's going, with the compass point and degrees under it.
  */
 function HeadingDial({ heading, point }: { heading: number | null; point: GeoPoint }) {
   const c = DIAL / 2;
   const r = c - 3;
-  const kind = point.aircraft ? markerKind((aircraftType(point.aircraft.type) ?? shapeForCategory(point.aircraft.category) ?? SOME_AIRCRAFT).shape) : null;
+  const kind = markerFor(point)?.kind ?? null;
   const label = heading === null ? "Heading unknown" : `Heading ${compassPoint(heading)}, ${Math.round(heading)} degrees`;
   return (
     <figure className="m-0 flex flex-col items-center">
@@ -279,7 +281,7 @@ function HeadingDial({ heading, point }: { heading: number | null; point: GeoPoi
         {heading !== null && (
           <g transform={`translate(${c} ${c}) rotate(${heading})`}>
             {kind ? (
-              <path d={MARKER_PATHS[kind]} transform="scale(14)" strokeWidth={0.1} className="fill-accent stroke-card" />
+              <path d={MARKERS[kind]} transform="scale(14)" strokeWidth={0.1} className="fill-accent stroke-card" />
             ) : (
               <path d="M0,-15L6,6L0,2L-6,6Z" strokeLinejoin="round" className="fill-accent" />
             )}

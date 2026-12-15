@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
 import { vehicleFeed, type TestVehicle } from "./testkit.js";
-import { gtfsVehicles, routeLabel } from "./gtfsVehicles.js";
+import { gtfsVehicles, mbtaVehicleKind, routeLabel } from "./gtfsVehicles.js";
 import type { Clock } from "./hub.js";
 import { type RawEvent, normalize } from "./normalize.js";
 
@@ -145,5 +145,20 @@ describe("gtfsVehicles", () => {
     expect(routeLabel({ ...v, routeId: "39", label: "x" })).toBe("Route 39");
     expect(routeLabel({ ...v, routeId: "Red", label: "x" })).toBe("Red");
     expect(routeLabel({ ...v, routeId: null, label: "1234" })).toBe("1234");
+  });
+
+  it("tells the MBTA's subway, trams, trains, ferries and buses apart by route", () => {
+    const v = { entityId: "e", vehicleId: "v", lat: 0, lon: 0, bearing: null, speed: null, stopped: false, timestamp: null, label: null };
+    const kind = (routeId: string | null) => mbtaVehicleKind({ ...v, routeId });
+    expect(kind("Red")).toBe("subway");
+    expect(kind("Blue")).toBe("subway");
+    expect(kind("Green-B")).toBe("tram");
+    expect(kind("Mattapan")).toBe("tram");
+    expect(kind("CR-Worcester")).toBe("train");
+    expect(kind("Boat-F1")).toBe("ferry");
+    expect(kind("66")).toBe("bus");
+    expect(kind("SL1")).toBe("bus");
+    expect(kind("Shuttle-Generic")).toBe("bus");
+    expect(kind(null)).toBeNull();
   });
 });

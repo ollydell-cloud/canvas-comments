@@ -49,7 +49,7 @@ Each feed can be shown in the ways that suit its data:
 
 | Feed | Shown as |
 |---|---|
-| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle is a dot on a Google map, with a short line showing which way it's going; each aircraft is a small plane (or helicopter) pointing the way it's flying, larger for bigger aircraft. A hollow one has stopped (an aircraft parked on the ground). Point at one to see its route or flight, and its speed. Tap or click one to open [its summary](#a-vehicles-or-aircrafts-summary). Or **Table** |
+| **Buses**, **Boston buses and trains**, **Aircraft** | **Map**: each vehicle is a dot on a Google map, with a short line showing which way it's going; each aircraft is a small plane (or helicopter) pointing the way it's flying, larger for bigger aircraft. Boston's vehicles are drawn as what they are: buses, trams, subway trains, commuter trains and ferries, each pointing the way it's going. Other feeds can show cars, trucks, boats, ships and tankers the same way. A hollow one has stopped (an aircraft parked on the ground). Point at one to see its route or flight, and its speed. Tap or click one to open [its summary](#a-vehicles-or-aircrafts-summary). Or **Table** |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
@@ -59,7 +59,7 @@ Each feed can be shown in the ways that suit its data:
 
 Tap or click a vehicle or aircraft on a map to open its summary beside it. It shows:
 
-- **Its name:** the route, or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines).
+- **Its name:** the route and what it is (**Bus**, **Ferry**), or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines).
 - **Speed:** a gauge filling up to the fastest that feed's vehicles usually go: 120 km/h for buses, 130 km/h for Boston's trains, and 1,000 km/h for aircraft, a little above an airliner's cruising speed. On an aircraft's gauge a small mark shows its type's usual cruising speed.
 - **Heading:** a compass with the vehicle or aircraft turned the way it's going, and the direction in words and degrees (**SW · 229°**).
 - **Position**, and how long ago it last reported.

@@ -1553,6 +1553,10 @@ components:
                     category: { oneOf: [{ type: string, pattern: "^[A-D][0-7]$" }, { type: "null" }], description: "ADS-B emitter category: A1 light to A5 heavy, A7 rotorcraft." }
                     altitude: { oneOf: [{ type: integer }, { type: "null" }], description: Barometric altitude in metres; null on the ground. }
                     ground: { type: boolean }
+                vehicle:
+                  type: string
+                  description: What kind of vehicle it is, when the feed knows; the map draws it as one. Unknown kinds are dropped.
+                  enum: [car, truck, bus, tram, subway, train, boat, ferry, ship, tanker]
             - title: price_tick
               type: object
               required: [price]
