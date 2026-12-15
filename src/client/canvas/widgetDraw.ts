@@ -1,5 +1,6 @@
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
+import type { TrailPoint } from "../../shared/feeds.js";
 import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
 
 /**
@@ -460,6 +461,7 @@ export function drawMap(
   hoverKey: string | null,
   pickedKey: string | null,
   grid: boolean,
+  trails: ReadonlyMap<string, readonly TrailPoint[]> | null = null,
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
@@ -479,6 +481,8 @@ export function drawMap(
     }
   }
   const color = colors.series[0]!;
+  // Trails first, under every marker.
+  if (trails) for (const e of points) drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, color, e.key === pickedKey || e.key === hoverKey);
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
     const marker = markerFor(e.payload);
@@ -522,6 +526,51 @@ export function drawMap(
   }
   // Last, so it's on top.
   if (picked) draw(picked, true);
+}
+
+/** Fainter towards the oldest end: from TRAIL_ALPHA_OLDEST to TRAIL_ALPHA_NEWEST (more for the picked or pointed-at one). */
+const TRAIL_ALPHA_OLDEST = 0.08;
+const TRAIL_ALPHA_NEWEST = 0.55;
+
+/**
+ * A light line through where a point has been (its trail, oldest first) to where it is now, each
+ * segment a little stronger than the one before. Skips a segment across the date line, which would
+ * cross the whole map.
+ */
+function drawTrail(
+  ctx: CanvasRenderingContext2D,
+  trail: readonly TrailPoint[] | undefined,
+  now: { lat: number; lon: number },
+  view: MapView,
+  w: number,
+  h: number,
+  color: string,
+  strong: boolean,
+): void {
+  if (!trail?.length) return;
+  const path = trail.map(([lat, lon]) => ({ lat, lon }));
+  const last = path[path.length - 1]!;
+  if (last.lat !== now.lat || last.lon !== now.lon) path.push(now);
+  if (path.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strong ? 3 : 2;
+  // Flat ends: round ones overlap at each joint, which shows as darker dots at these alphas.
+  ctx.lineCap = "butt";
+  const boost = strong ? 1.6 : 1;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    if (Math.abs(a.lon - b.lon) > 180) continue;
+    const from = project(view, w, h, a);
+    const to = project(view, w, h, b);
+    ctx.globalAlpha = Math.min(1, (TRAIL_ALPHA_OLDEST + ((TRAIL_ALPHA_NEWEST - TRAIL_ALPHA_OLDEST) * i) / (path.length - 1)) * boost);
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 const markerPaths = new Map<MarkerKind, Path2D>();

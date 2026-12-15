@@ -42,3 +42,31 @@ export function isCurrent(event: { kind: FeedKind; ts: number }, now: number): b
 
 /** A widget says Paused after this long without data from a feed that usually sends every `everyMs`. */
 export const pausedAfterMs = (everyMs: number): number => Math.max(5000, everyMs * 2.5 + 1000);
+
+/** Where a moving thing was: latitude, longitude, and when (the event's ts). Compact, as feed.snapshot sends it. */
+export type TrailPoint = [lat: number, lon: number, ts: number];
+
+/**
+ * Trails: each position's earlier places, kept by the server (feeds/buffer.ts, sent in
+ * feed.snapshot) and by each page as batches arrive (client/feeds.ts), by the same rules: at most
+ * one every TRAIL_STEP_MS, the last TRAIL_POINTS of them (a minute for a fast feed), none older
+ * than TRAIL_MAX_AGE_MS before the newest, so a slow feed (ships reporting every few minutes) keeps
+ * its last few reports.
+ */
+export const TRAIL_STEP_MS = 5_000;
+export const TRAIL_POINTS = 12;
+export const TRAIL_MAX_AGE_MS = 10 * 60_000;
+
+/**
+ * The trail with a new position: added if it's at least TRAIL_STEP_MS after the last one and
+ * somewhere else; started again after a gap longer than TRAIL_MAX_AGE_MS. Changes `trail` in place.
+ */
+export function extendTrail(trail: TrailPoint[], [lat, lon, ts]: TrailPoint): TrailPoint[] {
+  const last = trail.at(-1);
+  if (last && ts - last[2] < TRAIL_STEP_MS) return trail;
+  if (last && last[0] === lat && last[1] === lon) return trail;
+  trail.push([lat, lon, ts]);
+  const from = trail.findIndex((p) => ts - p[2] <= TRAIL_MAX_AGE_MS);
+  trail.splice(0, Math.max(from, trail.length - TRAIL_POINTS));
+  return trail;
+}

@@ -129,7 +129,7 @@ sidebar_label: Project structure
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
 │       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
 │       ├── cursors.test.ts    Tests for the cursor store and throttling
-│       ├── feeds.ts           Live data received: FeedStore (each feed's keys and recent events, outside React state)
+│       ├── feeds.ts           Live data received: FeedStore (each feed's keys and recent events, and moving things' trails, outside React state)
 │       ├── feeds.test.ts      Tests for the feed store
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out

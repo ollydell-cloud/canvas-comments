@@ -683,7 +683,17 @@ function watchFeed(ws: WebSocket, feedId: string | null): void {
 /** A feed's whole current state, to one connection. */
 function sendFeedSnapshot(ws: WebSocket, feedId: string): void {
   const info = feedInfo(feedId);
-  if (info) send(ws, { type: "feed.snapshot", feedId, kind: info.kind, events: feedHub.snapshot(feedId), updatedMsAgo: feedHub.updatedMsAgo(feedId) });
+  if (!info) return;
+  const events = feedHub.snapshot(feedId); // prunes first, so the trails match the events
+  const trails = feedHub.trails(feedId);
+  send(ws, {
+    type: "feed.snapshot",
+    feedId,
+    kind: info.kind,
+    events,
+    updatedMsAgo: feedHub.updatedMsAgo(feedId),
+    ...(Object.keys(trails).length ? { trails } : {}),
+  });
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { FeedEvent, FeedKind } from "../shared/protocol.js";
-import { HISTORY_PER_KEY, KEYS_MAX, isCurrent } from "../shared/feeds.js";
+import { HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent } from "../shared/feeds.js";
 
 /** One feed as the page has it. Mutated in place as batches arrive: read it when drawing, don't keep it. */
 export interface FeedData {
@@ -13,10 +13,13 @@ export interface FeedData {
   receivedAt: number | null;
   /** Goes up with every change: a widget redraws when it differs from the one it drew. */
   version: number;
+  /** A position feed's earlier positions by key, oldest first: the server's, from the snapshot, then extended as batches arrive (extendTrail()). */
+  readonly trails: ReadonlyMap<string, readonly TrailPoint[]>;
 }
 
 interface Mutable extends FeedData {
   keys: Map<string, FeedEvent[]>;
+  trails: Map<string, TrailPoint[]>;
 }
 
 /**
@@ -43,10 +46,16 @@ export class FeedStore {
   /** A version number for the feed (0 before it has any data): what useSyncExternalStore compares. */
   versionOf = (feedId: string): number => this.feeds.get(feedId)?.version ?? 0;
 
-  /** Everything the feed has now, replacing what the page had (feed.snapshot), last updated `updatedMsAgo` ago. */
-  snapshot(feedId: string, kind: FeedKind, events: readonly FeedEvent[], updatedMsAgo: number | null = 0): void {
+  /** Everything the feed has now, replacing what the page had (feed.snapshot), last updated `updatedMsAgo` ago, with the server's trails. */
+  snapshot(feedId: string, kind: FeedKind, events: readonly FeedEvent[], updatedMsAgo: number | null = 0, trails: Record<string, TrailPoint[]> = {}): void {
     const receivedAt = events.length ? this.now() - Math.max(0, updatedMsAgo ?? 0) : null;
-    const feed: Mutable = { kind, keys: new Map(), receivedAt, version: (this.feeds.get(feedId)?.version ?? 0) + 1 };
+    const feed: Mutable = {
+      kind,
+      keys: new Map(),
+      receivedAt,
+      version: (this.feeds.get(feedId)?.version ?? 0) + 1,
+      trails: new Map(Object.entries(trails).map(([key, trail]) => [key, trail.map((p): TrailPoint => [p[0], p[1], p[2]])])),
+    };
     this.feeds.set(feedId, feed);
     for (const event of events) add(feed, event);
     this.changed(feedId);
@@ -85,6 +94,16 @@ function add(feed: Mutable, event: FeedEvent): void {
   for (const key of feed.keys.keys()) {
     if (feed.keys.size <= KEYS_MAX[feed.kind]) break;
     feed.keys.delete(key);
+  }
+  if (event.kind === "geo_point") {
+    const { lat, lon } = (event as FeedEvent<"geo_point">).payload;
+    const trail = feed.trails.get(event.key) ?? [];
+    feed.trails.delete(event.key);
+    feed.trails.set(event.key, extendTrail(trail, [lat, lon, event.ts]));
+    for (const key of feed.trails.keys()) {
+      if (feed.trails.size <= KEYS_MAX[feed.kind]) break;
+      feed.trails.delete(key);
+    }
   }
 }
 

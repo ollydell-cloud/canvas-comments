@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FeedEvent } from "../shared/protocol.js";
-import { HISTORY_PER_KEY } from "../shared/feeds.js";
+import { HISTORY_PER_KEY, TRAIL_MAX_AGE_MS, TRAIL_POINTS, TRAIL_STEP_MS, type TrailPoint, extendTrail } from "../shared/feeds.js";
 import { FeedStore, latestEvents, orderedKeys, sortedKeys } from "./feeds.js";
 
 const price = (key: string, ts: number, p = 1): FeedEvent => ({ feedId: "p", kind: "price_tick", key, ts, payload: { price: p } });
@@ -85,5 +85,56 @@ describe("orderedKeys", () => {
     const feed = store.get("c")!;
     expect(orderedKeys(feed, true)).toEqual(["D", "A", "C", "B"]);
     expect(orderedKeys(feed)).toEqual(["A", "B", "C", "D"]);
+  });
+});
+
+describe("trails", () => {
+  const at = (ts: number, lat = ts / 1000): TrailPoint => [lat, 0, ts];
+
+  it("adds a position at most every TRAIL_STEP_MS, and only if it moved", () => {
+    const trail: TrailPoint[] = [];
+    extendTrail(trail, at(0));
+    extendTrail(trail, at(TRAIL_STEP_MS - 1)); // too soon
+    extendTrail(trail, at(TRAIL_STEP_MS, 0)); // in the same place
+    extendTrail(trail, at(TRAIL_STEP_MS + 1));
+    expect(trail.map((p) => p[2])).toEqual([0, TRAIL_STEP_MS + 1]);
+  });
+
+  it("keeps the last TRAIL_POINTS, none older than TRAIL_MAX_AGE_MS before the newest", () => {
+    const trail: TrailPoint[] = [];
+    for (let i = 0; i < TRAIL_POINTS + 5; i++) extendTrail(trail, at(i * TRAIL_STEP_MS));
+    expect(trail).toHaveLength(TRAIL_POINTS);
+    expect(trail.at(-1)![2]).toBe((TRAIL_POINTS + 4) * TRAIL_STEP_MS);
+    extendTrail(trail, at(trail.at(-1)![2] + TRAIL_MAX_AGE_MS + 1)); // after a long gap: only the new one
+    expect(trail).toHaveLength(1);
+  });
+
+  it("start from the server's in a snapshot, then grow with batches", () => {
+    const store = new FeedStore();
+    const point = (ts: number, lat: number): FeedEvent => ({
+      feedId: "v",
+      kind: "geo_point",
+      key: "bus",
+      ts,
+      payload: { lat, lon: 0, heading: null, speed: null, label: null },
+    });
+    store.snapshot("v", "geo_point", [point(2 * TRAIL_STEP_MS, 3)], 0, {
+      bus: [
+        [1, 0, 0],
+        [2, 0, TRAIL_STEP_MS],
+        [3, 0, 2 * TRAIL_STEP_MS],
+      ],
+    });
+    store.batch("v", [point(3 * TRAIL_STEP_MS, 4)]);
+    expect(
+      store
+        .get("v")!
+        .trails.get("bus")!
+        .map((p) => p[0]),
+    ).toEqual([1, 2, 3, 4]);
+    expect(store.get("v")!.keys.get("bus")).toHaveLength(1);
+    store.clear();
+    store.snapshot("v", "geo_point", []); // a new snapshot replaces them
+    expect(store.get("v")!.trails.size).toBe(0);
   });
 });

@@ -433,7 +433,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             break;
           }
           case "feed.snapshot":
-            feeds.snapshot(msg.feedId, msg.kind, msg.events, msg.updatedMsAgo);
+            feeds.snapshot(msg.feedId, msg.kind, msg.events, msg.updatedMsAgo, msg.trails);
             break;
           case "feed.batch":
             feeds.batch(msg.feedId, msg.events);

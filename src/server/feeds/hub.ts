@@ -1,4 +1,5 @@
 import { type FeedEvent, LIMITS, feedInfo } from "../../shared/protocol.js";
+import type { TrailPoint } from "../../shared/feeds.js";
 import { FeedBuffer, PendingBatch } from "./buffer.js";
 import { type RawEvent, normalize } from "./normalize.js";
 
@@ -97,6 +98,11 @@ export class FeedHub {
     if (!feed) return [];
     feed.buffer.prune(this.clock.now());
     return feed.buffer.events();
+  }
+
+  /** The trails of a position feed's keys (FeedBuffer.trails()), as of the last snapshot's prune: empty if it isn't running. */
+  trails(feedId: string): Record<string, TrailPoint[]> {
+    return this.running.get(feedId)?.buffer.trails() ?? {};
   }
 
   /** How long ago the feed last had new data (ms), or null if it hasn't any or isn't running. */
