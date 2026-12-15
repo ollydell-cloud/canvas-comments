@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Airport } from "../shared/airports.js";
 import { AIRCRAFT_RADIUS_NM, type FeedInfo, type FeedKind, airportFeedId } from "../shared/protocol.js";
+import { AirportMap } from "./AirportMap.js";
 import { countryName, fold, searchAirports } from "./airports.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { type User, ChangeName, HelpLink } from "./CanvasIndex.js";
@@ -125,6 +126,7 @@ export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
             about={`Aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles of each airport, on a map, from adsb.lol's open ADS-B data, every 15 seconds`}
             count={shownAirports.length}
           >
+            <AirportMap airports={shownAirports} />
             <AirportList airports={shownAirports} />
           </FeedSection>
         </main>

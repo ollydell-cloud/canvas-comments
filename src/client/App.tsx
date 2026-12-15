@@ -20,7 +20,7 @@ import { ShortcutsDialog } from "./ShortcutsDialog.js";
 import { CanvasIndex, CanvasName, ChangeName, HelpLink, NotFound, StatusLabel, openCopy } from "./CanvasIndex.js";
 import { UsernameGate } from "./UsernameGate.js";
 import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
-import { useAuth } from "./auth.js";
+import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
@@ -47,8 +47,6 @@ import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
 import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
 
-const STORAGE_KEY = "canvas-comments:author";
-const COLOR_KEY = "canvas-comments:avatar-color";
 const VIEW_KEY = "canvas-comments:view";
 /** Where an open thread is shown: in the side panel, or in a card beside its pin. */
 type View = "panel" | "pinned";
@@ -64,7 +62,7 @@ const NO_ITEMS: CanvasItem[] = [];
 export function App() {
   const route = useRoute();
   const auth = useAuth();
-  const [typed, setAuthor] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
+  const [typed, setAuthor] = useState<string | null>(() => localStorage.getItem(NAME_KEY));
   const [color, setColor] = useState<string | null>(() => localStorage.getItem(COLOR_KEY));
   const [changing, setChanging] = useState(false);
   /** The typed name turned out to belong to a signed-in account: ask for another. */
@@ -84,7 +82,7 @@ export function App() {
         onCancel={author && taken !== author ? () => setChanging(false) : undefined}
         onTaken={setTaken}
         onSubmit={(name, chosen) => {
-          localStorage.setItem(STORAGE_KEY, name);
+          localStorage.setItem(NAME_KEY, name);
           localStorage.setItem(COLOR_KEY, chosen);
           setAuthor(name);
           setColor(chosen);
@@ -868,7 +866,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 </span>
                 <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <Avatar name={author} size="sm" titled={false} className="compact:hidden" />
-                  {author} · <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
+                  {/* On small screens, only change and sign out: the name is in the tooltips, and room is short. */}
+                  <span className="compact:sr-only">{author} · </span>
+                  <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
                 </span>
                 {wide && (
                   <div role="group" aria-label="Open threads in" className="flex items-center gap-1.5">
