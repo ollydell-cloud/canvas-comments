@@ -57,4 +57,15 @@ describe("normalize", () => {
       label: null,
     });
   });
+
+  it("keeps an aircraft's facts only when checked", () => {
+    const payload = (aircraft: unknown) => normalize("f", "geo_point", { key: "b", payload: { lat: 0, lon: 0, aircraft } }, NOW)?.payload;
+    expect(payload({ type: "B738", reg: " N327VP ", category: "A3", altitude: 4690.4, ground: false })).toMatchObject({
+      aircraft: { type: "B738", reg: "N327VP", category: "A3", altitude: 4690, ground: false },
+    });
+    expect(payload({ type: "<b>", reg: 7, category: "Z9", altitude: 99_999, ground: "yes" })).toMatchObject({
+      aircraft: { type: null, reg: null, category: null, altitude: null, ground: false },
+    });
+    expect(payload("nope")).not.toHaveProperty("aircraft");
+  });
 });

@@ -783,6 +783,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want any place (a map to click on, or any airport by code), a radius of their own, or several airports in one widget.
 
+### 77. Aircraft details from a table of types, drawn from their proportions
+
+**Decision:** An aircraft's summary names its airline (from its callsign's first three letters) and its type (from the ICAO designator adsb.lol sends), with the type's typical seats, crew, engines and length from a hand-written table of about 200 common types in the client, and a side view drawn from each type's proportions rather than a picture. On the map aircraft are small top-down outlines (jet, propeller or helicopter) turned to their heading and sized by their length. The summary also has a speed gauge up to each feed's `topSpeed` (1,000 km/h for aircraft) and a compass.
+
+**Why:** adsb.lol sends a type code, a registration, a size category and an altitude, but no names or specifications, and no images. A table of the types that make up nearly all traffic covers what people see, needs no other service or key, and is small (about 15 KB). Pictures of each type would need licences and a consistent style; drawing from a few measurements (length, fuselage height, wing, tail, engines) gives every type the same schematic look, at any size, in both themes, and a new type is one line. A freighter can't be told from its type code, so cargo airlines are marked and their aircraft show no seats.
+
+**Cost:** Figures are typical, not the aircraft's own (seats vary by airline; a 767 may be a freighter flown by a passenger airline). Types not in the table show their code and a generic drawing for their category. The drawings are schematics: close to scale, but not true outlines. Airline codes and types need adding by hand as they come up.
+
+**Revisit when:** People want the actual aircraft's details (age, operator, photos): that needs a registration database such as adsb.lol's or a commercial API.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

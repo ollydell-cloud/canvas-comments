@@ -113,7 +113,15 @@ export interface FeedInfo {
    * feed, `aircraft.<code>`, and a widget changes airport by changing feed (airportFeedId()).
    */
   airport?: string;
+  /**
+   * For positions: the fastest it usually goes, km/h, the end of the speed gauge in a point's
+   * summary. Default TOP_SPEED.
+   */
+  topSpeed?: number;
 }
+
+/** A position feed's top speed when it doesn't say: a bus or a train in town, km/h. */
+export const TOP_SPEED = 120;
 
 /** How a map or table names a feed's positions: "607 vehicles", the Vehicle and Route columns. */
 export interface GeoWords {
@@ -123,6 +131,12 @@ export interface GeoWords {
 }
 
 export const GEO_WORDS: GeoWords = { one: "vehicle", many: "vehicles", label: "Route" };
+
+/**
+ * The end of an aircraft's speed gauge, km/h: a little above an airliner's cruise (about 850 to
+ * 950 km/h through the air), which a tailwind in the jet stream can push past 1,000 over the ground.
+ */
+export const AIRCRAFT_TOP_SPEED = 1000;
 
 /** Aircraft feeds' ids start with this, then the airport's IATA code: `aircraft.LHR`. */
 export const AIRCRAFT_FEED = "aircraft.";
@@ -145,6 +159,7 @@ export function airportFeed(airport: Airport): FeedInfo {
     polled: true,
     words: { one: "aircraft", many: "aircraft", label: "Flight" },
     airport: airport.code,
+    topSpeed: AIRCRAFT_TOP_SPEED,
   };
 }
 
@@ -176,6 +191,7 @@ export const FEEDS: readonly FeedInfo[] = [
     about: "Every MBTA bus, train and ferry in service, from the MBTA's public GTFS-Realtime feed, every 15 seconds",
     everyMs: 15_000,
     polled: true,
+    topSpeed: 130, // commuter rail, up to 80 mph
   },
   airportFeed(airportByCode(DEFAULT_AIRPORT)!),
   {
@@ -220,6 +236,19 @@ export interface GeoPoint {
   speed: number | null;
   /** What to call it ("Route 4"); the key is its id. */
   label: string | null;
+  /**
+   * For aircraft, what its transponder and adsb.lol's database say, each only when known: its type
+   * (ICAO designator, "B738"), registration ("N327VP"), ADS-B category ("A3": A1 light to A5 heavy,
+   * A7 rotorcraft), altitude (metres, barometric) and whether it's on the ground.
+   */
+  aircraft?: AircraftFacts;
+}
+export interface AircraftFacts {
+  type: string | null;
+  reg: string | null;
+  category: string | null;
+  altitude: number | null;
+  ground: boolean;
 }
 export interface PriceTick {
   price: number;

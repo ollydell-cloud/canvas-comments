@@ -7,7 +7,19 @@ import { normalize } from "./normalize.js";
 import { fakeClock } from "./testkit.js";
 
 const NOW = 1_765_720_000_000;
-const flying = { hex: "ab4df7", flight: "GCLGA   ", r: "N8275V", alt_baro: 1725, gs: 92.6, track: 152.33, lat: 52.036743, lon: -1.503677, seen_pos: 2 };
+const flying = {
+  hex: "ab4df7",
+  flight: "GCLGA   ",
+  r: "N8275V",
+  t: "C172",
+  category: "A1",
+  alt_baro: 1725,
+  gs: 92.6,
+  track: 152.33,
+  lat: 52.036743,
+  lon: -1.503677,
+  seen_pos: 2,
+};
 const parked = { hex: "4079f7", flight: "", r: "G-EUPT", alt_baro: "ground", gs: 0.2, track: 90, lat: 51.47, lon: -0.45, seen_pos: 0 };
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -22,6 +34,12 @@ describe("aircraftToEvents", () => {
     expect(events[1]).toMatchObject({ key: "4079f7", ts: NOW, payload: { speed: 0, label: "G-EUPT" } });
     const kind = FEEDS.find((f) => f.id === "aircraft.LHR")!.kind;
     for (const e of events) expect(normalize("aircraft.LHR", kind, e, NOW)).not.toBeNull();
+  });
+
+  it("keeps its type, registration, category and altitude in metres", () => {
+    const [air, ground] = aircraftToEvents({ now: NOW, ac: [flying, parked] }).map((e) => normalize("aircraft.LHR", "geo_point", e, NOW)!.payload);
+    expect(air).toMatchObject({ aircraft: { type: "C172", reg: "N8275V", category: "A1", altitude: 526, ground: false } }); // 1,725 ft
+    expect(ground).toMatchObject({ aircraft: { type: null, reg: "G-EUPT", category: null, altitude: null, ground: true } });
   });
 
   it("skips aircraft without a position, and copes with an empty or odd answer", () => {

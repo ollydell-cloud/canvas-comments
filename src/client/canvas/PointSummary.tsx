@@ -1,0 +1,292 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
+import { type AircraftType, SOME_AIRCRAFT, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
+import { countryName } from "../airports.js";
+import { CloseButton } from "../CloseButton.js";
+import { AircraftSide } from "./AircraftSide.js";
+import { MARKER_PATHS, markerKind } from "./aircraftShapes.js";
+import { compassPoint, durationLabel } from "./widgetDraw.js";
+
+const WIDTH = 224;
+const AIRCRAFT_WIDTH = 288;
+const M_TO_FEET = 1 / 0.3048;
+
+/** The time now, every second, for "Updated 10 s ago". */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const number = (n: number) => Math.round(n).toLocaleString("en");
+
+/**
+ * A map point's summary, opened by tapping or clicking it: what it is, a speed gauge up to the
+ * feed's top speed, a compass with its heading, where it is and when it last reported. An aircraft's
+ * also has its airline (from its callsign), its type drawn from the side, and the type's typical
+ * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
+ * following it as it moves; scrolls if the widget is too short.
+ */
+export function PointSummary({
+  event,
+  x,
+  y,
+  w,
+  h,
+  one,
+  topSpeed,
+  onClose,
+}: {
+  event: FeedEvent<"geo_point">;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  one: string;
+  /** The end of the speed gauge, km/h. */
+  topSpeed: number;
+  onClose: () => void;
+}) {
+  const now = useNow();
+  const p = event.payload;
+  const title = p.label ?? event.key;
+  const facts = p.aircraft;
+  const airline = facts ? airlineFor(p.label) : null;
+  const type = facts ? aircraftType(facts.type) : null;
+  const width = Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
+  const left = Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
+
+  // Its height, to centre it on the point as far as the widget allows.
+  const card = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    const el = card.current!;
+    const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const top = Math.max(4, Math.min(h - 4 - height, y - height / 2));
+
+  // Escape closes it, as it does other panels.
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const rows: [string, string][] = [];
+  if (facts)
+    rows.push([
+      "Altitude",
+      facts.ground
+        ? "On the ground"
+        : facts.altitude === null
+          ? "Unknown"
+          : `${number(facts.altitude)} m · ${number(Math.round((facts.altitude * M_TO_FEET) / 10) * 10)} ft`,
+    ]);
+  rows.push(["Position", `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`]);
+  rows.push(["Updated", `${durationLabel(Math.max(0, now - event.ts))} ago`]);
+
+  return (
+    <div
+      ref={card}
+      data-no-pan
+      role="dialog"
+      aria-label={`${title}: details`}
+      className="absolute z-20 cursor-default overflow-y-auto overscroll-contain rounded-lg border border-line bg-card p-3 text-xs shadow-lg"
+      style={{ width, left, top, maxHeight: h - 8, visibility: height ? "visible" : "hidden" }}
+      // Not a press on the widget: it doesn't select, move or comment on it.
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">{title}</div>
+          <div className="truncate text-muted">{airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(one)} ${event.key}`}</div>
+        </div>
+        <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
+      </div>
+      {facts && (
+        <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />
+      )}
+      <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
+        <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
+        <HeadingDial heading={p.heading} point={p} />
+      </div>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2">
+        {rows.map(([name, value]) => (
+          <div key={name} className="contents">
+            <dt className="text-muted">{name}</dt>
+            <dd className="tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** An aircraft's type: drawn from the side, named, and its typical seats, crew, engines and length. */
+function AircraftFacts({
+  type,
+  freighter,
+  code,
+  reg,
+  category,
+  width,
+}: {
+  type: AircraftType | null;
+  /** Flown by a cargo airline: its seats and cabin crew don't apply. */
+  freighter: boolean;
+  code: string | null;
+  reg: string | null;
+  category: string | null;
+  width: number;
+}) {
+  // A type the app doesn't know is drawn from its category, as a generic aircraft of that size.
+  const drawn = type ?? shapeForCategory(category);
+  const name = type ? `${type.maker} ${type.model}` : code ? `Type ${code}` : "Type unknown";
+  const rows: [string, string][] = type
+    ? [
+        ["Seats", freighter ? "None: a freighter" : type.seats ? `${seatsLabel(type.seats)} typically` : "Freight or military"],
+        ["Crew", crewLabel(type, freighter)],
+        ["Engines", enginesLabel(type)],
+        ["Length", `${type.length.toLocaleString("en")} m`],
+      ]
+    : [];
+  return (
+    <div className="mt-2">
+      {drawn && (
+        <div className="rounded-md bg-bg px-1 py-1.5">
+          <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 8} h={64} />
+        </div>
+      )}
+      <div className="mt-1.5 flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate font-medium">{name}</span>
+        {reg && <span className="shrink-0 text-muted tabular-nums">{reg}</span>}
+      </div>
+      {rows.length > 0 && (
+        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-muted">{label}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {!type && drawn && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
+    </div>
+  );
+}
+
+const GAUGE_W = 104;
+const GAUGE_H = 60;
+const R = 42;
+const CX = GAUGE_W / 2;
+const CY = 50;
+
+/** A point on the gauge's arc for a share from 0 (left) to 1 (right). */
+const onArc = (share: number, r = R) => {
+  const a = Math.PI * (1 - Math.min(1, Math.max(0, share)));
+  return { x: CX + r * Math.cos(a), y: CY - r * Math.sin(a) };
+};
+
+/**
+ * Speed on a half-circle gauge from 0 to `top`, km/h, with a mark at the type's usual cruising
+ * speed when known. Faster than `top` fills it, and the number says how fast.
+ */
+function SpeedGauge({ speed, top, cruise }: { speed: number | null; top: number; cruise: number | null }) {
+  const share = speed === null ? 0 : speed / top;
+  const end = onArc(share);
+  const label = speed === null ? "Speed unknown" : speed === 0 ? "Stopped" : `${number(speed)} km/h`;
+  const cruiseIn = cruise !== null && cruise < top ? [onArc(cruise / top, R - 7), onArc(cruise / top, R + 6)] : null;
+  return (
+    <figure className="m-0 flex flex-col items-center">
+      <svg width={GAUGE_W} height={GAUGE_H} viewBox={`0 0 ${GAUGE_W} ${GAUGE_H}`} role="img" aria-label={`${label}, of up to ${number(top)} km/h`}>
+        <path d={`M${CX - R},${CY}A${R},${R} 0 0 1 ${CX + R},${CY}`} fill="none" strokeWidth={7} strokeLinecap="round" className="stroke-line" />
+        {speed !== null && share > 0 && (
+          <path d={`M${CX - R},${CY}A${R},${R} 0 0 1 ${end.x},${end.y}`} fill="none" strokeWidth={7} strokeLinecap="round" className="stroke-accent" />
+        )}
+        {cruiseIn && (
+          <line x1={cruiseIn[0]!.x} y1={cruiseIn[0]!.y} x2={cruiseIn[1]!.x} y2={cruiseIn[1]!.y} strokeWidth={1.5} className="stroke-fg/60">
+            <title>{`Usual cruising speed, ${number(cruise!)} km/h`}</title>
+          </line>
+        )}
+        <text x={CX} y={CY - 6} textAnchor="middle" className="fill-fg text-[15px] font-semibold tabular-nums">
+          {speed === null ? "–" : number(speed)}
+        </text>
+        <text x={CX} y={CY + 6} textAnchor="middle" className="fill-muted text-[9px]">
+          km/h
+        </text>
+      </svg>
+      <figcaption className="flex w-full justify-between px-0.5 text-[10px] text-muted tabular-nums">
+        <span>0</span>
+        <span className="text-xs text-fg">{speed === 0 ? "Stopped" : "Speed"}</span>
+        <span>{number(top)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+const DIAL = 64;
+
+/**
+ * Heading on a compass: north at the top, and the point's own shape (an aircraft's outline, else an
+ * arrow) turned the way it's going, with the compass point and degrees under it.
+ */
+function HeadingDial({ heading, point }: { heading: number | null; point: GeoPoint }) {
+  const c = DIAL / 2;
+  const r = c - 3;
+  const kind = point.aircraft ? markerKind((aircraftType(point.aircraft.type) ?? shapeForCategory(point.aircraft.category) ?? SOME_AIRCRAFT).shape) : null;
+  const label = heading === null ? "Heading unknown" : `Heading ${compassPoint(heading)}, ${Math.round(heading)} degrees`;
+  return (
+    <figure className="m-0 flex flex-col items-center">
+      <svg width={DIAL} height={DIAL} viewBox={`0 0 ${DIAL} ${DIAL}`} role="img" aria-label={label}>
+        <circle cx={c} cy={c} r={r} strokeWidth={1.5} className="fill-bg stroke-line" />
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => {
+          const t = (a * Math.PI) / 180;
+          const inner = a % 90 === 0 ? r - 5 : r - 3;
+          return (
+            <line
+              key={a}
+              x1={c + Math.sin(t) * inner}
+              y1={c - Math.cos(t) * inner}
+              x2={c + Math.sin(t) * r}
+              y2={c - Math.cos(t) * r}
+              strokeWidth={1}
+              className="stroke-muted"
+            />
+          );
+        })}
+        {(["N", "E", "S", "W"] as const).map((letter, i) => {
+          const t = (i * Math.PI) / 2;
+          return (
+            <text
+              key={letter}
+              x={c + Math.sin(t) * (r - 11)}
+              y={c - Math.cos(t) * (r - 11) + 3}
+              textAnchor="middle"
+              className={`text-[8px] ${letter === "N" ? "fill-fg font-semibold" : "fill-muted"}`}
+            >
+              {letter}
+            </text>
+          );
+        })}
+        {heading !== null && (
+          <g transform={`translate(${c} ${c}) rotate(${heading})`}>
+            {kind ? (
+              <path d={MARKER_PATHS[kind]} transform="scale(14)" strokeWidth={0.1} className="fill-accent stroke-card" />
+            ) : (
+              <path d="M0,-15L6,6L0,2L-6,6Z" strokeLinejoin="round" className="fill-accent" />
+            )}
+          </g>
+        )}
+      </svg>
+      <figcaption className="mt-[3px] text-xs tabular-nums">{heading === null ? "Unknown" : `${compassPoint(heading)} · ${Math.round(heading)}°`}</figcaption>
+    </figure>
+  );
+}

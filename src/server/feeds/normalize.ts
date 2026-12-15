@@ -1,4 +1,4 @@
-import { type FeedEvent, type FeedKind, type FeedPayloads, LIMITS, STATUS_LEVELS, type StatusLevel } from "../../shared/protocol.js";
+import { type AircraftFacts, type FeedEvent, type FeedKind, type FeedPayloads, LIMITS, STATUS_LEVELS, type StatusLevel } from "../../shared/protocol.js";
 import { CONTROL_CHARS } from "../threads.js";
 
 /**
@@ -26,6 +26,21 @@ function text(value: unknown, max: number): string | null {
   return cleaned || null;
 }
 
+const AIRCRAFT_TYPE = /^[A-Z0-9]{2,4}$/;
+const AIRCRAFT_CATEGORY = /^[A-D][0-7]$/;
+/** Higher than any aircraft flies, metres: a larger altitude is a mistake. */
+const ALTITUDE_MAX = 30_000;
+
+/** An aircraft's facts, checked: only when it has some, so other positions keep their shape. */
+function aircraftOf(value: unknown): { aircraft?: AircraftFacts } {
+  if (typeof value !== "object" || value === null) return {};
+  const a = value as Record<string, unknown>;
+  const type = typeof a.type === "string" && AIRCRAFT_TYPE.test(a.type) ? a.type : null;
+  const category = typeof a.category === "string" && AIRCRAFT_CATEGORY.test(a.category) ? a.category : null;
+  const altitude = finite(a.altitude) && Math.abs(a.altitude) <= ALTITUDE_MAX ? Math.round(a.altitude) : null;
+  return { aircraft: { type, reg: text(a.reg, 12), category, altitude, ground: a.ground === true } };
+}
+
 function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K] | null {
   if (typeof value !== "object" || value === null) return null;
   const p = value as Record<string, unknown>;
@@ -39,6 +54,7 @@ function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K]
         heading: finite(heading) ? round(((heading % 360) + 360) % 360, 1) : null,
         speed: finite(speed) && speed >= 0 ? round(speed, 1) : null,
         label: text(p.label, LABEL_MAX),
+        ...aircraftOf(p.aircraft),
       } satisfies FeedPayloads["geo_point"] as FeedPayloads[K];
     }
     case "price_tick": {
