@@ -574,7 +574,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false }: BodyProps)
         area.current = next;
         setShownArea(next);
       }
-      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing);
+      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails);
     },
     `${hover?.key}-${picked}-${showing}-${googleMapsKey}`,
   );

@@ -865,6 +865,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want free trackball turning that always follows the pointer (store a quaternion and show angles derived from it), or to turn template models too.
 
+### 86. Map trails are kept by each page, not by the server
+
+**Decision:** Moving markers on map widgets draw a light, fading trail through their earlier positions. Each page keeps the trails itself, from the positions it receives (`extendTrail()` in `src/client/feeds.ts`): one every 5 seconds at most, up to 24 (two minutes for a fast feed), none older than 10 minutes. The server still keeps only each position's latest event.
+
+**Why:** Keeping positions on the server would make every map's snapshot many times larger (a feed can have 1000 vehicles) for something that is only decoration. Spacing points by time gives fast feeds a couple of minutes of trail and slow ones (ships) their last few reports, with a bounded cost to draw.
+
+**Cost:** A page that has just opened has no trails; they grow as it watches, so two people can see different lengths. Points less than 5 seconds apart aren't kept, so a trail cuts corners a little.
+
+**Revisit when:** People want a vehicle's route since long before they opened the page (keep a short trail per key on the server and send it with the snapshot).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
