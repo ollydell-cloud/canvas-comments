@@ -4,6 +4,7 @@ import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.j
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
 import { groupDrawColor, groupFor } from "./markerGroups.js";
+import type { TransitLine } from "./transitPath.js";
 
 /**
  * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
@@ -510,6 +511,7 @@ export function drawMap(
   grid: boolean,
   trails: ReadonlyMap<string, readonly TrailPoint[]> | null = null,
   allRoutes = false,
+  transit: TransitLine | null = null,
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
@@ -530,13 +532,23 @@ export function drawMap(
   }
   // Each point's colour: its group's (markerGroups.ts), or the first series colour for a feed without groups.
   const colorOf = (e: FeedEvent<"geo_point">) => groupDrawColor(groupFor(e.feedId, e.payload.label), colors);
-  // Routes first, under everything: the picked aircraft's, or every one's on a flight's own map (`allRoutes`).
+  // Routes first, under everything: the picked aircraft's, or every one's on a flight's own map (`allRoutes`),
+  // and the picked transit vehicle's line (`transit`).
   for (const e of points) {
     const route = e.payload.aircraft?.route;
     if (route && (allRoutes || e.key === pickedKey)) drawRoute(ctx, route, e.payload, view, w, h, colorOf(e), colors);
+    if (transit && e.key === pickedKey) drawTransitLine(ctx, transit, view, w, h, colorOf(e), colors);
   }
+  // With one picked, the others fade back (OTHERS_ALPHA), so it and its route stand out; one pointed at stays clear.
+  const dimming = pickedKey !== null && points.some((e) => e.key === pickedKey);
+  const alphaOf = (e: FeedEvent<"geo_point">) => (dimming && e.key !== pickedKey && e.key !== hoverKey ? OTHERS_ALPHA : 1);
   // Trails next, under every marker.
-  if (trails) for (const e of points) drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, colorOf(e), e.key === pickedKey || e.key === hoverKey);
+  if (trails)
+    for (const e of points) {
+      ctx.globalAlpha = alphaOf(e);
+      drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, colorOf(e), e.key === pickedKey || e.key === hoverKey);
+    }
+  ctx.globalAlpha = 1;
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
     const color = colorOf(e);
@@ -577,11 +589,19 @@ export function drawMap(
   let picked: FeedEvent<"geo_point"> | null = null;
   for (const e of points) {
     if (e.key === pickedKey) picked = e;
-    else draw(e, false);
+    else {
+      ctx.globalAlpha = alphaOf(e);
+      draw(e, false);
+    }
   }
-  // Last, so it's on top.
+  ctx.globalAlpha = 1;
+  // Last, so it's on top, then the name of its next stop over everything.
   if (picked) draw(picked, true);
+  if (picked && transit) drawStopName(ctx, transit, view, w, h, colors);
 }
+
+/** How strongly the other markers and trails are drawn while one is picked. */
+const OTHERS_ALPHA = 0.3;
 
 /**
  * A flight's route, through the aircraft: a faint line from where it left to where it is, and a
@@ -641,6 +661,66 @@ function drawRoute(
  * A line through `stops` along great circles. Longitudes carry on across ±180° (greatCircle()), and
  * each part starts where the last ended, so a path across the Pacific stays one line.
  */
+/**
+ * A transit vehicle's line (transitLine()): where it has come from faint, where it's going strong,
+ * its stops as small dots (those it has passed faint), and the stop it's at or going to ringed
+ * (named by drawStopName(), over the markers).
+ */
+function drawTransitLine(ctx: CanvasRenderingContext2D, line: TransitLine, view: MapView, w: number, h: number, color: string, colors: DrawColors): void {
+  const stroke = (path: readonly LatLon[]) => {
+    ctx.beginPath();
+    path.forEach((p, i) => {
+      const { x, y } = project(view, w, h, p);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  };
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3;
+  ctx.globalAlpha = 0.3;
+  stroke(line.behind);
+  ctx.globalAlpha = 0.75;
+  stroke(line.ahead);
+  ctx.globalAlpha = 1;
+  line.stops.forEach((s, i) => {
+    const { x, y } = project(view, w, h, s);
+    if (x < -10 || x > w + 10 || y < -10 || y > h + 10) return;
+    const next = i === line.next;
+    ctx.globalAlpha = line.next >= 0 && i < line.next ? 0.45 : 1;
+    ctx.beginPath();
+    ctx.arc(x, y, next ? 5 : 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = colors.card;
+    ctx.fill();
+    ctx.lineWidth = next ? 2.5 : 1.5;
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+/** The name of the stop a transit vehicle is at or going to, beside it on the side with room, on a halo of the card's colour. */
+function drawStopName(ctx: CanvasRenderingContext2D, line: TransitLine, view: MapView, w: number, h: number, colors: DrawColors): void {
+  const next = line.stops[line.next];
+  if (!next) return;
+  const { x, y } = project(view, w, h, next);
+  ctx.save();
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  const width = ctx.measureText(next.name).width;
+  // On the side with room, and inside the map either way.
+  const tx = Math.max(4, Math.min(w - 4 - width, x + 9 + width < w - 4 ? x + 9 : x - 9 - width));
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = colors.card;
+  ctx.strokeText(next.name, tx, y);
+  ctx.fillStyle = colors.text;
+  ctx.fillText(next.name, tx, y);
+  ctx.restore();
+}
+
 function strokePath(ctx: CanvasRenderingContext2D, stops: readonly LatLon[], view: MapView, w: number, h: number): void {
   ctx.beginPath();
   let lonShift = 0;
@@ -681,6 +761,8 @@ function drawTrail(
   const last = path[path.length - 1]!;
   if (last.lat !== now.lat || last.lon !== now.lon) path.push(now);
   if (path.length < 2) return;
+  // Scaled by the alpha it's drawn at (fainter while another is picked).
+  const base = ctx.globalAlpha;
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = strong ? 3 : 2;
@@ -693,7 +775,7 @@ function drawTrail(
     if (Math.abs(a.lon - b.lon) > 180) continue;
     const from = project(view, w, h, a);
     const to = project(view, w, h, b);
-    ctx.globalAlpha = Math.min(1, (TRAIL_ALPHA_OLDEST + ((TRAIL_ALPHA_NEWEST - TRAIL_ALPHA_OLDEST) * i) / (path.length - 1)) * boost);
+    ctx.globalAlpha = base * Math.min(1, (TRAIL_ALPHA_OLDEST + ((TRAIL_ALPHA_NEWEST - TRAIL_ALPHA_OLDEST) * i) / (path.length - 1)) * boost);
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
@@ -743,10 +825,11 @@ function drawMarker(
     ctx.beginPath();
     ctx.arc(0, -0.2, 0.85, 0, Math.PI * 2);
     ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.5;
+    const base = ctx.globalAlpha;
+    ctx.globalAlpha = base * 0.5;
     ctx.lineWidth = 1.25 / half;
     ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = base;
   }
   if (stopped) {
     // Hollow, so it reads without colour, as stopped dots do.

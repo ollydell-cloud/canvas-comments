@@ -8,6 +8,7 @@ import { CloseButton } from "../CloseButton.js";
 import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { RouteSummary } from "./FlightRoute.js";
+import { TransitSummary } from "./TransitSummary.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { groupColor, groupFor } from "./markerGroups.js";
 import { TailFin } from "./TailFin.js";
@@ -168,6 +169,7 @@ export function PointSummary({
             )}
           </div>
         </div>
+        {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts && (
           <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />

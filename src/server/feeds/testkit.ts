@@ -83,6 +83,8 @@ export interface TestVehicle {
   label?: string;
   /** 1: STOPPED_AT. */
   status?: number;
+  directionId?: number;
+  stopId?: string;
   timestamp?: number;
 }
 
@@ -110,6 +112,7 @@ export function vehicleFeed(vehicles: TestVehicle[], headerTime = 1_765_720_000)
                     message: [
                       { n: 1, string: `trip-${v.id}` },
                       { n: 5, string: v.routeId },
+                      ...(v.directionId !== undefined ? [{ n: 6, varint: v.directionId }] : []),
                     ],
                   },
                 ]
@@ -125,6 +128,7 @@ export function vehicleFeed(vehicles: TestVehicle[], headerTime = 1_765_720_000)
             },
             ...(v.status !== undefined ? [{ n: 4, varint: v.status }] : []),
             ...(v.timestamp !== undefined ? [{ n: 5, varint: v.timestamp }] : []),
+            ...(v.stopId !== undefined ? [{ n: 7, string: v.stopId }] : []),
             { n: 8, message: [{ n: 1, string: v.id }, ...(v.label ? [{ n: 2, string: v.label }] : [])] },
           ],
         },

@@ -895,6 +895,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want scheduled and actual times or delays (add a schedule API with its own key, cached per flight per day), or the standing data stops being updated.
 
+### 89. Boston routes from the MBTA's API, looked up when a vehicle is opened
+
+**Decision:** A Boston vehicle's position carries its trip from the GTFS-Realtime feed (route, direction, the stop it's at or going to). Its route's details (name, colour, destinations, the usual patterns' shapes and stops) come from the MBTA V3 API's route patterns, one request per route, only when someone opens a vehicle on that route (`GET /api/transit/route`), kept a day on the server and for the page's life in the browser. The client picks the pattern the vehicle is on and draws it under the markers.
+
+**Why:** The real-time feed already says where each vehicle is going next, so the summary can name it without timetables. Route patterns give shapes, stops and names in one small request per route, using the same stop ids as the real-time feed. Looking routes up on demand rather than for every vehicle keeps within the API's 20 requests a minute without a key (there are about 170 routes), and keeps the feed's events small. Choosing the pattern on the client keeps the server's answer the same for every vehicle on a route, so it caches.
+
+**Cost:** The first look at a route after a restart can wait a few seconds when many are asked for at once. The pattern is a best guess (by direction, stop and nearness), so a short or unusual trip can show its route's usual line. Only the MBTA's feed has routes: other GTFS feeds would need their own lookup.
+
+**Revisit when:** People want every line drawn on the map at once, or predicted arrival times (the V3 API's predictions; add `MBTA_API_KEY`).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -6,17 +6,40 @@ describe("decodeVehiclePositions", () => {
   it("reads each vehicle's position, route, label, status and time", () => {
     const feed = decodeVehiclePositions(
       vehicleFeed([
-        { id: "y1", lat: 42.35, lon: -71.06, bearing: 90, speed: 5, routeId: "66", label: "1234", status: 2, timestamp: 1_765_720_010 },
+        {
+          id: "y1",
+          lat: 42.35,
+          lon: -71.06,
+          bearing: 90,
+          speed: 5,
+          routeId: "66",
+          label: "1234",
+          status: 2,
+          timestamp: 1_765_720_010,
+          directionId: 1,
+          stopId: "1123",
+        },
         { id: "y2", lat: 42.4, lon: -71.1, routeId: "Red", status: 1 },
       ]),
     );
     expect(feed.timestamp).toBe(1_765_720_000);
     expect(feed.vehicles).toHaveLength(2);
     const [a, b] = feed.vehicles;
-    expect(a).toMatchObject({ entityId: "y1", vehicleId: "y1", label: "1234", routeId: "66", bearing: 90, speed: 5, stopped: false, timestamp: 1_765_720_010 });
+    expect(a).toMatchObject({
+      entityId: "y1",
+      vehicleId: "y1",
+      label: "1234",
+      routeId: "66",
+      bearing: 90,
+      speed: 5,
+      stopped: false,
+      timestamp: 1_765_720_010,
+      directionId: 1,
+      stopId: "1123",
+    });
     expect(a!.lat).toBeCloseTo(42.35, 4);
     expect(a!.lon).toBeCloseTo(-71.06, 4);
-    expect(b).toMatchObject({ routeId: "Red", bearing: null, speed: null, stopped: true, timestamp: null, label: null });
+    expect(b).toMatchObject({ routeId: "Red", bearing: null, speed: null, stopped: true, timestamp: null, label: null, directionId: null, stopId: null });
   });
 
   it("skips fields it doesn't know, of every wire type", () => {

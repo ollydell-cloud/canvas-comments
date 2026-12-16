@@ -15,6 +15,8 @@ import {
   LIMITS,
   type ServerMessage,
   type Thread,
+  TRANSIT_ID,
+  TRANSIT_ROUTE_FEEDS,
   type Typing,
   feedInfo,
 } from "../shared/protocol.js";
@@ -49,6 +51,7 @@ import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, 
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
 import { RouteBook } from "./feeds/routes.js";
+import { TransitRouteBook } from "./feeds/transitRoutes.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -277,6 +280,25 @@ const server = http.createServer(async (req, res) => {
     }
     const match = await routeBook.resolve(q);
     return match ? sendJson(res, 200, match) : sendJson(res, 404, { error: "Not a flight number." });
+  }
+  // A transit route's details (name, shape, stops), for drawing a vehicle's route: TransitRouteBook.
+  if (url.pathname === "/api/transit/route") {
+    const feed = url.searchParams.get("feed") ?? "";
+    const id = url.searchParams.get("id") ?? "";
+    if (!TRANSIT_ROUTE_FEEDS.includes(feed) || !TRANSIT_ID.test(id)) return sendJson(res, 400, { error: "Not a route this server can look up." });
+    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
+    }
+    try {
+      const route = await transitRoutes.get(id);
+      if (route) res.setHeader("cache-control", "public, max-age=3600");
+      return route ? sendJson(res, 200, route) : sendJson(res, 404, { error: "No such route." });
+    } catch {
+      res.setHeader("retry-after", "60");
+      return sendJson(res, 503, { error: "The MBTA didn't answer. Try again in a minute." });
+    }
   }
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
@@ -752,6 +774,7 @@ function presence(): Presence {
 
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
 const routeBook = new RouteBook({ log: logFeed });
+const transitRoutes = new TransitRouteBook({ apiKey: process.env.MBTA_API_KEY?.trim() || null, log: logFeed });
 
 const feedHub = new FeedHub({
   sources: feedSources(logFeed, presence, process.env, routeBook),

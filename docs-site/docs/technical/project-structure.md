@@ -45,6 +45,7 @@ sidebar_label: Project structure
 │   │   │   ├── presence.test.ts  Tests for counting, keys and labels, and the source's timing
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
 │   │   │   ├── adsbLol.ts     Aircraft around a point (an airport), or one flight by callsign, from adsb.lol's open API
+│   │   │   ├── transitRoutes.ts  TransitRouteBook: a Boston route's name, shapes and stops from the MBTA V3 API (GET /api/transit/route)
 │   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve()
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
@@ -154,6 +155,7 @@ sidebar_label: Project structure
 │       ├── time.ts            "5 minutes ago" and "1 h 20 min" formatting
 │       ├── time.test.ts       Tests for the durations
 │       ├── FlightSearch.tsx   The widgets page's flight search: useFlightSearch() (GET /api/flight) and FlightCard
+│       ├── transit.ts         useTransitRoute(): a transit route's details from GET /api/transit/route, kept for the page
 │       ├── flightNumber.ts    looksLikeFlight(): whether what's typed could be a flight number
 │       ├── flightNumber.test.ts  Tests for it
 │       ├── styles.css         Tailwind import, the app's own styles and animations
@@ -177,6 +179,8 @@ sidebar_label: Project structure
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
+│           ├── TransitSummary.tsx  A transit vehicle's trip in its summary: route, where it's going, next stop, stops left
+│           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; decodePolyline(); tested in transitPath.test.ts
 │           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), routeLabel()
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
 │           ├── TailFin.tsx         An airline's tail fin in its colours, for an aircraft's summary

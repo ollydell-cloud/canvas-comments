@@ -65,7 +65,7 @@ Every successful production deploy becomes a GitHub release, without anyone doin
 3. It runs `scripts/release.mjs --sha <deployed commit>`:
    - It finds the previous `v*` tag on an earlier commit.
    - It collects the PRs whose merge commits fall between that tag and this commit. Several PRs merged in quick succession share one release, because Railway deploys only the latest.
-   - It bumps the version from their branches: `feature/` or `feat/` (or an `enhancement` label) bumps the minor version, a `breaking` label bumps the major version, and anything else bumps the patch. The first release was v1.0.0.
+   - It bumps the version from their branches: `feature/` or `feat/` (or an `enhancement` label) bumps the minor version, a `breaking` label bumps the major version, and anything else bumps the patch. It reads each branch's name from its merged PR (`headRefName`), so branches are deleted after merging: the repository keeps only open work. The first release was v1.0.0.
    - It tags the commit and publishes the release.
 4. The release notes say when Railway deployed the commit and which commit it was (Railway's dashboard lists deployments by commit SHA and message). If Railway recorded the deployment but never reported it finished (it sometimes leaves one `in_progress` though it went live, so no release is made until someone runs the workflow by hand), they say when it started instead; if Railway recorded none, they say so (`deploymentOf()` in `release.mjs`, `notesOf()` in `releaseVersion.mjs`). They then list the PRs with their bumps, each PR's `## Summary` section, and a link comparing it with the previous release. `@` names are defused so nobody is notified.
 
@@ -131,6 +131,10 @@ The **Trains in Sweden (Oxyfi)** feed needs a free Trafiklab key in `OXYFI_API_K
    - `sent a position it couldn't read`: Oxyfi's message format has changed; the line shows one.
 
 A key serves **one connection at a time**: Oxyfi closes the open one when another connects with the same key. Use a second key for your own computer, or production loses its trains while yours runs (and the two take turns reconnecting). The key is in the WebSocket's address, so the server never logs the address.
+
+## Boston routes (MBTA)
+
+Opening a Boston vehicle's summary shows its route, from the [MBTA V3 API](https://api-v3.mbta.com/)'s route patterns: one request per route, kept a day (`TransitRouteBook` in `src/server/feeds/transitRoutes.ts`). Without a key the API allows **20 requests a minute** per IP address, and the server spaces its requests 3 seconds apart to stay within it, so the first visitors after a restart may wait a few seconds for a route. With `MBTA_API_KEY` set (free, from the [MBTA's developer portal](https://api-v3.mbta.com/register)), the limit is 1,000 a minute. If a route never appears, search the **Deploy Logs** for `Transit routes: couldn't fetch`.
 
 ## Aircraft (adsb.lol)
 

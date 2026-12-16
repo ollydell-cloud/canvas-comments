@@ -65,6 +65,18 @@ describe("normalize", () => {
     expect(payload(3)).not.toHaveProperty("vehicle");
   });
 
+  it("keeps a transit trip only with a route id, and checks its fields", () => {
+    const payload = (transit: unknown) => normalize("f", "geo_point", { key: "b", payload: { lat: 0, lon: 0, transit } }, NOW)?.payload;
+    expect(payload({ route: "Orange", direction: 1, stop: "70036", at: true })).toMatchObject({
+      transit: { route: "Orange", direction: 1, stop: "70036", at: true },
+    });
+    expect(payload({ route: "CR-Worcester", direction: 2, stop: "<b>", at: "yes" })).toMatchObject({
+      transit: { route: "CR-Worcester", direction: null, stop: null, at: false },
+    });
+    expect(payload({ route: "no spaces" })).not.toHaveProperty("transit");
+    expect(payload("Orange")).not.toHaveProperty("transit");
+  });
+
   it("keeps an aircraft's facts only when checked", () => {
     const payload = (aircraft: unknown) => normalize("f", "geo_point", { key: "b", payload: { lat: 0, lon: 0, aircraft } }, NOW)?.payload;
     expect(payload({ type: "B738", reg: " N327VP ", category: "A3", altitude: 4690.4, ground: false })).toMatchObject({
