@@ -190,6 +190,17 @@ Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies
 - **Nothing merges automatically.** A merge to `main` deploys to Railway, and CI doesn't test the UI. Before merging, read the release notes for major updates, and check the app in a browser for anything that touches the client (React, Vite, Tailwind, three.js).
 - **Security alerts** are a repository setting, not part of this file: turn on Dependabot alerts and security updates under **Settings → Code security**. Security updates are opened as soon as a fix is released, outside the weekly schedule.
 - **Docs-only advisories:** most `npm audit` findings are in `docs-site` and `site`, in packages Docusaurus and Astro use to build the site or run its live preview (`npm run docs:dev`). Production serves the built docs and website as static files, so that code never runs on Railway. They still matter on developer machines and in CI, so take the Docusaurus and Astro updates when they come.
+- **Security overrides:** when an advisory's fix is a major version that Docusaurus or Astro don't allow yet, `overrides` in that site's `package.json` force the fixed version. Each override is checked by building the site and comparing its output with the previous build. Remove an override once the parent packages depend on a fixed version themselves (`npm ls <package>` shows it without the override).
+
+  | Package | Override | Where | Brought in by | Advisories |
+  |---|---|---|---|---|
+  | `tinypool` | `^2.1.2` | `docs-site` | `@docusaurus/core` (page rendering in worker threads) | Prototype pollution leading to code execution |
+  | `websocket-driver` | `^0.8.3` | `docs-site` | webpack-dev-server → sockjs (`npm run docs:dev` only) | Denial of service, memory exhaustion |
+  | `serialize-javascript` | `^7.1.3` | `docs-site` | copy-webpack-plugin, css-minimizer-webpack-plugin | Code execution, cross-site scripting, CPU exhaustion |
+  | `uuid` | `^11.1.1` | `docs-site` | webpack-dev-server → sockjs (`npm run docs:dev` only) | Missing buffer bounds check |
+  | `css-what` | `^8.1.0` | `docs-site`, `site` | svgo, css-select, cheerio-select | Stack overflow, CSS injection |
+
+  `tinypool` 2 and `css-what` 8 are ES modules only, loaded with `require()` by their parents; that needs Node 20.19 or later (the project pins Node 26).
 
 ## Why not deploy from GitHub Actions?
 
