@@ -189,7 +189,7 @@ Then open http://localhost:3001 for the website, http://localhost:3001/dashboard
 
 ## Environment variables
 
-All are optional.
+All are optional. Locally, put them in a `.env` file at the project's root, one `NAME=value` a line: `npm run dev` and `npm start` load it (Node's `--env-file-if-exists`), and git ignores it. A variable already set in your shell wins over the file. Use development keys there, never production's. Railway sets its variables itself and starts the server without the file.
 
 | Variable | Default | Purpose |
 |---|---|---|

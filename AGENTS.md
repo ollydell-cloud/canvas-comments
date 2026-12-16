@@ -36,7 +36,7 @@ User guide pages are for non-technical readers: plain language, and the exact UI
 
 ```bash
 npm install && npm ci --prefix docs-site && npm ci --prefix site   # install the app, the docs site and the website
-npm run dev          # server :3001 + Vite :5173 (open 5173)
+npm run dev          # server :3001 + Vite :5173 (open 5173); it and npm start load .env (ignored by git) if there is one
 npm run typecheck    # client, server and tests
 npm run lint         # oxlint (.oxlintrc.json), React hooks rules included; warnings fail it
 npm run format       # Prettier (.prettierrc.json): formats the code; npm run format:check only checks
