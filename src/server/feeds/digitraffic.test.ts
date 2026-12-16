@@ -85,6 +85,10 @@ describe("trains", () => {
     expect(events.map((e) => (e.payload as { label: string }).label)).toEqual(["IC 27", "A train", "Train 3"]);
     expect(events[0]).toMatchObject({ key: "27", ts: NOW, payload: { speed: 80, heading: null, vehicle: "train" } });
     for (const e of events) expect(normalize("digitraffic.trains", "geo_point", e, NOW)).not.toBeNull();
+    // Its journey, for its timetable: departure date and number.
+    expect(normalize("digitraffic.trains", "geo_point", events[0]!, NOW)?.payload).toMatchObject({
+      transit: { route: "2026-12-15_27", direction: null, stop: null, at: false },
+    });
   });
 
   it("works out a train's heading once it has moved", () => {

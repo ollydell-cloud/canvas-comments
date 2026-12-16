@@ -52,6 +52,7 @@ import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
 import { RouteBook } from "./feeds/routes.js";
 import { TransitRouteBook } from "./feeds/transitRoutes.js";
+import { TrainTimetables } from "./feeds/trainTimetables.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -292,12 +293,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
     }
     try {
-      const route = await transitRoutes.get(id);
-      if (route) res.setHeader("cache-control", "public, max-age=3600");
+      const route = feed === "digitraffic.trains" ? await trainTimetables.get(id) : await transitRoutes.get(id);
+      if (route) res.setHeader("cache-control", route.refreshMs ? "no-cache" : "public, max-age=3600");
       return route ? sendJson(res, 200, route) : sendJson(res, 404, { error: "No such route." });
     } catch {
       res.setHeader("retry-after", "60");
-      return sendJson(res, 503, { error: "The MBTA didn't answer. Try again in a minute." });
+      return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
     }
   }
   // Optional sign-in with Google or GitHub (auth.ts).
@@ -774,6 +775,7 @@ function presence(): Presence {
 
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
 const routeBook = new RouteBook({ log: logFeed });
+const trainTimetables = new TrainTimetables({ log: logFeed });
 const transitRoutes = new TransitRouteBook({ apiKey: process.env.MBTA_API_KEY?.trim() || null, log: logFeed });
 
 const feedHub = new FeedHub({

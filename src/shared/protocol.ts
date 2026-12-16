@@ -346,7 +346,21 @@ export interface TransitTrip {
 export const TRANSIT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$/;
 
 /** Feeds whose routes' details the server can look up, `GET /api/transit/route?feed=…&id=…`. */
-export const TRANSIT_ROUTE_FEEDS: readonly string[] = ["mbta.vehicles"];
+export const TRANSIT_ROUTE_FEEDS: readonly string[] = ["mbta.vehicles", "digitraffic.trains"];
+
+/** A Finnish train's journey, as its `transit.route`: its departure date and number, "2026-12-16_27". */
+export const TRAIN_JOURNEY = /^\d{4}-\d{2}-\d{2}_\d{1,6}$/;
+
+/**
+ * When a train is due at a stop, from its timetable: scheduled, actual once it has been, and the
+ * live estimate until then (ISO times), and how late it is or was, minutes (negative early; null unknown).
+ */
+export interface StopTime {
+  scheduled: string;
+  actual: string | null;
+  estimate: string | null;
+  late: number | null;
+}
 
 /**
  * A route's details for drawing it and naming where a vehicle is: its name ("Orange Line", "Route 66"),
@@ -360,7 +374,27 @@ export interface TransitRoute {
   color: string | null;
   destinations: [string, string] | null;
   patterns: { direction: 0 | 1; name: string; typicality: number; shape: string; stops: string[] }[];
-  stops: Record<string, { name: string; lat: number; lon: number }>;
+  stops: Record<string, TransitStop>;
+  /**
+   * For one journey with a timetable (a Finnish train): the stop it's at (`at`) or going to next,
+   * by id, worked out from the timetable (null once it has arrived); the time zone its times are
+   * read in; and how often to ask again, ms, for fresh estimates.
+   */
+  next?: string | null;
+  at?: boolean;
+  timeZone?: string;
+  refreshMs?: number;
+}
+
+/** A stop on a route: its name and position, and for a journey with a timetable, its times, platform and whether it's cancelled. */
+export interface TransitStop {
+  name: string;
+  lat: number;
+  lon: number;
+  arrival?: StopTime | null;
+  departure?: StopTime | null;
+  track?: string | null;
+  cancelled?: boolean;
 }
 
 /**

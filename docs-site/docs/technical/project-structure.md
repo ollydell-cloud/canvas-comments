@@ -13,6 +13,7 @@ sidebar_label: Project structure
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the Google Maps key)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   ├── polyline.ts        Google's encoded polylines: encodePolyline(), decodePolyline() (route shapes)
 │   │   ├── geo.ts             Great-circle maths for routes: distances, routeFits(), greatCircle(), routeNear() (the Pacific crossing), splitRoute(), routeProgress(), minutesToArrival()
 │   │   ├── geo.test.ts        Tests for the route maths
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
@@ -49,6 +50,7 @@ sidebar_label: Project structure
 │   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve()
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
+│   │   │   ├── trainTimetables.ts  TrainTimetables: a Finnish train's journey with its timetable, as a route (GET /api/transit/route)
 │   │   │   ├── oxyfi.ts       Trains in Sweden from Oxyfi's WebSocket (Trafiklab): NMEA positions
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
@@ -180,7 +182,7 @@ sidebar_label: Project structure
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
 │           ├── TransitSummary.tsx  A transit vehicle's trip in its summary: route, where it's going, next stop, stops left
-│           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; decodePolyline(); tested in transitPath.test.ts
+│           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; tested in transitPath.test.ts
 │           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), routeLabel()
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
 │           ├── TailFin.tsx         An airline's tail fin in its colours, for an aircraft's summary
