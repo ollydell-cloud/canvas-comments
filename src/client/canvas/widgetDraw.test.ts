@@ -17,6 +17,8 @@ import {
   project,
   spreadLabels,
   staticMap,
+  stepKey,
+  tableOrder,
   worldX,
   worldY,
 } from "./widgetDraw.js";
@@ -247,5 +249,43 @@ describe("chartRight", () => {
     );
     expect(narrow.full).toBe(false);
     expect(narrow.margin).toBe(CHART_MARGIN.right); // the minimum, wider than 40% of 200
+  });
+});
+
+describe("tableOrder and stepKey", () => {
+  const point = (key: string, ts: number): FeedEvent => ({
+    feedId: "g",
+    kind: "geo_point",
+    key,
+    ts,
+    payload: { lat: 0, lon: 0, heading: null, speed: null, label: null },
+  });
+  const keysOf = (events: FeedEvent[]) => {
+    const store = new FeedStore();
+    store.snapshot("g", "geo_point", events);
+    return tableOrder(store.get("g")!, false, 10_000).map((e) => e.key);
+  };
+
+  it("lists keys as the table does: by key, numbers in order", () => {
+    expect(keysOf([point("10", 9000), point("2", 9000), point("b", 9000), point("a", 9000)])).toEqual(["2", "10", "a", "b"]);
+  });
+
+  it("steps forwards and back, wrapping round at either end", () => {
+    const keys = ["a", "b", "c"];
+    expect(stepKey(keys, "a", 1)).toBe("b");
+    expect(stepKey(keys, "c", 1)).toBe("a");
+    expect(stepKey(keys, "a", -1)).toBe("c");
+    expect(stepKey(keys, "b", -1)).toBe("a");
+  });
+
+  it("steps from the keys as they are now, as some arrive and others go", () => {
+    // "b" was open between "a" and "c"; "a" has gone and "ab" arrived since.
+    expect(stepKey(["ab", "b", "c"], "b", -1)).toBe("ab");
+    expect(stepKey(["ab", "b", "c"], "b", 1)).toBe("c");
+    // The open key itself has gone: to the first, or the last.
+    expect(stepKey(["c", "d"], "b", 1)).toBe("c");
+    expect(stepKey(["c", "d"], "b", -1)).toBe("d");
+    expect(stepKey([], "b", 1)).toBeNull();
+    expect(stepKey(["b"], "b", 1)).toBe("b");
   });
 });

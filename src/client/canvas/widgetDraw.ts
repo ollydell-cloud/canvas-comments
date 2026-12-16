@@ -347,6 +347,33 @@ function latitudeOf(y: number): number {
   return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD))) * 180) / Math.PI;
 }
 
+/**
+ * Each key's latest event in the order a table lists them: alerts newest first, a ranked feed's
+ * largest first (people on each canvas), the rest by key. A map point's summary steps through the
+ * same order (stepKey()).
+ */
+export function tableOrder(feed: FeedData, ranked = false, now = Date.now()): FeedEvent[] {
+  const latest = latestEvents(feed, undefined, now);
+  if (feed.kind === "status_event") return latest.sort((a, b) => b.ts - a.ts);
+  if (ranked) {
+    const rank = new Map(orderedKeys(feed, true).map((key, i) => [key, i]));
+    return latest.sort((a, b) => rank.get(a.key)! - rank.get(b.key)!);
+  }
+  return latest.sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+}
+
+/**
+ * The key `step` places after (1) or before (−1) `current` in `keys`, wrapping round at either end.
+ * Worked out from the keys as they are now, so keys added or gone since don't matter; a `current`
+ * that's gone steps to the first or last. Null with no keys.
+ */
+export function stepKey(keys: readonly string[], current: string, step: 1 | -1): string | null {
+  if (keys.length === 0) return null;
+  const i = keys.indexOf(current);
+  if (i < 0) return step === 1 ? keys[0]! : keys.at(-1)!;
+  return keys[(i + step + keys.length) % keys.length]!;
+}
+
 /** Positions in the feed: each key's latest. */
 export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
   return latestEvents(feed, "geo_point").filter((e) => e.kind === "geo_point");

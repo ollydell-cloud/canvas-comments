@@ -83,7 +83,11 @@ An aircraft's summary also shows:
 
 The app knows about 200 common types, from airliners to light aircraft and helicopters. For another type it says the type's code (such as **Type B1**) and draws a typical aircraft of its size, if the aircraft reports one.
 
-On a computer, with a wide enough map, the summary opens as a panel down the right side of the map, so it doesn't cover what's around the vehicle; the vehicle you chose is circled on the map. On a phone or tablet, or a small widget, it opens beside the vehicle and follows it as it moves. It scrolls if the widget is too short for all of it. Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead.
+On a computer, with a wide enough map, the summary opens as a panel down the right side of the map, so it doesn't cover what's around the vehicle; the vehicle you chose is circled on the map. On a phone or tablet, or a small widget, it opens beside the vehicle and follows it as it moves. It scrolls if the widget is too short for all of it.
+
+To go through the vehicles one by one, use the arrows at the top of the summary: **‹** opens the one before and **›** the one after, in the same order as the widget's **Table** (by name, numbers in order), going round to the start after the last. Between them it says which one you're on, such as **3 of 41**. Once you've used an arrow, or clicked in the summary, the **←** and **→** keys do the same. Vehicles come and go as the data updates; the arrows always go to the one next to the vehicle you're looking at in the list as it is now, so none are skipped or shown twice. If the vehicle you're looking at stops reporting, its summary closes.
+
+Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead.
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
 

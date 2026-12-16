@@ -19,7 +19,7 @@ import { AirportButton } from "./AirportPicker.js";
 import { PointSummary } from "./PointSummary.js";
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { useDragCursor } from "../dragCursor.js";
-import { type FeedData, type FeedStore, latestEvents, orderedKeys } from "../feeds.js";
+import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
 import { useConfig } from "../config.js";
 import { TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
@@ -44,6 +44,8 @@ import {
   pointNear,
   slotOf,
   staticMap,
+  stepKey,
+  tableOrder,
   valueOf,
   widgetColors,
 } from "./widgetDraw.js";
@@ -633,9 +635,13 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
   };
+  // The points in the table's order, as they are now: the summary's previous and next go through them.
+  // Only while one is open: sorting them on every message isn't needed otherwise.
+  const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
   // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
-  const pickedEvent = picked && feed ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
   const pickedAt = pickedEvent && shownArea ? project(shownArea, w, h, pickedEvent.payload) : null;
+  const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
   const count = feed?.keys.size ?? 0;
   return (
@@ -690,6 +696,8 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
           one={words.one}
           topSpeed={info?.topSpeed ?? TOP_SPEED}
           docked={docked}
+          position={{ index: order.indexOf(pickedEvent.key), count: order.length }}
+          onStep={step}
           onClose={() => setPicked(null)}
         />
       )}
@@ -803,15 +811,7 @@ const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digi
  */
 function DataTable({ widget, feed, rows, onShowOnMap }: { widget: Widget; feed: FeedData; rows: number; onShowOnMap?: (key: string) => void }) {
   const kind: FeedKind = feed.kind;
-  const latest = latestEvents(feed);
-  // Alerts newest first; a ranked feed's largest first (people on each canvas); the rest by key.
-  const rank = feedInfo(widget.feedId)?.ranked ? orderedKeys(feed, true) : null;
-  const ordered =
-    kind === "status_event"
-      ? [...latest].sort((a, b) => b.ts - a.ts)
-      : rank
-        ? [...latest].sort((a, b) => rank.indexOf(a.key) - rank.indexOf(b.key))
-        : [...latest].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+  const ordered = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
   const shown = ordered.slice(0, rows);
   const more = ordered.length - shown.length;
   const th = "px-2 py-1 text-left text-xs font-medium text-muted";
