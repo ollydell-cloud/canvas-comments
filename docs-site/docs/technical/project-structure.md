@@ -134,6 +134,9 @@ sidebar_label: Project structure
 │       ├── avatar.tsx         Avatar component, palette, initials, readable text colour, AvatarContext; AccountsContext (pictures, ✓)
 │       ├── auth.ts            Sign-in on the client: useAuth() (GET /auth/me), sign-in links, name check, sign out
 │       ├── aircraft.ts        Aircraft types (maker, model, seats, shape) by ICAO designator, airlines by callsign: aircraftType(), airlineFor()
+│       ├── flags.ts           Flat country flags (country-flag-icons): flagUrl()
+│       ├── registration.ts    The country an aircraft's registration belongs to, from its nationality mark: registrationCountry()
+│       ├── registration.test.ts Tests for registration countries
 │       ├── aircraft.test.ts   Tests for the aircraft and airline tables
 │       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
 │       ├── airports.test.ts   Tests for the airport search
@@ -173,6 +176,8 @@ sidebar_label: Project structure
 │           ├── aircraftShapes.test.ts  Tests that every type draws in its box, and the markers' kinds and sizes
 │           ├── markers.ts          Map markers seen from above for aircraft and vehicles (car, truck, bus, tram, train, boat, ship…): markerFor()
 │           ├── markers.test.ts     Tests that every kind has a marker, and which marker a point gets
+│           ├── markerGroups.ts     Colour groups for map markers by a pattern in the label (a train's type, a line, a route): MARKER_GROUPS
+│           ├── markerGroups.test.ts Tests for the groups, their colours and counts
 │           ├── AirportPicker.tsx   An aircraft widget's airport button and its searchable list of airports
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
 │           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing, the table's order (tableOrder, stepKey), a map's height above a summary (mapHeight)

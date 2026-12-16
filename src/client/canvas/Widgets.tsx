@@ -12,13 +12,17 @@ import {
   type WidgetView,
   airportFeedId,
   feedInfo,
+  AIRCRAFT_FEED,
 } from "../../shared/protocol.js";
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
 import { PointSummary } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
+import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js";
 import { airlineFor, aircraftType } from "../aircraft.js";
+import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
+import { TailFin } from "./TailFin.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
 import { useConfig } from "../config.js";
@@ -611,7 +615,7 @@ function MapView(props: BodyProps) {
   );
 }
 
-function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "" }: BodyProps) {
+function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "", onSearch }: BodyProps) {
   const { googleMapsKey } = useConfig();
   const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
@@ -697,11 +701,22 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const pickedAt = pickedEvent && shownArea ? project(shownArea, w, h, pickedEvent.payload) : null;
   const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
-  const count = feed?.keys.size ?? 0;
   // While searching: how many of the points the search keeps, which are all the map shows.
   const searching = search.trim() !== "";
-  const found = searching && feed ? searchRows(mapPoints(feed), search).length : 0;
-  const total = searching && feed ? mapPoints(feed).length : 0;
+  const allPoints = feed ? mapPoints(feed) : [];
+  const shownPoints = searchRows(allPoints, search);
+  const found = shownPoints.length;
+  const total = searching ? allPoints.length : 0;
+  // Which airlines have colours, from all the aircraft (markerGroups.ts); before anything asks for a group.
+  rankGroups(
+    widget.feedId,
+    allPoints.map((e) => e.payload.label),
+  );
+  // The key to the colours (markerGroups.ts): the groups on the map, with how many of each. None for a feed without groups.
+  const key = groupCounts(
+    widget.feedId,
+    shownPoints.map((e) => e.payload.label),
+  );
   return (
     <>
       {image && failed !== image.url && (
@@ -765,9 +780,45 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         />
       )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
-      <p className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm">
-        {searching ? `${found} of ${total} ${words.many}` : `${count} ${count === 1 ? words.one : words.many}`} · hollow: stopped
-      </p>
+      <div className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
+        <p>{searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped</p>
+        {key.length > 0 && (
+          <ul aria-label="Colours" className="flex flex-wrap gap-x-2.5 gap-y-0.5 pb-0.5">
+            {key.map(({ group, count: n }) => {
+              const entry = (
+                <>
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
+                  {group.name} <span className="tabular-nums">{n}</span>
+                </>
+              );
+              // With the widget's search: a button that searches for the group, or clears the search when it already is.
+              const chosen = search.trim().toLowerCase() === group.name.toLowerCase();
+              return (
+                <li key={group.name} className="flex whitespace-nowrap">
+                  {onSearch ? (
+                    <Tooltip
+                      side="bottom"
+                      label={chosen ? "Show all" : `Show only ${group.name}`}
+                      detail={chosen ? "Clears the search" : `Searches for “${group.name}”`}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={chosen}
+                        className={`pointer-events-auto -mx-1 flex cursor-pointer items-center gap-1 rounded px-1 hover:bg-accent/10 hover:text-fg ${chosen ? "bg-accent/15 font-medium text-fg" : ""}`}
+                        onClick={() => onSearch(chosen ? "" : group.name)}
+                      >
+                        {entry}
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <span className="flex items-center gap-1">{entry}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
       <VisuallyHiddenTable widget={widget} feed={feed} query={search} />
     </>
   );
@@ -919,6 +970,10 @@ function DataTable({
 }) {
   const kind: FeedKind = feed.kind;
   const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
+  rankGroups(
+    widget.feedId,
+    all.map((e) => (e.kind === "geo_point" ? e.payload.label : null)),
+  );
   const ordered = searchRows(all, query);
   const shown = ordered.slice(0, rows);
   const more = ordered.length - shown.length;
@@ -926,6 +981,9 @@ function DataTable({
   const td = "px-2 py-1 truncate";
   const first = (key: string) => feed.keys.get(key)?.[0];
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
+  // Aircraft around an airport: an Airline column too. Feeds of several kinds of vehicle: a Type column.
+  const aircraft = widget.feedId.startsWith(AIRCRAFT_FEED);
+  const typed = TYPED_FEEDS.has(widget.feedId);
   const searching = query.trim() !== "";
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
@@ -945,6 +1003,8 @@ function DataTable({
               <>
                 <th className={th}>{capitalise(words.one)}</th>
                 <th className={th}>{words.label}</th>
+                {typed && <th className={th}>Type</th>}
+                {aircraft && <th className={th}>Airline</th>}
                 <th className={`${th} text-right`}>Speed</th>
                 <th className={`${th} text-right`}>Updated</th>
               </>
@@ -981,7 +1041,7 @@ function DataTable({
               data-show-on-map={onShowOnMap ? "" : undefined}
               onClick={onShowOnMap && (() => onShowOnMap(e.key))}
             >
-              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} onShowOnMap={onShowOnMap} />
+              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} aircraft={aircraft} typed={typed} onShowOnMap={onShowOnMap} />
             </tr>
           ))}
         </tbody>
@@ -992,17 +1052,74 @@ function DataTable({
   );
 }
 
+/**
+ * Feeds whose vehicles are of several kinds, whose tables have a Type column (Bus, Tram, Subway,
+ * Train, Ferry; Ship, Tanker…). Fixed per feed, so the table doesn't change shape as vehicles come and go.
+ */
+const TYPED_FEEDS: ReadonlySet<string> = new Set(["mbta.vehicles", "digitraffic.ships"]);
+
+/** A map marker's shape (MARKERS, nose up) as a small icon, filled with `color`: in the table, as on the map. */
+function MarkerIcon({ kind, color }: { kind: MarkerKind; color: string }) {
+  return (
+    <svg width={14} height={14} viewBox="-1.1 -1.1 2.2 2.2" aria-hidden="true" className="mr-1.5 inline-block shrink-0 align-[-2px]">
+      <path d={MARKERS[kind]} fill={color} />
+    </svg>
+  );
+}
+
+/**
+ * A position's label in the table, formatted like its marker: the marker's shape (an aircraft's
+ * type, a bus, a train; markerFor()) in its colour group's colour (markerGroups.ts), or a dot in that
+ * colour for a point drawn as a dot. The group's name is in its tooltip and for screen readers, so
+ * the colour isn't the only cue. Plain for a point with neither.
+ */
+function PointLabel({ event }: { event: FeedEvent<"geo_point"> }) {
+  const label = event.payload.label ?? "–";
+  const group = groupFor(event.feedId, event.payload.label);
+  const marker = markerFor(event.payload);
+  if (!group && !marker) return label;
+  return (
+    <span title={group?.name}>
+      {marker ? (
+        <MarkerIcon kind={marker.kind} color={groupColor(group)} />
+      ) : (
+        <span className="mr-1.5 inline-block size-2 rounded-full align-middle" style={{ background: groupColor(group) }} aria-hidden="true" />
+      )}
+      {group && <span className="sr-only">{group.name}: </span>}
+      {label}
+    </span>
+  );
+}
+
+/** An aircraft's airline in the table, from its callsign (airlineFor()), with its tail fin; "–" when not known. */
+function AirlineName({ callsign }: { callsign: string | null }) {
+  const airline = airlineFor(callsign);
+  if (!airline) return "–";
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-middle" title={airline.name}>
+      <TailFin airline={airline} size={16} />
+      <span className="truncate">{airline.name}</span>
+    </span>
+  );
+}
+
 function Row({
   event,
   first,
   slot,
   td,
+  aircraft = false,
+  typed = false,
   onShowOnMap,
 }: {
   event: FeedEvent;
   first: FeedEvent | undefined;
   slot: number;
   td: string;
+  /** An aircraft feed's table: an Airline cell after the label. */
+  aircraft?: boolean;
+  /** A Type cell after the label: the kind of vehicle (VEHICLE_NAMES). */
+  typed?: boolean;
   onShowOnMap?: (key: string) => void;
 }) {
   switch (event.kind) {
@@ -1027,7 +1144,15 @@ function Row({
               event.key
             )}
           </td>
-          <td className={td}>{event.payload.label ?? "–"}</td>
+          <td className={td}>
+            <PointLabel event={event} />
+          </td>
+          {typed && <td className={td}>{event.payload.vehicle ? capitalise(VEHICLE_NAMES[event.payload.vehicle]) : "–"}</td>}
+          {aircraft && (
+            <td className={td}>
+              <AirlineName callsign={event.payload.label} />
+            </td>
+          )}
           <td className={`${td} text-right`}>
             {event.payload.speed === null ? "–" : event.payload.speed === 0 ? "stopped" : `${Math.round(event.payload.speed)} km/h`}
           </td>

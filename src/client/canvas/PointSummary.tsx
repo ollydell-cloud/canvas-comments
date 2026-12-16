@@ -2,10 +2,13 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
+import { flagUrl } from "../flags.js";
+import { registrationCountry } from "../registration.js";
 import { CloseButton } from "../CloseButton.js";
 import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
+import { groupColor, groupFor } from "./markerGroups.js";
 import { TailFin } from "./TailFin.js";
 import { compassPoint, durationLabel } from "./widgetDraw.js";
 
@@ -84,6 +87,8 @@ export function PointSummary({
   const facts = p.aircraft;
   const airline = facts ? airlineFor(p.label) : null;
   const type = facts ? aircraftType(facts.type) : null;
+  // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
+  const group = groupFor(event.feedId, p.label);
   const docked = placement === "docked";
   const below = placement === "below";
   const width = below ? w : Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
@@ -154,6 +159,12 @@ export function PointSummary({
               {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
             </div>
             {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
+            {group && (
+              <div className="flex items-center gap-1.5 truncate text-muted">
+                <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
+                {group.name}
+              </div>
+            )}
           </div>
         </div>
         {facts && (
@@ -261,7 +272,7 @@ function AircraftFacts({
       )}
       <div className="mt-1.5 flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate font-medium">{name}</span>
-        {reg && <span className="shrink-0 text-muted tabular-nums">{reg}</span>}
+        {reg && <Registration reg={reg} />}
       </div>
       {rows.length > 0 && (
         <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -383,5 +394,29 @@ function HeadingDial({ heading, point }: { heading: number | null; point: GeoPoi
       </svg>
       <figcaption className="mt-[3px] text-xs tabular-nums">{heading === null ? "Unknown" : `${compassPoint(heading)} · ${Math.round(heading)}°`}</figcaption>
     </figure>
+  );
+}
+
+/** An aircraft's registration, after the flat flag of the country it's registered in (registration.ts, flags.ts), as tall as the text. */
+function Registration({ reg }: { reg: string }) {
+  const country = registrationCountry(reg);
+  const flag = country ? flagUrl(country) : null;
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-muted tabular-nums">
+      {country && flag && (
+        <Tooltip label={`Registered in ${countryName(country)}`}>
+          {/* A hairline ring, so white in a flag stands off the card. */}
+          <img
+            src={flag}
+            alt={`Registered in ${countryName(country)}:`}
+            width={21}
+            height={14}
+            draggable={false}
+            className="h-[1em] w-auto rounded-[2px] ring-1 ring-line"
+          />
+        </Tooltip>
+      )}
+      {reg}
+    </span>
   );
 }

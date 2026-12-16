@@ -22,7 +22,7 @@
 :root {
   color-scheme: light;
   --bg: #f6f6f4;
-  --card: #ffffff;
+  --card: #ffffff; /* also CARD in canvas/markerGroups.ts */
   --text: #1d1d1f;
   --muted: #6e6e73;
   --border: #e3e3e0;
@@ -48,7 +48,7 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #161618;
-  --card: #1f1f22;
+  --card: #1f1f22; /* also CARD in canvas/markerGroups.ts */
   --text: #ececee;
   --muted: #9a9aa0;
   --border: #303034;
