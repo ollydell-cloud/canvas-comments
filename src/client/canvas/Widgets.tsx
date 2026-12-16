@@ -656,6 +656,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   // square, or less if the summary needs it (see mapHeight()).
   const below = !docked && (bodyH - w >= BELOW_MIN || (!wide && bodyH > w));
   const [summaryHeight, setSummaryHeight] = useState(0);
+  const [keyOpen, setKeyOpen] = useState(false);
   const h = below && pickedEvent ? mapHeight(w, bodyH, summaryHeight) : bodyH;
   // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.
   const size = useSettled({ w, h }, 400, sameSize);
@@ -729,6 +730,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     widget.feedId,
     shownPoints.map((e) => e.payload.label),
   );
+  // One line a colour: on a map too short for them all, they fold behind a button (the wheel zooms a canvas, so it can't scroll them).
+  const keyFolds = key.length * KEY_LINE + KEY_CAPTION > h;
+  const keyShown = key.length > 0 && (!keyFolds || keyOpen);
   return (
     <>
       {image && failed !== image.url && (
@@ -794,14 +798,33 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
       <div className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
-        <p>{searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped</p>
-        {key.length > 0 && (
-          <ul aria-label="Colours" className="flex flex-wrap gap-x-2.5 gap-y-0.5 pb-0.5">
+        <p className="flex items-center gap-1.5 whitespace-nowrap">
+          {searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped
+          {keyFolds && key.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={keyOpen}
+              className="pointer-events-auto -my-0.5 ml-auto flex cursor-pointer items-center gap-0.5 rounded px-1 hover:bg-accent/10 hover:text-fg"
+              onClick={() => setKeyOpen((open) => !open)}
+            >
+              Colours
+              <svg viewBox="0 0 10 10" className={`size-2.5 transition-transform ${keyOpen ? "rotate-180" : ""}`} aria-hidden="true">
+                <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+        </p>
+        {keyShown && (
+          <ul
+            aria-label="Colours"
+            className={`flex flex-col gap-y-0.5 pt-0.5 pb-0.5 ${keyFolds ? "pointer-events-auto overflow-y-auto" : ""}`}
+            style={keyFolds ? { maxHeight: h - KEY_CAPTION } : undefined}
+          >
             {key.map(({ group, count: n }) => {
               const entry = (
                 <>
                   <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
-                  {group.name} <span className="tabular-nums">{n}</span>
+                  {group.name} <span className="ml-auto pl-3 tabular-nums">{n}</span>
                 </>
               );
               // With the widget's search: a button that searches for the group, or clears the search when it already is.
@@ -817,14 +840,14 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
                       <button
                         type="button"
                         aria-pressed={chosen}
-                        className={`pointer-events-auto -mx-1 flex cursor-pointer items-center gap-1 rounded px-1 hover:bg-accent/10 hover:text-fg ${chosen ? "bg-accent/15 font-medium text-fg" : ""}`}
+                        className={`pointer-events-auto -mx-1 flex flex-1 cursor-pointer items-center gap-1 rounded px-1 hover:bg-accent/10 hover:text-fg ${chosen ? "bg-accent/15 font-medium text-fg" : ""}`}
                         onClick={() => onSearch(chosen ? "" : group.name)}
                       >
                         {entry}
                       </button>
                     </Tooltip>
                   ) : (
-                    <span className="flex items-center gap-1">{entry}</span>
+                    <span className="flex flex-1 items-center gap-1">{entry}</span>
                   )}
                 </li>
               );
@@ -836,6 +859,10 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     </>
   );
 }
+
+// The map's key: the height of one colour's line, and of the caption above them with the card's margins.
+const KEY_LINE = 18;
+const KEY_CAPTION = 40;
 
 // ---------- Chart ----------
 
