@@ -18,6 +18,8 @@ import {
   spreadLabels,
   staticMap,
   stepKey,
+  BELOW_GAP,
+  mapHeight,
   tableOrder,
   worldX,
   worldY,
@@ -287,5 +289,17 @@ describe("tableOrder and stepKey", () => {
     expect(stepKey(["c", "d"], "b", -1)).toBe("d");
     expect(stepKey([], "b", 1)).toBeNull();
     expect(stepKey(["b"], "b", 1)).toBe("b");
+  });
+});
+
+describe("mapHeight", () => {
+  it("is a square before the summary is measured, and when there's room for both", () => {
+    expect(mapHeight(330, 600, 0)).toBe(330);
+    expect(mapHeight(330, 600, 200)).toBe(330);
+  });
+
+  it("gets shorter to fit the summary below, down to 60% of a square", () => {
+    expect(mapHeight(330, 600, 300)).toBe(600 - BELOW_GAP - 300);
+    expect(mapHeight(330, 600, 500)).toBe(198);
   });
 });

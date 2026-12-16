@@ -17,6 +17,7 @@ import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
 import { PointSummary } from "./PointSummary.js";
+import { searchRows } from "./tableSearch.js";
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
@@ -46,6 +47,8 @@ import {
   staticMap,
   stepKey,
   tableOrder,
+  BELOW_GAP,
+  mapHeight,
   valueOf,
   widgetColors,
 } from "./widgetDraw.js";
@@ -82,6 +85,8 @@ const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 /** Re-renders when the feed changes; returns its data (mutated in place: read it now, don't keep it). */
 /** A map at least this wide (CSS pixels) shows a point's summary as a panel at its right, leaving most of the map in view. */
 const DOCK_MIN_WIDTH = 560;
+/** A map at least this much taller than wide shows a point's summary below itself, not over it. */
+const BELOW_MIN = 160;
 
 function useFeed(feeds: FeedStore, feedId: string): FeedData | undefined {
   useSyncExternalStore(
@@ -152,14 +157,17 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     setPick(key);
     onSetup(widget.id, { view: "map" });
   };
+  // The table's search: this person's, not saved. Kept when the view changes; another feed clears it.
+  const [search, setSearch] = useState("");
   // Choosing a view in the header forgets the row, so the map doesn't open it again later.
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
     if (fields.view) setPick(null);
+    if (fields.feedId) setSearch("");
     onSetup(id, fields);
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button, select, [data-resize], [data-show-on-map]")) return;
+    if (e.button !== 0 || (e.target as Element).closest("button, input, select, [data-resize], [data-show-on-map]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
     press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null };
@@ -247,6 +255,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
             // Not on a read-only canvas (the view can't change), nor with the comment tool (a click comments).
             onShowOnMap={readOnly || tool === "comment" ? undefined : showOnMap}
             pick={pick}
+            search={search}
+            onSearch={setSearch}
           />
         )}
       </div>
@@ -306,6 +316,7 @@ export function StandaloneWidget({
     setPick(key);
     onSetup("page", { view: "map" });
   };
+  const [search, setSearch] = useState("");
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
     if (fields.view) setPick(null);
     onSetup(id, fields);
@@ -338,7 +349,17 @@ export function StandaloneWidget({
       <div ref={body} className="relative min-h-0 flex-1">
         <WorldContext value={world}>
           {size && size.w > 0 && size.h > 0 && (
-            <WidgetBody widget={widget} feeds={feeds} w={size.w} h={size.h} origin={{ x: 0, y: 0 }} onShowOnMap={showOnMap} pick={pick} />
+            <WidgetBody
+              widget={widget}
+              feeds={feeds}
+              w={size.w}
+              h={size.h}
+              origin={{ x: 0, y: 0 }}
+              onShowOnMap={showOnMap}
+              pick={pick}
+              search={search}
+              onSearch={setSearch}
+            />
           )}
         </WorldContext>
       </div>
@@ -461,6 +482,9 @@ interface BodyProps {
   onShowOnMap?: (key: string) => void;
   /** The key the map opens with its summary open (a row chosen in the table), if any. */
   pick?: string | null;
+  /** The table's search, kept by the frame so it stays when the view changes. */
+  search?: string;
+  onSearch?: (query: string) => void;
 }
 
 function WidgetBody(props: BodyProps) {
@@ -570,7 +594,7 @@ function AircraftLine({ label, type }: { label: string | null; type: string | nu
 
 const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
 
-function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null }: BodyProps) {
+function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null }: BodyProps) {
   const { googleMapsKey } = useConfig();
   const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
@@ -583,15 +607,25 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
   const docked = useMediaQuery(WIDE) && !touch && w >= DOCK_MIN_WIDTH;
+  const feed = useFeed(feeds, widget.feedId);
+  const info = feedInfo(widget.feedId);
+  const words = info?.words ?? GEO_WORDS;
+  // The points in the table's order, as they are now: the summary's previous and next go through them.
+  // Only while one is open: sorting them on every message isn't needed otherwise.
+  const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
+  // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
+  const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  // A tall, narrow map (a phone held upright): the summary goes below it rather than over it, and the
+  // map gets shorter to make room, down to a square, or less if the summary needs it (see mapHeight()).
+  const below = !docked && bodyH - w >= BELOW_MIN;
+  const [summaryHeight, setSummaryHeight] = useState(0);
+  const h = below && pickedEvent ? mapHeight(w, bodyH, summaryHeight) : bodyH;
   // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.
   const size = useSettled({ w, h }, 400, sameSize);
   const image = googleMapsKey && shownArea ? staticMap(shownArea, size.w, size.h, googleMapsKey, theme === "dark") : null;
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const showing = image !== null && loaded === image.url;
-  const feed = useFeed(feeds, widget.feedId);
-  const info = feedInfo(widget.feedId);
-  const words = info?.words ?? GEO_WORDS;
   const canvas = useDrawing(
     feeds,
     widget.feedId,
@@ -635,11 +669,6 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
   };
-  // The points in the table's order, as they are now: the summary's previous and next go through them.
-  // Only while one is open: sorting them on every message isn't needed otherwise.
-  const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
-  // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
-  const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
   const pickedAt = pickedEvent && shownArea ? project(shownArea, w, h, pickedEvent.payload) : null;
   const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
@@ -647,7 +676,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
   return (
     <>
       {image && failed !== image.url && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-md">
+        <div className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden rounded-md" style={{ height: h }}>
           <img
             key={image.url}
             src={image.url}
@@ -664,7 +693,7 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
       <canvas
         ref={canvas}
         aria-hidden="true"
-        className="relative size-full rounded-md"
+        className="relative block rounded-md"
         style={{ width: w, height: h }}
         onPointerMove={(e) => {
           if (!feed) return;
@@ -675,7 +704,11 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
         onPointerLeave={() => setHover(null)}
         onPointerDown={onPointerDown}
       />
-      {!feed?.keys.size && <div className="absolute inset-0">{<Empty text="Waiting for positions…" />}</div>}
+      {!feed?.keys.size && (
+        <div className="absolute inset-x-0 top-0" style={{ height: h }}>
+          <Empty text="Waiting for positions…" />
+        </div>
+      )}
       {hovered?.kind === "geo_point" && hover && (
         <Tip x={hover.x} y={hover.y} w={w}>
           <div className="font-medium">{hovered.payload.label ?? hovered.key}</div>
@@ -690,12 +723,13 @@ function MapView({ widget, feeds, w, h, origin, commenting = false, pick = null 
         <PointSummary
           event={pickedEvent}
           x={pickedAt.x}
-          y={pickedAt.y}
+          y={below ? h + BELOW_GAP : pickedAt.y}
           w={w}
-          h={h}
+          h={below ? bodyH : h}
           one={words.one}
           topSpeed={info?.topSpeed ?? TOP_SPEED}
-          docked={docked}
+          placement={below ? "below" : docked ? "docked" : "beside"}
+          onHeight={setSummaryHeight}
           position={{ index: order.indexOf(pickedEvent.key), count: order.length }}
           onStep={step}
           onClose={() => setPicked(null)}
@@ -785,11 +819,22 @@ function VisuallyHiddenTable({ widget, feed }: { widget: Widget; feed: FeedData 
 
 const ROW = 26;
 
-function TableView({ widget, feeds, h, onShowOnMap }: BodyProps) {
+/** The search box's row above a table, with its margin. */
+const SEARCH = 34;
+
+function TableView({ widget, feeds, h, onShowOnMap, search = "", onSearch }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
-  const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
-  return <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} />;
+  const rows = Math.max(1, Math.floor((h - (onSearch ? SEARCH : 0) - ROW - 18) / ROW));
+  return (
+    <DataTable
+      widget={widget}
+      feed={feed}
+      rows={rows}
+      onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined}
+      search={onSearch ? { query: search, onChange: onSearch } : undefined}
+    />
+  );
 }
 
 const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", critical: "⛔" };
@@ -809,17 +854,50 @@ const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digi
  * as many as fit, and how many more there are. With `onShowOnMap`, a row is chosen by a click
  * anywhere on it, or its key's button from the keyboard.
  */
-function DataTable({ widget, feed, rows, onShowOnMap }: { widget: Widget; feed: FeedData; rows: number; onShowOnMap?: (key: string) => void }) {
+function DataTable({
+  widget,
+  feed,
+  rows,
+  onShowOnMap,
+  search,
+}: {
+  widget: Widget;
+  feed: FeedData;
+  rows: number;
+  onShowOnMap?: (key: string) => void;
+  /** A search box above it, filtering the rows with searchRows(). Absent: every row, no box. */
+  search?: { query: string; onChange: (query: string) => void };
+}) {
   const kind: FeedKind = feed.kind;
-  const ordered = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
+  const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
+  const ordered = search ? searchRows(all, search.query) : all;
   const shown = ordered.slice(0, rows);
   const more = ordered.length - shown.length;
   const th = "px-2 py-1 text-left text-xs font-medium text-muted";
   const td = "px-2 py-1 truncate";
   const first = (key: string) => feed.keys.get(key)?.[0];
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
+  const searching = search !== undefined && search.query.trim() !== "";
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
+      {search && (
+        <div className="flex shrink-0 items-center gap-2" style={{ height: SEARCH - 6, marginBottom: 6 }}>
+          <input
+            type="search"
+            aria-label={`Search ${widgetLabel(widget)}`}
+            className="h-full min-w-0 flex-1 rounded-md border border-line bg-card px-2 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
+            value={search.query}
+            onChange={(e) => search.onChange(e.target.value)}
+            placeholder={kind === "geo_point" ? `Search ${words.many}` : "Search"}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {/* Always there and the same width, so the box doesn't change size as the count does. */}
+          <span className="w-20 shrink-0 text-right text-xs text-muted tabular-nums" role="status">
+            {searching ? `${ordered.length} of ${all.length}` : `${all.length}`}
+          </span>
+        </div>
+      )}
       <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">{widgetLabel(widget)}</caption>
         <thead>
@@ -869,6 +947,7 @@ function DataTable({ widget, feed, rows, onShowOnMap }: { widget: Widget; feed: 
           ))}
         </tbody>
       </table>
+      {searching && ordered.length === 0 && <p className="pt-3 text-center text-muted">Nothing matches “{search.query.trim()}”</p>}
       {more > 0 && <p className="mt-auto pt-1 text-xs text-muted">and {more} more</p>}
     </div>
   );
