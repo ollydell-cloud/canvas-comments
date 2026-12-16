@@ -28,7 +28,7 @@ You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-
 
 ## Watch a widget on its own page
 
-You don't need a canvas to watch a feed. The dashboard lists the feeds under **Live data widgets**: select one to open it on its own page, as large as your window.
+You don't need a canvas to watch a feed. The dashboard lists the feeds under **Live data widgets**: select one to open it on its own page, as large as your window. On a phone, the page leaves out its line describing the feed, to give the widget more room.
 
 To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**: a map of the world with a dot on each airport, then a list of every airport with its code, city and country.
 

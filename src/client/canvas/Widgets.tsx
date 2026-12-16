@@ -637,7 +637,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
-  const docked = useMediaQuery(WIDE) && !touch && w >= DOCK_MIN_WIDTH;
+  const wide = useMediaQuery(WIDE);
+  const docked = wide && !touch && w >= DOCK_MIN_WIDTH;
   const feed = useFeed(feeds, widget.feedId);
   const info = feedInfo(widget.feedId);
   const words = info?.words ?? GEO_WORDS;
@@ -646,9 +647,10 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const order = picked && feed ? searchRows(tableOrder(feed, info?.ranked), search).map((e) => e.key) : [];
   // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
   const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
-  // A tall, narrow map (a phone held upright): the summary goes below it rather than over it, and the
-  // map gets shorter to make room, down to a square, or less if the summary needs it (see mapHeight()).
-  const below = !docked && bodyH - w >= BELOW_MIN;
+  // A tall, narrow map, or any map taller than wide on a narrow screen (a phone held upright): the
+  // summary goes below it rather than over it, and the map gets shorter to make room, down to a
+  // square, or less if the summary needs it (see mapHeight()).
+  const below = !docked && (bodyH - w >= BELOW_MIN || (!wide && bodyH > w));
   const [summaryHeight, setSummaryHeight] = useState(0);
   const h = below && pickedEvent ? mapHeight(w, bodyH, summaryHeight) : bodyH;
   // The image's size follows the widget's once a resize stops; it stays centred, so it lines up meanwhile.

@@ -77,8 +77,9 @@ export function WidgetPage({ author, color, onChange, signedIn, feedId }: User &
               <HelpLink href="/docs/user-guide/widgets" />
             </div>
           </header>
-          <main className="flex min-h-0 flex-1 flex-col gap-3 p-4 sm:p-6">
-            <p className="text-sm text-muted">
+          <main className="flex min-h-0 flex-1 flex-col gap-3 p-4 compact:p-2 sm:p-6">
+            {/* Left out on phones, to give the widget the room. */}
+            <p className="text-sm text-muted compact:hidden">
               {info.about}. Show it as {views.map((v) => VIEW_NAMES[v]).join(", ")}. To put it on a canvas, choose <strong>Widget</strong> in a canvas&apos;s
               tools.
             </p>
