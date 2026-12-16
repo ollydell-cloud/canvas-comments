@@ -325,6 +325,42 @@ export interface GeoPoint {
   aircraft?: AircraftFacts;
   /** What kind of vehicle it is, when the feed knows: its marker on the map and its name in a summary. */
   vehicle?: VehicleKind;
+  /** For a public transport vehicle, what its GTFS-Realtime trip says (TransitTrip). */
+  transit?: TransitTrip;
+}
+
+/**
+ * A public transport vehicle's trip, from GTFS-Realtime: its route's id ("Orange", "66", "Boat-F1"),
+ * its direction (0 or 1, as the timetable numbers them), and the stop it's at (`at`) or going to
+ * next, by the stop's id. Each null when the feed doesn't say. The route's details (its name, shape
+ * and stops) come from `GET /api/transit/route` when the feed has them (TRANSIT_ROUTE_FEEDS).
+ */
+export interface TransitTrip {
+  route: string;
+  direction: 0 | 1 | null;
+  stop: string | null;
+  at: boolean;
+}
+
+/** A transit route or stop id: letters, digits and a few separators, as the MBTA's are ("CR-Worcester", "place-ogmnl", "70036"). */
+export const TRANSIT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$/;
+
+/** Feeds whose routes' details the server can look up, `GET /api/transit/route?feed=…&id=…`. */
+export const TRANSIT_ROUTE_FEEDS: readonly string[] = ["mbta.vehicles"];
+
+/**
+ * A route's details for drawing it and naming where a vehicle is: its name ("Orange Line", "Route 66"),
+ * colour, where each direction goes (`destinations[direction]`), its usual patterns (each a direction,
+ * a name, how typical it is, 1 the most, its shape as an encoded polyline and its stops in order, by id),
+ * and its stops' names and positions.
+ */
+export interface TransitRoute {
+  id: string;
+  name: string;
+  color: string | null;
+  destinations: [string, string] | null;
+  patterns: { direction: 0 | 1; name: string; typicality: number; shape: string; stops: string[] }[];
+  stops: Record<string, { name: string; lat: number; lon: number }>;
 }
 
 /**

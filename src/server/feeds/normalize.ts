@@ -10,6 +10,8 @@ import {
   LIMITS,
   STATUS_LEVELS,
   type StatusLevel,
+  TRANSIT_ID,
+  type TransitTrip,
 } from "../../shared/protocol.js";
 import { CONTROL_CHARS } from "../threads.js";
 
@@ -73,6 +75,21 @@ function routeOf(value: unknown): { route?: RouteAirport[] } {
   return route.every((a): a is RouteAirport => a !== null) ? { route } : {};
 }
 
+/** A transit vehicle's trip, checked: only with a route id that looks like one. */
+function transitOf(value: unknown): { transit?: TransitTrip } {
+  if (typeof value !== "object" || value === null) return {};
+  const t = value as Record<string, unknown>;
+  if (typeof t.route !== "string" || !TRANSIT_ID.test(t.route)) return {};
+  return {
+    transit: {
+      route: t.route,
+      direction: t.direction === 0 || t.direction === 1 ? t.direction : null,
+      stop: typeof t.stop === "string" && TRANSIT_ID.test(t.stop) ? t.stop : null,
+      at: t.at === true,
+    },
+  };
+}
+
 /** An aircraft's facts, checked: only when it has some, so other positions keep their shape. */
 function aircraftOf(value: unknown): { aircraft?: AircraftFacts } {
   if (typeof value !== "object" || value === null) return {};
@@ -98,6 +115,7 @@ function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K]
         label: text(p.label, LABEL_MAX),
         ...aircraftOf(p.aircraft),
         ...(VEHICLE_KINDS.includes(p.vehicle as VehicleKind) ? { vehicle: p.vehicle as VehicleKind } : {}),
+        ...transitOf(p.transit),
       } satisfies FeedPayloads["geo_point"] as FeedPayloads[K];
     }
     case "price_tick": {

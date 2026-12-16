@@ -78,9 +78,14 @@ export function gtfsVehicles({ url, everyMs, label = routeLabel, kind, headers =
           if (!key) continue;
           const ts = (v.timestamp ?? feed.timestamp ?? 0) * 1000 || undefined;
           const speed = speedOf(v);
-          if (!filter.changed(key, `${v.lat},${v.lon},${v.bearing},${speed},${ts}`)) continue;
+          if (!filter.changed(key, `${v.lat},${v.lon},${v.bearing},${speed},${ts},${v.stopId},${v.stopped}`)) continue;
           const vehicle = kind?.(v);
-          events.push({ key, ts, payload: { lat: v.lat, lon: v.lon, heading: v.bearing, speed, label: label(v), ...(vehicle ? { vehicle } : {}) } });
+          const transit = v.routeId ? { route: v.routeId, direction: v.directionId, stop: v.stopId, at: v.stopped } : null;
+          events.push({
+            key,
+            ts,
+            payload: { lat: v.lat, lon: v.lon, heading: v.bearing, speed, label: label(v), ...(vehicle ? { vehicle } : {}), ...(transit ? { transit } : {}) },
+          });
         }
         return events;
       };

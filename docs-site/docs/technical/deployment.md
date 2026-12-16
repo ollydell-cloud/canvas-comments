@@ -132,6 +132,10 @@ The **Trains in Sweden (Oxyfi)** feed needs a free Trafiklab key in `OXYFI_API_K
 
 A key serves **one connection at a time**: Oxyfi closes the open one when another connects with the same key. Use a second key for your own computer, or production loses its trains while yours runs (and the two take turns reconnecting). The key is in the WebSocket's address, so the server never logs the address.
 
+## Boston routes (MBTA)
+
+Opening a Boston vehicle's summary shows its route, from the [MBTA V3 API](https://api-v3.mbta.com/)'s route patterns: one request per route, kept a day (`TransitRouteBook` in `src/server/feeds/transitRoutes.ts`). Without a key the API allows **20 requests a minute** per IP address, and the server spaces its requests 3 seconds apart to stay within it, so the first visitors after a restart may wait a few seconds for a route. With `MBTA_API_KEY` set (free, from the [MBTA's developer portal](https://api-v3.mbta.com/register)), the limit is 1,000 a minute. If a route never appears, search the **Deploy Logs** for `Transit routes: couldn't fetch`.
+
 ## Aircraft (adsb.lol)
 
 Aircraft widgets poll [adsb.lol](https://www.adsb.lol)'s `/v2/point` every 15 seconds for each airport someone is watching, 240 requests an hour. adsb.lol meters `/v2/`: **500 requests a day per IP address** without a key, so a watched airport uses that up in about two hours, and the maps then stop updating until adsb.lol's daily window resets (the server waits as long as each 429's `Retry-After` says). On Railway the outgoing address may be shared with other services.

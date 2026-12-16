@@ -21,6 +21,8 @@ import { PointSummary } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
 import { routeNear } from "../../shared/geo.js";
 import { routeLabel } from "./FlightRoute.js";
+import { transitLine } from "./transitPath.js";
+import { useTransitRoute } from "../transit.js";
 import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js";
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
@@ -647,6 +649,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const order = picked && feed ? searchRows(tableOrder(feed, info?.ranked), search).map((e) => e.key) : [];
   // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
   const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  // A transit vehicle's route, from the server once it's picked: its line is drawn under it (transitLine()).
+  const transitRoute = useTransitRoute(widget.feedId, pickedEvent?.payload.transit?.route);
   // A tall, narrow map, or any map taller than wide on a narrow screen (a phone held upright): the
   // summary goes below it rather than over it, and the map gets shorter to make room, down to a
   // square, or less if the summary needs it (see mapHeight()).
@@ -680,9 +684,12 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         area.current = next;
         setShownArea(next);
       }
-      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails, Boolean(info?.flight));
+      const pickedNow = transitRoute ? points.find((p) => p.key === picked) : undefined;
+      const trip = pickedNow?.payload.transit;
+      const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
+      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails, Boolean(info?.flight), line);
     },
-    `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}`,
+    `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}-${transitRoute?.id}`,
   );
   const pointer = usePointer(origin);
   // How near a point the pointer must be, in the body's pixels: farther for a finger, and the same on screen at any zoom.

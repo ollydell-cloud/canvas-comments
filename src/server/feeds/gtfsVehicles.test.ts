@@ -47,14 +47,17 @@ const pb = (vehicles: TestVehicle[], etag = '"1"') =>
 
 describe("gtfsVehicles", () => {
   it("polls at once, and sends each vehicle as a position the hub accepts", async () => {
-    const t = setup([() => pb([{ id: "y1", lat: 42.35, lon: -71.06, bearing: 90, speed: 10, routeId: "66", timestamp: 1_765_719_990 }])]);
+    const t = setup([
+      () => pb([{ id: "y1", lat: 42.35, lon: -71.06, bearing: 90, speed: 10, routeId: "66", timestamp: 1_765_719_990, directionId: 0, stopId: "1123" }]),
+    ]);
     await t.settle();
     expect(t.events).toHaveLength(1);
     const [event] = t.events[0]!;
     expect(event).toMatchObject({ key: "y1", ts: 1_765_719_990_000, payload: { heading: 90, label: "Route 66" } });
     expect((event!.payload as { speed: number }).speed).toBeCloseTo(36); // 10 m/s
     const kind = FEEDS.find((f) => f.id === "mbta.vehicles")!.kind;
-    expect(normalize("mbta.vehicles", kind, event!, 1_765_720_000_000)).not.toBeNull();
+    const checked = normalize("mbta.vehicles", kind, event!, 1_765_720_000_000);
+    expect(checked?.payload).toMatchObject({ transit: { route: "66", direction: 0, stop: "1123", at: false } });
     t.stop();
   });
 
@@ -141,14 +144,26 @@ describe("gtfsVehicles", () => {
   });
 
   it("labels routes: bus numbers as Route n, others by name, else the vehicle's label", () => {
-    const v = { entityId: "e", vehicleId: "v", lat: 0, lon: 0, bearing: null, speed: null, stopped: false, timestamp: null };
+    const v = { entityId: "e", vehicleId: "v", lat: 0, lon: 0, bearing: null, speed: null, stopped: false, directionId: null, stopId: null, timestamp: null };
     expect(routeLabel({ ...v, routeId: "39", label: "x" })).toBe("Route 39");
     expect(routeLabel({ ...v, routeId: "Red", label: "x" })).toBe("Red");
     expect(routeLabel({ ...v, routeId: null, label: "1234" })).toBe("1234");
   });
 
   it("tells the MBTA's subway, trams, trains, ferries and buses apart by route", () => {
-    const v = { entityId: "e", vehicleId: "v", lat: 0, lon: 0, bearing: null, speed: null, stopped: false, timestamp: null, label: null };
+    const v = {
+      entityId: "e",
+      vehicleId: "v",
+      lat: 0,
+      lon: 0,
+      bearing: null,
+      speed: null,
+      stopped: false,
+      directionId: null,
+      stopId: null,
+      timestamp: null,
+      label: null,
+    };
     const kind = (routeId: string | null) => mbtaVehicleKind({ ...v, routeId });
     expect(kind("Red")).toBe("subway");
     expect(kind("Blue")).toBe("subway");

@@ -19,6 +19,10 @@ export interface GtfsVehicle {
   speed: number | null;
   /** STOPPED_AT: at a stop. */
   stopped: boolean;
+  /** The trip's direction_id (0 or 1). */
+  directionId: 0 | 1 | null;
+  /** The stop it's at (STOPPED_AT) or going to next. */
+  stopId: string | null;
   /** Seconds since 1970, as the feed gives it. */
   timestamp: number | null;
 }
@@ -158,14 +162,17 @@ function readPosition(r: Reader): Position {
   return p;
 }
 
-/** TripDescriptor's route_id (field 5). */
-function readRouteId(r: Reader): string | null {
-  let routeId: string | null = null;
+/** TripDescriptor's route_id (field 5) and direction_id (6). */
+function readTrip(r: Reader): { routeId: string | null; directionId: 0 | 1 | null } {
+  const trip = { routeId: null as string | null, directionId: null as 0 | 1 | null };
   for (const [field, type] of r.fields()) {
-    if (field === 5) routeId = stringOf(r, type);
-    else r.skip(type);
+    if (field === 5) trip.routeId = stringOf(r, type);
+    else if (field === 6) {
+      const d = varintOf(r, type);
+      trip.directionId = d === 0 || d === 1 ? d : null;
+    } else r.skip(type);
   }
-  return routeId;
+  return trip;
 }
 
 /** VehicleDescriptor's id (1) and label (2). */
@@ -181,15 +188,17 @@ function readDescriptor(r: Reader): { id: string | null; label: string | null } 
 
 function readVehicle(r: Reader, entityId: string): GtfsVehicle | null {
   let position: Position | null = null;
-  let routeId: string | null = null;
+  let trip = { routeId: null as string | null, directionId: null as 0 | 1 | null };
+  let stopId: string | null = null;
   let descriptor = { id: null as string | null, label: null as string | null };
   let status: number | null = null;
   let timestamp: number | null = null;
   for (const [field, type] of r.fields()) {
-    if (field === 1 && type === LENGTH) routeId = readRouteId(r.sub());
+    if (field === 1 && type === LENGTH) trip = readTrip(r.sub());
     else if (field === 2 && type === LENGTH) position = readPosition(r.sub());
     else if (field === 4) status = varintOf(r, type);
     else if (field === 5) timestamp = varintOf(r, type);
+    else if (field === 7) stopId = stringOf(r, type);
     else if (field === 8 && type === LENGTH) descriptor = readDescriptor(r.sub());
     else r.skip(type);
   }
@@ -198,12 +207,14 @@ function readVehicle(r: Reader, entityId: string): GtfsVehicle | null {
     entityId,
     vehicleId: descriptor.id,
     label: descriptor.label,
-    routeId,
+    routeId: trip.routeId,
     lat: position.lat,
     lon: position.lon,
     bearing: position.bearing,
     speed: position.speed,
     stopped: status === STOPPED_AT,
+    directionId: trip.directionId,
+    stopId,
     timestamp,
   };
 }
