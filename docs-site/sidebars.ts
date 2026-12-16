@@ -17,6 +17,7 @@ const sidebars: SidebarsConfig = {
     "user-guide/playback",
     "user-guide/shortcuts",
     "user-guide/faq",
+    "user-guide/screens",
   ],
   technical: [
     "technical/index",
@@ -31,6 +32,7 @@ const sidebars: SidebarsConfig = {
     "technical/deployment",
     "technical/website",
     "technical/documentation",
+    "technical/images",
   ],
 };
 

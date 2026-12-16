@@ -199,6 +199,8 @@ sidebar_label: Project structure
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
 │   ├── readme-demo.mjs        The README's demo recording, as assets/readme/demo.gif and the website's site/public/demo.mp4 (npm run readme-demo; needs ffmpeg)
 │   ├── docs-images.mjs        The user guide's screenshots, into docs-site/docs/user-guide/img/ (npm run docs-images)
+│   ├── docs-image-index.mjs   The docs' picture indexes (Images and diagrams; Screens at a glance in the user guide), written by docusaurus.config.ts on each docs build or preview
+│   ├── docs-image-index.test.mjs Tests for it: anchors, finding pictures, the page
 │   ├── site-images.mjs        The website's screenshots, light and dark, cropped, into site/src/assets/shots/ (npm run site-images)
 │   ├── profile-renders.mjs    Counts component re-renders per interaction (npm run profile:renders)
 │   ├── release.mjs            Creates the GitHub release for a deployed commit, or backfills them (see Deployment, Releases)
@@ -229,7 +231,7 @@ sidebar_label: Project structure
 │   ├── src/styles/canvas.css  The home page's canvas, and its page view
 │   ├── src/links.ts           Addresses the website links to: the app, the docs, GitHub
 │   └── astro.config.mjs       Astro: one folder per page, Tailwind, the app's icons under astro dev
-├── docs-site/                 Docusaurus documentation (this site)
+├── docs-site/                 Docusaurus documentation (this site); docs/technical/images.md and docs/user-guide/screens.md are generated (git-ignored)
 ├── .github/workflows/ci.yml   CI: typecheck, lint, formatting, test, build (app and docs)
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
 ├── .github/workflows/backup.yml  A nightly encrypted copy of the production data, kept 30 days

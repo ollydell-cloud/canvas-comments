@@ -32,10 +32,12 @@ docs-site/
 ├── docs/
 │   ├── index.md          Landing page (/docs/)
 │   ├── user-guide/       For people using the app
-│   │   └── img/          Its screenshots (npm run docs-images)
+│   │   ├── img/          Its screenshots (npm run docs-images)
+│   │   └── screens.md    Screens at a glance: generated, git-ignored (see below)
 │   └── technical/        For developers
+│       └── images.md     Images and diagrams: generated, git-ignored (see below)
 ├── sidebars.ts           Page order: one sidebar per audience
-├── docusaurus.config.ts  Site settings (baseUrl /docs/, broken links fail the build)
+├── docusaurus.config.ts  Site settings (baseUrl /docs/, broken links and anchors fail the build), and writes images.md and screens.md
 ├── src/css/custom.css    Colours matching the app
 └── static/img/           Logo and favicon
 ```
@@ -47,6 +49,21 @@ docs-site/
 - **New pages** need an entry in `sidebars.ts`.
 - **Links between pages** use relative file paths, such as `../user-guide/canvas.md`, so the build can check them.
 - **Screenshots** in the user guide come from `npm run docs-images` (after `npm run build`), which photographs a made-up review in Chrome and writes `docs/user-guide/img/*.jpg`. Show one with a relative path and a description of what it shows, such as `![The Share dialog: …](img/share.jpg)`, so it works on GitHub too. Rerun the script after a visible change to a screen the guide shows, and commit the pictures; to add one, add a step to `scripts/docs-images.mjs`.
+
+## Images and diagrams
+
+Two pages list the documentation's pictures, each with a thumbnail (select it for the full picture), its description, and links to each page and section it appears in:
+
+- [Images and diagrams](images.md), at the end of the technical sidebar: every picture in the docs, with its file, for maintainers.
+- [Screens at a glance](../user-guide/screens.md), at the end of the user guide's sidebar: only the user guide's pictures, in plain words and without files, so readers can find the screen in front of them and jump to the part of the guide that explains it.
+
+Both are generated, never edited: `docusaurus.config.ts` calls `writeImageIndex()` from `scripts/docs-image-index.mjs` once for each (`variant: "technical"`, and `"user"` with `only: "user-guide"`; the wording is in `VARIANTS`) each time the docs are built or previewed, before Docusaurus reads the pages, so they can't fall behind. Each reads the pages under `docs/` (not the two indexes) in the sidebars' order and finds:
+
+- Markdown images (`![…](img/x.jpg)`) and HTML `<img>` tags, but not ones quoted in code;
+- Mermaid diagrams (fenced `mermaid` blocks), listed as diagrams;
+- for each, the nearest heading above it from `##`, as the section to link to, with the anchor Docusaurus gives it (`createSlugger()`, the same rules as github-slugger, or an explicit `{#id}`).
+
+The pages are written to `docs/technical/images.md` and `docs/user-guide/screens.md`, which are in `.gitignore`, and only when their text changed. A live preview (`npm run docs:dev`) lists new pictures after a restart. `onBrokenAnchors: "throw"` makes the build fail on any link to a section that doesn't exist, these pages' included. Tests are in `scripts/docs-image-index.test.mjs`.
 
 ## Commands
 
