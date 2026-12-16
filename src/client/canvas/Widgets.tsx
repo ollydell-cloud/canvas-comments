@@ -594,7 +594,24 @@ function AircraftLine({ label, type }: { label: string | null; type: string | nu
 
 const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a.w === b.w && a.h === b.h;
 
-function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null }: BodyProps) {
+/**
+ * A position feed's map: with the widget's search box above it (when the frame keeps a search), and
+ * only the points the search keeps (MapArea).
+ */
+function MapView(props: BodyProps) {
+  const { widget, h, origin, search = "", onSearch } = props;
+  if (!onSearch) return <MapArea {...props} />;
+  return (
+    <div className="flex size-full flex-col">
+      <SearchBox widget={widget} query={search} onQuery={onSearch} />
+      <div className="relative min-h-0 flex-1">
+        <MapArea {...props} h={h - SEARCH} origin={{ x: origin.x, y: origin.y + SEARCH }} />
+      </div>
+    </div>
+  );
+}
+
+function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "" }: BodyProps) {
   const { googleMapsKey } = useConfig();
   const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
@@ -603,6 +620,14 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
   // The point whose summary is open, by its key: tapped or clicked.
   const [picked, setPicked] = useState<string | null>(pick);
+  // A new search closes a summary whose point it no longer keeps, so clearing it later doesn't
+  // reopen it: worked out while rendering, when the search has changed (React's way to adjust state to a prop).
+  const [searched, setSearched] = useState(search);
+  if (searched !== search) {
+    setSearched(search);
+    const feedNow = feeds.get(widget.feedId);
+    if (picked && feedNow && !searchRows(mapPoints(feedNow), search).some((e) => e.key === picked)) setPicked(null);
+  }
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
@@ -612,7 +637,7 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const words = info?.words ?? GEO_WORDS;
   // The points in the table's order, as they are now: the summary's previous and next go through them.
   // Only while one is open: sorting them on every message isn't needed otherwise.
-  const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
+  const order = picked && feed ? searchRows(tableOrder(feed, info?.ranked), search).map((e) => e.key) : [];
   // Among the points drawn: once it's gone (it stopped reporting), so is its summary.
   const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
   // A tall, narrow map (a phone held upright): the summary goes below it rather than over it, and the
@@ -632,7 +657,7 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     w,
     h,
     (ctx, data) => {
-      const points = mapPoints(data);
+      const points = searchRows(mapPoints(data), search);
       // Google's images come in whole zoom levels; without one, any zoom fits better.
       const whole = googleMapsKey !== null;
       const next = fitView(
@@ -648,12 +673,12 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       }
       drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails);
     },
-    `${hover?.key}-${picked}-${showing}-${googleMapsKey}`,
+    `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}`,
   );
   const pointer = usePointer(origin);
   // How near a point the pointer must be, in the body's pixels: farther for a finger, and the same on screen at any zoom.
   const reach = () => (touch ? 22 : 12) / world.zoom();
-  const nearest = (at: { x: number; y: number }) => (feed ? pointNear(mapPoints(feed), area.current, w, h, at.x, at.y, reach()) : null);
+  const nearest = (at: { x: number; y: number }) => (feed ? pointNear(searchRows(mapPoints(feed), search), area.current, w, h, at.x, at.y, reach()) : null);
   // A tap or click (not a drag, which moves the canvas or the widget) opens the point's summary, or closes it.
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || commenting) return;
@@ -673,6 +698,10 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
   const count = feed?.keys.size ?? 0;
+  // While searching: how many of the points the search keeps, which are all the map shows.
+  const searching = search.trim() !== "";
+  const found = searching && feed ? searchRows(mapPoints(feed), search).length : 0;
+  const total = searching && feed ? mapPoints(feed).length : 0;
   return (
     <>
       {image && failed !== image.url && (
@@ -704,9 +733,9 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         onPointerLeave={() => setHover(null)}
         onPointerDown={onPointerDown}
       />
-      {!feed?.keys.size && (
+      {(!feed?.keys.size || (searching && found === 0 && total > 0)) && (
         <div className="absolute inset-x-0 top-0" style={{ height: h }}>
-          <Empty text="Waiting for positions…" />
+          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : "Waiting for positions…"} />
         </div>
       )}
       {hovered?.kind === "geo_point" && hover && (
@@ -737,9 +766,9 @@ function MapView({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       )}
       {/* At the top: Google's logo and terms are at the bottom of its map. */}
       <p className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm">
-        {count} {count === 1 ? words.one : words.many} · hollow: stopped
+        {searching ? `${found} of ${total} ${words.many}` : `${count} ${count === 1 ? words.one : words.many}`} · hollow: stopped
       </p>
-      <VisuallyHiddenTable widget={widget} feed={feed} />
+      <VisuallyHiddenTable widget={widget} feed={feed} query={search} />
     </>
   );
 }
@@ -806,11 +835,11 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
 }
 
 /** The drawn views' data as a table for screen readers: the latest value of each key. */
-function VisuallyHiddenTable({ widget, feed }: { widget: Widget; feed: FeedData | undefined }) {
+function VisuallyHiddenTable({ widget, feed, query = "" }: { widget: Widget; feed: FeedData | undefined; query?: string }) {
   if (!feed) return null;
   return (
     <div className="sr-only">
-      <DataTable widget={widget} feed={feed} rows={50} />
+      <DataTable widget={widget} feed={feed} rows={50} query={query} />
     </div>
   );
 }
@@ -819,21 +848,38 @@ function VisuallyHiddenTable({ widget, feed }: { widget: Widget; feed: FeedData 
 
 const ROW = 26;
 
-/** The search box's row above a table, with its margin. */
+/** The search box's row above a table or map, with its margin. */
 const SEARCH = 34;
+
+/**
+ * The widget's search box, above its table or map: the same search in both (searchRows()), kept by
+ * the frame. `children` go beside it (the table's count).
+ */
+function SearchBox({ widget, query, onQuery, children }: { widget: Widget; query: string; onQuery: (query: string) => void; children?: React.ReactNode }) {
+  const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
+  return (
+    <div className="flex shrink-0 items-center gap-2" style={{ height: SEARCH - 6, marginBottom: 6 }}>
+      <input
+        type="search"
+        aria-label={`Search ${widgetLabel(widget)}`}
+        className="h-full min-w-0 flex-1 rounded-md border border-line bg-card px-2 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        placeholder={feedInfo(widget.feedId)?.kind === "geo_point" ? `Search ${words.many}` : "Search"}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {children}
+    </div>
+  );
+}
 
 function TableView({ widget, feeds, h, onShowOnMap, search = "", onSearch }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
   const rows = Math.max(1, Math.floor((h - (onSearch ? SEARCH : 0) - ROW - 18) / ROW));
   return (
-    <DataTable
-      widget={widget}
-      feed={feed}
-      rows={rows}
-      onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined}
-      search={onSearch ? { query: search, onChange: onSearch } : undefined}
-    />
+    <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} query={search} onQuery={onSearch} />
   );
 }
 
@@ -859,44 +905,37 @@ function DataTable({
   feed,
   rows,
   onShowOnMap,
-  search,
+  query = "",
+  onQuery,
 }: {
   widget: Widget;
   feed: FeedData;
   rows: number;
   onShowOnMap?: (key: string) => void;
-  /** A search box above it, filtering the rows with searchRows(). Absent: every row, no box. */
-  search?: { query: string; onChange: (query: string) => void };
+  /** The widget's search: only the rows searchRows() keeps. */
+  query?: string;
+  /** Shows the search box above it, to change `query`. */
+  onQuery?: (query: string) => void;
 }) {
   const kind: FeedKind = feed.kind;
   const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
-  const ordered = search ? searchRows(all, search.query) : all;
+  const ordered = searchRows(all, query);
   const shown = ordered.slice(0, rows);
   const more = ordered.length - shown.length;
   const th = "px-2 py-1 text-left text-xs font-medium text-muted";
   const td = "px-2 py-1 truncate";
   const first = (key: string) => feed.keys.get(key)?.[0];
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
-  const searching = search !== undefined && search.query.trim() !== "";
+  const searching = query.trim() !== "";
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
-      {search && (
-        <div className="flex shrink-0 items-center gap-2" style={{ height: SEARCH - 6, marginBottom: 6 }}>
-          <input
-            type="search"
-            aria-label={`Search ${widgetLabel(widget)}`}
-            className="h-full min-w-0 flex-1 rounded-md border border-line bg-card px-2 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
-            value={search.query}
-            onChange={(e) => search.onChange(e.target.value)}
-            placeholder={kind === "geo_point" ? `Search ${words.many}` : "Search"}
-            autoComplete="off"
-            spellCheck={false}
-          />
+      {onQuery && (
+        <SearchBox widget={widget} query={query} onQuery={onQuery}>
           {/* Always there and the same width, so the box doesn't change size as the count does. */}
           <span className="w-20 shrink-0 text-right text-xs text-muted tabular-nums" role="status">
             {searching ? `${ordered.length} of ${all.length}` : `${all.length}`}
           </span>
-        </div>
+        </SearchBox>
       )}
       <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">{widgetLabel(widget)}</caption>
@@ -947,7 +986,7 @@ function DataTable({
           ))}
         </tbody>
       </table>
-      {searching && ordered.length === 0 && <p className="pt-3 text-center text-muted">Nothing matches “{search.query.trim()}”</p>}
+      {searching && ordered.length === 0 && <p className="pt-3 text-center text-muted">Nothing matches “{query.trim()}”</p>}
       {more > 0 && <p className="mt-auto pt-1 text-xs text-muted">and {more} more</p>}
     </div>
   );
