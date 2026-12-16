@@ -905,6 +905,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want every line drawn on the map at once, or predicted arrival times (the V3 API's predictions; add `MBTA_API_KEY`).
 
+### 90. Finnish trains' routes and times from their timetables
+
+**Decision:** A Finnish train's route, stops and times come from its Digitraffic timetable, fetched when someone opens the train, kept a minute on the server and asked for again every minute while its summary is open. The line on the map runs through every station in the timetable, not the track geometry. Where the train is (its next stop, or the stop it's at) comes from the timetable's actual times. Times show in Finnish time.
+
+**Why:** The timetable has scheduled, actual and live estimated times at every station, so the app can say how late a train is, which nothing else it shows can. One train's timetable is small (about 40 KB), and a minute keeps estimates fresh without asking more than Digitraffic's fair use allows. The track geometry is a 12.7 MB file in Finland's own map projection; a line through the stations, a few kilometres apart, follows the track closely enough at a widget's scale. Times as on the station clocks match what passengers see.
+
+**Cost:** A train's next stop can lag its position by up to a minute, and by more when a timetable is late recording a pass. Between distant stations the line cuts corners. People outside Finland see Finnish times.
+
+**Revisit when:** People want the exact track drawn, or times in their own time zone.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

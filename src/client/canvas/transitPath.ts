@@ -1,36 +1,8 @@
-import type { TransitRoute, TransitTrip } from "../../shared/protocol.js";
+import type { TransitRoute, TransitStop, TransitTrip } from "../../shared/protocol.js";
 import type { LatLon } from "../../shared/geo.js";
+import { decodePolyline } from "../../shared/polyline.js";
 
-/** Google's encoded polyline format (https://developers.google.com/maps/documentation/utilities/polylinealgorithm): 5 decimal places. */
-export function decodePolyline(text: string): LatLon[] {
-  const points: LatLon[] = [];
-  let i = 0;
-  let lat = 0;
-  let lon = 0;
-  const next = (): number | null => {
-    let result = 0;
-    let shift = 0;
-    for (;;) {
-      if (i >= text.length) return null;
-      const b = text.charCodeAt(i++) - 63;
-      if (b < 0 || b > 63) return null;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-      if (b < 0x20) break;
-      if (shift > 30) return null;
-    }
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  while (i < text.length) {
-    const dLat = next();
-    const dLon = next();
-    if (dLat === null || dLon === null) break;
-    lat += dLat;
-    lon += dLon;
-    points.push({ lat: lat / 1e5, lon: lon / 1e5 });
-  }
-  return points;
-}
+export { decodePolyline };
 
 /** Decoded shapes, by their text: a route's patterns are decoded once, not every frame. */
 const decoded = new Map<string, LatLon[]>();
@@ -73,9 +45,11 @@ export function nearestSegment(path: readonly LatLon[], p: LatLon): { index: num
 export interface TransitLine {
   behind: LatLon[];
   ahead: LatLon[];
-  stops: (LatLon & { id: string; name: string })[];
+  stops: (TransitStop & { id: string })[];
   /** The stop it's at or going to, as an index into `stops`; -1 when not known. */
   next: number;
+  /** Whether it's at that stop. */
+  at: boolean;
   /** Where it's going: the direction's destination, else its pattern's last stop. */
   towards: string | null;
 }
@@ -86,8 +60,11 @@ export interface TransitLine {
  * has no pattern for it.
  */
 export function transitLine(route: TransitRoute, trip: TransitTrip, at: LatLon): TransitLine | null {
+  // The stop from the vehicle's own report, else from its timetable (a train's `next`).
+  const stopId = trip.stop ?? route.next ?? null;
+  const atStop = trip.stop ? trip.at : (route.at ?? false);
   let candidates = route.patterns.filter((p) => trip.direction === null || p.direction === trip.direction);
-  const calling = trip.stop ? candidates.filter((p) => p.stops.includes(trip.stop!)) : [];
+  const calling = stopId ? candidates.filter((p) => p.stops.includes(stopId)) : [];
   if (calling.length) candidates = calling;
   let best: { pattern: TransitRoute["patterns"][number]; path: LatLon[]; index: number; score: number } | null = null;
   for (const pattern of candidates) {
@@ -109,7 +86,8 @@ export function transitLine(route: TransitRoute, trip: TransitTrip, at: LatLon):
     behind: [...path.slice(0, index + 1), at],
     ahead: [at, ...path.slice(index + 1)],
     stops,
-    next: trip.stop ? stops.findIndex((s) => s.id === trip.stop) : -1,
+    next: stopId ? stops.findIndex((s) => s.id === stopId) : -1,
+    at: atStop,
     towards: route.destinations?.[direction] ?? stops.at(-1)?.name ?? null,
   };
 }

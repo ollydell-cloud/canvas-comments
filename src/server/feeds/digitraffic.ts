@@ -1,5 +1,5 @@
 import { CURRENT_FOR_MS } from "../../shared/feeds.js";
-import type { VehicleKind } from "../../shared/protocol.js";
+import { TRAIN_JOURNEY, type VehicleKind } from "../../shared/protocol.js";
 import { aisShipKind } from "./ais.js";
 import { type Clock, realClock, type FeedSource } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
@@ -16,7 +16,7 @@ export const DIGITRAFFIC = {
   trainLocations: "https://rata.digitraffic.fi/api/v1/train-locations/latest",
   trainsGraphql: "https://rata.digitraffic.fi/api/v2/graphql/graphql",
 };
-const HEADERS = { "Digitraffic-User": "canvas-comments", "Accept-Encoding": "gzip", Accept: "application/json" };
+export const HEADERS = { "Digitraffic-User": "canvas-comments", "Accept-Encoding": "gzip", Accept: "application/json" };
 /** All ships' positions are about 350 KB, their names and types about 250 KB. */
 const MAX_BYTES = 4 * 1024 * 1024;
 const DEFAULT_RETRY_MS = 5 * 60_000;
@@ -132,7 +132,7 @@ export type TrainTrail = Map<string, { lat: number; lon: number; heading: number
 /**
  * Trains as positions, from Digitraffic's latest train locations: key the train number (numbers are
  * reused each day, but a train is seldom still running when the next day's of that number starts),
- * label from `labels` ("IC 27", "A train", "Freight 54702", else "Train 27"),
+ * label from `labels` ("IC 27", "A train", "Freight 54702", else "Train 27"), its journey as `transit.route` ("2026-12-16_27"),
  * speed in km/h as given. Their heading is worked out from where each was before (`trail`, which
  * this updates), once it has moved 20 m; until then it's unknown.
  */
@@ -152,10 +152,20 @@ export function trainsToEvents(body: unknown, labels: Map<string, string>, trail
     const moved = before && metres(before, here) >= MOVED_M;
     const heading = moved ? bearing(before, here) : (before?.heading ?? null);
     if (!before || moved) trail.set(key, { ...here, heading });
+    // Its journey, for its timetable (TrainTimetables): its departure date and number.
+    const journey = `${text(t.departureDate)}_${n}`;
     events.push({
       key,
       ts,
-      payload: { lat, lon, heading, speed: num(t.speed), label: labels.get(`${text(t.departureDate)}/${n}`) ?? `Train ${n}`, vehicle: "train" },
+      payload: {
+        lat,
+        lon,
+        heading,
+        speed: num(t.speed),
+        label: labels.get(`${text(t.departureDate)}/${n}`) ?? `Train ${n}`,
+        vehicle: "train",
+        ...(TRAIN_JOURNEY.test(journey) ? { transit: { route: journey, direction: null, stop: null, at: false } } : {}),
+      },
     });
   }
   return events;

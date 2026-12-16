@@ -101,4 +101,10 @@ describe("transitLine", () => {
     expect(line.next).toBe(-1);
     expect(transitLine({ ...route, patterns: [] }, { route: "Orange", direction: 0, stop: null, at: false }, at)).toBeNull();
   });
+
+  it("takes the stop from the route's timetable when the vehicle doesn't say", () => {
+    const line = transitLine({ ...route, next: "s0", at: true }, { route: "Orange", direction: 0, stop: null, at: false }, at)!;
+    expect([line.next, line.at]).toEqual([2, true]);
+    expect(transitLine({ ...route, next: "s0", at: true }, { route: "Orange", direction: 0, stop: "m0", at: false }, at)!.next).toBe(1);
+  });
 });

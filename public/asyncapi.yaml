@@ -1804,7 +1804,7 @@ components:
                   description: A public transport vehicle's trip, from GTFS-Realtime. Its route's name, shape and stops come from GET /api/transit/route.
                   required: [route, direction, stop, at]
                   properties:
-                    route: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$", description: The route's id, such as Orange, 66 or Boat-F1. }
+                    route: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$", description: "The route's id, such as Orange, 66 or Boat-F1; for a Finnish train its journey, departure date and number, such as 2026-12-16_27." }
                     direction: { oneOf: [{ type: integer, enum: [0, 1] }, { type: "null" }], description: The trip's direction, as the timetable numbers them. }
                     stop: { oneOf: [{ type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$" }, { type: "null" }], description: The stop it's at, or going to next. }
                     at: { type: boolean, description: True when it's at that stop. }
