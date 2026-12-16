@@ -43,13 +43,14 @@ export function feedSources(
     ...(oxyfiKey ? { "oxyfi.trains": oxyfiTrains({ apiKey: oxyfiKey, log }) } : {}),
     "coinbase.crypto": coinbasePrices({ log }),
   };
-  return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, log));
+  const adsbLolKey = keyIn(env, "ADSBLOL_API_KEY");
+  return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, adsbLolKey, log));
 }
 
-/** Aircraft around an airport, from adsb.lol: for `aircraft.<code>` with a code in AIRPORTS. */
-function aircraftSource(feedId: string, log?: (message: string, error: unknown) => void): FeedSource | undefined {
+/** Aircraft around an airport, from adsb.lol: for `aircraft.<code>` with a code in AIRPORTS. With `apiKey` (ADSBLOL_API_KEY), its requests count against the key's quota. */
+function aircraftSource(feedId: string, apiKey: string | null, log?: (message: string, error: unknown) => void): FeedSource | undefined {
   const code = feedInfo(feedId)?.airport;
   const airport = code ? airportByCode(code) : undefined;
   if (!airport) return undefined;
-  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, everyMs: 15_000, log });
+  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, everyMs: 15_000, apiKey, log });
 }

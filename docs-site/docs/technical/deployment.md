@@ -132,6 +132,18 @@ The **Trains in Sweden (Oxyfi)** feed needs a free Trafiklab key in `OXYFI_API_K
 
 A key serves **one connection at a time**: Oxyfi closes the open one when another connects with the same key. Use a second key for your own computer, or production loses its trains while yours runs (and the two take turns reconnecting). The key is in the WebSocket's address, so the server never logs the address.
 
+## Aircraft (adsb.lol)
+
+Aircraft widgets poll [adsb.lol](https://www.adsb.lol)'s `/v2/point` every 15 seconds for each airport someone is watching, 240 requests an hour. adsb.lol meters `/v2/`: **500 requests a day per IP address** without a key, so a watched airport uses that up in about two hours, and the maps then stop updating until adsb.lol's daily window resets (the server waits as long as each 429's `Retry-After` says). On Railway the outgoing address may be shared with other services.
+
+With a key in `ADSBLOL_API_KEY`, the server sends it as `x-api-key` and the requests count against the key's quota instead.
+
+1. **Key:** get one on adsb.lol's [API keys](https://www.adsb.lol/sponsor/feeder) page: **anonymous** (one puzzle, 500 a day, valid for 30 days), **something else** (a short form, 1,000 a day), or **receiver** (by feeding the network, 7,200 a day). Larger quotas come with a [sponsor plan](https://www.adsb.lol/sponsor).
+2. **Set it:** add `ADSBLOL_API_KEY` to the service's **Variables** in Railway, then deploy. Use a different key on your own computer, so testing doesn't spend production's quota.
+3. **Check:** open an aircraft widget, such as `/widgets/aircraft.LHR`. If it shows no aircraft, search the **Deploy Logs** for `adsb.lol`: `asked to slow down` means the quota is spent; `HTTP 401` or `403` means adsb.lol refused the key.
+
+An anonymous key expires after 30 days: renew it on the same page and update the variable, or adsb.lol refuses the requests until it is.
+
 ## Backups
 
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:

@@ -93,4 +93,20 @@ describe("adsbLolAircraft", () => {
     expect(resent.filter((k) => k === "4079f7").length).toBeLessThanOrEqual(2);
     stop();
   });
+
+  it("sends its API key as x-api-key, and no key when it has none", async () => {
+    const { clock } = fakeClock();
+    const seen: (string | null)[] = [];
+    const fetch = (async (_url: string, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get("x-api-key"));
+      return Response.json({ now: NOW, ac: [] });
+    }) as typeof globalThis.fetch;
+    const stops = [
+      adsbLolAircraft({ area: LONDON, everyMs: 15_000, apiKey: "test-key", clock, fetch }).start(() => {}),
+      adsbLolAircraft({ area: LONDON, everyMs: 15_000, clock, fetch }).start(() => {}),
+    ];
+    await settle();
+    expect(seen).toEqual(["test-key", null]);
+    for (const stop of stops) stop();
+  });
 });
