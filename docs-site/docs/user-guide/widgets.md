@@ -66,18 +66,35 @@ Each feed can be shown in the ways that suit its data:
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
 | **Riders** | **Number**: one value, large, with how much it changed while you've had the canvas open. Or **Chart** or **Table** |
 
+### Colours on the map
+
+On some maps, the colour of each vehicle says which service it is, on top of its shape saying what kind of vehicle it is. A key at the top of the map lists the colours on it and how many of each:
+
+| Widget | Colours |
+|---|---|
+| **Trains in Finland** | **InterCity** (IC trains), **Pendolino** (S trains), **Night train**, **Commuter** (the lettered Helsinki-area lines, such as the A train), **Regional**, **Freight**, and grey for **Other** (trains whose type isn't known) |
+| **Boston buses and trains** | **Red Line**, **Orange Line**, **Blue Line**, **Green Line**, **Commuter Rail**, **Ferry** and **Bus**, close to the lines' own colours, and grey for **Other** |
+| **Buses (simulated)** | One colour per route, **Route 1** to **Route 5** |
+| **Aircraft** around an airport | One colour per airline, for the eight airlines with the most aircraft on the map (the key lists them, most first), and grey for **Other**: the rest, and aircraft whose airline the app doesn't know |
+
+An airline's colour is its own, from its tail fin (Wizz Air's magenta, British Airways' red), when that colour shows up on the map's background; otherwise it's one of the app's colours. White, black and grey fins don't count, since they don't tell airlines apart. Two airlines can have similar colours (Lufthansa and Aegean are both dark blue), so check the key or the summary. An airline keeps its colour while it stays among the eight, even as the numbers change.
+
+Other maps, such as ships and trains in Sweden, use one colour: their shapes tell them apart (Sweden's trains don't say what type they are). Select a colour in the key to show only that group: it puts its name in the **Search** box (selecting **Ferry** shows only the ferries, on the map and in the table). Select it again, or clear the search, to show everything. The colour isn't the only clue: the key, a vehicle's summary and the table all name its group, and you can search for a group by name, such as **pendolino**, **commuter rail** or **wizz air**.
+
+In the table, each vehicle's name or route starts with its marker's shape in its colour, so the table matches the map; point at it to see the group's name. **Boston buses and trains** and **Ships off Finland** tables have a **Type** column saying what each vehicle is (**Bus**, **Tram**, **Subway**, **Train**, **Ferry**; **Ship**, **Tanker**, **Boat**). Aircraft tables have an **Airline** column, with the airline's tail fin (worked out from the flight number; **–** when the app doesn't know it, as for private aircraft).
+
 ### A vehicle's or aircraft's summary
 
 Tap or click a vehicle or aircraft on a map to open its summary beside it. It shows:
 
-- **Its name:** the route and what it is (**Bus**, **Ferry**), or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines), with a small tail fin in the airline's colours (a plain grey fin if the app doesn't know them). A regional airline that flies for a bigger one says so, such as **Flies as American Eagle**, and its fin has that airline's colours. The fins show colours only, not airlines' logos.
+- **Its name:** the route and what it is (**Bus**, **Ferry**), with its colour group when the map has them (**InterCity**), or for an aircraft its flight and **airline** (worked out from the flight number: **AAL1163** is American Airlines), with a small tail fin in the airline's colours (a plain grey fin if the app doesn't know them). A regional airline that flies for a bigger one says so, such as **Flies as American Eagle**, and its fin has that airline's colours. The fins show colours only, not airlines' logos.
 - **Speed:** a gauge filling up to the fastest that feed's vehicles usually go: 120 km/h for buses, 130 km/h for Boston's trains, and 1,000 km/h for aircraft, a little above an airliner's cruising speed. On an aircraft's gauge a small mark shows its type's usual cruising speed.
 - **Heading:** a compass with the vehicle or aircraft turned the way it's going, and the direction in words and degrees (**SW · 229°**).
 - **Position**, and how long ago it last reported.
 
 An aircraft's summary also shows:
 
-- **A drawing of its type from the side**, such as a **Boeing 737 MAX 8** or an **Airbus A380**, and its registration (**N327VP**). Every type is drawn in the same plain style from its real proportions, so you can tell a jumbo jet from a regional jet or a light aircraft at a glance.
+- **A drawing of its type from the side**, such as a **Boeing 737 MAX 8** or an **Airbus A380**, and its registration (**N327VP**), after a small flag of the country it's registered in (registrations start with the country's mark: **N** is the United States, **G-** the United Kingdom, **HA-** Hungary). Point at the flag to see the country's name. Military aircraft and marks the app doesn't know have no flag. Every type is drawn in the same plain style from its real proportions, so you can tell a jumbo jet from a regional jet or a light aircraft at a glance.
 - **Seats** (typical for the type: each airline fits its own), **Crew** (pilots, and the cabin crew the rules require: one for every 50 seats), **Engines** and **Length**. For a cargo airline such as FedEx, the seats say **None: a freighter**.
 - **Altitude** in metres and feet, or **On the ground**.
 
@@ -91,7 +108,7 @@ Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the ma
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
 
-To find something, type in the **Search** box above the table or map. It looks through everything in a row and more: a vehicle's name and route, what kind of vehicle it is (**ferry**, **tram**), **stopped**, and for aircraft the flight, airline, type and registration (**american 737**, **N327VP**); a price's symbol; a number's name; an alert's level and message. Upper or lower case and accents don't matter. Rows with exactly what you typed come first ("route 3" finds Route 3's buses); if there are none, it shows rows that have every word somewhere, in any order. Beside the box, the count says how many rows match (**6 of 30**). For vehicles and aircraft, the same search applies to the **Map**: it shows only the ones that match, zooms to fit them, and says how many it's showing (**6 of 30 vehicles**); a summary's **‹** and **›** go through only those. Search for "route 2" to see just Route 2's buses. The results keep updating as the data does, so with a search such as **stopped**, vehicles appear and disappear as they stop and start. A summary closes if a new search hides its vehicle. The search is yours alone: on a canvas, other people still see everything. It isn't saved, and stays when you switch between **Table** and **Map**; clear it with the **×** in the box.
+To find something, type in the **Search** box above the table or map. It looks through everything in a row and more: a vehicle's name and route, what kind of vehicle it is (**ferry**, **tram**), **stopped**, and for aircraft the flight, airline, type and registration (**american 737**, **N327VP**); a price's symbol; a number's name; an alert's level and message. Upper or lower case and accents don't matter, and it matches the start of words: **bus** finds buses, but not the Greenbush line. Rows with exactly what you typed come first ("route 3" finds Route 3's buses); if there are none, it shows rows that have every word somewhere, in any order. Beside the box, the count says how many rows match (**6 of 30**). For vehicles and aircraft, the same search applies to the **Map**: it shows only the ones that match, zooms to fit them, and says how many it's showing (**6 of 30 vehicles**); a summary's **‹** and **›** go through only those. Search for "route 2" to see just Route 2's buses. The results keep updating as the data does, so with a search such as **stopped**, vehicles appear and disappear as they stop and start. A summary closes if a new search hides its vehicle. The search is yours alone: on a canvas, other people still see everything. It isn't saved, and stays when you switch between **Table** and **Map**; clear it with the **×** in the box.
 
 A rise is shown in **green** with **▲** and a plus sign, a fall in **red** with **▼** and a minus sign: in a table's **Change** column, under a number, and when you point at a chart. No change stays grey.
 

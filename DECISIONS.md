@@ -875,6 +875,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want a longer route, or one from before anyone was watching (keep feeds running, or store positions).
 
+### 87. Aircraft are coloured by airline, in the airline's own colour
+
+**Decision:** On aircraft maps, the eight airlines with the most aircraft each get a colour, and the rest are grey **Other** (`rankGroups()` in `src/client/canvas/markerGroups.ts`). An airline keeps its colour while it stays in the eight. The colour is the first of its tail fin's colours that isn't white, black or grey and has a contrast of at least 2:1 with the theme's card; otherwise the series colour of its slot. The summary shows a flat flag before the registration, from the `country-flag-icons` package (MIT), each flag its own SVG file fetched only when shown.
+
+**Why:** An airline is what people recognise an aircraft by, and its livery colour matches the tail fin the table and summary already show. Eight is the number of series colours; more would make colours that can't be told apart. Sticky colours keep a marker from changing colour when another airline's count changes. Flags drawn by hand would be inaccurate, and emoji flags look different on each system (Windows shows two letters); the package's flags are flat, consistent and small, and loading them one at a time keeps 260 flags out of the bundle.
+
+**Cost:** Two airlines can have similar colours (Lufthansa and Aegean are both navy); the key and the summary name them. Brand colours and series colours can also look alike. Which airlines are coloured depends on what's on the map, so the same airline can be coloured at one airport and **Other** at another. One more dependency, for the client only.
+
+**Revisit when:** People need to tell apart more than eight airlines at once, or the colours prove confusing (fall back to series colours only).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

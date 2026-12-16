@@ -43,6 +43,14 @@ describe("table search", () => {
     expect(searchRows(routes, "1 route").map((e) => e.key)).toEqual(["bus-1-3", "bus-3-1"]);
   });
 
+  it("matches at the start of words, not inside them", () => {
+    const lines = [at("1817", { label: "CR-Greenbush", vehicle: "train" }), at("y1", { label: "Route 66", vehicle: "bus" })];
+    expect(searchRows(lines, "bus").map((e) => e.key)).toEqual(["y1"]);
+    expect(searchRows(lines, "green").map((e) => e.key)).toEqual(["1817"]);
+    expect(keys("1-2")).toEqual(["bus-1-2"]);
+    expect(keys("us-1")).toEqual([]);
+  });
+
   it("keeps every row, in order, with no query", () => {
     expect(keys("")).toEqual(["bus-1-2", "ferry-7", "a1b2c3"]);
     expect(keys("   ")).toEqual(["bus-1-2", "ferry-7", "a1b2c3"]);

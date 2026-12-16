@@ -2,6 +2,7 @@ import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
+import { groupDrawColor, groupFor } from "./markerGroups.js";
 
 /**
  * Drawing for the widgets that are pictures (map, chart): plain 2D canvas, no chart library. The
@@ -17,6 +18,8 @@ export interface DrawColors {
   line: string;
   /** Categorical series colours, in fixed order (--series-1 …): a key's colour is its place in sortedKeys(). */
   series: string[];
+  /** The dark theme: for colours chosen per theme, such as an airline's (markerGroups.ts). */
+  dark: boolean;
 }
 
 export function widgetColors(): DrawColors {
@@ -28,6 +31,7 @@ export function widgetColors(): DrawColors {
     muted: get("--muted"),
     line: get("--border"),
     series: Array.from({ length: SERIES_SLOTS }, (_, i) => get(`--series-${i + 1}`)),
+    dark: document.documentElement.dataset.theme === "dark",
   };
 }
 
@@ -521,11 +525,13 @@ export function drawMap(
       ctx.stroke();
     }
   }
-  const color = colors.series[0]!;
+  // Each point's colour: its group's (markerGroups.ts), or the first series colour for a feed without groups.
+  const colorOf = (e: FeedEvent<"geo_point">) => groupDrawColor(groupFor(e.feedId, e.payload.label), colors);
   // Trails first, under every marker.
-  if (trails) for (const e of points) drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, color, e.key === pickedKey || e.key === hoverKey);
+  if (trails) for (const e of points) drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, colorOf(e), e.key === pickedKey || e.key === hoverKey);
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
+    const color = colorOf(e);
     const marker = markerFor(e.payload);
     if (marker) return drawMarker(ctx, x, y, e.payload, marker, picked, picked || e.key === hoverKey, color, colors.card);
     const r = picked || e.key === hoverKey ? 6 : 4;

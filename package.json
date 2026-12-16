@@ -39,6 +39,7 @@
     "seed": "tsx src/server/seed.ts"
   },
   "dependencies": {
+    "country-flag-icons": "^1.6.20",
     "mermaid": "12.4.1",
     "modern-screenshot": "4.7.0",
     "react": "^19.3.1",
