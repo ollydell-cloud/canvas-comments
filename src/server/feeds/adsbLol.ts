@@ -23,6 +23,8 @@ const RESEND_MS = 2 * 60_000;
 export interface AdsbLolOptions {
   area: Area;
   everyMs: number;
+  /** An adsb.lol API key (ADSBLOL_API_KEY), sent as `x-api-key`: its quota is the key's rather than the server's IP address's. None: the keyless allowance. */
+  apiKey?: string | null;
   clock?: Clock;
   fetch?: typeof globalThis.fetch;
   log?: (message: string, error: unknown) => void;
@@ -79,11 +81,13 @@ export function aircraftToEvents(body: unknown): RawEvent[] {
 
 /**
  * Aircraft in an area (geo_point), from adsb.lol's open API, polled. It's run by volunteers from
- * their receivers' data, with no daily allowance, so ask no more often than needed; a 429 makes
- * the source wait as long as it says (Retry-After) before asking again.
+ * their receivers' data, and `/v2/` requests are metered: 500 a day per IP address without a key,
+ * more with one (`apiKey`). So ask no more often than needed; a 429 makes the source wait as long
+ * as it says (Retry-After) before asking again.
  */
-export function adsbLolAircraft({ area, everyMs, clock, fetch = globalThis.fetch, log }: AdsbLolOptions): FeedSource {
+export function adsbLolAircraft({ area, everyMs, apiKey, clock, fetch = globalThis.fetch, log }: AdsbLolOptions): FeedSource {
   const url = `${API}/${area.lat}/${area.lon}/${area.radiusNm}`;
+  const headers: Record<string, string> = { Accept: "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) };
   return pollingSource({
     name: "adsb.lol",
     everyMs,
@@ -92,7 +96,7 @@ export function adsbLolAircraft({ area, everyMs, clock, fetch = globalThis.fetch
     poller() {
       const filter = new ChangeFilter();
       return async (signal) => {
-        const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
+        const response = await fetch(url, { signal, headers });
         if (response.status === 429) {
           const seconds = Number(response.headers.get("retry-after"));
           throw new RetryLater(seconds > 0 ? seconds * 1000 : DEFAULT_RETRY_MS, "adsb.lol asked to slow down");
