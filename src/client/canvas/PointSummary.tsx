@@ -3,6 +3,7 @@ import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { CloseButton } from "../CloseButton.js";
+import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { TailFin } from "./TailFin.js";
@@ -33,6 +34,8 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
  * also has its airline (from its callsign) with its tail fin in its colours, its type drawn from the side, and the type's typical
  * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
  * following it as it moves, or `docked` as a panel at the map's right; scrolls if the widget is too short.
+ * Previous and next (`onStep`, or ← and → while it has focus) open the point before or after it in
+ * the table's order.
  */
 export function PointSummary({
   event,
@@ -43,6 +46,8 @@ export function PointSummary({
   one,
   topSpeed,
   docked = false,
+  position,
+  onStep,
   onClose,
 }: {
   event: FeedEvent<"geo_point">;
@@ -58,6 +63,10 @@ export function PointSummary({
    * a mouse, so it covers the edge of the map rather than what's around the point.
    */
   docked?: boolean;
+  /** Where it is among the points in the table's order (index from 0), for "3 of 41". */
+  position: { index: number; count: number };
+  /** Opens the point before (−1) or after (1) it in the table's order. */
+  onStep: (by: 1 | -1) => void;
   onClose: () => void;
 }) {
   const now = useNow();
@@ -112,8 +121,15 @@ export function PointSummary({
       style={{ width, left, top, maxHeight: docked ? panelHeight : h - 8, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => e.stopPropagation()}
+      // ← and → step through the points while it has focus: not on window, where they step through playback.
+      onKeyDown={(e) => {
+        if (position.count < 2 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        onStep(e.key === "ArrowLeft" ? -1 : 1);
+      }}
     >
-      <div className="flex items-start gap-2">
+      <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
+      <div className="mt-1 flex items-start gap-2">
         {airline && <TailFin airline={airline} />}
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{title}</div>
@@ -122,7 +138,6 @@ export function PointSummary({
           </div>
           {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
         </div>
-        <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="-mt-1.5 -mr-1.5" />
       </div>
       {facts && (
         <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />
@@ -139,6 +154,54 @@ export function PointSummary({
           </div>
         ))}
       </dl>
+    </div>
+  );
+}
+
+const STEP_BUTTON =
+  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-bg hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted";
+
+/** A chevron pointing left (previous) or right (next), drawn like the close button's ×. */
+const Chevron = ({ d }: { d: string }) => (
+  <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">
+    <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/**
+ * The summary's top bar: previous, which point of how many ("3 of 41"), next, and close. The same
+ * size whatever is shown, so the buttons stay put as points come and go.
+ */
+function StepBar({
+  one,
+  title,
+  position,
+  onStep,
+  onClose,
+}: {
+  one: string;
+  title: string;
+  position: { index: number; count: number };
+  onStep: (by: 1 | -1) => void;
+  onClose: () => void;
+}) {
+  const alone = position.count < 2;
+  return (
+    <div className="-mt-1.5 -mr-1.5 -ml-1.5 flex items-center gap-0.5">
+      <Tooltip label={`Previous ${one}`} keys={["←"]} detail="In the table's order">
+        <button type="button" aria-label={`Previous ${one}`} className={STEP_BUTTON} disabled={alone} onClick={() => onStep(-1)}>
+          <Chevron d="M15 5l-7 7 7 7" />
+        </button>
+      </Tooltip>
+      <span className="min-w-[4.5rem] text-center text-muted tabular-nums">
+        {position.index + 1} of {position.count}
+      </span>
+      <Tooltip label={`Next ${one}`} keys={["→"]} detail="In the table's order">
+        <button type="button" aria-label={`Next ${one}`} className={STEP_BUTTON} disabled={alone} onClick={() => onStep(1)}>
+          <Chevron d="M9 5l7 7-7 7" />
+        </button>
+      </Tooltip>
+      <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="ml-auto" />
     </div>
   );
 }

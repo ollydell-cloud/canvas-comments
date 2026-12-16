@@ -175,7 +175,7 @@ sidebar_label: Project structure
 │           ├── markers.test.ts     Tests that every kind has a marker, and which marker a point gets
 │           ├── AirportPicker.tsx   An aircraft widget's airport button and its searchable list of airports
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
-│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing
+│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing, the table's order (tableOrder, stepKey)
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid

@@ -62,6 +62,14 @@ With a widget selected:
 | **Delete** | Delete the selected widget |
 | **Escape** | Deselect the widget |
 
+In a vehicle's or aircraft's [summary](widgets.md#a-vehicles-or-aircrafts-summary) on a map, once you've used its arrows or clicked in it:
+
+| Key | Action |
+|---|---|
+| **←** | The vehicle before it, in the table's order |
+| **→** | The vehicle after it, in the table's order |
+| **Escape** | Close the summary |
+
 With a 3D model selected:
 
 | Key | Action |
