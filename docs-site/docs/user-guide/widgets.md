@@ -83,13 +83,15 @@ An aircraft's summary also shows:
 
 The app knows about 200 common types, from airliners to light aircraft and helicopters. For another type it says the type's code (such as **Type B1**) and draws a typical aircraft of its size, if the aircraft reports one.
 
-On a computer, with a wide enough map, the summary opens as a panel down the right side of the map, so it doesn't cover what's around the vehicle; the vehicle you chose is circled on the map. On a phone or tablet, or a small widget, it opens beside the vehicle and follows it as it moves. It scrolls if the widget is too short for all of it.
+On a computer, with a wide enough map, the summary opens as a panel down the right side of the map, so it doesn't cover what's around the vehicle; the vehicle you chose is circled on the map. On a phone held upright, or any map much taller than it is wide, the summary opens below the map instead of over it: the map gets shorter, at most down to a square, so both fit on the screen without scrolling (an aircraft's longer summary scrolls on its own). On a phone held sideways, a tablet, or a small widget, it opens beside the vehicle and follows it as it moves. It scrolls if the widget is too short for all of it.
 
 To go through the vehicles one by one, use the arrows at the top of the summary: **‹** opens the one before and **›** the one after, in the same order as the widget's **Table** (by name, numbers in order), going round to the start after the last. Between them it says which one you're on, such as **3 of 41**. Once you've used an arrow, or clicked in the summary, the **←** and **→** keys do the same. Vehicles come and go as the data updates; the arrows always go to the one next to the vehicle you're looking at in the list as it is now, so none are skipped or shown twice. If the vehicle you're looking at stops reporting, its summary closes.
 
 Close it with its **×**, by pressing **Esc**, or by tapping elsewhere on the map. With the **Comment** tool, a click adds a comment instead.
 
 A table shows as many rows as fit, and says how many more there are. Make the widget taller to see more.
+
+To find rows, type in the **Search** box above the table. It looks through everything in a row and more: a vehicle's name and route, what kind of vehicle it is (**ferry**, **tram**), **stopped**, and for aircraft the flight, airline, type and registration (**american 737**, **N327VP**); a price's symbol; a number's name; an alert's level and message. Upper or lower case and accents don't matter. Rows with exactly what you typed come first ("route 3" finds Route 3's buses); if there are none, it shows rows that have every word somewhere, in any order. Beside the box, the count says how many rows match (**6 of 30**). The rows keep updating as the data does. The search is yours alone, isn't saved, and stays when you switch to **Map** and back; clear it with the **×** in the box.
 
 A rise is shown in **green** with **▲** and a plus sign, a fall in **red** with **▼** and a minus sign: in a table's **Change** column, under a number, and when you point at a chart. No change stays grey.
 

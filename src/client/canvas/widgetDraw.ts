@@ -374,6 +374,20 @@ export function stepKey(keys: readonly string[], current: string, step: 1 | -1):
   return keys[(i + step + keys.length) % keys.length]!;
 }
 
+/** Between a map and a summary below it. */
+export const BELOW_GAP = 8;
+
+/**
+ * A map's height with a summary `needed` pixels tall below it, in a body `w` × `bodyH`: what's left
+ * after the summary, but no taller than a square, and no shorter than 60% of a square (the summary
+ * scrolls instead). Before the summary is measured (0), a square.
+ */
+export function mapHeight(w: number, bodyH: number, needed: number): number {
+  const square = Math.min(w, bodyH);
+  const left = needed ? bodyH - BELOW_GAP - needed : square;
+  return Math.round(Math.max(square * 0.6, Math.min(square, left)));
+}
+
 /** Positions in the feed: each key's latest. */
 export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
   return latestEvents(feed, "geo_point").filter((e) => e.kind === "geo_point");

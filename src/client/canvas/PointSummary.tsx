@@ -14,6 +14,8 @@ const AIRCRAFT_WIDTH = 288;
 const M_TO_FEET = 1 / 0.3048;
 /** Room a docked panel leaves at the bottom of the map, for Google's map credit, which must stay visible. */
 const CREDIT_ROOM = 22;
+/** The card's padding and border, around what it shows: p-3 and a 1 px border, top and bottom. */
+const FRAME = 2 * 12 + 2;
 
 /** The time now, every second, for "Updated 10 s ago". */
 function useNow(): number {
@@ -33,7 +35,8 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
  * feed's top speed, a compass with its heading, where it is and when it last reported. An aircraft's
  * also has its airline (from its callsign) with its tail fin in its colours, its type drawn from the side, and the type's typical
  * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
- * following it as it moves, or `docked` as a panel at the map's right; scrolls if the widget is too short.
+ * following it as it moves; or `docked` as a panel at the map's right; or `below` the map, the
+ * widget's width (the map is made shorter to leave room). Scrolls if the widget is too short.
  * Previous and next (`onStep`, or ← and → while it has focus) open the point before or after it in
  * the table's order.
  */
@@ -45,24 +48,30 @@ export function PointSummary({
   h,
   one,
   topSpeed,
-  docked = false,
+  placement = "beside",
+  onHeight,
   position,
   onStep,
   onClose,
 }: {
   event: FeedEvent<"geo_point">;
+  /** The point, in the body's pixels; `below`, `y` is the summary's top and `x` isn't used. */
   x: number;
   y: number;
+  /** The widget's body, which the summary stays inside. */
   w: number;
   h: number;
   one: string;
   /** The end of the speed gauge, km/h. */
   topSpeed: number;
   /**
-   * A panel at the map's right, its full height, rather than beside the point: on wide screens with
-   * a mouse, so it covers the edge of the map rather than what's around the point.
+   * `beside` the point. `docked`: a panel at the map's right, its full height, on wide screens with
+   * a mouse, so it covers the edge of the map rather than what's around the point. `below`: under
+   * the map, from `y` to the bottom of the body, on tall narrow maps (a phone held upright).
    */
-  docked?: boolean;
+  placement?: "beside" | "docked" | "below";
+  /** Told the height it needs to show everything without scrolling, as that changes. */
+  onHeight?: (height: number) => void;
   /** Where it is among the points in the table's order (index from 0), for "3 of 41". */
   position: { index: number; count: number };
   /** Opens the point before (−1) or after (1) it in the table's order. */
@@ -75,20 +84,28 @@ export function PointSummary({
   const facts = p.aircraft;
   const airline = facts ? airlineFor(p.label) : null;
   const type = facts ? aircraftType(facts.type) : null;
-  const width = Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
-  const left = docked ? w - width - 4 : Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
+  const docked = placement === "docked";
+  const below = placement === "below";
+  const width = below ? w : Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
+  const left = below ? 0 : docked ? w - width - 4 : Math.max(4, Math.min(w - width - 4, x > w / 2 ? x - 14 - width : x + 14));
 
-  // Its height, to centre it on the point as far as the widget allows.
-  const card = useRef<HTMLDivElement>(null);
+  // The height it needs for everything, measured inside its scrolling box: to centre it on the point
+  // as far as the widget allows, and for a map that makes room below itself (onHeight).
+  const content = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   useEffect(() => {
-    const el = card.current!;
-    const observer = new ResizeObserver(() => setHeight(el.offsetHeight));
+    const el = content.current!;
+    const observer = new ResizeObserver(() => setHeight(el.offsetHeight + FRAME));
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+  const tellHeight = useEffectEvent((needed: number) => onHeight?.(needed));
+  useEffect(() => {
+    if (height) tellHeight(height);
+  }, [height]);
   const panelHeight = Math.max(0, h - 8 - CREDIT_ROOM);
-  const top = docked ? 4 : Math.max(4, Math.min(h - 4 - height, y - height / 2));
+  const top = below ? y : docked ? 4 : Math.max(4, Math.min(h - 4 - height, y - height / 2));
+  const maxHeight = below ? Math.max(0, h - y) : docked ? panelHeight : h - 8;
 
   // Escape closes it, as it does other panels.
   const close = useEffectEvent(onClose);
@@ -113,12 +130,11 @@ export function PointSummary({
 
   return (
     <div
-      ref={card}
       data-no-pan
       role="dialog"
       aria-label={`${title}: details`}
-      className="absolute z-20 cursor-default overflow-y-auto overscroll-contain rounded-lg border border-line bg-card p-3 text-xs shadow-lg"
-      style={{ width, left, top, maxHeight: docked ? panelHeight : h - 8, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
+      className={`absolute z-20 cursor-default overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
+      style={{ width, left, top, maxHeight, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => e.stopPropagation()}
       // ← and → step through the points while it has focus: not on window, where they step through playback.
@@ -128,32 +144,34 @@ export function PointSummary({
         onStep(e.key === "ArrowLeft" ? -1 : 1);
       }}
     >
-      <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
-      <div className="mt-1 flex items-start gap-2">
-        {airline && <TailFin airline={airline} />}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{title}</div>
-          <div className="truncate text-muted">
-            {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+      <div ref={content}>
+        <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
+        <div className="mt-1 flex items-start gap-2">
+          {airline && <TailFin airline={airline} />}
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium">{title}</div>
+            <div className="truncate text-muted">
+              {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+            </div>
+            {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
           </div>
-          {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
         </div>
+        {facts && (
+          <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />
+        )}
+        <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
+          <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
+          <HeadingDial heading={p.heading} point={p} />
+        </div>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2">
+          {rows.map(([name, value]) => (
+            <div key={name} className="contents">
+              <dt className="text-muted">{name}</dt>
+              <dd className="tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
-      {facts && (
-        <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />
-      )}
-      <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
-        <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
-        <HeadingDial heading={p.heading} point={p} />
-      </div>
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2">
-        {rows.map(([name, value]) => (
-          <div key={name} className="contents">
-            <dt className="text-muted">{name}</dt>
-            <dd className="tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }
