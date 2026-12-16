@@ -1,5 +1,7 @@
 import {
   type AircraftFacts,
+  ROUTE_MAX_AIRPORTS,
+  type RouteAirport,
   type FeedEvent,
   VEHICLE_KINDS,
   type VehicleKind,
@@ -41,6 +43,36 @@ const AIRCRAFT_CATEGORY = /^[A-D][0-7]$/;
 /** Higher than any aircraft flies, metres: a larger altitude is a mistake. */
 const ALTITUDE_MAX = 30_000;
 
+const AIRPORT_CODE = /^[A-Z0-9]{3,4}$/;
+const IATA_CODE = /^[A-Z0-9]{3}$/;
+const COUNTRY = /^[A-Z]{2}$/;
+
+/** One airport of a route, checked; null if it's missing its code, name or position. */
+function routeAirportOf(value: unknown): RouteAirport | null {
+  if (typeof value !== "object" || value === null) return null;
+  const a = value as Record<string, unknown>;
+  const name = text(a.name, LABEL_MAX);
+  const { lat, lon } = a;
+  if (typeof a.code !== "string" || !AIRPORT_CODE.test(a.code) || !name) return null;
+  if (!finite(lat) || !finite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return {
+    code: a.code,
+    iata: typeof a.iata === "string" && IATA_CODE.test(a.iata) ? a.iata : null,
+    name,
+    city: text(a.city, LABEL_MAX),
+    country: typeof a.country === "string" && COUNTRY.test(a.country) ? a.country : null,
+    lat: round(lat, 4),
+    lon: round(lon, 4),
+  };
+}
+
+/** A route, checked: 2 to ROUTE_MAX_AIRPORTS good airports, or none at all. */
+function routeOf(value: unknown): { route?: RouteAirport[] } {
+  if (!Array.isArray(value) || value.length < 2 || value.length > ROUTE_MAX_AIRPORTS) return {};
+  const route = value.map(routeAirportOf);
+  return route.every((a): a is RouteAirport => a !== null) ? { route } : {};
+}
+
 /** An aircraft's facts, checked: only when it has some, so other positions keep their shape. */
 function aircraftOf(value: unknown): { aircraft?: AircraftFacts } {
   if (typeof value !== "object" || value === null) return {};
@@ -48,7 +80,7 @@ function aircraftOf(value: unknown): { aircraft?: AircraftFacts } {
   const type = typeof a.type === "string" && AIRCRAFT_TYPE.test(a.type) ? a.type : null;
   const category = typeof a.category === "string" && AIRCRAFT_CATEGORY.test(a.category) ? a.category : null;
   const altitude = finite(a.altitude) && Math.abs(a.altitude) <= ALTITUDE_MAX ? Math.round(a.altitude) : null;
-  return { aircraft: { type, reg: text(a.reg, 12), category, altitude, ground: a.ground === true } };
+  return { aircraft: { type, reg: text(a.reg, 12), category, altitude, ground: a.ground === true, ...routeOf(a.route) } };
 }
 
 function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K] | null {

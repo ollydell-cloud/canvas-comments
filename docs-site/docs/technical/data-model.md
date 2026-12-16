@@ -105,7 +105,7 @@ interface Widget {
   y: number;
   w: number;               // the frame's size, 160–2,000 (LIMITS.widgetSizeMin/Max); new ones WIDGET_DEFAULT_SIZE[view]
   h: number;
-  feedId: string;          // a feed feedInfo() knows: one of FEEDS ("sim.vehicles", "mbta.vehicles", "app.online", "coinbase.crypto"…) or "aircraft.<IATA code>" for a listed airport ("aircraft.JFK")
+  feedId: string;          // a feed feedInfo() knows: one of FEEDS ("sim.vehicles", "mbta.vehicles", "app.online", "coinbase.crypto"…), "aircraft.<IATA code>" for a listed airport ("aircraft.JFK"), or "flight.<callsign>" for one airline flight ("flight.RAM270")
   view: WidgetView;        // "map" | "chart" | "table" | "kpi" (shown as Number)
   key: string | null;      // the one key it shows (a symbol, a counter), or null for all; a number with none shows the first
   z: number;               // layer order, shared with notes and diagrams (see Sticky note)

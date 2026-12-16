@@ -8,8 +8,8 @@ const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 
 /**
  * What a table's search looks through for one row: its key and what the row shows, and for a
- * position what its summary names too (the kind of vehicle, its colour group, an aircraft's airline, type and
- * registration). "stopped" finds the stopped ones.
+ * position what its summary names too (the kind of vehicle, its colour group, an aircraft's airline, type,
+ * registration and route). "stopped" finds the stopped ones.
  */
 export function searchText(event: FeedEvent): string {
   const parts: (string | null | undefined)[] = [event.key];
@@ -20,6 +20,8 @@ export function searchText(event: FeedEvent): string {
       if (p.aircraft) {
         const type = aircraftType(p.aircraft.type);
         parts.push(airlineFor(p.label)?.name, p.aircraft.type, type?.maker, type?.model, p.aircraft.reg, p.aircraft.ground ? "on the ground" : null);
+        // Its route: where it's from and going, by city, airport code and name ("cairo", "CMN").
+        for (const a of p.aircraft.route ?? []) parts.push(a.city, a.iata, a.code, a.name);
       }
       break;
     }

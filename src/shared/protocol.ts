@@ -118,6 +118,10 @@ export interface FeedInfo {
    * feed, `aircraft.<code>`, and a widget changes airport by changing feed (airportFeedId()).
    */
   airport?: string;
+  /** For one flight followed wherever it is (`flight.<callsign>`): its callsign, such as RAM270. */
+  flight?: string;
+  /** For positions: what a map says before the first one arrives. Default "Waiting for positions…". */
+  waiting?: string;
   /**
    * For positions: the fastest it usually goes, km/h, the end of the speed gauge in a point's
    * summary. Default TOP_SPEED.
@@ -254,13 +258,50 @@ export const FEEDS: readonly FeedInfo[] = [
 /** Airport feeds made so far, so each id always gives the same object (React compares them). */
 const airportFeeds = new Map<string, FeedInfo>();
 
+/** One flight's feed id starts with this, then its callsign: `flight.RAM270`. */
+export const FLIGHT_FEED = "flight.";
+/** How often a flight's feed asks where it is: a plane crosses a world-scale map slowly. */
+export const FLIGHT_EVERY_MS = 30_000;
 /**
- * A feed by its id: one of FEEDS, or aircraft around any airport in AIRPORTS (`aircraft.JFK`),
- * which aren't listed one by one.
+ * An airline flight's callsign, as routes are kept: the airline's three-letter ICAO code and a
+ * number of up to four characters, digits first, the last one or two maybe letters, no leading
+ * zero (RAM270, BAW12K, EZY1AB).
+ */
+export const CALLSIGN = /^[A-Z]{3}(?:[1-9]\d{0,3}|[1-9]\d{0,2}[A-Z]|[1-9]\d?[A-Z]{2}|0)$/;
+export const flightFeedId = (callsign: string) => `${FLIGHT_FEED}${callsign}`;
+
+const flightFeeds = new Map<string, FeedInfo>();
+
+/** The feed following one flight, by its callsign, wherever it is. */
+function flightFeed(callsign: string): FeedInfo {
+  return {
+    id: flightFeedId(callsign),
+    name: `Flight ${callsign}`,
+    kind: "geo_point",
+    about: `Flight ${callsign} wherever it is, from adsb.lol's open ADS-B data, every 30 seconds, with its route from the VRS standing data`,
+    everyMs: FLIGHT_EVERY_MS,
+    polled: true,
+    words: { one: "aircraft", many: "aircraft", label: "Flight" },
+    flight: callsign,
+    waiting: `${callsign} isn't in the air right now, or no receiver can hear it. This map shows it as soon as one does.`,
+    topSpeed: AIRCRAFT_TOP_SPEED,
+  };
+}
+
+/**
+ * A feed by its id: one of FEEDS, aircraft around any airport in AIRPORTS (`aircraft.JFK`), or one
+ * flight (`flight.RAM270`), which aren't listed one by one.
  */
 export function feedInfo(feedId: string): FeedInfo | undefined {
   const listed = FEEDS.find((f) => f.id === feedId);
   if (listed) return listed;
+  if (feedId.startsWith(FLIGHT_FEED)) {
+    const callsign = feedId.slice(FLIGHT_FEED.length);
+    if (!CALLSIGN.test(callsign)) return undefined;
+    let info = flightFeeds.get(callsign);
+    if (!info) flightFeeds.set(callsign, (info = flightFeed(callsign)));
+    return info;
+  }
   const airport = feedId.startsWith(AIRCRAFT_FEED) ? airportByCode(feedId.slice(AIRCRAFT_FEED.length)) : undefined;
   if (!airport) return undefined;
   let info = airportFeeds.get(airport.code);
@@ -298,7 +339,31 @@ export interface AircraftFacts {
   category: string | null;
   altitude: number | null;
   ground: boolean;
+  /**
+   * Where the flight goes, by its callsign, from the VRS standing data: its airports in order, the
+   * first where it left and the last where it's going, any between them stops. Only when known and
+   * the aircraft is near the way between them, since the data is crowd-sourced and can be out of date.
+   */
+  route?: RouteAirport[];
 }
+
+/** An airport on a flight's route. */
+export interface RouteAirport {
+  /** ICAO code (GMMN), or IATA when it has none. */
+  code: string;
+  /** IATA code (CMN), shown to people: the one on tickets and departure boards. */
+  iata: string | null;
+  name: string;
+  /** The city or town it serves. */
+  city: string | null;
+  /** ISO 3166 country code. */
+  country: string | null;
+  lat: number;
+  lon: number;
+}
+
+/** The most airports a route has: a few stops at most. */
+export const ROUTE_MAX_AIRPORTS = 8;
 export interface PriceTick {
   price: number;
 }

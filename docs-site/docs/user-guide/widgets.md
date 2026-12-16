@@ -38,6 +38,16 @@ To see every widget, select **All widgets** next to that heading. The **Widgets*
 - Type in **Find a widget** to narrow the list. You can type a widget's name, a city (`tokyo`), an airport code (`LHR`) or a country (`finland`). The line under the box says how many widgets match, and the map shows only the matching airports.
 - The page's address keeps what you typed, so the browser's back button returns to the same list.
 
+### Follow a flight
+
+Type a flight number in **Find a widget**, such as **AT270** or **BA 256**, as it's printed on a ticket or departure board. A **Flight** card appears first, with the flight's callsign (the name the aircraft broadcasts: **AT270** is **RAM270**, Royal Air Maroc), its airline and its route (**Casablanca (CMN) → Cairo (CAI)**). Select it to open the flight on its own map, wherever it is in the world.
+
+- The map shows the aircraft with its route: a faint line from where it left to where it is now, and a dashed line on to where it's going, with each airport marked by its code. The lines go through the aircraft, since flights rarely fly straight: they go round closed airspace and weather.
+- It updates about every 30 seconds.
+- If the flight isn't in the air, or no receiver can hear it (over oceans, for example), the map says so and shows the aircraft as soon as one does.
+- Some flights say **Route not known**: routes come from a database people add to, which doesn't have every flight. You can still follow the aircraft.
+- You can also type the callsign itself, such as **RAM270**.
+
 - Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
 - For aircraft, choose the airport with the button showing its code, such as **LHR** (see [Choose the airport](#choose-the-airport)). Each airport has its own page and address.
 - The page's address keeps your choice, so you can bookmark it or send it to someone and it opens the same way.
@@ -94,6 +104,7 @@ Tap or click a vehicle or aircraft on a map to open its summary beside it. It sh
 
 An aircraft's summary also shows:
 
+- **Its route**, when it's known: the airports it left from and is going to, by code and city (**CMN Casablanca → CAI Cairo**), any stops between them, a bar showing how far along it is, how far it has left to fly (**2,510 km to go**), and roughly when it lands, in your own time (**Lands in about 3 h 5 min, around 18:40**). The arrival is an estimate from the distance left and the aircraft's speed now, with time to land added: winds and holding can change it by 10 or 20 minutes on a long flight, and it's left out on the ground or when the aircraft is too slow to say, such as while climbing out. Scheduled times aren't shown: the app has no timetable data. Above all this, a small map shows the whole route with the aircraft on it. Point at an airport to see its full name and country. On the map, the route is drawn through the aircraft: a faint line behind it and a dashed line ahead, running off the edge of an airport's map towards where it's going. A route that crosses the Pacific is drawn the short way, across it, rather than right round the world. Pointing at an aircraft shows its route too, such as **Frankfurt (FRA) → Singapore (SIN)**. Routes come from a database people add to, so not every flight has one, and a route is left out when the aircraft is nowhere near it.
 - **A drawing of its type from the side**, such as a **Boeing 737 MAX 8** or an **Airbus A380**, and its registration (**N327VP**), after a small flag of the country it's registered in (registrations start with the country's mark: **N** is the United States, **G-** the United Kingdom, **HA-** Hungary). Point at the flag to see the country's name. Military aircraft and marks the app doesn't know have no flag. Every type is drawn in the same plain style from its real proportions, so you can tell a jumbo jet from a regional jet or a light aircraft at a glance.
 - **Seats** (typical for the type: each airline fits its own), **Crew** (pilots, and the cabin crew the rules require: one for every 50 seats), **Engines** and **Length**. For a cargo airline such as FedEx, the seats say **None: a freighter**.
 - **Altitude** in metres and feet, or **On the ground**.
@@ -147,7 +158,8 @@ Anyone who can comment on a canvas can add, change or delete widgets. Everyone s
 - **Ships update about every 30 seconds.** A ship at sea reports every few seconds, one moored or at anchor every few minutes; a hollow ship is moored, at anchor or barely moving. Ships that stop reporting, or are far out of range, leave the map after 5 minutes.
 - **Finland's trains update about every 15 seconds.** A train's direction is worked out from how it moved, so a train that has only just appeared, or hasn't moved since, shows its direction as **Unknown** until it moves.
 - **Sweden's trains update every second**, so they glide along the map. Few run at night, when the map may be empty.
-- **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot.
+- **Aircraft update about every 15 seconds**, with the same timer as the MBTA. An aircraft parked at its gate shows as a hollow dot. An aircraft's route can take an update or two to appear when you first open an airport's map. A flight's own map loads its route straight away.
+- **Searching for a city or airport code** in an aircraft widget finds the aircraft flying to or from it: **cairo** or **CAI**.
 - **Crypto prices change with every trade**, several times a second for Bitcoin. Small moves show as small percentages, such as −0.0043%.
 - **Maps come from Google Maps**, with Google's name at the bottom, and follow the light or dark theme. Their colours are muted so the vehicles stand out. The map zooms to fit the vehicles, and moves only when one leaves it, so it doesn't jump around. If maps aren't set up where the app runs, or Google doesn't send one, a faint grid shows instead: the dots still show where things are relative to each other.
 - **People online updates every 2 seconds.** A canvas that everyone leaves shows 0 once, then leaves the table. Someone with two tabs on one canvas counts once there. Robot users count as online all the time, as they do on the dashboard, so a canvas with robots is listed even when no one has it open. Point at a cut-off row to see all of it.

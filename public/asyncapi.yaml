@@ -1643,6 +1643,9 @@ components:
         - type: string
           pattern: "^aircraft\\.[A-Z]{3}$"
           examples: [aircraft.LHR, aircraft.JFK]
+        - type: string
+          pattern: "^flight\\.[A-Z]{3}(?:[1-9][0-9]{0,3}|[1-9][0-9]{0,2}[A-Z]|[1-9][0-9]?[A-Z]{2}|0)$"
+          examples: [flight.RAM270, flight.BAW12K]
       description: >-
         A feed the server offers (FEEDS and feedInfo() in protocol.ts). The sim. ones are simulated by the server;
         mbta.vehicles is the MBTA's public GTFS-Realtime vehicle positions, digitraffic.ships and digitraffic.trains
@@ -1650,7 +1653,9 @@ components:
         from Oxyfi (only when the server has OXYFI_API_KEY), coinbase.crypto prices from Coinbase's public
         WebSocket, app.online the people online on each canvas of this app. aircraft.<IATA code> is aircraft from adsb.lol
         within 60 nautical miles of an airport: one of the airports in AIRPORTS (src/shared/airports.ts), such as aircraft.LHR
-        for London Heathrow; other codes are refused. The old ids aircraft.london and opensky.london are read as aircraft.LHR.
+        for London Heathrow; other codes are refused. flight.<callsign> is one airline flight from adsb.lol wherever it is: an airline's
+        three-letter ICAO code and a number of up to four characters (CALLSIGN in protocol.ts), such as flight.RAM270.
+        The old ids aircraft.london and opensky.london are read as aircraft.LHR.
     FeedKind:
       type: string
       enum: [geo_point, price_tick, status_event, counter]
@@ -1771,6 +1776,25 @@ components:
                     category: { oneOf: [{ type: string, pattern: "^[A-D][0-7]$" }, { type: "null" }], description: "ADS-B emitter category: A1 light to A5 heavy, A7 rotorcraft." }
                     altitude: { oneOf: [{ type: integer }, { type: "null" }], description: Barometric altitude in metres; null on the ground. }
                     ground: { type: boolean }
+                    route:
+                      type: array
+                      minItems: 2
+                      maxItems: 8
+                      description: >-
+                        Where the flight goes, from the VRS standing data by its callsign: its airports in order, first where it
+                        left, last where it's going, any between them stops. Only when known and the aircraft is near the way
+                        between them.
+                      items:
+                        type: object
+                        required: [code, iata, name, city, country, lat, lon]
+                        properties:
+                          code: { type: string, pattern: "^[A-Z0-9]{3,4}$", description: ICAO code, or IATA when it has none. }
+                          iata: { oneOf: [{ type: string, pattern: "^[A-Z0-9]{3}$" }, { type: "null" }] }
+                          name: { type: string, maxLength: 80 }
+                          city: { oneOf: [{ type: string, maxLength: 80 }, { type: "null" }] }
+                          country: { oneOf: [{ type: string, pattern: "^[A-Z]{2}$" }, { type: "null" }], description: ISO 3166 code. }
+                          lat: { type: number, minimum: -90, maximum: 90 }
+                          lon: { type: number, minimum: -180, maximum: 180 }
                 vehicle:
                   type: string
                   description: What kind of vehicle it is, when the feed knows; the map draws it as one. Unknown kinds are dropped.

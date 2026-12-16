@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
-import { adsbLolAircraft, aircraftToEvents } from "./adsbLol.js";
+import { adsbLolAircraft, adsbLolFlight, aircraftToEvents } from "./adsbLol.js";
 
 const LONDON = { lat: 51.5, lon: -0.2, radiusNm: 60 };
 import { normalize } from "./normalize.js";
@@ -40,6 +40,22 @@ describe("aircraftToEvents", () => {
     const [air, ground] = aircraftToEvents({ now: NOW, ac: [flying, parked] }).map((e) => normalize("aircraft.LHR", "geo_point", e, NOW)!.payload);
     expect(air).toMatchObject({ aircraft: { type: "C172", reg: "N8275V", category: "A1", altitude: 526, ground: false } }); // 1,725 ft
     expect(ground).toMatchObject({ aircraft: { type: null, reg: "G-EUPT", category: null, altitude: null, ground: true } });
+  });
+
+  it("adds the route its lookup knows, asking by callsign and position", () => {
+    const asked: unknown[] = [];
+    const cmn = { code: "GMMN", iata: "CMN", name: "Mohammed V International Airport", city: "Casablanca", country: "MA", lat: 33.3675, lon: -7.59 };
+    const cai = { code: "HECA", iata: "CAI", name: "Cairo International Airport", city: "Cairo", country: "EG", lat: 30.12, lon: 31.41 };
+    const events = aircraftToEvents({ now: NOW, ac: [flying, parked] }, (callsign, at) => {
+      asked.push([callsign, at]);
+      return callsign === "GCLGA" ? [cmn, cai] : undefined;
+    });
+    expect(asked).toEqual([
+      ["GCLGA", { lat: 52.036743, lon: -1.503677 }],
+      [null, { lat: 51.47, lon: -0.45 }],
+    ]);
+    expect(normalize("aircraft.LHR", "geo_point", events[0]!, NOW)!.payload).toMatchObject({ aircraft: { route: [cmn, cai] } });
+    expect(events[1]!.payload).not.toHaveProperty("aircraft.route");
   });
 
   it("skips aircraft without a position, and copes with an empty or odd answer", () => {
@@ -108,5 +124,20 @@ describe("adsbLolAircraft", () => {
     await settle();
     expect(seen).toEqual(["test-key", null]);
     for (const stop of stops) stop();
+  });
+
+  it("follows one flight by its callsign", async () => {
+    const { clock } = fakeClock();
+    const urls: string[] = [];
+    const fetch = (async (url: string) => {
+      urls.push(url);
+      return Response.json({ now: NOW, ac: [flying] });
+    }) as typeof globalThis.fetch;
+    const sent: string[] = [];
+    const stop = adsbLolFlight({ callsign: "GCLGA", everyMs: 30_000, clock, fetch }).start((e) => sent.push(...e.map((x) => String(x.key))));
+    await settle();
+    expect(urls).toEqual(["https://api.adsb.lol/v2/callsign/GCLGA"]);
+    expect(sent).toEqual(["ab4df7"]);
+    stop();
   });
 });

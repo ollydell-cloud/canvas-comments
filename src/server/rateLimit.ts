@@ -52,9 +52,11 @@ export const RATE_LIMITS = {
   notes: { capacity: 60, perMinute: 120 },
   /** Connection checks: a client sends one every 25 s, and when its tab or network comes back. */
   pings: { capacity: 10, perMinute: 10 },
+  /** Flight searches (GET /api/flight): one per pause in typing; each may fetch route files from GitHub. */
+  lookups: { capacity: 20, perMinute: 20 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

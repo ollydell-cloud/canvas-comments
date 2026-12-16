@@ -1,0 +1,175 @@
+import { useState } from "react";
+import type { GeoPoint, RouteAirport } from "../../shared/protocol.js";
+import { type LatLon, greatCircle, minutesToArrival, routeNear, routeProgress, splitRoute } from "../../shared/geo.js";
+import { countryName } from "../airports.js";
+import { useConfig } from "../config.js";
+import { useTheme } from "../theme.js";
+import { duration } from "../time.js";
+import { Tooltip } from "../Tooltip.js";
+import { MARKERS, markerFor } from "./markers.js";
+import { type MapView, fitView, project, staticMap } from "./widgetDraw.js";
+
+/** The code people know an airport by: IATA (CMN), else ICAO (GMMN). */
+export const airportCode = (a: RouteAirport) => a.iata ?? a.code;
+/** Where an airport is, in a word: its city, else its name. */
+export const airportPlace = (a: RouteAirport) => a.city ?? a.name;
+
+/** A route in a line: "Casablanca (CMN) → Cairo (CAI)", with any stops between. */
+export function routeLabel(route: readonly RouteAirport[]): string {
+  return route.map((a) => `${airportPlace(a)} (${airportCode(a)})`).join(" → ");
+}
+
+const km = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
+const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * A flight's route in its summary: a small map of the whole route with the aircraft on it (RouteMap),
+ * where it left and where it's going, with any stops, a bar showing how far along it is, and the
+ * distance left, and roughly when it lands (minutesToArrival: at its speed now, in the viewer's time).
+ * Each airport's full name and country on hover.
+ */
+export function RouteSummary({ route, at, now, width, color }: { route: readonly RouteAirport[]; at: GeoPoint; now: number; width: number; color: string }) {
+  const from = route[0]!;
+  const to = route.at(-1)!;
+  const stops = route.slice(1, -1);
+  const { leftKm, flown } = routeProgress(route, at);
+  const minutes = minutesToArrival(leftKm, at.speed, at.aircraft?.ground);
+  return (
+    <section aria-label="Route" className="mt-2 border-t border-line pt-2">
+      {/* Keyed by the route, so another aircraft's starts with its own view. */}
+      <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />
+      <div className="mt-1.5 flex items-start justify-between gap-2">
+        <Airport airport={from} />
+        <Airport airport={to} end />
+      </div>
+      <div
+        className="relative mt-1.5 h-1 rounded-full bg-line"
+        role="progressbar"
+        aria-label="Distance flown"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(flown * 100)}
+      >
+        <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${flown * 100}%` }} />
+        <div
+          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-accent"
+          style={{ left: `${flown * 100}%` }}
+        />
+      </div>
+      <div className="mt-1.5 flex justify-between gap-2 text-muted">
+        <span className="tabular-nums">{km.format(Math.round(leftKm / 10) * 10)} km to go</span>
+        {stops.length > 0 && <span className="truncate">via {stops.map(airportCode).join(", ")}</span>}
+      </div>
+      {/* Always there, empty when it can't say, so the facts below don't jump as the speed changes. */}
+      <div className="min-h-4 text-muted">
+        {minutes != null && (
+          <Tooltip label="Estimated arrival" detail="From the distance left and its speed now, with time to land. Winds and holding can change it.">
+            <span className="tabular-nums" tabIndex={0}>
+              Lands in about {duration(minutes)}, around {clock.format(now + minutes * 60_000)}
+            </span>
+          </Tooltip>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Airport({ airport, end = false }: { airport: RouteAirport; end?: boolean }) {
+  const country = airport.country ? countryName(airport.country) : null;
+  return (
+    <Tooltip label={airport.name} detail={[airport.city, country].filter(Boolean).join(", ")}>
+      <div className={`flex min-w-0 flex-col ${end ? "items-end text-right" : ""}`} tabIndex={0}>
+        <span className="text-sm font-semibold tabular-nums">{airportCode(airport)}</span>
+        <span className="max-w-32 truncate text-muted">{airportPlace(airport)}</span>
+      </div>
+    </Tooltip>
+  );
+}
+
+/** The route map's height in the summary, px: wide and short, as most routes are. */
+const ROUTE_MAP_HEIGHT = 112;
+
+/** A great-circle path through `stops` as SVG path data, in the map's pixels; longitudes run on past ±180°. */
+function pathData(stops: readonly LatLon[], view: MapView, w: number, h: number): string {
+  let d = "";
+  let lonShift = 0;
+  stops.slice(1).forEach((to, i) => {
+    const from = stops[i]!;
+    const path = greatCircle({ lat: from.lat, lon: from.lon + lonShift }, { lat: to.lat, lon: to.lon + lonShift }, 50);
+    lonShift = path.at(-1)!.lon - to.lon;
+    path.forEach((p, j) => {
+      const { x, y } = project(view, w, h, p);
+      d += `${i === 0 && j === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`;
+    });
+  });
+  return d;
+}
+
+/**
+ * A small map of a flight's whole route, as on a flight's own map: a faint line from where it left
+ * to the aircraft, a dashed one on to where it's going, the airports as rings with their codes, and
+ * the aircraft turned to its heading. Over Google's map when the server has a key, else on the
+ * page's background. The view fits the airports and the aircraft, and is kept while they stay in it,
+ * so the map image isn't fetched again at every update.
+ */
+function RouteMap({ route, at, w, h, color }: { route: readonly RouteAirport[]; at: GeoPoint; w: number; h: number; color: string }) {
+  const { googleMapsKey } = useConfig();
+  const dark = useTheme() === "dark";
+  const [view, setView] = useState<MapView | null>(null);
+  // Refitted while rendering when the aircraft leaves the view (React's way to adjust state to props).
+  // Longitudes running on from the aircraft, so a route across ±180° fits the way it flies (routeNear()).
+  const near = routeNear(route, at);
+  const next = fitView([...near, at], w, h, view, googleMapsKey !== null);
+  if (next !== view) setView(next);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!next) return null;
+  const image = googleMapsKey ? staticMap(next, w, h, googleMapsKey, dark) : null;
+  const { behind, ahead } = splitRoute(near, at);
+  const plane = project(next, w, h, at);
+  const marker = markerFor(at);
+  return (
+    <div className="relative overflow-hidden rounded-md bg-bg" style={{ width: w, height: h }} aria-hidden="true">
+      {image && failed !== image.url && (
+        <img
+          src={image.url}
+          alt=""
+          draggable={false}
+          onError={() => setFailed(image.url)}
+          className="absolute max-w-none"
+          style={{ left: (w - image.width) / 2, top: (h - image.height) / 2, width: image.width, height: image.height }}
+        />
+      )}
+      <svg className="absolute inset-0" width={w} height={h}>
+        <g fill="none" style={{ stroke: color }} strokeWidth={1.5}>
+          <path d={pathData(behind, next, w, h)} opacity={0.4} />
+          <path d={pathData(ahead, next, w, h)} strokeDasharray="5 4" opacity={0.9} />
+        </g>
+        {near.map((a) => {
+          const { x, y } = project(next, w, h, a);
+          return (
+            <g key={a.code}>
+              <circle cx={x} cy={y} r={3.5} className="fill-card" style={{ stroke: color }} strokeWidth={2} />
+              <text x={x} y={y - 7} textAnchor="middle" className="fill-fg stroke-card text-[10px] font-semibold" strokeWidth={3} paintOrder="stroke">
+                {airportCode(a)}
+              </text>
+            </g>
+          );
+        })}
+        {marker ? (
+          <path
+            d={MARKERS[marker.kind]}
+            transform={`translate(${plane.x} ${plane.y}) rotate(${at.heading ?? 0}) scale(10)`}
+            style={{ fill: color }}
+            className="stroke-card"
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+            paintOrder="stroke"
+            fillRule="evenodd"
+          />
+        ) : (
+          <circle cx={plane.x} cy={plane.y} r={4} style={{ fill: color }} className="stroke-card" strokeWidth={2} />
+        )}
+      </svg>
+    </div>
+  );
+}

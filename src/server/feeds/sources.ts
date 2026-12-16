@@ -1,11 +1,12 @@
-import { AIRCRAFT_RADIUS_NM, FEEDS, airportByCode, feedInfo } from "../../shared/protocol.js";
-import { adsbLolAircraft } from "./adsbLol.js";
+import { AIRCRAFT_RADIUS_NM, FEEDS, FLIGHT_EVERY_MS, airportByCode, feedInfo } from "../../shared/protocol.js";
+import { type RouteLookup, adsbLolAircraft, adsbLolFlight } from "./adsbLol.js";
 import { coinbasePrices } from "./coinbase.js";
 import { digitrafficShips, digitrafficTrains } from "./digitraffic.js";
 import type { FeedSource } from "./hub.js";
 import { gtfsVehicles, mbtaVehicleKind } from "./gtfsVehicles.js";
 import { oxyfiTrains } from "./oxyfi.js";
 import { type Presence, presenceSource } from "./presence.js";
+import type { RouteBook } from "./routes.js";
 import { simulatedSources } from "./simulated.js";
 
 /** The MBTA's public vehicle positions: no key needed (https://www.mbta.com/developers/gtfs-realtime). */
@@ -24,7 +25,8 @@ export function keyedFeeds(env: Env): string[] {
 /**
  * Every feed the server can run, by feed id (feedInfo() in shared/protocol.ts): the simulated ones,
  * those from public services, the app's own people online, read with `presence`, and aircraft
- * around any airport in AIRPORTS, made when first asked for. A feed that needs a key has a source
+ * around any airport in AIRPORTS and single flights (`flight.<callsign>`), made when first asked
+ * for, with routes from `routes` when given. A feed that needs a key has a source
  * only when `env` has it. A source only runs while someone watches it (FeedHub). Polling intervals
  * match `everyMs` in FEEDS.
  */
@@ -32,6 +34,7 @@ export function feedSources(
   log?: (message: string, error: unknown) => void,
   presence: () => Presence = () => ({ canvases: [], elsewhere: [] }),
   env: Env = process.env,
+  routes?: RouteBook,
 ): (feedId: string) => FeedSource | undefined {
   const oxyfiKey = keyIn(env, "OXYFI_API_KEY");
   const listed: Record<string, FeedSource> = {
@@ -43,14 +46,31 @@ export function feedSources(
     ...(oxyfiKey ? { "oxyfi.trains": oxyfiTrains({ apiKey: oxyfiKey, log }) } : {}),
     "coinbase.crypto": coinbasePrices({ log }),
   };
-  const adsbLolKey = keyIn(env, "ADSBLOL_API_KEY");
-  return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, adsbLolKey, log));
+  const adsbLol = {
+    apiKey: keyIn(env, "ADSBLOL_API_KEY"),
+    routes: routes && (((callsign, at) => routes.routeNow(callsign, at)) satisfies RouteLookup | undefined),
+    log,
+  };
+  return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, adsbLol));
 }
 
-/** Aircraft around an airport, from adsb.lol: for `aircraft.<code>` with a code in AIRPORTS. With `apiKey` (ADSBLOL_API_KEY), its requests count against the key's quota. */
-function aircraftSource(feedId: string, apiKey: string | null, log?: (message: string, error: unknown) => void): FeedSource | undefined {
-  const code = feedInfo(feedId)?.airport;
-  const airport = code ? airportByCode(code) : undefined;
+/**
+ * Aircraft from adsb.lol: around an airport for `aircraft.<code>` with a code in AIRPORTS, or one
+ * flight for `flight.<callsign>`. With `apiKey` (ADSBLOL_API_KEY), its requests count against the
+ * key's quota.
+ */
+function aircraftSource(
+  feedId: string,
+  options: { apiKey: string | null; routes?: RouteLookup; log?: (message: string, error: unknown) => void },
+): FeedSource | undefined {
+  const info = feedInfo(feedId);
+  if (info?.flight) {
+    // Starts fetching its route's files now, the answer ignored, so the route is there from its first
+    // update rather than the one after (a lookup is undefined while they load).
+    options.routes?.(info.flight, { lat: 0, lon: 0 });
+    return adsbLolFlight({ callsign: info.flight, everyMs: FLIGHT_EVERY_MS, ...options });
+  }
+  const airport = info?.airport ? airportByCode(info.airport) : undefined;
   if (!airport) return undefined;
-  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, everyMs: 15_000, apiKey, log });
+  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, everyMs: 15_000, ...options });
 }

@@ -885,6 +885,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People need to tell apart more than eight airlines at once, or the colours prove confusing (fall back to series colours only).
 
+### 88. Flight routes from the VRS standing data, and arrivals estimated, not scheduled
+
+**Decision:** Flights' routes come from the VRS standing data (public domain), fetched file by file from GitHub when first needed and kept a day (`RouteBook` in `src/server/feeds/routes.ts`). A route is shown only when the aircraft is near it (`routeFits()`). A flight number typed on the widgets page is turned into a callsign by the same data, without asking adsb.lol, and opens a feed that follows that one aircraft (`flight.<callsign>`, polled every 30 s). The summary's arrival is an estimate from the distance left and the speed now (`minutesToArrival()`); there are no scheduled or actual times.
+
+**Why:** adsb.lol has no routes of its own (its route lookup was down when tried) and no schedules. The standing data is free, has no key or limit, and covers most airlines' callsigns; fetching only the files a map needs keeps memory small. Crowd-sourced routes go out of date, so checking them against where the aircraft is stops a reused callsign from showing a wrong route. Turning flight numbers into callsigns locally means a search costs none of adsb.lol's daily allowance. Schedules would need a paid or keyed API (AeroDataBox, FlightAware AeroAPI); an estimate from data we already have answers "when does it land" well enough for a map.
+
+**Cost:** About half of a busy airport's aircraft have a route; Ryanair and Wizz Air have none. A route can take an update to appear on an airport's map. The arrival estimate ignores winds and holding, so it can be 10 to 20 minutes out on a long flight. Each followed flight uses an adsb.lol request every 30 s while watched. Depends on GitHub serving the files.
+
+**Revisit when:** People want scheduled and actual times or delays (add a schedule API with its own key, cached per flight per day), or the standing data stops being updated.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

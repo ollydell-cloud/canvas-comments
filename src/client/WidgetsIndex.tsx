@@ -11,6 +11,7 @@ import { ThemeButton } from "./theme.js";
 import { Tooltip } from "./Tooltip.js";
 import { field, hint } from "./ui.js";
 import { WidgetCard } from "./WidgetCard.js";
+import { FlightCard, useFlightSearch } from "./FlightSearch.js";
 
 /** The page's sections, in order: what each kind of feed shows. Aircraft have their own, last. */
 const SECTIONS: { kind: FeedKind; title: string; about: string }[] = [
@@ -29,7 +30,8 @@ const matches = (feed: FeedInfo, query: string) => !query || fold(`${feed.name} 
 /**
  * The widgets page (`/widgets`): every live data feed, by what it shows, each linking to its own page,
  * with aircraft near every airport in AIRPORTS, which the dashboard and the feed menus don't list
- * one by one. **Find a widget** filters them all; what's typed is kept in the address (`?q=`).
+ * one by one. **Find a widget** filters them all; what's typed is kept in the address (`?q=`). A flight
+ * number or callsign also finds that flight (FlightSearch.tsx), to follow on its own map.
  * No connection: nothing here changes.
  */
 export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
@@ -50,7 +52,9 @@ export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
   const listed = feeds.filter((f) => !f.airport && matches(f, query));
   const shownAirports = AIRCRAFT_WORDS.some((w) => w.startsWith(query)) ? searchAirports("") : searchAirports(text);
   const total = feeds.filter((f) => !f.airport).length + searchAirports("").length;
-  const found = listed.length + shownAirports.length;
+  // A flight number: the flight, first. Undefined while asking the server, null when it isn't one.
+  const flight = useFlightSearch(text);
+  const found = listed.length + shownAirports.length + (flight === null ? 0 : 1);
 
   return (
     <AvatarContext value={avatars}>
@@ -92,7 +96,7 @@ export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
                 className={field}
                 value={text}
                 onChange={(e) => search(e.target.value)}
-                placeholder="A name, city, airport code or country"
+                placeholder="A name, city, airport code, country or flight number"
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -104,6 +108,17 @@ export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
           </div>
 
           {found === 0 && <p className="rounded-[10px] border border-dashed border-line p-8 text-center text-muted">No widgets match “{text.trim()}”.</p>}
+
+          <FeedSection
+            id="widgets-flight"
+            title="Flight"
+            about="This flight wherever it is, with its route, from adsb.lol's open ADS-B data"
+            count={flight === null ? 0 : 1}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <FlightCard query={text} match={flight ?? undefined} />
+            </div>
+          </FeedSection>
 
           {SECTIONS.map(({ kind, title, about }) => {
             const shown = listed.filter((f) => f.kind === kind);

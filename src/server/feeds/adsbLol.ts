@@ -1,3 +1,4 @@
+import type { RouteAirport } from "../../shared/protocol.js";
 import type { Clock, FeedSource } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
 import { ChangeFilter, RetryLater, boundedBody, pollingSource } from "./poll.js";
@@ -9,8 +10,8 @@ export interface Area {
   radiusNm: number;
 }
 
-/** adsb.lol's open API: no key or account (https://api.adsb.lol/docs). Its data is under the ODbL. */
-const API = "https://api.adsb.lol/v2/point";
+/** adsb.lol's open API (https://api.adsb.lol/docs). Its data is under the ODbL. */
+const API = "https://api.adsb.lol/v2";
 /** A response larger than this is refused: one area is tens of KB. */
 const MAX_BYTES = 2 * 1024 * 1024;
 /** When adsb.lol says to slow down without saying for how long. */
@@ -20,9 +21,14 @@ const FEET_TO_M = 0.3048;
 /** An unchanged aircraft is sent again after this long, well within CURRENT_FOR_MS. */
 const RESEND_MS = 2 * 60_000;
 
+/** A flight's route by its callsign and where it is (RouteBook.routeNow()): undefined or null when not known. */
+export type RouteLookup = (callsign: string | null, at: { lat: number; lon: number }) => RouteAirport[] | null | undefined;
+
 export interface AdsbLolOptions {
   area: Area;
   everyMs: number;
+  /** Adds each aircraft's route, when known, to its facts. */
+  routes?: RouteLookup;
   /** An adsb.lol API key (ADSBLOL_API_KEY), sent as `x-api-key`: its quota is the key's rather than the server's IP address's. None: the keyless allowance. */
   apiKey?: string | null;
   clock?: Clock;
@@ -39,9 +45,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
  * registration (`r`), speed from knots (`gs`) to km/h, heading the track; on the ground and not
  * moving is stopped. The time is when the position was seen: `now` less `seen_pos` seconds. Its
  * type (`t`), registration (`r`), ADS-B category and altitude (`alt_baro`, feet, to metres) go in
- * `aircraft`, for its summary and its shape on the map.
+ * `aircraft`, for its summary and its shape on the map, with its route when `routes` knows it.
  */
-export function aircraftToEvents(body: unknown): RawEvent[] {
+export function aircraftToEvents(body: unknown, routes?: RouteLookup): RawEvent[] {
   const { ac, now } = (body ?? {}) as { ac?: unknown; now?: unknown };
   if (!Array.isArray(ac)) return [];
   const at = num(now);
@@ -57,6 +63,8 @@ export function aircraftToEvents(body: unknown): RawEvent[] {
     const speed = onGround && (knots === null || knots < 1) ? 0 : knots === null ? null : knots * KNOTS_TO_KMH;
     const seen = num(a.seen_pos);
     const feet = num(a.alt_baro);
+    const callsign = text(a.flight) || null;
+    const route = routes?.(callsign, { lat, lon });
     events.push({
       key,
       ts: at === null ? undefined : at - (seen ?? 0) * 1000,
@@ -72,6 +80,7 @@ export function aircraftToEvents(body: unknown): RawEvent[] {
           category: text(a.category) || null,
           altitude: onGround ? null : feet === null ? null : feet * FEET_TO_M,
           ground: onGround,
+          ...(route ? { route } : {}),
         },
       },
     });
@@ -85,8 +94,19 @@ export function aircraftToEvents(body: unknown): RawEvent[] {
  * more with one (`apiKey`). So ask no more often than needed; a 429 makes the source wait as long
  * as it says (Retry-After) before asking again.
  */
-export function adsbLolAircraft({ area, everyMs, apiKey, clock, fetch = globalThis.fetch, log }: AdsbLolOptions): FeedSource {
-  const url = `${API}/${area.lat}/${area.lon}/${area.radiusNm}`;
+export function adsbLolAircraft({ area, ...options }: AdsbLolOptions): FeedSource {
+  return adsbLolSource(`${API}/point/${area.lat}/${area.lon}/${area.radiusNm}`, options);
+}
+
+/**
+ * One flight wherever it is, by its callsign (`/v2/callsign`): usually one aircraft, or none when
+ * it isn't flying or no receiver hears it. As adsbLolAircraft(), from the same metered allowance.
+ */
+export function adsbLolFlight({ callsign, ...options }: Omit<AdsbLolOptions, "area"> & { callsign: string }): FeedSource {
+  return adsbLolSource(`${API}/callsign/${encodeURIComponent(callsign)}`, options);
+}
+
+function adsbLolSource(url: string, { everyMs, apiKey, routes, clock, fetch = globalThis.fetch, log }: Omit<AdsbLolOptions, "area">): FeedSource {
   const headers: Record<string, string> = { Accept: "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) };
   return pollingSource({
     name: "adsb.lol",
@@ -105,7 +125,9 @@ export function adsbLolAircraft({ area, everyMs, apiKey, clock, fetch = globalTh
         const body: unknown = JSON.parse(new TextDecoder().decode(await boundedBody(response, MAX_BYTES)));
         // Sent when something changed, and every couple of minutes anyway, so an aircraft parked at
         // its gate stays on the map (positions count for 5 minutes, CURRENT_FOR_MS).
-        return aircraftToEvents(body).filter((e) => filter.changed(String(e.key), `${JSON.stringify(e.payload)}@${Math.floor(Number(e.ts ?? 0) / RESEND_MS)}`));
+        return aircraftToEvents(body, routes).filter((e) =>
+          filter.changed(String(e.key), `${JSON.stringify(e.payload)}@${Math.floor(Number(e.ts ?? 0) / RESEND_MS)}`),
+        );
       };
     },
   });

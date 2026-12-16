@@ -48,6 +48,7 @@ import { type ModelChange, type StoredModel, cleanModelFields, createModel, mode
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
+import { RouteBook } from "./feeds/routes.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -266,6 +267,17 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   if (url.pathname === "/api/config") return sendJson(res, 200, CLIENT_CONFIG);
+  // The flight search: a flight number or callsign to the callsign to follow, its airline and route.
+  if (url.pathname === "/api/flight") {
+    const q = (url.searchParams.get("q") ?? "").slice(0, 16);
+    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many searches. Try again in a moment." });
+    }
+    const match = await routeBook.resolve(q);
+    return match ? sendJson(res, 200, match) : sendJson(res, 404, { error: "Not a flight number." });
+  }
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
     accounts,
@@ -738,8 +750,11 @@ function presence(): Presence {
   };
 }
 
+/** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
+const routeBook = new RouteBook({ log: logFeed });
+
 const feedHub = new FeedHub({
-  sources: feedSources(logFeed, presence),
+  sources: feedSources(logFeed, presence, process.env, routeBook),
   deliver: deliverFeed,
   log: logFeed,
 });
