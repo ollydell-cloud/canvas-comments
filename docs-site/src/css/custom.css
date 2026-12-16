@@ -19,3 +19,37 @@
   --ifm-color-primary-lighter: #a5b4f4;
   --ifm-color-primary-lightest: #ccd5f9;
 }
+
+/* Screens at a glance (user-guide/screens.md, generated): cards of pictures, one across on a phone. */
+.picture-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: var(--ifm-leading);
+}
+
+.picture-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: var(--ifm-card-border-radius);
+  padding: 0.75rem;
+}
+
+.picture-card p {
+  margin-bottom: 0.5rem;
+}
+
+.picture-card p:last-child {
+  margin-top: auto;
+  margin-bottom: 0;
+  font-size: 0.9rem;
+}
+
+.picture-card img {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--ifm-color-emphasis-200);
+  border-radius: 6px;
+}

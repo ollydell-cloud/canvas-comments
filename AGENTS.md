@@ -28,6 +28,8 @@ Canvas Comments: realtime threaded comments pinned to a pan-and-zoom canvas. One
 | The website (`site/`), or features it describes | `technical/website.md` for how it works; the website's pages for what the app does |
 | A significant decision | Add an entry to `DECISIONS.md` |
 
+The docs' picture indexes, **Images and diagrams** (`docs/technical/images.md`, every picture) and the user guide's **Screens at a glance** (`docs/user-guide/screens.md`), are generated from the other pages on every docs build or preview (`scripts/docs-image-index.mjs`): don't edit or commit them. New pictures appear there by themselves, linked to their page and section.
+
 User guide pages are for non-technical readers: plain language, and the exact UI labels in bold. Technical pages are for developers: name files and functions. New pages must be added to `docs-site/sidebars.ts`. Link between pages with relative `.md` paths; the docs build fails on broken links.
 
 ## Commands
