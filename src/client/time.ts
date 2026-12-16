@@ -16,3 +16,12 @@ export function timeAgo(iso: string): string {
   }
   return "just now";
 }
+
+/** "1 h 20 min", "45 min": a duration in minutes, to the nearest 5 past the first hour. */
+export function duration(minutes: number): string {
+  if (minutes < 60) return `${Math.max(1, minutes)} min`;
+  const rounded = Math.round(minutes / 5) * 5;
+  const h = Math.floor(rounded / 60);
+  const m = rounded % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}

@@ -1,4 +1,5 @@
-import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
+import type { FeedEvent, GeoPoint, RouteAirport } from "../../shared/protocol.js";
+import { type LatLon, greatCircle, routeNear, splitRoute } from "../../shared/geo.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MARKERS, type MarkerKind, markerFor } from "./markers.js";
@@ -403,7 +404,7 @@ export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
  * and fitting again wouldn't zoom in by a whole level, so the map doesn't jitter, or fetch a new
  * image, as things move.
  */
-export function fitView(points: readonly GeoPoint[], w: number, h: number, current: MapView | null, whole = false): MapView | null {
+export function fitView(points: readonly Pick<GeoPoint, "lat" | "lon">[], w: number, h: number, current: MapView | null, whole = false): MapView | null {
   if (points.length === 0 || w <= 0 || h <= 0) return current;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -486,7 +487,8 @@ export function staticMap(view: MapView, w: number, h: number, key: string, dark
   const sw = Math.ceil(w / k);
   const sh = Math.ceil(h / k);
   const params = new URLSearchParams({
-    center: `${view.lat.toFixed(6)},${view.lon.toFixed(6)}`,
+    // A view across ±180° (a route across the Pacific, routeNear()) has its centre's longitude past it: Google wants −180° to 180°.
+    center: `${view.lat.toFixed(6)},${(((((view.lon + 180) % 360) + 360) % 360) - 180).toFixed(6)}`,
     zoom: String(zoom),
     size: `${sw}x${sh}`,
     scale: "2",
@@ -507,6 +509,7 @@ export function drawMap(
   pickedKey: string | null,
   grid: boolean,
   trails: ReadonlyMap<string, readonly TrailPoint[]> | null = null,
+  allRoutes = false,
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
@@ -527,7 +530,12 @@ export function drawMap(
   }
   // Each point's colour: its group's (markerGroups.ts), or the first series colour for a feed without groups.
   const colorOf = (e: FeedEvent<"geo_point">) => groupDrawColor(groupFor(e.feedId, e.payload.label), colors);
-  // Trails first, under every marker.
+  // Routes first, under everything: the picked aircraft's, or every one's on a flight's own map (`allRoutes`).
+  for (const e of points) {
+    const route = e.payload.aircraft?.route;
+    if (route && (allRoutes || e.key === pickedKey)) drawRoute(ctx, route, e.payload, view, w, h, colorOf(e), colors);
+  }
+  // Trails next, under every marker.
   if (trails) for (const e of points) drawTrail(ctx, trails.get(e.key), e.payload, view, w, h, colorOf(e), e.key === pickedKey || e.key === hoverKey);
   const draw = (e: FeedEvent<"geo_point">, picked: boolean) => {
     const { x, y } = project(view, w, h, e.payload);
@@ -573,6 +581,80 @@ export function drawMap(
   }
   // Last, so it's on top.
   if (picked) draw(picked, true);
+}
+
+/**
+ * A flight's route, through the aircraft: a faint line from where it left to where it is, and a
+ * dashed one on to where it's going, each along great circles, with its airports as rings with
+ * their codes beside them. Through the aircraft, since real flights detour from the direct path
+ * (round closed airspace, weather). A route reaches far beyond an airport's map, so there it runs
+ * off the edges, pointing the way.
+ */
+function drawRoute(
+  ctx: CanvasRenderingContext2D,
+  route: readonly RouteAirport[],
+  at: LatLon,
+  view: MapView,
+  w: number,
+  h: number,
+  color: string,
+  colors: DrawColors,
+): void {
+  // Longitudes running on from the aircraft, so a route across ±180° is drawn the way it flies.
+  const near = routeNear(route, at);
+  const { behind, ahead } = splitRoute(near, at);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.3;
+  strokePath(ctx, behind, view, w, h);
+  ctx.globalAlpha = 0.8;
+  ctx.setLineDash([5, 4]);
+  strokePath(ctx, ahead, view, w, h);
+  ctx.restore();
+  ctx.save();
+  ctx.font = "600 11px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  for (const a of near) {
+    const { x, y } = project(view, w, h, a);
+    if (x < -40 || x > w + 40 || y < -20 || y > h + 20) continue;
+    ctx.beginPath();
+    ctx.arc(x, y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = colors.card;
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Its code, on a halo of the card's colour so it reads on any map.
+    const code = a.iata ?? a.code;
+    ctx.strokeStyle = colors.card;
+    ctx.lineWidth = 3;
+    ctx.strokeText(code, x + 7, y);
+    ctx.fillStyle = colors.text;
+    ctx.fillText(code, x + 7, y);
+  }
+  ctx.restore();
+}
+
+/**
+ * A line through `stops` along great circles. Longitudes carry on across ±180° (greatCircle()), and
+ * each part starts where the last ended, so a path across the Pacific stays one line.
+ */
+function strokePath(ctx: CanvasRenderingContext2D, stops: readonly LatLon[], view: MapView, w: number, h: number): void {
+  ctx.beginPath();
+  let lonShift = 0;
+  stops.slice(1).forEach((to, i) => {
+    const from = stops[i]!;
+    const path = greatCircle({ lat: from.lat, lon: from.lon + lonShift }, { lat: to.lat, lon: to.lon + lonShift });
+    lonShift = path.at(-1)!.lon - to.lon;
+    path.forEach((p, j) => {
+      const { x, y } = project(view, w, h, p);
+      if (i === 0 && j === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+  });
+  ctx.stroke();
 }
 
 /** Fainter towards the oldest end: from TRAIL_ALPHA_OLDEST to TRAIL_ALPHA_NEWEST (more for the picked or pointed-at one). */

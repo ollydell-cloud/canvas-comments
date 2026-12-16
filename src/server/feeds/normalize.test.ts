@@ -75,4 +75,26 @@ describe("normalize", () => {
     });
     expect(payload("nope")).not.toHaveProperty("aircraft");
   });
+
+  it("keeps a route only when every airport checks out", () => {
+    const route = (r: unknown) => {
+      const payload = normalize("f", "geo_point", { key: "b", payload: { lat: 0, lon: 0, aircraft: { ground: false, route: r } } }, NOW)?.payload as
+        { aircraft?: { route?: unknown[] } } | undefined;
+      return payload?.aircraft?.route;
+    };
+    const cmn = { code: "GMMN", iata: "CMN", name: " Mohammed V\nInternational ", city: "Casablanca", country: "MA", lat: 33.36754321, lon: -7.58997 };
+    const cai = { code: "HECA", iata: "CAI", name: "Cairo International Airport", city: null, country: "EG", lat: 30.1219, lon: 31.4056 };
+    expect(route([cmn, cai])).toEqual([
+      { code: "GMMN", iata: "CMN", name: "Mohammed V International", city: "Casablanca", country: "MA", lat: 33.3675, lon: -7.59 },
+      { code: "HECA", iata: "CAI", name: "Cairo International Airport", city: null, country: "EG", lat: 30.1219, lon: 31.4056 },
+    ]);
+    // Odd codes are dropped; a missing name or position, one airport, or too many drop the route.
+    expect(route([{ ...cmn, iata: "<b>", country: "Morocco" }, cai])?.[0]).toMatchObject({ iata: null, country: null });
+    expect(route([{ ...cmn, name: "" }, cai])).toBeUndefined();
+    expect(route([{ ...cmn, lat: 91 }, cai])).toBeUndefined();
+    expect(route([{ ...cmn, code: "gmmn!" }, cai])).toBeUndefined();
+    expect(route([cmn])).toBeUndefined();
+    expect(route(Array.from({ length: 9 }, () => cmn))).toBeUndefined();
+    expect(route("GMMN-HECA")).toBeUndefined();
+  });
 });

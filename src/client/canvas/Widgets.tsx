@@ -19,6 +19,8 @@ import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
 import { PointSummary } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
+import { routeNear } from "../../shared/geo.js";
+import { routeLabel } from "./FlightRoute.js";
 import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js";
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
@@ -664,8 +666,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const points = searchRows(mapPoints(data), search);
       // Google's images come in whole zoom levels; without one, any zoom fits better.
       const whole = googleMapsKey !== null;
+      // A flight's own map shows its whole route too: where it left and where it's going.
       const next = fitView(
-        points.map((p) => p.payload),
+        info?.flight ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)]) : points.map((p) => p.payload),
         w,
         h,
         area.current,
@@ -675,7 +678,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         area.current = next;
         setShownArea(next);
       }
-      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails);
+      drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails, Boolean(info?.flight));
     },
     `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}`,
   );
@@ -750,13 +753,14 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       />
       {(!feed?.keys.size || (searching && found === 0 && total > 0)) && (
         <div className="absolute inset-x-0 top-0" style={{ height: h }}>
-          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : "Waiting for positions…"} />
+          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : (info?.waiting ?? "Waiting for positions…")} />
         </div>
       )}
       {hovered?.kind === "geo_point" && hover && (
         <Tip x={hover.x} y={hover.y} w={w}>
           <div className="font-medium">{hovered.payload.label ?? hovered.key}</div>
           {hovered.payload.aircraft && <AircraftLine label={hovered.payload.label} type={hovered.payload.aircraft.type} />}
+          {hovered.payload.aircraft?.route && <div>{routeLabel(hovered.payload.aircraft.route)}</div>}
           <div className="text-muted">
             {hovered.key} ·{" "}
             {hovered.payload.speed === null ? "speed unknown" : hovered.payload.speed === 0 ? "stopped" : `${Math.round(hovered.payload.speed)} km/h`}

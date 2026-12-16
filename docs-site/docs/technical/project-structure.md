@@ -13,6 +13,8 @@ sidebar_label: Project structure
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the Google Maps key)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   ├── geo.ts             Great-circle maths for routes: distances, routeFits(), greatCircle(), routeNear() (the Pacific crossing), splitRoute(), routeProgress(), minutesToArrival()
+│   │   ├── geo.test.ts        Tests for the route maths
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
@@ -42,7 +44,8 @@ sidebar_label: Project structure
 │   │   │   ├── presence.ts    People online (app.online): who's on each canvas, the dashboard and in all, every 2 s
 │   │   │   ├── presence.test.ts  Tests for counting, keys and labels, and the source's timing
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
-│   │   │   ├── adsbLol.ts     Aircraft around a point (an airport) from adsb.lol's open API
+│   │   │   ├── adsbLol.ts     Aircraft around a point (an airport), or one flight by callsign, from adsb.lol's open API
+│   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve()
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
 │   │   │   ├── oxyfi.ts       Trains in Sweden from Oxyfi's WebSocket (Trafiklab): NMEA positions
@@ -148,7 +151,11 @@ sidebar_label: Project structure
 │       ├── WidgetsIndex.tsx   The widgets page (/widgets): every feed by kind, aircraft near every airport, Find a widget
 │       ├── WidgetCard.tsx     A feed as a card linking to its page, on the dashboard and the widgets page
 │       ├── AirportMap.tsx     The widgets page's world map: a dot per city, each opening its airport's aircraft
-│       ├── time.ts            "5 minutes ago" formatting
+│       ├── time.ts            "5 minutes ago" and "1 h 20 min" formatting
+│       ├── time.test.ts       Tests for the durations
+│       ├── FlightSearch.tsx   The widgets page's flight search: useFlightSearch() (GET /api/flight) and FlightCard
+│       ├── flightNumber.ts    looksLikeFlight(): whether what's typed could be a flight number
+│       ├── flightNumber.test.ts  Tests for it
 │       ├── styles.css         Tailwind import, the app's own styles and animations
 │       ├── tokens.css         Colour tokens, light and dark palettes; shared with the website
 │       └── canvas/
@@ -170,6 +177,7 @@ sidebar_label: Project structure
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
+│           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), routeLabel()
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
 │           ├── TailFin.tsx         An airline's tail fin in its colours, for an aircraft's summary
 │           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AIRPORTS } from "../../shared/airports.js";
-import { FEEDS, airportFeedId, feedInfo } from "../../shared/protocol.js";
+import { FEEDS, airportFeedId, feedInfo, flightFeedId } from "../../shared/protocol.js";
 import { feedSources, keyedFeeds } from "./sources.js";
 
 describe("feed sources", () => {
@@ -24,5 +24,15 @@ describe("feed sources", () => {
   it("has none for a feed that doesn't exist", () => {
     const source = feedSources(undefined, undefined, {});
     for (const id of ["aircraft.XXX", "aircraft.", "aircraft.london", "toString", "__proto__", "sim.nothing"]) expect(source(id), id).toBeUndefined();
+  });
+
+  it("follows any airline flight by its callsign, and nothing else", () => {
+    const source = feedSources(undefined, undefined, {});
+    for (const callsign of ["RAM270", "BAW12K", "EZY1AB", "DAL0"]) {
+      expect(source(flightFeedId(callsign)), callsign).toBeDefined();
+      expect(feedInfo(flightFeedId(callsign))).toMatchObject({ flight: callsign, kind: "geo_point", name: `Flight ${callsign}` });
+    }
+    for (const id of ["flight.", "flight.ram270", "flight.RAM0270", "flight.RAM12345", "flight.N712AV", "flight.RAM270/x"])
+      expect(source(id), id).toBeUndefined();
   });
 });
