@@ -39,7 +39,7 @@ import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
-import { CanvasToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
@@ -1147,13 +1147,30 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   </p>
                 )}
 
-                <UndoButtons
-                  undoLabel={changes.undoLabel}
-                  redoLabel={changes.redoLabel}
-                  onUndo={changes.undo}
-                  onRedo={changes.redo}
-                  disabled={!connected || readOnly}
-                />
+                {/* The tools and, under them, undo and redo: down the left of the canvas, above the zoom controls. Scrolls on a short screen. */}
+                <div className="pointer-events-none absolute top-0 bottom-14 left-0 z-10 flex flex-col items-start gap-2 overflow-y-auto p-4 [scrollbar-width:none]">
+                  {rt.canvas && !readOnly && !playback && (
+                    <div className="pointer-events-auto">
+                      <CanvasToolbar
+                        tool={tool}
+                        onTool={chooseTool}
+                        color={noteColor}
+                        modelAssetId={modelAssetId}
+                        onPlace={placeFromToolbar}
+                        disabled={!connected}
+                      />
+                    </div>
+                  )}
+                  <div className="pointer-events-auto">
+                    <UndoButtons
+                      undoLabel={changes.undoLabel}
+                      redoLabel={changes.redoLabel}
+                      onUndo={changes.undo}
+                      onRedo={changes.redo}
+                      disabled={!connected || readOnly}
+                    />
+                  </div>
+                </div>
                 <UndoNoticeBar notice={changes.notice} />
                 {!pinnedView && !showComments && rt.canvas && (
                   // Narrow screens: the comments panel's button, at the bottom right where a thumb reaches it.
@@ -1189,12 +1206,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   </div>
                 )}
                 {rt.canvas && !readOnly && !playback && (
-                  // Bottom centre where there's room beside the zoom controls; at the top on narrow canvases.
-                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center px-4 @min-[57rem]:top-auto @min-[57rem]:bottom-4">
+                  // What the tool or selection can change: bottom centre where there's room beside the zoom controls; at the top on
+                  // narrow canvases, clear of the tools at the left.
+                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center pr-4 pl-[4.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
                     <div className="pointer-events-auto">
-                      <CanvasToolbar
+                      <ContextToolbar
                         tool={tool}
-                        onTool={chooseTool}
                         color={noteColor}
                         onColor={pickNoteColor}
                         selectedNote={selectedNote}
@@ -1212,15 +1229,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onArrange={arrangeSelected}
                         onEditDiagram={editDiagram}
                         onDownloadDiagram={downloadDiagram}
-                        onPlace={placeFromToolbar}
                         disabled={!connected}
                       />
                     </div>
                   </div>
                 )}
                 {selectedModel && editingModel && !notesReadOnly && !playback && (
-                  // At the top left of the canvas, below the toolbar when that's at the top, clear of the comments; at the bottom on phones.
-                  <div className="pointer-events-none absolute top-3 bottom-3 left-3 z-20 flex flex-col items-start @max-[57rem]:top-30 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
+                  // At the top left of the canvas, beside the tools and below the tool options when those are at the top, clear of the comments; at the bottom on phones.
+                  <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-30 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                     <ModelEditor
                       key={selectedModel.id}
                       model={selectedModel}

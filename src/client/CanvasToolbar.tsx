@@ -12,6 +12,20 @@ import { useFeeds } from "./config.js";
 interface Props {
   tool: Tool;
   onTool: (tool: Tool) => void;
+  /** The colour new notes get: the note dragged from the toolbar has it. */
+  color: NoteColor;
+  /** The library model new 3D models are: the model dragged from the toolbar shows it. */
+  modelAssetId: string;
+  disabled: boolean;
+  /**
+   * Adds a note or comment: where a tool was dragged to and dropped (client coordinates), or in
+   * the centre of the view when its button is used from the keyboard.
+   */
+  onPlace: (tool: Placeable, where: { x: number; y: number } | "centre") => void;
+}
+
+interface ContextProps {
+  tool: Tool;
   /** The colour new notes get, shown when no note is selected. */
   color: NoteColor;
   /** Sets the colour of the selected note, or of new notes when none is. */
@@ -40,11 +54,6 @@ interface Props {
   arrange: Record<Arrange, boolean> | null;
   onArrange: (to: Arrange) => void;
   disabled: boolean;
-  /**
-   * Adds a note or comment: where a tool was dragged to and dropped (client coordinates), or in
-   * the centre of the view when its button is used from the keyboard.
-   */
-  onPlace: (tool: Placeable, where: { x: number; y: number } | "centre") => void;
 }
 
 /** Tools that can be dragged onto the canvas. */
@@ -96,7 +105,7 @@ const TOOLS: {
     tool: "widget",
     label: "Widget",
     key: "W",
-    title: "Live data: click where it goes, or drag it onto the canvas. Choose its feed beside the tools",
+    title: "Live data: click where it goes, or drag it onto the canvas. Choose its feed in the bar that opens",
     icon: (
       <>
         <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -108,7 +117,7 @@ const TOOLS: {
     tool: "model",
     label: "3D model",
     key: "O",
-    title: "A shape from the 3D model library: click where it goes, or drag it onto the canvas. Choose which beside the tools",
+    title: "A shape from the 3D model library: click where it goes, or drag it onto the canvas. Choose which in the bar that opens",
     icon: (
       <>
         <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
@@ -125,45 +134,15 @@ const TOOLS: {
   },
 ];
 
+const BUTTON =
+  "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg aria-pressed:bg-accent aria-pressed:text-white disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+
 /**
- * The canvas's tools, at the bottom centre: select, sticky note and comment, the note colours and
- * deleting the selected note. Always the same width, so nothing moves as a note is selected.
+ * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
+ * widget, 3D model and comment. Each tool but Select can also be dragged onto the canvas. What
+ * the chosen tool or the selection can change is in `ContextToolbar`.
  */
-export function CanvasToolbar({
-  tool,
-  onTool,
-  color,
-  onColor,
-  selectedNote,
-  selectedDiagram,
-  selectedWidget,
-  selectedModel,
-  modelAssetId,
-  onBrowseModels,
-  onEditModel,
-  editingModel,
-  widgetFeed,
-  onWidgetFeed,
-  onDelete,
-  onEditDiagram,
-  onDownloadDiagram,
-  arrange,
-  onArrange,
-  disabled,
-  onPlace,
-}: Props) {
-  const shown = selectedNote?.color ?? color;
-  const deleteLabel = selectedModel ? "Delete model" : selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
-  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel);
-  const shownAsset = selectedModel?.assetId ?? modelAssetId;
-  const feedId = selectedWidget?.feedId ?? widgetFeed;
-  // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
-  const airportShown = feedInfo(feedId)?.airport || feedInfo(feedId)?.centre ? feedInfo(feedId)! : null;
-  const feeds = useFeeds();
-  const listed = feeds.map((f) => (f.airport && airportShown ? airportShown : f));
-  // A selected widget's feed stays in the menu even when it isn't listed (its key was removed).
-  const own = feedInfo(feedId);
-  const feedOptions = own && !listed.some((f) => f.id === feedId) ? [...listed, own] : listed;
+export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
   // Dragging a tool onto the canvas: the press, and a preview that follows the pointer.
   const press = useRef<{
     tool: Placeable;
@@ -214,19 +193,17 @@ export function CanvasToolbar({
     if (e.detail === 0 && placeable(t)) onPlace(t, "centre");
     else onTool(t);
   };
-  const button =
-    "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg aria-pressed:bg-accent aria-pressed:text-white disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
-    // On a canvas too narrow for one row (a phone), two: the tools, then the colours.
     <div
       role="toolbar"
       aria-label="Canvas tools"
-      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg @max-[34rem]:w-[21rem] @max-[34rem]:flex-wrap @max-[34rem]:justify-center @max-[34rem]:rounded-3xl"
+      aria-orientation="vertical"
+      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
     >
       {TOOLS.map((t) => (
-        <Tooltip key={t.tool} label={t.label} keys={[t.key]} detail={t.title}>
+        <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            className={`${button} ${placeable(t.tool) ? "touch-none" : ""}`}
+            className={`${BUTTON} ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
             onPointerDown={(e) => onPointerDown(e, t.tool)}
@@ -242,102 +219,6 @@ export function CanvasToolbar({
           </button>
         </Tooltip>
       ))}
-      <span className="mx-1 h-6 w-px bg-line @max-[34rem]:hidden" />
-      {/* The colours, a selected diagram's actions, or a widget's feed: the same width, so the bar doesn't move. */}
-      <div className="flex h-9 w-[11.75rem] items-center justify-center gap-1 @max-[34rem]:order-last">
-        {selectedModel || (tool === "model" && !anySelected) ? (
-          <>
-            <Tooltip
-              label={selectedModel ? "Change the model" : "Model of new ones"}
-              detail={selectedModel ? "Another shape from the library, keeping its colour" : "Choose from the 3D model library"}
-            >
-              <button
-                className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
-                onClick={onBrowseModels}
-                disabled={disabled}
-                aria-haspopup="dialog"
-                aria-label={`${selectedModel ? "Change the model" : "Model of new ones"}: ${modelAsset(shownAsset)?.name ?? shownAsset}`}
-              >
-                <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
-                <span className="truncate">{modelAsset(shownAsset)?.name ?? shownAsset}</span>
-              </button>
-            </Tooltip>
-            {selectedModel && (
-              <Tooltip label="Edit model" keys={["Enter"]} detail="Colour, finish, stretch, pinch and twist. Or double-click it">
-                <button className={button} onClick={onEditModel} aria-label="Edit model" aria-pressed={editingModel} aria-haspopup="dialog">
-                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                    <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                    <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                  </svg>
-                </button>
-              </Tooltip>
-            )}
-          </>
-        ) : selectedWidget || (tool === "widget" && !selectedNote && !selectedDiagram) ? (
-          <Tooltip label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"} detail={feedInfo(feedId)?.about}>
-            <select
-              aria-label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
-              disabled={disabled}
-              value={feedId}
-              onChange={(e) => onWidgetFeed(e.target.value)}
-              className="h-8 w-full cursor-pointer rounded-full border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
-            >
-              {feedOptions.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
-          </Tooltip>
-        ) : selectedDiagram ? (
-          <>
-            <Tooltip label="Edit diagram" keys={["Enter"]} detail="Or double-click it">
-              <button className={button} onClick={() => onEditDiagram(selectedDiagram.id)} aria-label="Edit diagram">
-                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-                </svg>
-              </button>
-            </Tooltip>
-            <Tooltip label="Download .mmd" detail="The diagram's Mermaid text, as a file">
-              <button className={button} onClick={() => onDownloadDiagram(selectedDiagram.source)} aria-label="Download diagram as .mmd">
-                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            </Tooltip>
-          </>
-        ) : (
-          <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
-            {NOTE_COLORS.map((c, i) => (
-              <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
-                <button
-                  role="radio"
-                  aria-checked={shown === c}
-                  aria-label={NOTE_NAMES[c]}
-                  disabled={disabled}
-                  onClick={() => onColor(c)}
-                  className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
-                >
-                  <span
-                    className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
-                    style={{ backgroundColor: NOTE_HEX[c] }}
-                  />
-                </button>
-              </Tooltip>
-            ))}
-          </div>
-        )}
-      </div>
-      <span className="mx-1 h-6 w-px bg-line @max-[34rem]:hidden" />
-      <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={button} />
-      <Tooltip label={deleteLabel} keys={["Delete"]} detail={anySelected ? undefined : "Select a note, diagram, widget or model first"}>
-        <button className={button} onClick={onDelete} disabled={disabled || !anySelected} aria-label={deleteLabel}>
-          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
-      </Tooltip>
       {ghost && (
         // What will be added, under the pointer while dragging. Not hit by the pointer, so the drop finds the canvas.
         <div
@@ -364,13 +245,165 @@ export function CanvasToolbar({
 }
 
 /**
+ * What the chosen tool or the selected item can change, in a bar of its own: the colour of a note
+ * (or of new notes with the Sticky note tool), the model of a 3D model, the feed of a widget, a
+ * diagram's actions, and, for anything selected, Arrange and Delete. Nothing when there's nothing
+ * to change: the Select, Diagram and Comment tools with nothing selected.
+ */
+export function ContextToolbar({
+  tool,
+  color,
+  onColor,
+  selectedNote,
+  selectedDiagram,
+  selectedWidget,
+  selectedModel,
+  modelAssetId,
+  onBrowseModels,
+  onEditModel,
+  editingModel,
+  widgetFeed,
+  onWidgetFeed,
+  onDelete,
+  onEditDiagram,
+  onDownloadDiagram,
+  arrange,
+  onArrange,
+  disabled,
+}: ContextProps) {
+  const shown = selectedNote?.color ?? color;
+  const deleteLabel = selectedModel ? "Delete model" : selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
+  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel);
+  const shownAsset = selectedModel?.assetId ?? modelAssetId;
+  const feedId = selectedWidget?.feedId ?? widgetFeed;
+  // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
+  const airportShown = feedInfo(feedId)?.airport || feedInfo(feedId)?.centre ? feedInfo(feedId)! : null;
+  const feeds = useFeeds();
+  const listed = feeds.map((f) => (f.airport && airportShown ? airportShown : f));
+  // A selected widget's feed stays in the menu even when it isn't listed (its key was removed).
+  const own = feedInfo(feedId);
+  const feedOptions = own && !listed.some((f) => f.id === feedId) ? [...listed, own] : listed;
+
+  const forModel = selectedModel || (tool === "model" && !anySelected);
+  const forWidget = selectedWidget || (tool === "widget" && !anySelected);
+  const forNote = selectedNote || (tool === "note" && !anySelected);
+  if (!forModel && !forWidget && !forNote && !selectedDiagram) return null;
+
+  return (
+    <div
+      role="toolbar"
+      aria-label={anySelected ? "Selected item" : "Tool options"}
+      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
+    >
+      {forModel ? (
+        <>
+          <Tooltip
+            label={selectedModel ? "Change the model" : "Model of new ones"}
+            detail={selectedModel ? "Another shape from the library, keeping its colour" : "Choose from the 3D model library"}
+          >
+            <button
+              className="flex h-8 w-[11.75rem] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
+              onClick={onBrowseModels}
+              disabled={disabled}
+              aria-haspopup="dialog"
+              aria-label={`${selectedModel ? "Change the model" : "Model of new ones"}: ${modelAsset(shownAsset)?.name ?? shownAsset}`}
+            >
+              <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
+              <span className="truncate">{modelAsset(shownAsset)?.name ?? shownAsset}</span>
+            </button>
+          </Tooltip>
+          {selectedModel && (
+            <Tooltip label="Edit model" keys={["Enter"]} detail="Colour, finish, stretch, pinch and twist. Or double-click it">
+              <button className={BUTTON} onClick={onEditModel} aria-label="Edit model" aria-pressed={editingModel} aria-haspopup="dialog">
+                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                </svg>
+              </button>
+            </Tooltip>
+          )}
+        </>
+      ) : forWidget ? (
+        <Tooltip label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"} detail={feedInfo(feedId)?.about}>
+          <select
+            aria-label={selectedWidget ? "Feed of the selected widget" : "Feed of new widgets"}
+            disabled={disabled}
+            value={feedId}
+            onChange={(e) => onWidgetFeed(e.target.value)}
+            className="h-8 w-[11.75rem] cursor-pointer rounded-full border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
+          >
+            {feedOptions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </Tooltip>
+      ) : selectedDiagram ? (
+        <>
+          <Tooltip label="Edit diagram" keys={["Enter"]} detail="Or double-click it">
+            <button className={BUTTON} onClick={() => onEditDiagram(selectedDiagram.id)} aria-label="Edit diagram">
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Download .mmd" detail="The diagram's Mermaid text, as a file">
+            <button className={BUTTON} onClick={() => onDownloadDiagram(selectedDiagram.source)} aria-label="Download diagram as .mmd">
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </>
+      ) : (
+        <div role="radiogroup" aria-label={selectedNote ? "Colour of the selected note" : "Colour of new notes"} className="flex items-center gap-1">
+          {NOTE_COLORS.map((c, i) => (
+            <Tooltip key={c} label={NOTE_NAMES[c]} keys={[String(i + 1)]} detail={selectedNote ? "Colour of the selected note" : "Colour of new notes"}>
+              <button
+                role="radio"
+                aria-checked={shown === c}
+                aria-label={NOTE_NAMES[c]}
+                disabled={disabled}
+                onClick={() => onColor(c)}
+                className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
+              >
+                <span
+                  className={`size-5 rounded-full border border-black/15 ${shown === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                  style={{ backgroundColor: NOTE_HEX[c] }}
+                />
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      )}
+      {anySelected && (
+        <>
+          <span className="mx-1 h-6 w-px bg-line" />
+          <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={BUTTON} />
+          <Tooltip label={deleteLabel} keys={["Delete"]}>
+            <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={deleteLabel}>
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
  * Whether a tool dropped at this point (client coordinates) lands on the canvas itself: not the
  * comments panel, a thread card, the map, the controls or the toolbar.
  */
 export function overCanvas(x: number, y: number): boolean {
   const el = document.elementFromPoint(x, y);
   return (
-    !!el?.closest('[role="region"][aria-label="Canvas"]') && !el.closest('[role="toolbar"], [role="group"][aria-label="Canvas controls"], canvas[role="img"]')
+    !!el?.closest('[role="region"][aria-label="Canvas"]') &&
+    !el.closest('[role="toolbar"], [role="group"][aria-label="Canvas controls"], [role="group"][aria-label="Undo and redo"], canvas[role="img"]')
   );
 }
 
@@ -432,7 +465,7 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
           id={menuId}
           role="menu"
           aria-label="Arrange"
-          // Upwards from the toolbar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx).
+          // Upwards from the bar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx).
           className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg @max-[57rem]:top-full @max-[57rem]:bottom-auto @max-[57rem]:mt-2 @max-[57rem]:mb-0"
           onKeyDown={(e) => {
             if (e.key === "Escape") {

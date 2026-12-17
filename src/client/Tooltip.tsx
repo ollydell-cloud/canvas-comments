@@ -9,7 +9,7 @@ interface Props {
   /** A second, quieter line: how to use it. */
   detail?: ReactNode;
   /** Which side of the control it opens on. */
-  side?: "top" | "bottom";
+  side?: "top" | "bottom" | "right";
   /** One control: an element. Its accessible name stays on the control (`aria-label`). */
   children: ReactElement;
 }
@@ -37,7 +37,9 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
       const el = host.current?.firstElementChild;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setAt({ x: r.left + r.width / 2, y: side === "top" ? r.top - MARGIN : r.bottom + MARGIN, layer: el.closest("dialog[open]") ?? document.body });
+      const layer = el.closest("dialog[open]") ?? document.body;
+      if (side === "right") setAt({ x: r.right + MARGIN, y: r.top + r.height / 2, layer });
+      else setAt({ x: r.left + r.width / 2, y: side === "top" ? r.top - MARGIN : r.bottom + MARGIN, layer });
     }, delay);
   };
   const close = () => {
@@ -54,14 +56,14 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
     return () => window.removeEventListener("keydown", onKey);
   }, [at]);
 
-  // Centred on the control, but kept inside the window.
+  // Centred on the control, but kept inside the window. On its right, it starts beside the control.
   useLayoutEffect(() => {
     const el = tip.current;
-    if (!el || !at) return;
+    if (!el || !at || side === "right") return;
     const w = el.offsetWidth;
     const left = Math.min(Math.max(at.x - w / 2, MARGIN), window.innerWidth - w - MARGIN);
     el.style.left = `${left}px`;
-  }, [at]);
+  }, [at, side]);
 
   return (
     <span
@@ -79,7 +81,7 @@ export function Tooltip({ label, keys, detail, side = "top", children }: Props) 
           <div
             ref={tip}
             aria-hidden="true"
-            className={`pointer-events-none fixed z-[60] w-max max-w-64 rounded-md bg-fg px-2.5 py-1.5 text-xs text-bg shadow-lg ${side === "top" ? "-translate-y-full" : ""}`}
+            className={`pointer-events-none fixed z-[60] w-max max-w-64 rounded-md bg-fg px-2.5 py-1.5 text-xs text-bg shadow-lg ${side === "top" ? "-translate-y-full" : side === "right" ? "-translate-y-1/2" : ""}`}
             style={{ top: at.y, left: at.x }}
           >
             <span className="flex items-center gap-2">

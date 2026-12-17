@@ -16,18 +16,19 @@ interface Props {
   disabled: boolean;
 }
 
-/** Undo and redo, at the top left of the canvas. */
+/** Undo and redo, one above the other, under the canvas's tools at its left (App.tsx places them). */
 export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled }: Props) {
-  const button = "grid size-9 cursor-pointer place-items-center text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+  const button =
+    "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
-    <div role="group" aria-label="Undo and redo" className="absolute top-4 left-4 z-10 flex overflow-hidden rounded-lg border border-line bg-card shadow-sm">
-      <Tooltip side="bottom" label={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} keys={UNDO_KEYS}>
+    <div role="group" aria-label="Undo and redo" className="flex flex-col overflow-hidden rounded-full border border-line bg-card p-1 shadow-lg">
+      <Tooltip side="right" label={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} keys={UNDO_KEYS}>
         <button className={button} onClick={onUndo} disabled={disabled || !undoLabel} aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}>
           <ArrowIcon />
         </button>
       </Tooltip>
-      <span className="w-px bg-line" />
-      <Tooltip side="bottom" label={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"} keys={REDO_KEYS}>
+      <span className="mx-2 h-px bg-line" />
+      <Tooltip side="right" label={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"} keys={REDO_KEYS}>
         <button className={button} onClick={onRedo} disabled={disabled || !redoLabel} aria-label={redoLabel ? `Redo ${redoLabel}` : "Redo"}>
           <ArrowIcon flip />
         </button>

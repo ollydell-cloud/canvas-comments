@@ -9,7 +9,7 @@ Anyone who can comment on a canvas can add sticky notes to it: short pieces of t
 
 ## The toolbar
 
-The toolbar at the bottom of the canvas chooses what a click on the canvas does. On a narrower window it's at the top instead, and on a phone the colours go on a second row under the tools.
+The toolbar down the left of the canvas chooses what a click on the canvas does. Below it are **Undo** and **Redo**.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|
@@ -17,11 +17,18 @@ The toolbar at the bottom of the canvas chooses what a click on the canvas does.
 | **Sticky note** | **N** | Adds a sticky note there |
 | **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
 | **Widget** | **W** | Adds a live data widget there (see [Live data widgets](widgets.md)) |
+| **3D model** | **O** | Adds a 3D model there (see [3D models](3d-models.md)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
-Beside the tools are the six note colours, **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete note**. With a diagram selected, the colours give way to **Edit diagram** and **Download .mmd**; with the **Widget** tool or a widget selected, to the feed menu.
+A second bar shows what you can change about the tool you chose or the thing you selected. It's at the bottom of the canvas, or at the top on a narrower window, and it's hidden when there's nothing to change:
 
-![Two sticky notes beside 3D vases, one selected, and the toolbar at the bottom with Select chosen, the six colours and Delete note](img/sticky-notes.jpg)
+- **Sticky note** tool, or a note selected: the six note colours.
+- **Widget** tool, or a widget selected: the feed menu.
+- **3D model** tool, or a model selected: the model, and **Edit model** for a selected one.
+- A diagram selected: **Edit diagram** and **Download .mmd**.
+- Anything selected: also **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete**.
+
+![Two sticky notes beside 3D vases, one selected, the toolbar down the left with Select chosen, and a bar with the six colours, Arrange and Delete note](img/sticky-notes.jpg)
 
 ## Add a note
 

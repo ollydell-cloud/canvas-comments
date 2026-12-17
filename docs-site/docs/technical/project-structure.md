@@ -108,7 +108,7 @@ sidebar_label: Project structure
 │       ├── undo.test.ts       Tests for the undo rules
 │       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
-│       ├── CanvasToolbar.tsx  The canvas's tools (select, sticky note, diagram, widget, comment), note colours, a diagram's actions or a widget's feed, and Delete
+│       ├── CanvasToolbar.tsx  The canvas's tools, down the left (CanvasToolbar), and what the tool or selection can change (ContextToolbar)
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread

@@ -110,7 +110,7 @@ While typing a comment:
 
 Everything can be done with the keyboard, and screen readers announce each control by name.
 
-- Press **Tab** to move to the canvas buttons. Each shows its tooltip, with its key, as it gets the focus: zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, **Undo** and **Redo** at the top left (read out with what they would undo or redo, such as "Undo reply"), and the toolbar. Choosing **Comment**, **Sticky note**, **Diagram**, **Widget** or **3D model** in the toolbar with **Enter** or **Space** adds one in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
+- Press **Tab** to move to the canvas buttons. Each shows its tooltip, with its key, as it gets the focus: zoom out, zoom in, the zoom level, **Fit** and **Map** at the bottom left, **Undo** and **Redo** under the toolbar at the left (read out with what they would undo or redo, such as "Undo reply"), and the toolbar. Choosing **Comment**, **Sticky note**, **Diagram**, **Widget** or **3D model** in the toolbar with **Enter** or **Space** adds one in the centre of the view; move the view first with the zoom buttons, or by opening a thread from the list, to choose the spot.
 - Each pin is a button. Its name says who started the thread and what they wrote, whether it's resolved, and who is typing.
 - When a thread opens, the keyboard focus moves to it. When it closes, focus goes back to the pin or list entry you opened it from.
 - During playback, each comment is read out as playback reaches it.

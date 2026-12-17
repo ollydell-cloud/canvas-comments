@@ -83,8 +83,8 @@ export const ANCHORED_WIDTH = 340;
 /** Gap between a pin and content beside it, and the margins kept when revealing it. */
 const ANCHORED_GAP = 12;
 const PIN_SIZE = 32;
-// Top clears the rolled-up comments panel (Pinned view); bottom clears the zoom and playback controls.
-const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 16 };
+// Top clears the rolled-up comments panel (Pinned view); bottom the zoom and playback controls; left the tools.
+const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 72 };
 
 /**
  * How far to pan so a rectangle (in viewport coordinates) is inside the viewport's margins:

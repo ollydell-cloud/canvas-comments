@@ -987,6 +987,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Canvases are mostly for reviewing, where commenting is the main thing people do (remember each person's last tool, or choose per canvas type).
 
+### 97. Tools down the left, and a second bar for what they change
+
+**Decision:** The canvas's tools are a vertical bar down the left of the canvas, with **Undo** and **Redo** under it, like Miro's. What the chosen tool or the selection can change (a note's colour, a widget's feed, a model, a diagram's actions, **Arrange** and **Delete**) is in a second bar, `ContextToolbar`, at the bottom centre (the top on narrower canvases), shown only when there's something in it. It stays in that one place rather than following the selected item.
+
+**Why:** The owner asked for it, after Miro. One bar holding the tools and every option had grown crowded and needed two rows on phones. A vertical bar fits the six tools at any width, and an options bar that appears only when it has something leaves the canvas clearer.
+
+**Cost:** The options aren't beside the item they change, as Miro's are: the eye travels from the selection to the bar. On a short screen (a phone on its side) the tools and undo scroll. Choosing a note colour with the **Select** tool and nothing selected has no visible control, though **1** to **6** still set new notes' colour.
+
+**Revisit when:** People miss the options next to the selection: place the bar above the selected item, moved by `render()` in `InfiniteCanvas.tsx` like the thread card beside a pin.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -72,9 +72,9 @@ On the name screen, **Home page** at the bottom also takes you to the home page 
   - **Help** (this guide).
   - The button that shows or hides the comments panel.
 - **The comments panel** on the right lists every comment thread. On a phone it's hidden at first, and covers the canvas when open: select **Comments** at the bottom right of the canvas to open it, and **×** to close it.
-- **The arrows** at the top left of the canvas [undo and redo](conversations.md#undo-and-redo) your own changes.
 - **The zoom controls** at the bottom left show how far you're zoomed in.
-- **The toolbar**, at the bottom of the canvas, chooses what a click does: select (the tool a canvas opens with), add a [sticky note](sticky-notes.md) or add a comment. You can also drag a sticky note or a comment from it onto the canvas.
+- **The toolbar**, down the left of the canvas, chooses what a click does: select (the tool a canvas opens with), or add a [sticky note](sticky-notes.md), diagram, widget, 3D model or comment. You can also drag any of them from it onto the canvas. Below it, **the arrows** [undo and redo](conversations.md#undo-and-redo) your own changes.
+- **A second bar** shows what you can change about the chosen tool or the selected thing, such as a note's colour (see [The toolbar](sticky-notes.md#the-toolbar)).
 - **Play comments**, the play button beside the filters at the top of the comments list, plays the comments back in the order they were written.
 
 ![A canvas with 3D vases, a sticky note and a checklist, comment pins, two other people's pointers, and a thread open in the comments panel](img/canvas-page.jpg)
