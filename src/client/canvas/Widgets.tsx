@@ -26,6 +26,7 @@ import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { TailFin } from "./TailFin.js";
+import { type SpeedUnit, UNIT_LABELS, UNIT_NAMES, formatSpeed, nextUnit, shownUnit, useSpeedUnit } from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
 import { useConfig } from "../config.js";
@@ -1080,6 +1081,8 @@ function DataTable({
   const aircraft = widget.feedId.startsWith(AIRCRAFT_FEED);
   const typed = TYPED_FEEDS.has(widget.feedId);
   const searching = query.trim() !== "";
+  const [chosenUnit, setUnit] = useSpeedUnit();
+  const unit = shownUnit(chosenUnit, aircraft);
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
       {onQuery && (
@@ -1101,7 +1104,9 @@ function DataTable({
                 <th className={aircraft ? `${th} w-[34%]` : th}>{words.label}</th>
                 {typed && <th className={th}>Type</th>}
                 {aircraft && <th className={th}>Airline</th>}
-                <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>Speed</th>
+                <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
+                  <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
+                </th>
                 {!aircraft && <th className={`${th} text-right`}>Updated</th>}
               </>
             )}
@@ -1137,7 +1142,7 @@ function DataTable({
               data-show-on-map={onShowOnMap ? "" : undefined}
               onClick={onShowOnMap && (() => onShowOnMap(e.key))}
             >
-              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} aircraft={aircraft} typed={typed} onShowOnMap={onShowOnMap} />
+              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} aircraft={aircraft} typed={typed} unit={unit} onShowOnMap={onShowOnMap} />
             </tr>
           ))}
         </tbody>
@@ -1216,6 +1221,31 @@ function ShowOnMap({
   );
 }
 
+/**
+ * The Speed column's header: its unit, a button that steps to the next (km/h, mph, knots, and Mach
+ * for aircraft). The choice is shared by every table and kept in this browser.
+ */
+function SpeedHeader({ unit, next, onChange }: { unit: SpeedUnit; next: SpeedUnit; onChange: () => void }) {
+  return (
+    <Tooltip
+      label={`Speed in ${UNIT_NAMES[unit]}`}
+      detail={unit === "mach" ? `Approximate: from ground speed and altitude. Click for ${UNIT_LABELS[next]}` : `Click for ${UNIT_LABELS[next]}`}
+    >
+      <button
+        type="button"
+        aria-label={`Speed in ${UNIT_NAMES[unit]}. Show in ${UNIT_NAMES[next]}`}
+        className="inline-flex cursor-pointer items-center gap-0.5 rounded font-medium text-muted hover:text-fg"
+        onClick={onChange}
+      >
+        {UNIT_LABELS[unit]}
+        <svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true" className="opacity-70">
+          <path d="M1 3.5 4 1l3 2.5M1 6.5 4 9l3-2.5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+}
+
 /** An aircraft's airline in the table, from its callsign (airlineFor()), with its tail fin; "–" when not known. */
 function AirlineName({ callsign }: { callsign: string | null }) {
   const airline = airlineFor(callsign);
@@ -1235,6 +1265,7 @@ function Row({
   td,
   aircraft = false,
   typed = false,
+  unit = "kmh",
   onShowOnMap,
 }: {
   event: FeedEvent;
@@ -1245,6 +1276,8 @@ function Row({
   aircraft?: boolean;
   /** A Type cell after the label: the kind of vehicle (VEHICLE_NAMES). */
   typed?: boolean;
+  /** The Speed column's unit, named in its header. */
+  unit?: SpeedUnit;
   onShowOnMap?: (key: string) => void;
 }) {
   switch (event.kind) {
@@ -1275,7 +1308,14 @@ function Row({
             </td>
           )}
           <td className={`${td} text-right`}>
-            {event.payload.speed === null ? "–" : event.payload.speed === 0 ? "stopped" : `${Math.round(event.payload.speed)} km/h`}
+            {event.payload.speed === null
+              ? "–"
+              : event.payload.speed === 0
+                ? "stopped"
+                : unit === "mach" && event.payload.aircraft?.ground
+                  ? // Taxiing at Mach 0.01 says nothing.
+                    "ground"
+                  : formatSpeed(event.payload.speed, unit, event.payload.aircraft?.altitude ?? null)}
           </td>
           {!aircraft && <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>}
         </>
