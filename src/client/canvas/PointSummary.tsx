@@ -194,20 +194,20 @@ export function PointSummary({
         </div>
         {besideTitle && <div className="mt-1">{details}</div>}
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
-        {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
+        {/* What it is first, its route next, then the type's typical figures (not on a phone). */}
         {facts && (
           <AircraftFacts
             type={type}
-            freighter={airline?.cargo ?? false}
             code={facts.type}
             reg={facts.reg}
             drawn={besideTitle ? null : drawn}
             drawnBeside={besideTitle}
             tail={airline?.tail ?? null}
-            brief={!wide}
             width={width - 24}
           />
         )}
+        {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
+        {type && wide && <AircraftSpecs type={type} freighter={airline?.cargo ?? false} />}
         <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
           <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
           <HeadingDial heading={p.heading} point={p} />
@@ -273,66 +273,61 @@ function StepBar({
   );
 }
 
-/** An aircraft's type: drawn from the side, named, and its typical seats, crew, engines and length. */
+/** An aircraft's type: drawn from the side, named, and its registration with the flag of its country. */
 function AircraftFacts({
   type,
-  freighter,
   code,
   reg,
   drawn,
   drawnBeside,
   tail,
-  brief,
   width,
 }: {
   type: AircraftType | null;
-  /** Flown by a cargo airline: its seats and cabin crew don't apply. */
-  freighter: boolean;
   code: string | null;
   reg: string | null;
-  /** The aircraft to draw above the facts, or null when it's drawn beside the title instead. */
+  /** The aircraft to draw above its name, or null when it's drawn beside the title instead. */
   drawn: { shape: Shape; length: number } | null;
   /** Drawn beside the title: still worth the note that it's a typical aircraft when the type isn't known. */
   drawnBeside: boolean;
   /** Its airline's colours, for the drawing's fin; null paints it blank. */
   tail: string[] | null;
-  /** On a phone: the type and registration only, without seats, crew, engines and length. */
-  brief: boolean;
   width: number;
 }) {
   const name = type ? `${type.maker} ${type.model}` : code ? `Type ${code}` : "Type unknown";
-  const rows: [string, string][] =
-    type && !brief
-      ? [
-          ["Seats", freighter ? "None: a freighter" : type.seats ? `${seatsLabel(type.seats)} typically` : "Freight or military"],
-          ["Crew", crewLabel(type, freighter)],
-          ["Engines", enginesLabel(type)],
-          ["Length", `${type.length.toLocaleString("en")} m`],
-        ]
-      : [];
   return (
     <div className="mt-2">
       {drawn && (
-        <div className="rounded-md bg-bg px-1 py-1.5">
+        <div className="mb-1.5 rounded-md bg-bg px-1 py-1.5">
           <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 8} h={64} tail={tail} />
         </div>
       )}
-      <div className="mt-1.5 flex items-baseline justify-between gap-2">
+      <div className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate font-medium">{name}</span>
         {reg && <Registration reg={reg} />}
       </div>
-      {rows.length > 0 && (
-        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          {rows.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-muted">{label}</dt>
-              <dd className="tabular-nums">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
       {!type && (drawn || drawnBeside) && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
     </div>
+  );
+}
+
+/** A type's typical seats, crew, engines and length, after its route. */
+function AircraftSpecs({ type, freighter }: { type: AircraftType; /** Flown by a cargo airline: its seats and cabin crew don't apply. */ freighter: boolean }) {
+  const rows: [string, string][] = [
+    ["Seats", freighter ? "None: a freighter" : type.seats ? `${seatsLabel(type.seats)} typically` : "Freight or military"],
+    ["Crew", crewLabel(type, freighter)],
+    ["Engines", enginesLabel(type)],
+    ["Length", `${type.length.toLocaleString("en")} m`],
+  ];
+  return (
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2">
+      {rows.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-muted">{label}</dt>
+          <dd className="tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
