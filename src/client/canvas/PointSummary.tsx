@@ -95,10 +95,27 @@ export function PointSummary({
   const type = facts ? aircraftType(facts.type) : null;
   // A type the app doesn't know is drawn from its category, as a generic aircraft of that size.
   const drawn = facts ? (type ?? shapeForCategory(facts.category)) : null;
-  // On a phone the drawing sits beside the name and airline, so the details take less of the height.
+  // On a phone the drawing sits beside the name, so the details take less of the height.
   const besideTitle = !useMediaQuery(WIDE) && !!drawn;
   // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
   const group = groupFor(event.feedId, p.label);
+  // The airline, whom it flies as and its group. On a phone they go under the row of the name and the drawing, full width and
+  // wrapped, so a long airline's name isn't cut off.
+  const lines = besideTitle ? "text-muted" : "truncate text-muted";
+  const details = (
+    <>
+      <div className={lines}>
+        {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+      </div>
+      {airline?.flies && <div className={lines}>Flies as {airline.flies}</div>}
+      {group && (
+        <div className={`flex items-center gap-1.5 ${lines}`}>
+          <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
+          {group.name}
+        </div>
+      )}
+    </>
+  );
   const docked = placement === "docked";
   const below = placement === "below";
   const width = below ? w : Math.min(facts ? AIRCRAFT_WIDTH : WIDTH, w - 8);
@@ -165,16 +182,7 @@ export function PointSummary({
           {airline && <TailFin airline={airline} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{title}</div>
-            <div className="truncate text-muted">
-              {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
-            </div>
-            {airline?.flies && <div className="truncate text-muted">Flies as {airline.flies}</div>}
-            {group && (
-              <div className="flex items-center gap-1.5 truncate text-muted">
-                <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
-                {group.name}
-              </div>
-            )}
+            {!besideTitle && details}
           </div>
           {besideTitle && (
             <div className="shrink-0 rounded-md bg-bg px-1 py-1">
@@ -182,6 +190,7 @@ export function PointSummary({
             </div>
           )}
         </div>
+        {besideTitle && <div className="mt-1">{details}</div>}
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts && (
