@@ -18,6 +18,7 @@ import {
   project,
   spreadLabels,
   staticMap,
+  unproject,
   stepKey,
   BELOW_GAP,
   mapHeight,
@@ -128,6 +129,20 @@ describe("map views", () => {
     const view = { lat: 41.85, lon: -87.65, zoom: 3 };
     expect(project(view, 400, 300, view)).toEqual({ x: 200, y: 150 });
     expect(project(view, 400, 300, { lat: 41.85, lon: -87.65 + 360 / 256 }).x).toBeCloseTo(208, 9);
+  });
+
+  it("unprojects a map's pixel back to its position", () => {
+    const view = { lat: 51.47, lon: -0.45, zoom: 9 };
+    expect(unproject(view, 400, 300, 200, 150).lat).toBeCloseTo(51.47, 9);
+    for (const [x, y] of [
+      [0, 0],
+      [400, 300],
+      [37, 251],
+    ]) {
+      const back = project(view, 400, 300, unproject(view, 400, 300, x!, y!));
+      expect(back.x).toBeCloseTo(x!, 6);
+      expect(back.y).toBeCloseTo(y!, 6);
+    }
   });
 
   it("fits every point inside, centred, at any zoom or a whole one", () => {
