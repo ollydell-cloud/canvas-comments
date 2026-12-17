@@ -6,7 +6,7 @@ import type { CanvasItem } from "./items.js";
  * Bump when the thumbnail's look changes (size, framing, how items are drawn), so every canvas
  * gets a new one on its next visit.
  */
-const THUMBNAIL_VERSION = 2; // 2: JPEGs (every iPhone) had black where items were left of or above the origin
+const THUMBNAIL_VERSION = 3; // 2: JPEGs (every iPhone) had black where items were left of or above the origin; 3: selection rings and handles were captured
 /** Width of the image, in pixels. The list shows it at about a third of this, so it stays sharp on high-density screens. */
 const WIDTH = 480;
 /** Image qualities to try, best first, until one fits in LIMITS.thumbnailBytesMax. */
@@ -89,6 +89,8 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     const url = snapshots.get(canvas)?.();
     if (url) Object.defineProperty(canvas, "toDataURL", { value: () => url, configurable: true });
   }
+  // Hover styles (a model's ring and label under the pointer) are off while it's copied (`not-in-data-capturing:`).
+  layer.dataset.capturing = "";
   try {
     // Drawn once, transparent, then encoded. A background colour can't be asked of the copy: it
     // would fill only the layer's own box, which starts at the world's origin, so items left of or
@@ -115,6 +117,7 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
     }
     return null;
   } finally {
+    delete layer.dataset.capturing;
     for (const canvas of canvases) delete (canvas as { toDataURL?: unknown }).toDataURL;
   }
 }

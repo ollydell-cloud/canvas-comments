@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ThemeButton } from "./theme.js";
 import {
   type Anchor,
@@ -140,33 +141,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
 
-  // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
-  // has none), capture them once they've stayed the same for a while, and send the picture. Leaving
-  // the canvas in the app, or hiding its tab, doesn't wait: the items are captured at once.
-  const itemsKey = fingerprint(allItems);
-  const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
-  const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
-  /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
-  const sending = useRef<string | null>(null);
-  const sendThumbnail = useEffectEvent(async (key: string) => {
-    if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
-    sending.current = key;
-    const image = await canvas.current?.captureItems().catch(() => null);
-    if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
-    else sending.current = null;
-  });
-  useEffect(() => {
-    if (!thumbnailDue || !itemsKey) return;
-    const timer = setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
-    const onHide = () => document.visibilityState === "hidden" && void sendThumbnail(itemsKey);
-    document.addEventListener("visibilitychange", onHide);
-    const removeBeforeLeave = setBeforeLeave(() => sendThumbnail(itemsKey));
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onHide);
-      removeBeforeLeave();
-    };
-  }, [thumbnailDue, itemsKey]);
   // My own colour applies straight away, before the server echoes it back.
   const avatars = useMemo(() => ({ ...rt.avatars, [author]: color }), [rt.avatars, author, color]);
   const connected = rt.status === "open";
@@ -426,6 +400,55 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedModelId(null);
     setEditingModel(false);
   };
+
+  // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
+  // has none), capture them once they've stayed the same for a while, and send the picture. Leaving
+  // the canvas in the app, or hiding its tab, doesn't wait: the items are captured at once.
+  const itemsKey = fingerprint(allItems);
+  const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
+  const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
+  /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
+  const sending = useRef<string | null>(null);
+  /** What's selected now, for after a capture (which is async). */
+  const selection = useRef({ note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId });
+  useEffect(() => {
+    selection.current = { note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId };
+  });
+  const sendThumbnail = useEffectEvent(async (key: string) => {
+    if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
+    sending.current = key;
+    // Nothing selected or focused in the picture: no selection rings, resize handles or a widget's
+    // edit controls. The selection comes back afterwards, unless another was made meanwhile.
+    const was = { note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId, editingModel };
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model]")) focused.blur();
+    if (was.note || was.diagram || was.widget || was.model) flushSync(deselectAll);
+    const image = await canvas.current?.captureItems().catch(() => null);
+    if (!Object.values(selection.current).some(Boolean)) {
+      setSelectedNoteId(was.note);
+      setSelectedDiagramId(was.diagram);
+      setSelectedWidgetId(was.widget);
+      setSelectedModelId(was.model);
+      setEditingModel(was.editingModel);
+    }
+    if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
+    else sending.current = null;
+  });
+  // Captured on a timer only when nothing is selected or being written in; leaving the canvas or
+  // hiding its tab captures at once, deselecting first.
+  const anySelected = !!(selectedNoteId || selectedDiagramId || selectedWidgetId || selectedModelId || editing);
+  useEffect(() => {
+    if (!thumbnailDue || !itemsKey) return;
+    const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
+    const onHide = () => document.visibilityState === "hidden" && void sendThumbnail(itemsKey);
+    document.addEventListener("visibilitychange", onHide);
+    const removeBeforeLeave = setBeforeLeave(() => sendThumbnail(itemsKey));
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onHide);
+      removeBeforeLeave();
+    };
+  }, [thumbnailDue, itemsKey, anySelected]);
   /** Adds a diagram centred on a world point; a new one from the toolbar opens in the editor. */
   const addDiagram = useCallback(
     (x: number, y: number, source: string, open: boolean) => {

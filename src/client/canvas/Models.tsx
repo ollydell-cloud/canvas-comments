@@ -161,7 +161,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
       aria-label={label}
       tabIndex={0}
       className={`group absolute top-0 left-0 touch-none rounded-xl outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
-        selected ? "ring-2 ring-accent" : "hover:ring-1 hover:ring-line"
+        selected ? "ring-2 ring-accent" : "hover:not-in-data-capturing:ring-1 hover:ring-line"
       } ${readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"}`}
       style={{ width: size, height: size, transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
       onPointerDown={onPointerDown}
@@ -174,7 +174,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
     >
       <div
         className={`pointer-events-none absolute -top-6 left-0 max-w-full truncate text-xs font-medium whitespace-nowrap text-muted ${
-          selected ? "" : "opacity-0 group-hover:opacity-100"
+          selected ? "" : "opacity-0 group-hover:not-in-data-capturing:opacity-100"
         }`}
       >
         {label}
