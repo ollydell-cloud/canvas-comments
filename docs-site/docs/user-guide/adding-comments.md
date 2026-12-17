@@ -9,9 +9,10 @@ Every comment thread starts at a spot on the canvas, marked with a pin.
 
 ## Add a comment
 
-1. **Click the spot** you want to comment on: empty canvas or any item, such as the picture or a 3D model. Click without dragging; a drag moves the view instead.
-2. A **new comment box** opens next to a dashed **+** marker. The canvas stays where it is, unless part of the box would be hidden at the edge; then it moves just enough to show the whole box.
-3. **Type your comment** and press **Enter** to post it.
+1. **Choose Comment** in the toolbar at the bottom of the canvas. A canvas opens with **Select**, so a click there selects things rather than adding comments.
+2. **Click the spot** you want to comment on: empty canvas or any item, such as the picture or a 3D model. Click without dragging; a drag moves the view instead. **Comment** stays chosen, so you can add another straight away; press **Escape** to go back to **Select**.
+3. A **new comment box** opens next to a dashed **+** marker. The canvas stays where it is, unless part of the box would be hidden at the edge; then it moves just enough to show the whole box.
+4. **Type your comment** and press **Enter** to post it.
    - For a new line, press **Shift + Enter**.
    - To put the comment somewhere else, click the new spot. The box moves there and keeps what you've typed.
    - To cancel, press **Escape**.

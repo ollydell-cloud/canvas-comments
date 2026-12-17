@@ -178,8 +178,10 @@ function ListView({ threads, filter, onFilter, onSelect, typing, activeId, heade
         ))}
       <div className="flex items-center justify-between gap-3">
         <p className={hint}>
-          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">Click</span>
-          <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">Tap</span> anywhere on the canvas to add a comment.
+          Choose <strong className="font-medium">Comment</strong>
+          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden"> (C)</span> in the toolbar, then{" "}
+          <span className="[@media(hover:none)_and_(pointer:coarse)]:hidden">click</span>
+          <span className="hidden [@media(hover:none)_and_(pointer:coarse)]:inline">tap</span> where it goes.
         </p>
         {onResolveAll && <ResolveAll threads={threads} disabled={disabled} onResolveAll={onResolveAll} />}
       </div>

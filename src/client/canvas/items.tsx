@@ -37,7 +37,7 @@ const DEMO: CanvasItem[] = [
     ...at.note,
     kind: "note",
     label: "Sticky note",
-    text: "Welcome to the canvas.\n\nClick anywhere to comment. Drag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
+    text: "Welcome to the canvas.\n\nPress C, or choose Comment in the toolbar, then click to comment. Drag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
   },
   { ...at.image, kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" },
   {

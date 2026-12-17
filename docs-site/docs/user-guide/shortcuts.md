@@ -21,7 +21,7 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md) and [3D models](3d-models.md) |
+| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md) and [3D models](3d-models.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
 | **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
@@ -41,7 +41,7 @@ With the **Sticky note** tool, or a note selected:
 | **⌘ + C** (Mac) or **Ctrl + C** | Copy the selected note |
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected note |
-| **Escape** | Stop writing, then deselect the note, then go back to the **Comment** tool |
+| **Escape** | Stop writing, then deselect the note, then go back to the **Select** tool |
 
 With a diagram selected:
 

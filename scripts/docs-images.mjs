@@ -131,6 +131,8 @@ const dialog = (page) => page.locator("dialog[open]");
 {
   const page = await onCanvas();
   const vase = await page.locator(`[data-pin="${threads.shape.id}"]`).boundingBox();
+  // A canvas opens with Select: choose Comment, then click.
+  await page.getByRole("button", { name: "Comment (C)" }).click();
   await page.mouse.click(vase.x + 70, vase.y + 60);
   const box = page.getByPlaceholder("Add a comment…");
   await box.waitFor();
