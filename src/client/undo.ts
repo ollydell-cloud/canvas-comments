@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, CanvasModel, Checklist, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Checklist, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -35,7 +35,10 @@ export type Step =
   | { kind: "checklist"; checklistId: string; fields: ChecklistFields }
   | { kind: "checklistTick"; checklistId: string; taskId: string; done: boolean }
   | { kind: "checklistDelete"; checklistId: string }
-  | { kind: "checklistRestore"; checklistId: string };
+  | { kind: "checklistRestore"; checklistId: string }
+  | { kind: "stroke"; strokeId: string; fields: StrokeFields }
+  | { kind: "strokeDelete"; strokeId: string }
+  | { kind: "strokeRestore"; strokeId: string };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
@@ -45,6 +48,8 @@ export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a checklist a step can set. `tasks` is the whole list; a task's `done` comes back only with a task that comes back. */
 export type ChecklistFields = Partial<Pick<Checklist, "title" | "tasks" | "x" | "y" | "w" | "z">>;
+/** The parts of a highlighter stroke a step can set: its points are fixed once drawn. */
+export type StrokeFields = Partial<Pick<Stroke, "color" | "x" | "y" | "z">>;
 /** The parts of a 3D model a step can set. */
 export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">>;
 
@@ -68,6 +73,7 @@ export interface State {
   widgets: ReadonlyMap<string, Widget>;
   models: ReadonlyMap<string, CanvasModel>;
   checklists: ReadonlyMap<string, Checklist>;
+  strokes: ReadonlyMap<string, Stroke>;
   canvas: Canvas | null;
 }
 
@@ -82,7 +88,7 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields>(item: { x: number; y: number }, fields: F): F =>
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields>(item: { x: number; y: number }, fields: F): F =>
   "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields;
 /** w and h go together in diagram.update. */
 const withBothSizes = <F extends DiagramFields | WidgetFields>(item: { w: number; h: number }, fields: F): F =>
@@ -230,6 +236,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "checklistRestore":
       if (state.checklists.has(step.checklistId)) return "unchanged";
       return { type: "checklist.restore", checklistId: step.checklistId };
+    case "stroke": {
+      const stroke = state.strokes.get(step.strokeId);
+      if (!stroke) return { type: "stroke.update", strokeId: step.strokeId, ...step.fields }; // gone: the server says so
+      const fields = differing(stroke, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "stroke.update", strokeId: step.strokeId, ...withBothCoordinates(stroke, fields) };
+    }
+    case "strokeDelete":
+      if (!state.strokes.has(step.strokeId)) return "unchanged";
+      return { type: "stroke.delete", strokeId: step.strokeId };
+    case "strokeRestore":
+      if (state.strokes.has(step.strokeId)) return "unchanged";
+      return { type: "stroke.restore", strokeId: step.strokeId };
   }
 }
 
@@ -308,6 +327,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "checklistRestore", checklistId: step.checklistId };
     case "checklistRestore":
       return { kind: "checklistDelete", checklistId: step.checklistId };
+    case "stroke": {
+      const stroke = state.strokes.get(step.strokeId);
+      return stroke ? { ...step, fields: currentOf(stroke, withBothCoordinates(stroke, step.fields)) } : null;
+    }
+    case "strokeDelete":
+      return { kind: "strokeRestore", strokeId: step.strokeId };
+    case "strokeRestore":
+      return { kind: "strokeDelete", strokeId: step.strokeId };
   }
 }
 
@@ -420,6 +447,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "checklist.delete":
       return state.checklists.has(msg.checklistId) ? { step: { kind: "checklistRestore", checklistId: msg.checklistId }, label: "delete checklist" } : null;
+    case "stroke.update": {
+      const { type: _type, strokeId, ...fields } = msg;
+      const step = inverse({ kind: "stroke", strokeId, fields }, state);
+      const label = "color" in fields ? "highlight colour" : "z" in fields ? "layer order" : "move highlight";
+      return step && { step, label };
+    }
+    case "stroke.delete":
+      return state.strokes.has(msg.strokeId) ? { step: { kind: "strokeRestore", strokeId: msg.strokeId }, label: "delete highlight" } : null;
     default:
       return null;
   }

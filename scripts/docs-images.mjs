@@ -199,6 +199,56 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Highlighter: lines drawn over the notes with the Highlighter tool, its colours and sizes in the bar. Deleted afterwards.
+{
+  const { Maya: maya } = people;
+  const page = await onCanvas();
+  const shortlist = await page.locator("[data-note]").filter({ hasText: "Shortlist" }).boundingBox();
+  const photos = await page.locator("[data-note]").filter({ hasText: "New photos" }).boundingBox();
+  await page.getByRole("button", { name: "Highlighter (H)" }).click();
+  /** Draws through points, as a person would: pressed, moved in small steps, let go. */
+  const draw = async (points) => {
+    await page.mouse.move(...points[0]);
+    await page.mouse.down();
+    for (const p of points.slice(1)) await page.mouse.move(...p, { steps: 6 });
+    await page.mouse.up();
+    await wait(300);
+  };
+  // Yellow, thick: across the shortlist's words.
+  await page.keyboard.press("1");
+  await page.keyboard.press("]");
+  const y1 = shortlist.y + shortlist.height * 0.36;
+  await draw([
+    [shortlist.x + 14, y1],
+    [shortlist.x + shortlist.width * 0.5, y1 + 2],
+    [shortlist.x + shortlist.width - 14, y1 - 1],
+  ]);
+  // Pink, medium: a loop around the photos note.
+  await page.keyboard.press("3");
+  await page.keyboard.press("[");
+  const cx = photos.x + photos.width / 2;
+  const cy = photos.y + photos.height / 2;
+  const loop = Array.from({ length: 28 }, (_, i) => {
+    const a = -Math.PI / 2 + (i / 26) * Math.PI * 2;
+    return [cx + Math.cos(a) * (photos.width * 0.66), cy + Math.sin(a) * (photos.height * 0.62)];
+  });
+  await draw(loop);
+  // Blue, fine: from the photos note to the vases.
+  await page.keyboard.press("4");
+  await page.keyboard.press("[");
+  await draw([
+    [photos.x - 40, cy + 10],
+    [photos.x - 140, cy + 40],
+    [photos.x - 260, cy + 20],
+  ]);
+  await page.mouse.move(5, VIEWPORT.height - 5);
+  await wait(500);
+  await save("highlighter", page);
+  const ids = await page.locator("[data-stroke]").evaluateAll((els) => els.map((el) => el.getAttribute("data-stroke")));
+  for (const strokeId of ids) await maya.ask({ type: "stroke.delete", strokeId });
+  await done(page);
+}
+
 // Checklists: one being written, five tasks, two ticked, beside the ceramics' own sign-off list.
 {
   const { Maya: maya } = people;

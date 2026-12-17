@@ -120,6 +120,16 @@ export interface CanvasHandle {
   pointAt(clientX: number, clientY: number): { x: number; y: number; zoom: number } | null;
 }
 
+/** Drawing with the Highlighter tool: a press draws a line instead of panning. */
+export interface DrawHandler {
+  /** A press starts a line at a world point; `zoom` is the camera's then. */
+  start(at: Point, zoom: number): void;
+  /** The pointer moved on, to a world point. */
+  move(at: Point): void;
+  /** The press ended; `cancel` when it was cut short, or a second finger made it a pinch. */
+  end(cancel: boolean): void;
+}
+
 interface Props {
   ref?: Ref<CanvasHandle>;
   /** Drawn in world space above the items, in a layer where `var(--zoom)` holds the current zoom. */
@@ -150,6 +160,11 @@ interface Props {
   noteItems?: CanvasItem[];
   /** Whether a click adds something (comment or note): a crosshair pointer. Defaults to `canComment`. */
   crosshair?: boolean;
+  /**
+   * Set while the Highlighter tool is chosen: one pointer drawing on the canvas, over items too,
+   * draws a line instead of panning. Two fingers still pinch and pan; the wheel still zooms.
+   */
+  draw?: DrawHandler | null;
 }
 const NO_ITEMS: CanvasItem[] = [];
 
@@ -166,6 +181,7 @@ export function InfiniteCanvas({
   notes,
   noteItems = NO_ITEMS,
   crosshair = canComment,
+  draw = null,
 }: Props) {
   // The template's items and the notes: everything "fit", the map and the thumbnail show.
   const items = useMemo(() => (noteItems.length ? [...templateItems, ...noteItems] : templateItems), [templateItems, noteItems]);
@@ -644,6 +660,31 @@ export function InfiniteCanvas({
 
   // ---------- Pointer: drag to pan (mouse, pen, one finger), two-finger pinch to zoom ----------
 
+  /** The pointer drawing a line with the Highlighter tool, if any. */
+  const drawing = useRef<number | null>(null);
+
+  // Before the items see it (they'd select or drag): with the Highlighter tool, a press draws.
+  const onPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drawing.current !== null) {
+      // A second finger: a pinch, not a line. The first pointer is already in `pointers`, so this one makes a pinch.
+      if (e.pointerType === "touch" && draw) {
+        drawing.current = null;
+        draw.end(true);
+      }
+      return;
+    }
+    if (!draw || e.button !== 0 || pointers.current.size > 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    stopAnimation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawing.current = e.pointerId;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // Moved already: lifting it isn't a click.
+    press.current = { start: { x: e.clientX, y: e.clientY }, moved: true, multi: false };
+    draw.start(world.toWorld(e.clientX, e.clientY), camera.current.zoom);
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
     if (e.button === 0 && (e.target as Element).closest(INTERACTIVE)) return;
@@ -659,6 +700,13 @@ export function InfiniteCanvas({
     if (e.pointerType !== "touch") {
       pointerAt.current = { x: e.clientX, y: e.clientY };
       emitCursor();
+    }
+    if (drawing.current === e.pointerId) {
+      pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // Every position since the last event, for a smooth line however fast it's drawn.
+      const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      for (const ev of events.length ? events : [e.nativeEvent]) draw?.move(world.toWorld(ev.clientX, ev.clientY));
+      return;
     }
     const map = pointers.current;
     const prev = map.get(e.pointerId);
@@ -716,6 +764,13 @@ export function InfiniteCanvas({
   }, [emitCursor]);
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drawing.current === e.pointerId) {
+      drawing.current = null;
+      pointers.current.delete(e.pointerId);
+      press.current = null;
+      draw?.end(e.type !== "pointerup");
+      return;
+    }
     if (!pointers.current.delete(e.pointerId) || pointers.current.size > 0) return;
     dragCursor(null);
     const p = press.current;
@@ -770,7 +825,9 @@ export function InfiniteCanvas({
     <div className="relative size-full overflow-hidden" onScroll={(e) => e.currentTarget.scrollTo(0, 0)}>
       <div
         ref={viewportRef}
-        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${onCanvasClick && crosshair ? "cursor-crosshair" : "cursor-grab"}`}
+        className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${(onCanvasClick && crosshair) || draw ? "cursor-crosshair" : "cursor-grab"}`}
+        data-drawing={draw ? "" : undefined}
+        onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}

@@ -6,6 +6,10 @@ import {
   CHECKLIST_DEFAULT_WIDTH,
   DIAGRAM_DEFAULT_SIZE,
   FEEDS,
+  HIGHLIGHTER_COLORS,
+  HIGHLIGHTER_SIZES,
+  type HighlighterColor,
+  LIMITS,
   NOTE_COLORS,
   NOTE_SIZE,
   RENAMED_FEEDS,
@@ -26,7 +30,7 @@ import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.
 import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
-import { type CanvasHandle, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { type CanvasHandle, type DrawHandler, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
@@ -45,6 +49,7 @@ import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./Can
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
+import { simplifyStroke, StrokePreview, type StrokePreviewHandle, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
@@ -128,8 +133,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
   const stacked = useMemo(
-    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists],
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.strokes],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes],
   );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
@@ -144,8 +149,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         ...diagramsAsItems(rt.diagrams),
         ...checklistsAsItems(rt.checklists),
         ...asItems(rt.notes),
+        ...strokesAsItems(rt.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, layers],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -211,6 +217,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(null);
   const [editingChecklist, setEditingChecklist] = useState<{ checklistId: string; session: string } | null>(null);
   const selectedChecklist = rt.checklists.find((c) => c.id === selectedChecklistId) ?? null;
+  /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
+  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
+  const selectedStroke = rt.strokes.find((s) => s.id === selectedStrokeId) ?? null;
+  const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>("yellow");
+  const [highlighterSize, setHighlighterSize] = useState(1);
   const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
@@ -392,8 +403,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
   /** Selects one note, diagram or widget, never two. */
   /** Selects one note, diagram, widget or model, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist", id: string | null) => {
+  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "stroke", id: string | null) => {
     if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
+    if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
     if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
     if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
     if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
@@ -409,8 +421,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectWidget = useCallback((id: string | null) => selectOne("widget", id), [selectOne]);
   const selectModel = useCallback((id: string | null) => selectOne("model", id), [selectOne]);
   const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
+  const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
   const deselectAll = () => {
     setSelectedNoteId(null);
+    setSelectedStrokeId(null);
     setSelectedChecklistId(null);
     setSelectedDiagramId(null);
     setSelectedWidgetId(null);
@@ -433,6 +447,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     widget: selectedWidgetId,
     model: selectedModelId,
     checklist: selectedChecklistId,
+    stroke: selectedStrokeId,
   });
   useEffect(() => {
     selection.current = {
@@ -441,6 +456,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       widget: selectedWidgetId,
       model: selectedModelId,
       checklist: selectedChecklistId,
+      stroke: selectedStrokeId,
     };
   });
   const sendThumbnail = useEffectEvent(async (key: string) => {
@@ -454,11 +470,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       widget: selectedWidgetId,
       model: selectedModelId,
       checklist: selectedChecklistId,
+      stroke: selectedStrokeId,
       editingModel,
     };
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist]")) focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist) flushSync(deselectAll);
+    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
@@ -466,6 +483,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedWidgetId(was.widget);
       setSelectedModelId(was.model);
       setSelectedChecklistId(was.checklist);
+      setSelectedStrokeId(was.stroke);
       setEditingModel(was.editingModel);
     }
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
@@ -473,7 +491,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   });
   // Captured on a timer only when nothing is selected or being written in; leaving the canvas or
   // hiding its tab captures at once, deselecting first.
-  const anySelected = !!(selectedNoteId || selectedDiagramId || selectedWidgetId || selectedModelId || selectedChecklistId || editing || editingChecklist);
+  const anySelected = !!(
+    selectedNoteId ||
+    selectedDiagramId ||
+    selectedWidgetId ||
+    selectedModelId ||
+    selectedChecklistId ||
+    selectedStrokeId ||
+    editing ||
+    editingChecklist
+  );
   useEffect(() => {
     if (!thumbnailDue || !itemsKey) return;
     const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
@@ -639,8 +666,55 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setEditingChecklist(null);
   };
 
+  // ---------- Highlighter ----------
+  const { createStroke, updateStroke, deleteStroke } = changes;
+  const strokePreview = useRef<StrokePreviewHandle>(null);
+  /** The line being drawn: its thickness in world units, its colour, and the zoom it's drawn at. */
+  const drawingAt = useRef<{ width: number; zoom: number; color: HighlighterColor } | null>(null);
+  /** The highlighter's colour and size, and deselecting, for the draw handler, which stays the same object. */
+  const pen = useRef({ color: highlighterColor, size: highlighterSize, deselect: () => {} });
+  useEffect(() => {
+    pen.current = { color: highlighterColor, size: highlighterSize, deselect: deselectAll };
+  });
+  const draw = useMemo<DrawHandler>(
+    () => ({
+      start(at, zoom) {
+        const { color, size, deselect } = pen.current;
+        const width = Math.min(LIMITS.strokeWidthMax, Math.max(LIMITS.strokeWidthMin, Math.round((HIGHLIGHTER_SIZES[size]! / zoom) * 100) / 100));
+        drawingAt.current = { width, zoom, color };
+        deselect();
+        strokePreview.current?.start(at, color, width);
+      },
+      move: (at) => strokePreview.current?.add(at),
+      end(cancel) {
+        const line = strokePreview.current?.finish();
+        const drawn = drawingAt.current;
+        drawingAt.current = null;
+        if (!line || !drawn) return;
+        if (cancel) return line.remove();
+        // Points closer than half a screen pixel to the line add nothing.
+        const sent = createStroke(simplifyStroke(line.points, 0.5 / drawn.zoom), drawn.color, drawn.width);
+        if (!sent) return line.remove();
+        // Shown until the saved stroke replaces it (or it couldn't be saved).
+        void sent.then(line.remove, line.remove);
+      },
+    }),
+    [createStroke],
+  );
+  const moveStroke = useCallback((id: string, x: number, y: number) => updateStroke(id, { x, y }), [updateStroke]);
+  const pickHighlighterColor = (color: HighlighterColor) => {
+    if (selectedStroke) {
+      if (selectedStroke.color !== color) void updateStroke(selectedStroke.id, { color });
+    } else setHighlighterColor(color);
+  };
+  const pickHighlighterSize = (size: number) => setHighlighterSize(Math.min(HIGHLIGHTER_SIZES.length - 1, Math.max(0, size)));
+  const removeStroke = (id: string) => {
+    deleteStroke(id);
+    setSelectedStrokeId(null);
+  };
+
   // ---------- Layer order ----------
-  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist;
+  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedStroke;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
@@ -655,19 +729,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedWidget) void updateWidget(selectedWidget.id, { z });
     else if (selectedModel) void updateModel(selectedModel.id, { z });
     else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
+    else if (selectedStroke) void updateStroke(selectedStroke.id, { z });
   };
 
-  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model or checklist. */
+  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model, checklist or highlight. */
   const removeSelected = () =>
-    selectedChecklist
-      ? removeChecklist(selectedChecklist.id)
-      : selectedModel
-        ? removeModel(selectedModel.id)
-        : selectedWidget
-          ? removeWidget(selectedWidget.id)
-          : selectedDiagram
-            ? removeDiagram(selectedDiagram.id)
-            : removeSelectedNote();
+    selectedStroke
+      ? removeStroke(selectedStroke.id)
+      : selectedChecklist
+        ? removeChecklist(selectedChecklist.id)
+        : selectedModel
+          ? removeModel(selectedModel.id)
+          : selectedWidget
+            ? removeWidget(selectedWidget.id)
+            : selectedDiagram
+              ? removeDiagram(selectedDiagram.id)
+              : removeSelectedNote();
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -682,6 +759,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedWidgetId(null);
       setSelectedModelId(null);
       setSelectedChecklistId(null);
+      setSelectedStrokeId(null);
       setEditingModel(false);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
@@ -773,12 +851,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "l") {
       if (toolRef.current !== "checklist") chooseTool("checklist");
       else if (connected && canvas.current) addChecklist(canvas.current.centre().x, canvas.current.centre().y);
+    } else if (key === "h") {
+      chooseTool("highlighter");
+      deselectAll();
     } else if (key === "c") {
       chooseTool("comment");
       return; // the canvas then adds a comment in the centre
+    } else if (/^[1-6]$/.test(key) && (selectedStroke || (toolRef.current === "highlighter" && !selectedNote))) {
+      pickHighlighterColor(HIGHLIGHTER_COLORS[Number(key) - 1]!);
+    } else if ((key === "[" || key === "]") && toolRef.current === "highlighter") {
+      pickHighlighterSize(highlighterSize + (key === "]" ? 1 : -1));
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
-    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist)) {
+    } else if (
+      (key === "Delete" || key === "Backspace") &&
+      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke)
+    ) {
       removeSelected();
     } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
       editModel(selectedModel.id);
@@ -788,7 +876,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist)) {
+    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke)) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
       chooseTool("select");
@@ -1231,8 +1319,20 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onText={writeNote}
                           onComment={commentOnNote}
                         />
+                        <StrokesLayer
+                          strokes={rt.strokes}
+                          tool={tool}
+                          selectedId={selectedStrokeId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectStroke}
+                          onMove={moveStroke}
+                          onComment={commentOnNote}
+                        />
+                        <StrokePreview ref={strokePreview} />
                       </>
                     }
+                    draw={tool === "highlighter" && !notesReadOnly && !playback && !moving ? draw : null}
                     crosshair={!readOnly && (tool !== "select" || moving !== null)}
                     canComment={!readOnly}
                     onCanvasClick={onCanvasClick}
@@ -1298,7 +1398,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     <div className="pointer-events-auto">
                       <CanvasToolbar
                         tool={tool}
-                        onTool={chooseTool}
+                        onTool={(t) => {
+                          chooseTool(t);
+                          if (t === "highlighter") deselectAll();
+                        }}
                         color={noteColor}
                         modelAssetId={modelAssetId}
                         onPlace={placeFromToolbar}
@@ -1364,6 +1467,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         selectedWidget={selectedWidget}
                         selectedModel={selectedModel}
                         selectedChecklist={selectedChecklist}
+                        selectedStroke={selectedStroke}
+                        highlighterColor={highlighterColor}
+                        onHighlighterColor={pickHighlighterColor}
+                        highlighterSize={highlighterSize}
+                        onHighlighterSize={pickHighlighterSize}
                         onEditChecklist={editChecklist}
                         modelAssetId={modelAssetId}
                         onBrowseModels={() => setBrowsing({ place: null })}

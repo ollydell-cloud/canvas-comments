@@ -26,6 +26,7 @@ import {
   type Widget,
   type CanvasModel,
   type Checklist,
+  type Stroke,
 } from "../shared/protocol.js";
 
 /**
@@ -63,6 +64,8 @@ export interface Realtime {
   models: CanvasModel[];
   /** The canvas's checklists, oldest first. */
   checklists: Checklist[];
+  /** The canvas's highlighter strokes, oldest first. */
+  strokes: Stroke[];
   /** The live data of the feeds the canvas's widgets show; outside React state (see FeedStore). */
   feeds: FeedStore;
   online: string[];
@@ -130,6 +133,7 @@ export interface Now {
   widgets: ReadonlyMap<string, Widget>;
   models: ReadonlyMap<string, CanvasModel>;
   checklists: ReadonlyMap<string, Checklist>;
+  strokes: ReadonlyMap<string, Stroke>;
   canvas: Canvas | null;
 }
 
@@ -146,7 +150,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | Stroke | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -182,6 +186,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [widgets, setWidgets] = useState<Map<string, Widget>>(new Map());
   const [models, setModels] = useState<Map<string, CanvasModel>>(new Map());
   const [checklists, setChecklists] = useState<Map<string, Checklist>>(new Map());
+  const [strokes, setStrokes] = useState<Map<string, Stroke>>(new Map());
   const latest = useRef<{
     threads: Map<string, Thread>;
     notes: Map<string, Note>;
@@ -189,6 +194,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     widgets: Map<string, Widget>;
     models: Map<string, CanvasModel>;
     checklists: Map<string, Checklist>;
+    strokes: Map<string, Stroke>;
     canvas: Canvas | null;
   }>({
     threads: new Map(),
@@ -197,6 +203,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     widgets: new Map(),
     models: new Map(),
     checklists: new Map(),
+    strokes: new Map(),
     canvas: null,
   });
   const [feeds] = useState(() => new FeedStore());
@@ -342,6 +349,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               widgets: new Map((msg.widgets ?? []).map((w) => [w.id, w])),
               models: new Map((msg.models ?? []).map((m) => [m.id, m])),
               checklists: new Map((msg.checklists ?? []).map((c) => [c.id, c])),
+              strokes: new Map((msg.strokes ?? []).map((s) => [s.id, s])),
               canvas: msg.canvas,
             };
             feeds.clear(); // the feeds' snapshots follow
@@ -352,6 +360,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setWidgets(latest.current.widgets);
             setModels(latest.current.models);
             setChecklists(latest.current.checklists);
+            setStrokes(latest.current.strokes);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -443,6 +452,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             next.delete(msg.checklistId);
             latest.current.checklists = next;
             setChecklists(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "stroke.upsert":
+            latest.current.strokes = new Map(latest.current.strokes).set(msg.stroke.id, msg.stroke);
+            setStrokes(latest.current.strokes);
+            if (msg.requestId) settle(msg.requestId, msg.stroke);
+            break;
+          case "stroke.remove": {
+            const next = new Map(latest.current.strokes);
+            next.delete(msg.strokeId);
+            latest.current.strokes = next;
+            setStrokes(next);
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
@@ -645,6 +667,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const diagramList = useMemo(() => [...diagrams.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [diagrams]);
   const widgetList = useMemo(() => [...widgets.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [widgets]);
   const modelList = useMemo(() => [...models.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [models]);
+  const strokeList = useMemo(() => [...strokes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [strokes]);
   const checklistList = useMemo(() => [...checklists.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [checklists]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
@@ -663,6 +686,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     widgets: widgetList,
     models: modelList,
     checklists: checklistList,
+    strokes: strokeList,
     feeds,
     online,
     avatars,

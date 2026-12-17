@@ -320,6 +320,16 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a checklist{subject && <>:{subject}</>}</>;
     case "checklist.restored":
       return <>brought back a checklist{subject && <>:{subject}</>}</>;
+    case "stroke.added":
+      return "highlighted on the canvas";
+    case "stroke.recoloured":
+      return "changed the colour of a highlight";
+    case "stroke.moved":
+      return "moved a highlight";
+    case "stroke.deleted":
+      return "deleted a highlight";
+    case "stroke.restored":
+      return "brought back a highlight";
   }
 }
 

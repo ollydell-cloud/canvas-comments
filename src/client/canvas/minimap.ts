@@ -114,6 +114,26 @@ export function drawContent(
 
   for (const item of items) {
     const a = toMap(layout, item.x, item.y);
+    if (item.kind === "stroke") {
+      // A highlighter stroke: its line, not a block.
+      const p = item.points;
+      ctx.beginPath();
+      for (let i = 0; i < p.length; i += 2) {
+        const px = a.x + p[i]! * layout.scale;
+        const py = a.y + p[i + 1]! * layout.scale;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      if (p.length === 2) ctx.lineTo(a.x + p[0]! * layout.scale, a.y + p[1]! * layout.scale);
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = Math.max(1, item.width * layout.scale);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.globalAlpha = 0.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     const iw = Math.max(2, item.w * layout.scale);
     const ih = Math.max(2, item.h * layout.scale);
     ctx.beginPath();

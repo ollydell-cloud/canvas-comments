@@ -12,7 +12,9 @@ import {
   type Widget,
   type CanvasModel,
   type Checklist,
+  type Stroke,
 } from "../shared/protocol.js";
+import { publicStroke, type StoredStroke } from "./strokes.js";
 import { publicChecklist, type StoredChecklist } from "./checklists.js";
 import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
@@ -284,7 +286,7 @@ interface DeletableItem {
 }
 
 /**
- * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models), one file per canvas
+ * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes), one file per canvas
  * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
  * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
@@ -408,5 +410,12 @@ export class ChecklistStore extends CanvasItemStore<"checklists", StoredChecklis
   async seed(canvasId: string, checklists: StoredChecklist[]): Promise<void> {
     const entry = this.items.get(canvasId);
     await this.save(this.entry(canvasId, [...(entry?.checklists ?? []), ...checklists], { ...entry, seeded: true }));
+  }
+}
+
+/** Highlighter strokes: `<dir>/<canvasId>.json` holds `{ id, strokes: [...] }`. */
+export class StrokeStore extends CanvasItemStore<"strokes", StoredStroke, Stroke> {
+  constructor(dir: string) {
+    super(dir, "strokes", publicStroke);
   }
 }

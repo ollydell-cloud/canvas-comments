@@ -15,6 +15,8 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     /** A checklist (Checklists.tsx). */
     | { kind: "checklist"; title: string; tasks: { text: string; done: boolean }[] }
     | { kind: "diagram"; source: string }
+    /** A highlighter stroke (Strokes.tsx): its colour, points (relative to x, y; flat) and thickness. */
+    | { kind: "stroke"; color: string; points: readonly number[]; width: number }
     | { kind: "widget"; feedId: string; view: string }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
     | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape; orientation: ModelOrientation }
@@ -138,7 +140,8 @@ export const TEMPLATE_ITEMS: Record<CanvasTemplate, CanvasItem[]> = {
 
 /** The item at a world point, if any; the topmost one wins. */
 export function itemAt(items: CanvasItem[], x: number, y: number): CanvasItem | undefined {
-  return [...items].reverse().find((i) => x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h);
+  // Not highlighter strokes: a circle drawn around something would take its comments.
+  return [...items].reverse().find((i) => i.kind !== "stroke" && x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h);
 }
 
 /** All items, positioned in world space. Re-renders only when the settled zoom changes. */
@@ -188,6 +191,8 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return null; // drawn by ChecklistsLayer
     case "diagram":
       return null; // drawn by DiagramsLayer
+    case "stroke":
+      return null; // drawn by StrokesLayer
     case "widget":
       return null; // drawn by WidgetsLayer
     case "asset":
