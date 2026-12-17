@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPLODE_SPREAD, NO_PIECE, explodePositions, findPieces } from "./explode.js";
+import { EXPLODE_SPREAD, NO_PIECE, explodePositions, findFaces, findPieces } from "./explode.js";
 import { FIT_RADIUS } from "./reshape.js";
 
 /** A triangle with its corners at (x, y, z) plus a small fixed shape. */
@@ -91,5 +91,86 @@ describe("explodePositions", () => {
     const out = explodePositions(centred, p, 1);
     expect(centreOf(out, p.of, 1)[1]! - centreOf(out, p.of, 0)[1]!).toBeGreaterThan(0.2);
     expect(centreOf(out, p.of, 0)[0]).toBeCloseTo(0, 5);
+  });
+});
+
+/** A cube from −1 to 1 with its eight corners shared by all its triangles, as a smooth-shaded mesh has them. */
+// prettier-ignore
+const cube = {
+  positions: [-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1],
+  index: [
+    0, 2, 1, 0, 3, 2, // back
+    4, 5, 6, 4, 6, 7, // front
+    0, 1, 5, 0, 5, 4, // bottom
+    3, 7, 6, 3, 6, 2, // top
+    0, 4, 7, 0, 7, 3, // left
+    1, 2, 6, 1, 6, 5, // right
+  ],
+};
+
+describe("findFaces", () => {
+  it("splits a shape made in one piece into its flat sides, copying the corners they share", () => {
+    expect(findPieces(cube.positions, cube.index).count).toBe(1);
+    const faces = findFaces(cube.positions, cube.index);
+    expect(faces.count).toBe(6);
+    const split = faces.split!;
+    // Each side has its own four corners, and the triangles are the same, in the same order.
+    expect(split.from.length).toBe(24);
+    expect([...split.index].map((v) => split.from[v])).toEqual(cube.index);
+    // Both triangles of each side are one face, and each side a different one.
+    const faceOf = (t: number) => faces.of[split.index[t * 3]!];
+    for (let t = 0; t < 12; t += 2) expect(faceOf(t)).toBe(faceOf(t + 1));
+    expect(new Set([0, 2, 4, 6, 8, 10].map(faceOf)).size).toBe(6);
+  });
+
+  it("pulls the sides apart, each straight out", () => {
+    const faces = findFaces(cube.positions, cube.index);
+    const split = faces.split!;
+    const positions = new Float32Array([...split.from].flatMap((v) => cube.positions.slice(v * 3, v * 3 + 3)));
+    const out = explodePositions(positions, faces, 1);
+    // The right side (its first vertex is copy of corner 1, at x = 1) moves along x only.
+    const right = faces.of[split.index[30]!]!;
+    const centre = centreOf(out, faces.of, right);
+    expect(centre[0]).toBeGreaterThan(0.5);
+    expect(centre[1]).toBeCloseTo(0, 5);
+    expect(centre[2]).toBeCloseTo(0, 5);
+  });
+
+  it("keeps a curved surface's gentle turns in one face, and parts at sharp ones", () => {
+    // Upright squares in a row, each turned 10° from the last: one face. Then one turned 90° more: another.
+    const strip: number[] = [];
+    const row = (angle: number) => {
+      const a = (angle * Math.PI) / 180;
+      return [Math.sin(a), 0, Math.cos(a)];
+    };
+    const points = [0, 10, 20, 30, 120].map(row);
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [p, q] = [points[i]!, points[i + 1]!];
+      const [pTop, qTop] = [
+        [p[0]!, 1, p[2]!],
+        [q[0]!, 1, q[2]!],
+      ];
+      strip.push(...p, ...q, ...qTop, ...p, ...qTop, ...pTop);
+    }
+    // Unindexed: the triangles meet at copies of their corners.
+    const faces = findFaces(strip, null);
+    expect(faces.count).toBe(2);
+  });
+
+  it("follows the normals where the triangles zig-zag, as on a twisted smooth surface", () => {
+    // Two triangles sharing an edge, folded 80° to each other, on a surface whose normals all point up.
+    const positions = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0.84, 1];
+    const index = [0, 2, 1, 1, 2, 3];
+    expect(findFaces(positions, index).count).toBe(2);
+    expect(findFaces(positions, index, [], [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]).count).toBe(1);
+  });
+
+  it("never makes a face across two parts", () => {
+    const faces = findFaces(cube.positions, cube.index, [
+      { start: 0, count: 3 },
+      { start: 3, count: 33 },
+    ]);
+    // The back's two triangles are in different parts, so different faces.
+    expect(faces.count).toBe(7);
   });
 });

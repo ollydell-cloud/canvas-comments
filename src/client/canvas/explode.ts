@@ -6,9 +6,15 @@ import { fitted } from "./reshape.js";
  * piece even when the triangles don't share them, so a box with split edges stays one piece.
  */
 export interface Pieces {
-  /** Each vertex's piece, 0 to count − 1; a vertex no triangle uses is in none (NO_PIECE). */
+  /** Each vertex's piece, 0 to count − 1; a vertex no triangle uses is in none (NO_PIECE). With `split`, the split geometry's vertices. */
   of: Uint32Array;
   count: number;
+  /**
+   * For faces (findFaces()): the geometry the pieces are of, with the vertices faces share copied,
+   * so each face can move on its own. `from` is each new vertex's vertex in the original; `index` the
+   * triangles, in the same order, so groups keep their ranges. Null for pieces of the original.
+   */
+  split: { from: Uint32Array; index: Uint32Array } | null;
 }
 
 export const NO_PIECE = 0xffffffff;
@@ -21,6 +27,12 @@ const CENTRED = 0.02;
 
 /** Positions closer than this are the same place, for joining pieces. */
 const WELD = 1e-4;
+
+/** A face takes in the triangles next to it that face within this many degrees of its first one. */
+export const FACE_ANGLE = 40;
+
+/** A position's key, for finding vertices at the same place. */
+const placeKey = (p: ArrayLike<number>, v: number) => `${Math.round(p[v * 3]! / WELD)} ${Math.round(p[v * 3 + 1]! / WELD)} ${Math.round(p[v * 3 + 2]! / WELD)}`;
 
 /**
  * Finds a model's pieces from its vertex positions (x, y, z triples), triangle indices (none: each
@@ -62,7 +74,7 @@ export function findPieces(positions: ArrayLike<number>, index: ArrayLike<number
   const seen = new Map<string, number>();
   for (let v = 0; v < vertices; v++) {
     if (part[v] === -1) continue;
-    const key = `${part[v]} ${Math.round(positions[v * 3]! / WELD)} ${Math.round(positions[v * 3 + 1]! / WELD)} ${Math.round(positions[v * 3 + 2]! / WELD)}`;
+    const key = `${part[v]} ${placeKey(positions, v)}`;
     const first = seen.get(key);
     if (first === undefined) seen.set(key, v);
     else join(first, v);
@@ -77,7 +89,7 @@ export function findPieces(positions: ArrayLike<number>, index: ArrayLike<number
     if (n === undefined) numbers.set(r, (n = numbers.size));
     of[v] = n;
   }
-  return { of, count: numbers.size };
+  return { of, count: numbers.size, split: null };
 }
 
 /**
@@ -126,4 +138,116 @@ export function explodePositions(positions: Float32Array, pieces: Pieces, amount
     for (let a = 0; a < 3; a++) out[v * 3 + a] = positions[v * 3 + a]! + (p === NO_PIECE ? 0 : offset[p * 3 + a]!);
   }
   return fitted(out);
+}
+
+/**
+ * A model made in one piece split into its faces instead: each face the triangles, joined by their
+ * edges, that face within FACE_ANGLE degrees of its first, grown outwards from it. A flat-sided shape
+ * comes apart into its flat sides (a cube's six squares); a curved one into patches (a sphere's
+ * pieces of peel). Vertices on the edges between faces are copied, one for each face (`split`).
+ * Faces never cross from one group (part) to another. A triangle faces the same way as the face's
+ * first if its own normal does, or, given `normals`, the average of its corners' (as it's shaded):
+ * a smooth surface's thin triangles can zig-zag, as a twisted column's do, while its normals don't;
+ * a hard edge's shared vertices have normals halfway between its sides, while its triangles don't.
+ */
+export function findFaces(
+  positions: ArrayLike<number>,
+  index: ArrayLike<number> | null,
+  groups: readonly { start: number; count: number }[] = [],
+  normals: ArrayLike<number> | null = null,
+): Pieces {
+  const vertices = Math.floor(positions.length / 3);
+  const corner = (i: number) => (index ? index[i]! : i);
+  const corners = index ? index.length : vertices;
+  const triangles = Math.floor(corners / 3);
+  // Each vertex's place, so triangles that meet at copies of a vertex are neighbours.
+  const place = new Uint32Array(vertices);
+  const places = new Map<string, number>();
+  for (let v = 0; v < vertices; v++) {
+    const key = placeKey(positions, v);
+    let n = places.get(key);
+    if (n === undefined) places.set(key, (n = places.size));
+    place[v] = n;
+  }
+  // Each triangle's part, and the way it faces (zero for one with no area, or whose normals cancel out).
+  const part = new Int32Array(triangles).fill(-1);
+  (groups.length > 0 ? groups : [{ start: 0, count: corners }]).forEach(({ start, count }, g) => {
+    for (let t = Math.ceil(start / 3); t < Math.min(triangles, (start + count) / 3); t++) part[t] = g;
+  });
+  // Unit vectors, zero where there's none.
+  const normal = new Float64Array(triangles * 3);
+  const shade = new Float64Array(triangles * 3);
+  const unit = (out: Float64Array, t: number, n: number[]) => {
+    const length = Math.hypot(n[0]!, n[1]!, n[2]!);
+    if (length > 0) for (let k = 0; k < 3; k++) out[t * 3 + k] = n[k]! / length;
+  };
+  for (let t = 0; t < triangles; t++) {
+    const [a, b, c] = [corner(t * 3), corner(t * 3 + 1), corner(t * 3 + 2)];
+    const u = [0, 1, 2].map((k) => positions[b * 3 + k]! - positions[a * 3 + k]!);
+    const w = [0, 1, 2].map((k) => positions[c * 3 + k]! - positions[a * 3 + k]!);
+    unit(normal, t, [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!]);
+    if (normals)
+      unit(
+        shade,
+        t,
+        [0, 1, 2].map((k) => normals[a * 3 + k]! + normals[b * 3 + k]! + normals[c * 3 + k]!),
+      );
+  }
+  const dot = (v: Float64Array, a: number, b: number) => v[a * 3]! * v[b * 3]! + v[a * 3 + 1]! * v[b * 3 + 1]! + v[a * 3 + 2]! * v[b * 3 + 2]!;
+  const none = (v: Float64Array, t: number) => v[t * 3] === 0 && v[t * 3 + 1] === 0 && v[t * 3 + 2] === 0;
+  // The triangles along each edge.
+  const edges = new Map<string, number[]>();
+  const edgeKey = (a: number, b: number) => (place[a]! < place[b]! ? `${place[a]} ${place[b]}` : `${place[b]} ${place[a]}`);
+  for (let t = 0; t < triangles; t++) {
+    if (part[t] === -1) continue;
+    for (let k = 0; k < 3; k++) {
+      const key = edgeKey(corner(t * 3 + k), corner(t * 3 + ((k + 1) % 3)));
+      const list = edges.get(key);
+      if (list) list.push(t);
+      else edges.set(key, [t]);
+    }
+  }
+  // Grow each face from the first triangle not yet in one.
+  const face = new Int32Array(triangles).fill(-1);
+  const within = Math.cos((FACE_ANGLE * Math.PI) / 180);
+  let count = 0;
+  for (let seed = 0; seed < triangles; seed++) {
+    if (part[seed] === -1 || face[seed] !== -1) continue;
+    const f = count++;
+    face[seed] = f;
+    const queue = [seed];
+    while (queue.length > 0) {
+      const t = queue.pop()!;
+      for (let k = 0; k < 3; k++) {
+        for (const next of edges.get(edgeKey(corner(t * 3 + k), corner(t * 3 + ((k + 1) % 3))))!) {
+          if (face[next] !== -1 || part[next] !== part[seed]) continue;
+          // Facing the same way by either measure; a triangle with no area goes with its neighbours.
+          if (none(normal, next) || dot(normal, next, seed) >= within || (normals !== null && !none(shade, seed) && dot(shade, next, seed) >= within)) {
+            face[next] = f;
+            queue.push(next);
+          }
+        }
+      }
+    }
+  }
+  // A vertex for each face it's in.
+  const copies = new Map<number, number>();
+  const from: number[] = [];
+  const of: number[] = [];
+  const split = new Uint32Array(triangles * 3);
+  for (let t = 0; t < triangles; t++) {
+    for (let k = 0; k < 3; k++) {
+      const v = corner(t * 3 + k);
+      const f = face[t] === -1 ? NO_PIECE : face[t]!;
+      const key = v * (count + 1) + (f === NO_PIECE ? count : f);
+      let copy = copies.get(key);
+      if (copy === undefined) {
+        copies.set(key, (copy = from.length));
+        from.push(v);
+        of.push(f);
+      }
+      split[t * 3 + k] = copy;
+    }
+  }
+  return { of: Uint32Array.from(of), count, split: { from: Uint32Array.from(from), index: split } };
 }

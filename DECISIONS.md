@@ -1053,9 +1053,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** The owner asked for an explosion based on submeshes and materials, with a distance to control. Parts give the materials; splitting them into the bits that don't touch gives a chair four legs rather than one leg piece, without the library having to name every piece. Moving pieces in proportion to their distance keeps the layout recognisable, as in assembly drawings. Finding pieces from the geometry needs nothing new in the .glb files, works for every library model, and costs a few milliseconds once per model. Fitting back into the frame keeps the rule that changing a model's shape never changes the room it takes.
 
-**Cost:** Most basic shapes are one piece, so they don't explode: the editor says so and disables the slider. Pieces that overlap without sharing a vertex (a cushion resting on a frame) count as separate, and pieces that are joined count as one, whatever they look like. The model gets smaller as it spreads. Pieces only move straight out; there's no choice of direction or of which pieces move.
+**Cost:** Pieces that overlap without sharing a vertex (a cushion resting on a frame) count as separate, and pieces that are joined count as one, whatever they look like. The model gets smaller as it spreads. Pieces only move straight out; there's no choice of direction or of which pieces move. One-piece models come apart by faces instead (decision 104).
 
-**Revisit when:** People want to explode along one axis, pick pieces to move, animate the explosion, or explode single-piece shapes (by faces).
+**Revisit when:** People want to explode along one axis, pick pieces to move, animate the explosion.
+
+### 104. One-piece models explode by their faces
+
+**Decision:** A model that is a single piece (most basic shapes, the polyhedra, the knots) comes apart into its faces when exploded, rather than not at all. A face is grown across shared edges from a first triangle, taking in its neighbours that face within 40° of it, by their own normal or their shading normals (`findFaces()`). The vertices faces share are copied, one per face, so each face moves on its own, and the faces are drawn double-sided. The editor says "6 faces" rather than "6 pieces".
+
+**Why:** The owner asked for basic shapes to explode by their faces. Growing faces by angle gives exactly the sides of flat-sided shapes (a cube's 6 squares, a dodecahedron's 12 pentagons, a pyramid's 5) without naming them in the library, and still something sensible for curved ones. Comparing with the face's first triangle, not each neighbour, stops a smooth surface from becoming one face that turns all the way round. Checking the shading normals too keeps smooth surfaces whose triangles zig-zag (the twisted column: 642 faces from the triangles alone, 22 with both). Copying shared vertices only while exploded keeps unexploded models exactly as before. Thin faces seen from behind would vanish, so both sides are drawn.
+
+**Cost:** Curved surfaces come apart into irregular patches whose edges follow the mesh's triangles, and tubes into many small ones (a spring into 365), which looks shattered rather than taken apart. Only one-piece models use faces: a model of two or more pieces moves them whole.
+
+**Revisit when:** People want curved shapes split cleanly (by the mesh's own rows and columns), a choice between pieces and faces, or a limit to how many patches a tube makes.
 
 ## Not done yet
 

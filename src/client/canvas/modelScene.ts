@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
-import { type Pieces, explodePositions, findPieces } from "./explode.js";
+import { type Pieces, explodePositions, findFaces, findPieces } from "./explode.js";
 import { reshapePositions } from "./reshape.js";
 
 /** The largest side a model is drawn at, in device pixels; beyond it, it softens rather than using more memory. */
@@ -50,16 +50,38 @@ interface Source {
   pieces?: Pieces;
 }
 
-/** A model's pieces: its parts, and each part's pieces that don't touch. Found once per model, from its library geometry. */
+/**
+ * A model's pieces: its parts, and each part's pieces that don't touch; for a model made in one
+ * piece, its faces instead (findFaces()). Found once per model, from its library geometry.
+ */
 function piecesOf(source: Source): Pieces {
+  if (source.pieces) return source.pieces;
   const g = source.geometry;
-  source.pieces ??= findPieces(g.getAttribute("position").array, g.index?.array ?? null, g.groups);
+  const positions = g.getAttribute("position").array;
+  const index = g.index?.array ?? null;
+  const pieces = findPieces(positions, index, g.groups);
+  source.pieces = pieces.count > 1 ? pieces : findFaces(positions, index, g.groups, g.getAttribute("normal")?.array ?? null);
   return source.pieces;
 }
 
-/** How many pieces a library model comes apart into (1 when it's made in one piece): loads its file if it isn't yet. */
-export async function pieceCount(assetId: string): Promise<number> {
-  return piecesOf(await load(assetId)).count;
+/** How many pieces a library model comes apart into, and whether they're its faces (it's made in one piece): loads its file if it isn't yet. */
+export async function pieceCount(assetId: string): Promise<{ count: number; faces: boolean }> {
+  const pieces = piecesOf(await load(assetId));
+  return { count: pieces.count, faces: pieces.split !== null };
+}
+
+/** A geometry with the vertices its faces share copied, one for each face (Pieces' `split`): it looks the same, but each face can move on its own. */
+function splitGeometry(geometry: THREE.BufferGeometry, split: NonNullable<Pieces["split"]>): THREE.BufferGeometry {
+  const copy = new THREE.BufferGeometry();
+  for (const name of ["position", "normal"]) {
+    const from = geometry.getAttribute(name).array;
+    const to = new Float32Array(split.from.length * 3);
+    split.from.forEach((v, i) => to.set(from.subarray(v * 3, v * 3 + 3) as Float32Array, i * 3));
+    copy.setAttribute(name, new THREE.BufferAttribute(to, 3));
+  }
+  copy.setIndex(new THREE.BufferAttribute(split.index, 1));
+  for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
+  return copy;
 }
 
 /** A model's meshes (one per glTF primitive) as one geometry, a group for each, with each one's material name. */
@@ -249,17 +271,26 @@ export class ModelView {
     if (!source || !look) return;
     // Reshaped as a whole, so the parts stay joined, then pulled apart: the pieces keep their reshaped forms.
     const reshaped = shaped(source.geometry, look.shape);
-    const geometry = look.explode > 0 ? exploded(reshaped, piecesOf(source), look.explode) : reshaped;
-    // An in-between reshaped copy, never drawn, is let go.
-    if (reshaped !== geometry && reshaped !== source.geometry) reshaped.dispose();
+    let geometry = reshaped;
+    let doubleSided = source.doubleSided;
+    if (look.explode > 0) {
+      const pieces = piecesOf(source);
+      // By faces: their shared vertices copied first, so they can part.
+      const whole = pieces.split ? splitGeometry(reshaped, pieces.split) : reshaped;
+      geometry = exploded(whole, pieces, look.explode);
+      // In-between copies, never drawn, are let go.
+      for (const g of new Set([reshaped, whole])) if (g !== geometry && g !== source.geometry) g.dispose();
+      // Faces pulled apart are thin shells: their insides show through the gaps.
+      if (pieces.split) doubleSided = true;
+    }
     // A model with parts: a material for each group; a part without a known material is drawn in its colour and finish.
     const material =
       source.parts.length > 0
         ? source.parts.map((part) => {
             const m = modelMaterial(look.materials[part] ?? "");
-            return m ? partMaterial(m, source.doubleSided) : materialFor(look.color, look.finish, source.doubleSided);
+            return m ? partMaterial(m, doubleSided) : materialFor(look.color, look.finish, doubleSided);
           })
-        : materialFor(look.color, look.finish, source.doubleSided);
+        : materialFor(look.color, look.finish, doubleSided);
     // A wireframe: the same materials, lit the same, drawing only the triangles' edges (one device pixel wide).
     for (const m of [material].flat()) m.wireframe = look.wireframe;
     this.release();
