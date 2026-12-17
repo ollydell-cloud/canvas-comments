@@ -353,6 +353,18 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
     await this.save(entry);
   }
 
+  /** A canvas's items as saved, not deleted: to change several and save them once with putAll(). */
+  liveItems(canvasId: string): S[] {
+    return this.list(canvasId).filter((n) => n.deletedAt === null);
+  }
+
+  /** Saves a canvas's items after several were added or changed in place: one write. */
+  async putAll(canvasId: string, items: readonly S[]): Promise<void> {
+    const entry = this.items.get(canvasId) ?? this.entry(canvasId, []);
+    for (const item of items) if (!entry[this.key].includes(item)) entry[this.key].push(item);
+    await this.save(entry);
+  }
+
   /** Drops deleted items that can't be restored any more. */
   async prune(now = Date.now()): Promise<void> {
     for (const entry of this.items.values()) {

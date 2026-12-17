@@ -659,6 +659,8 @@ export const HIGHLIGHTER_COLORS = ["yellow", "green", "pink", "blue", "orange", 
 export type HighlighterColor = (typeof HIGHLIGHTER_COLORS)[number];
 /** The highlighter's sizes: a stroke's thickness on screen when it's drawn, in pixels. Saved in world units (size ÷ zoom). */
 export const HIGHLIGHTER_SIZES = [6, 12, 24, 40] as const;
+/** The eraser's sizes: its width on screen, in pixels. Sent in world units (radius: size ÷ 2 ÷ zoom). */
+export const ERASER_SIZES = [16, 32, 64] as const;
 
 /**
  * A highlighter stroke on a canvas: a freehand line, drawn see-through. Anyone who can comment can
@@ -940,7 +942,8 @@ export type HistoryType =
   | "stroke.recoloured"
   | "stroke.moved"
   | "stroke.deleted"
-  | "stroke.restored";
+  | "stroke.restored"
+  | "stroke.erased";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -1172,6 +1175,19 @@ export type ClientMessage =
   /** Brings back a stroke deleted in the last LIMITS.trashTtlMs (undo). Answered with stroke.upsert. */
   | { type: "stroke.restore"; strokeId: string; requestId?: string }
   /**
+   * The eraser moved along `path` (world coordinates, x0, y0, x1, y1, …, at most
+   * LIMITS.strokePointsMax points), `radius` world units wide either side: every stroke it touched
+   * is cut (eraseStroke() in shared/stroke.ts). A cut stroke is deleted (kept a day, like any) and
+   * the pieces left are new strokes. Answered with strokes.change, or `ok` if it touched none.
+   */
+  | { type: "stroke.erase"; path: number[]; radius: number; requestId?: string }
+  /**
+   * Brings back the deleted strokes `restore` and deletes the strokes `remove`, together: undoing an
+   * erase (back come the whole strokes, away go the pieces) and redoing it. Ids that are already
+   * so, or gone, are skipped. At most LIMITS.batchMax ids each. Answered with strokes.change.
+   */
+  | { type: "strokes.swap"; restore: string[]; remove: string[]; requestId?: string }
+  /**
    * Watch one feed without a canvas (a widget's own page), or stop with null; one feed at a time per
    * connection, and a new hello stops it. Answered with feed.snapshot, then feed.batch as it updates.
    */
@@ -1244,6 +1260,8 @@ export type ServerMessage =
   | { type: "stroke.upsert"; stroke: Stroke; requestId?: string }
   /** A highlighter stroke was deleted, by `by`. */
   | { type: "stroke.remove"; strokeId: string; by: string; requestId?: string }
+  /** Strokes erased, or an erase undone or redone (stroke.erase, strokes.swap), by `by`: the strokes added or back, and the ids removed. */
+  | { type: "strokes.change"; strokes: Stroke[]; removed: string[]; by: string; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

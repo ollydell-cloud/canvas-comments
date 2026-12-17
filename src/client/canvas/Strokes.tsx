@@ -1,5 +1,5 @@
 import { memo, use, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { HIGHLIGHTER_COLORS, type HighlighterColor, LIMITS, type Stroke } from "../../shared/protocol.js";
+import { HIGHLIGHTER_COLORS, type HighlighterColor, type Stroke } from "../../shared/protocol.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
 import { SettledZoomContext, WorldContext } from "./world.js";
@@ -25,6 +25,26 @@ export const HIGHLIGHTER_NAMES: Record<HighlighterColor, string> = {
 export { HIGHLIGHTER_COLORS };
 /** The sizes' names, in HIGHLIGHTER_SIZES' order. */
 export const HIGHLIGHTER_SIZE_NAMES = ["Fine", "Medium", "Thick", "Extra thick"] as const;
+/** The eraser's sizes' names, in ERASER_SIZES' order. */
+export const ERASER_SIZE_NAMES = ["Small", "Medium", "Large"] as const;
+
+/**
+ * The pointer with the Eraser tool: a circle as wide as it rubs out, `size` screen pixels, its
+ * hot spot in the middle. Drawn twice, dark over light, so it shows on any background.
+ */
+export function eraserCursor(size: number): string {
+  const r = size / 2;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size + 2}" height="${size + 2}">` +
+    `<circle cx="${r + 1}" cy="${r + 1}" r="${r}" fill="rgba(255,255,255,0.35)" stroke="white" stroke-width="2"/>` +
+    `<circle cx="${r + 1}" cy="${r + 1}" r="${r}" fill="none" stroke="#333" stroke-width="1"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${r + 1} ${r + 1}, crosshair`;
+}
+
+/** A stroke's points in world coordinates (they're stored relative to its box). */
+export function absolutePoints(stroke: Stroke): number[] {
+  return stroke.points.map((v, i) => v + (i % 2 === 0 ? stroke.x : stroke.y));
+}
 
 /** Strokes as items, for the map, the canvas's bounds and the thumbnail. Comments aren't pinned to them (itemAt skips them). */
 export function strokeItems(strokes: readonly Stroke[]): CanvasItem[] {
@@ -52,55 +72,7 @@ export function pathOf(points: readonly number[], dx = 0, dy = 0): string {
   return d;
 }
 
-/** Squared distance from point p to the segment a–b. */
-function segmentDistance2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  const x = ax + t * dx - px;
-  const y = ay + t * dy - py;
-  return x * x + y * y;
-}
-
-/** Ramer–Douglas–Peucker on flat points: drops points closer than `tolerance` to the line through their neighbours. */
-function simplifyOnce(points: readonly number[], tolerance: number): number[] {
-  const n = points.length / 2;
-  if (n <= 2) return [...points];
-  const keep = new Uint8Array(n);
-  keep[0] = keep[n - 1] = 1;
-  const stack: [number, number][] = [[0, n - 1]];
-  const t2 = tolerance * tolerance;
-  while (stack.length) {
-    const [first, last] = stack.pop()!;
-    let worst = -1;
-    let index = -1;
-    for (let i = first + 1; i < last; i++) {
-      const d = segmentDistance2(points[i * 2]!, points[i * 2 + 1]!, points[first * 2]!, points[first * 2 + 1]!, points[last * 2]!, points[last * 2 + 1]!);
-      if (d > worst) {
-        worst = d;
-        index = i;
-      }
-    }
-    if (index !== -1 && worst > t2) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  const out: number[] = [];
-  for (let i = 0; i < n; i++) if (keep[i]) out.push(points[i * 2]!, points[i * 2 + 1]!);
-  return out;
-}
-
-/**
- * A drawn line, simplified to send: points within `tolerance` world units of the line are dropped,
- * and the tolerance doubles until it has at most LIMITS.strokePointsMax points.
- */
-export function simplifyStroke(points: readonly number[], tolerance: number): number[] {
-  let out = simplifyOnce(points, tolerance);
-  for (let t = tolerance * 2; out.length / 2 > LIMITS.strokePointsMax; t *= 2) out = simplifyOnce(points, t);
-  return out;
-}
+export { simplifyStroke } from "../../shared/stroke.js";
 
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
@@ -124,14 +96,16 @@ interface LayerProps extends StrokeHandlers {
   readOnly: boolean;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
+  /** While the eraser rubs: what's left of each stroke it touched (world coordinates; none: all rubbed out). */
+  erasing?: ReadonlyMap<string, number[][]>;
 }
 
 /** The canvas's highlighter strokes, in world space, stacked with the other items by `layers`. */
-export function StrokesLayer({ strokes, selectedId, layers, ...rest }: LayerProps) {
+export function StrokesLayer({ strokes, selectedId, layers, erasing, ...rest }: LayerProps) {
   return (
     <>
       {strokes.map((s) => (
-        <StrokeView key={s.id} stroke={s} selected={s.id === selectedId} layer={layers.get(s.id) ?? 0} {...rest} />
+        <StrokeView key={s.id} stroke={s} selected={s.id === selectedId} layer={layers.get(s.id) ?? 0} pieces={erasing?.get(s.id)} {...rest} />
       ))}
     </>
   );
@@ -143,9 +117,11 @@ interface ViewProps extends StrokeHandlers {
   selected: boolean;
   tool: Tool;
   readOnly: boolean;
+  /** Shown instead of its line while the eraser rubs it: the pieces left (world coordinates). */
+  pieces?: number[][];
 }
 
-const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, readOnly, onSelect, onMove, onComment }: ViewProps) {
+const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, readOnly, pieces, onSelect, onMove, onComment }: ViewProps) {
   const world = use(WorldContext);
   const zoom = use(SettledZoomContext);
   /** Where the stroke is shown while it's dragged, and until the server has the move. */
@@ -154,7 +130,7 @@ const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, rea
   const dragCursor = useDragCursor();
   const x = dragAt?.x ?? stroke.x;
   const y = dragAt?.y ?? stroke.y;
-  const d = pathOf(stroke.points);
+  const d = pieces ? pieces.map((p) => pathOf(p, -stroke.x, -stroke.y)).join("") : pathOf(stroke.points);
 
   const onPointerDown = (e: React.PointerEvent<SVGElement>) => {
     if (e.button !== 0) return;

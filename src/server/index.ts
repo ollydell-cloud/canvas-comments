@@ -50,9 +50,11 @@ import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, Strok
 import {
   cleanStrokeColor,
   cleanStrokeFields,
+  cleanStrokeIds,
   cleanStrokePoints,
   cleanStrokeWidth,
   createStroke,
+  eraseStrokes,
   publicStroke,
   type StoredStroke,
   type StrokeChange,
@@ -516,6 +518,8 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "stroke.update": "notes",
   "stroke.delete": "notes",
   "stroke.restore": "notes",
+  "stroke.erase": "notes",
+  "strokes.swap": "notes",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -806,7 +810,7 @@ async function recordChecklistChange(checklist: StoredChecklist, change: Checkli
 }
 
 /** Sends a stroke change to the canvas's clients; the sender's copy carries the request id. */
-function publishStroke(ws: WebSocket, msg: Extract<ServerMessage, { type: "stroke.upsert" | "stroke.remove" }>, requestId?: string): void {
+function publishStroke(ws: WebSocket, msg: Extract<ServerMessage, { type: "stroke.upsert" | "stroke.remove" | "strokes.change" }>, requestId?: string): void {
   const canvasId = rooms.get(ws)!;
   broadcast(msg, canvasId, requestId ? ws : undefined);
   if (requestId) send(ws, { ...msg, requestId });
@@ -824,15 +828,15 @@ function requireStroke(ws: WebSocket, strokeId: unknown) {
  * Records a stroke being drawn or changed. Strokes the same person draws within NOTE_EDIT_WINDOW_MS
  * of the last entry are one entry, as are recolourings and moves of the same stroke; a new layer order isn't recorded.
  */
-async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "added", author: string): Promise<void> {
+async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "added" | "erased", author: string, when?: string): Promise<void> {
   if (change === "order") return;
-  const type = change === "added" ? "stroke.added" : change === "color" ? "stroke.recoloured" : "stroke.moved";
-  const at = change === "added" ? stroke.createdAt : stroke.updatedAt;
+  const type = change === "added" ? "stroke.added" : change === "erased" ? "stroke.erased" : change === "color" ? "stroke.recoloured" : "stroke.moved";
+  const at = when ?? (change === "added" ? stroke.createdAt : stroke.updatedAt);
   const last = (await history.read(stroke.canvasId)).at(-1);
   if (
     last?.type === type &&
     last.by === author &&
-    (type === "stroke.added" || last.strokeId === stroke.id) &&
+    (type === "stroke.added" || type === "stroke.erased" || last.strokeId === stroke.id) &&
     Date.parse(at) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
   ) {
     return;
@@ -1499,6 +1503,66 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await strokes.put(stroke);
       publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
       await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
+      return;
+    }
+    case "stroke.erase": {
+      const canvas = currentCanvas(ws);
+      const path = cleanStrokePoints(msg.path);
+      const radius = cleanStrokeWidth(msg.radius);
+      const now = new Date();
+      const live = strokes.liveItems(canvas.id);
+      // Worked out on copies, so a refusal (too many strokes) changes nothing.
+      const { removed, added } = eraseStrokes(
+        live.map((s) => ({ ...s })),
+        path,
+        radius,
+        author,
+        now,
+      );
+      if (removed.length === 0) return; // touched nothing: answered with ok
+      if (live.length - removed.length + added.length > LIMITS.strokesMax) {
+        throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes: erasing there would cut too many in two.`);
+      }
+      const gone = new Set(removed.map((s) => s.id));
+      const cut = live.filter((s) => gone.has(s.id));
+      for (const stroke of cut) {
+        stroke.deletedAt = now.toISOString();
+        stroke.deletedBy = author;
+      }
+      await strokes.putAll(canvas.id, added);
+      publishStroke(ws, { type: "strokes.change", strokes: added.map(publicStroke), removed: [...gone], by: author }, cleanRequestId(msg.requestId));
+      await recordStrokeChange(cut[0]!, "erased", author, now.toISOString());
+      return;
+    }
+    case "strokes.swap": {
+      const canvas = currentCanvas(ws);
+      const restore = cleanStrokeIds(msg.restore);
+      const remove = cleanStrokeIds(msg.remove);
+      const back = restore.map((id) => strokes.find(canvas.id, id)).filter((s): s is StoredStroke => !!s && s.deletedAt !== null && restorable(s));
+      const away = remove.map((id) => strokes.find(canvas.id, id)).filter((s): s is StoredStroke => !!s && s.deletedAt === null);
+      const tooOld = restore.some((id) => {
+        const s = strokes.find(canvas.id, id);
+        return !s || (s.deletedAt !== null && !restorable(s));
+      });
+      if (tooOld && back.length === 0) throw new UserError("Those highlighter strokes were erased too long ago to bring back.");
+      if (back.length === 0 && away.length === 0) return; // already so: answered with ok
+      if (strokes.count(canvas.id) + back.length - away.length > LIMITS.strokesMax) {
+        throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
+      }
+      const at = new Date().toISOString();
+      for (const s of back) {
+        s.deletedAt = null;
+        s.deletedBy = null;
+      }
+      for (const s of away) {
+        s.deletedAt = at;
+        s.deletedBy = author;
+      }
+      await strokes.putAll(canvas.id, []);
+      publishStroke(ws, { type: "strokes.change", strokes: back.map(publicStroke), removed: away.map((s) => s.id), by: author }, cleanRequestId(msg.requestId));
+      // Undoing an erase brings strokes back; redoing it erases again.
+      if (back.length > 0) await record(canvas.id, "stroke.restored", author, { strokeId: back[0]!.id }, at);
+      else await recordStrokeChange(away[0]!, "erased", author, at);
       return;
     }
     case "diagram.create": {

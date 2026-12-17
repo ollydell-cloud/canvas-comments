@@ -199,7 +199,7 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
-// Highlighter: lines drawn over the notes with the Highlighter tool, its colours and sizes in the bar. Deleted afterwards.
+// Highlighter: lines drawn over the notes with the Highlighter tool, its colours and sizes in the bar; then a gap rubbed out with the Eraser. Deleted afterwards.
 {
   const { Maya: maya } = people;
   const page = await onCanvas();
@@ -244,6 +244,16 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.mouse.move(5, VIEWPORT.height - 5);
   await wait(500);
   await save("highlighter", page);
+  // The eraser: a gap rubbed through the yellow line, with the eraser's sizes in the bar.
+  await page.getByRole("button", { name: "Eraser (E)" }).click();
+  const gap = shortlist.x + shortlist.width * 0.5;
+  await draw([
+    [gap, y1 - 30],
+    [gap + 4, y1 + 30],
+  ]);
+  await page.mouse.move(5, VIEWPORT.height - 5);
+  await wait(500);
+  await save("eraser", page);
   const ids = await page.locator("[data-stroke]").evaluateAll((els) => els.map((el) => el.getAttribute("data-stroke")));
   for (const strokeId of ids) await maya.ask({ type: "stroke.delete", strokeId });
   await done(page);

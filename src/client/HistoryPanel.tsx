@@ -330,6 +330,8 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return "deleted a highlight";
     case "stroke.restored":
       return "brought back a highlight";
+    case "stroke.erased":
+      return "rubbed out part of a highlight";
   }
 }
 
