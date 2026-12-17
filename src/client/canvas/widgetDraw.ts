@@ -424,6 +424,50 @@ export function shiftedLeft(view: MapView, covered: number): MapView {
   return covered > 0 ? { ...view, lon: view.lon + (covered / 2 / 2 ** view.zoom / WORLD) * 360 } : view;
 }
 
+/** The zooms a person can zoom a map to: the whole world (about) to MAX_MAP_ZOOM's streets. */
+export const MIN_USER_ZOOM = 1;
+
+/** A longitude brought into −180 to 180, so a map panned round the world keeps working. */
+const wrapLon = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
+
+/**
+ * A view panned by `dx`, `dy` pixels of a map: what was under the pointer stays under it, so the
+ * view's centre moves the other way. Its latitude stops at Web Mercator's edges.
+ */
+export function panView(view: MapView, dx: number, dy: number): MapView {
+  const scale = 2 ** view.zoom;
+  const y = Math.max(0, Math.min(WORLD, worldY(view.lat) - dy / scale));
+  return { ...view, lat: latitudeOf(y), lon: wrapLon(view.lon - (dx / scale / WORLD) * 360) };
+}
+
+/**
+ * A view zoomed by `by` levels (1 doubles the scale) about the point `x`, `y` of a map `w` × `h`
+ * (its middle if not given), which stays where it is. The zoom stays within MIN_USER_ZOOM and MAX_MAP_ZOOM.
+ */
+export function zoomView(view: MapView, by: number, w: number, h: number, x = w / 2, y = h / 2): MapView {
+  const zoom = Math.max(MIN_USER_ZOOM, Math.min(MAX_MAP_ZOOM, view.zoom + by));
+  if (zoom === view.zoom) return view;
+  const at = unproject(view, w, h, x, y);
+  // Where that point would be at the new zoom, then panned back under the pointer.
+  const moved = project({ ...view, zoom }, w, h, at);
+  return panView({ ...view, zoom }, x - moved.x, y - moved.y);
+}
+
+/** How far inside a map's edge, in pixels, a point counts as in view for centreOn(). */
+const IN_VIEW_MARGIN = 24;
+
+/**
+ * A view that shows `p` at its zoom: `view` itself while `p` is in the part of the map `w` × `h`
+ * not covered on the right by `covered` pixels (a docked panel), else the same zoom centred on `p`
+ * in that part. For a point without a route to fit, so going to it doesn't zoom into its street.
+ */
+export function centreOn(view: MapView, p: { lat: number; lon: number }, w: number, h: number, covered = 0): MapView {
+  const at = project(view, w, h, p);
+  const m = Math.min(IN_VIEW_MARGIN, (w - covered) / 4, h / 4);
+  if (at.x >= m && at.x <= w - covered - m && at.y >= m && at.y <= h - m) return view;
+  return shiftedLeft({ lat: p.lat, lon: p.lon, zoom: view.zoom }, covered);
+}
+
 /**
  * The view a map shows: the points with a margin, centred. `whole` rounds the zoom down to a whole
  * number. The current view is kept while every point is still inside it

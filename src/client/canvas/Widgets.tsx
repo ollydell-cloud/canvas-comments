@@ -64,6 +64,7 @@ import {
   widgetColors,
   homeArea,
 } from "./widgetDraw.js";
+import { MAX_MAP_ZOOM, MIN_USER_ZOOM, centreOn, panView, zoomView } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
 
 /** Each view's name, in menus and labels. */
@@ -155,7 +156,14 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   /** Where and how big it's shown while dragged or resized, and until the server has the change. */
   const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
   const [sizing, setSizing] = useState<{ w: number; h: number } | null>(null);
-  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; at: { x: number; y: number } | null } | null>(null);
+  // `pansMap`: pressed on a map that pans, which a drag pans instead of moving the widget (`panned` once it has).
+  const press = useRef<{
+    start: { x: number; y: number };
+    grab: { x: number; y: number };
+    at: { x: number; y: number } | null;
+    pansMap: boolean;
+    panned?: boolean;
+  } | null>(null);
   const resize = useRef<{ start: { x: number; y: number }; size: { w: number; h: number } | null } | null>(null);
   const dragCursor = useDragCursor();
   const x = dragAt?.x ?? widget.x;
@@ -182,11 +190,18 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     if (e.button !== 0 || (e.target as Element).closest("a, button, input, select, [data-resize], [data-show-on-map]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
-    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null };
+    // A drag on a map that pans (data-pans) pans it rather than moving the widget; a click still selects or comments.
+    const pansMap = Boolean((e.target as Element).closest("[data-pans]"));
+    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null, pansMap };
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
-    if (!p || readOnly) return;
+    if (!p) return;
+    if (p.pansMap) {
+      if (Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) > CLICK_SLOP) p.panned = true;
+      return;
+    }
+    if (readOnly) return;
     if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.at) dragCursor("grabbing");
     const at = world.toWorld(e.clientX, e.clientY);
@@ -198,6 +213,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     press.current = null;
     if (!p) return;
     dragCursor(null);
+    if (p.panned) return;
     if (p.at) {
       const sent = onMove(widget.id, p.at.x, p.at.y);
       if (!sent) return setDragAt(null);
@@ -372,6 +388,7 @@ export function StandaloneWidget({
               openFirst={Boolean(feedInfo(feedId)?.flight)}
               search={search}
               onSearch={setSearch}
+              alone
             />
           )}
         </WorldContext>
@@ -527,7 +544,21 @@ interface BodyProps {
   /** The table's search, kept by the frame so it stays when the view changes. */
   search?: string;
   onSearch?: (query: string) => void;
+  /**
+   * The widget on its own page, not on a canvas: the wheel, a pinch and a double-click zoom its map,
+   * and a drag pans it. On a canvas they move the canvas or the widget, so its map zooms with its buttons.
+   */
+  alone?: boolean;
 }
+
+/** How far one press of a map's zoom buttons, or a double-click, zooms: a level, twice the scale. */
+const ZOOM_STEP = 1;
+/** Levels a pixel of wheel zooms: a mouse wheel's notch (100 pixels) is about a third of a level. */
+const WHEEL_ZOOM = 1 / 300;
+/** The same for a trackpad pinch, which reports smaller steps. */
+const PINCH_ZOOM = 1 / 100;
+/** The zoom buttons show on a map at least this tall. */
+const ZOOM_CONTROLS_MIN_H = 90;
 
 function WidgetBody(props: BodyProps) {
   switch (props.widget.view) {
@@ -640,6 +671,63 @@ function useDrawing(
 }
 
 /** Where the pointer is over a view, in its own pixels. */
+/**
+ * A map's zoom buttons, at its bottom left: −, + and, once the person has zoomed or panned it,
+ * **Fit**, which gives the view back to the points. The colour key and caption are at the top left,
+ * the credit at the bottom right.
+ */
+function ZoomControls({
+  bottom,
+  zoomed,
+  alone,
+  canZoomIn,
+  canZoomOut,
+  onZoom,
+  onFit,
+}: {
+  bottom: number;
+  zoomed: boolean;
+  alone: boolean;
+  canZoomIn: boolean;
+  canZoomOut: boolean;
+  onZoom: (by: number) => void;
+  onFit: () => void;
+}) {
+  const button =
+    "flex h-7 min-w-7 cursor-pointer items-center justify-center px-1.5 text-sm text-muted hover:bg-accent/10 hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+  const how = alone ? "Or scroll, pinch or double-click the map" : "Then drag the map to move around it";
+  return (
+    <div
+      role="group"
+      aria-label="Zoom"
+      className="absolute left-2 z-10 flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm motion-safe:transition-[bottom] motion-safe:duration-200"
+      style={{ bottom }}
+    >
+      <Tooltip label="Zoom out" detail={how}>
+        <button type="button" aria-label="Zoom out" className={button} disabled={!canZoomOut} onClick={() => onZoom(-ZOOM_STEP)}>
+          <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+            <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      </Tooltip>
+      <Tooltip label="Zoom in" detail={how}>
+        <button type="button" aria-label="Zoom in" className={button} disabled={!canZoomIn} onClick={() => onZoom(ZOOM_STEP)}>
+          <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+            <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </button>
+      </Tooltip>
+      {zoomed && (
+        <Tooltip label="Fit" detail="Show everything again, and follow it as it moves">
+          <button type="button" className={`${button} text-xs`} onClick={onFit}>
+            Fit
+          </button>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
 function usePointer(origin: { x: number; y: number }) {
   const world = use(WorldContext);
   return (e: React.PointerEvent) => {
@@ -679,7 +767,7 @@ function MapView(props: BodyProps) {
   return <MapArea {...props} />;
 }
 
-function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, openFirst = false, search = "", onSearch }: BodyProps) {
+function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, openFirst = false, search = "", onSearch, alone = false }: BodyProps) {
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
@@ -703,12 +791,43 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       if (!picked) setPicked(first.key);
     }
   }
-  // The point whose route the map is fitted to (a click on its summary's route map), until it's
-  // clicked again, or the summary closes or moves to another point.
+  // The view the person zoomed or panned to, shown instead of fitting the points until **Fit** (or
+  // going to a point) gives the map back to them. This person's own: not saved, not shared.
+  const [chosen, setChosen] = useState<MapArea | null>(null);
+  // The point the map is fitted to, with its route when it has one: set on going to a point (a
+  // click, the summary's ‹ ›, its slider, a table row), so the map shows where it is and where it's
+  // going. Cleared by **Fit**, or the summary's route map (**Show everything on the map**), and when
+  // the summary closes. Worked out while rendering, when the open point changes (React's way to adjust state to a prop).
   const [routeFor, setRouteFor] = useState<string | null>(null);
-  if (routeFor && routeFor !== picked) setRouteFor(null);
+  const [wentTo, setWentTo] = useState<string | null>(null);
+  if (wentTo !== picked) {
+    setWentTo(picked);
+    setRouteFor(picked);
+    if (picked) setChosen(null);
+  }
   // The route's view before it's moved out from under a docked summary, kept while it still fits.
   const routeArea = useRef<MapArea | null>(null);
+  const showRoute = (key: string | null) => {
+    setRouteFor(key);
+    setChosen(null);
+  };
+  // Back to fitting every point, from scratch: fitView() would otherwise keep the chosen view while it holds them all.
+  const fit = () => {
+    area.current = null;
+    setRouteFor(null);
+    setChosen(null);
+  };
+  // Zoom by `by` levels about `at` (in the map's pixels), or the middle, from the view shown.
+  const zoom = (by: number, at?: { x: number; y: number }) =>
+    setChosen((view) => {
+      const from = view ?? area.current;
+      return from && zoomView(from, by, w, bodyH, at?.x, at?.y);
+    });
+  const pan = (dx: number, dy: number) =>
+    setChosen((view) => {
+      const from = view ?? area.current;
+      return from && panView(from, dx, dy);
+    });
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
@@ -758,20 +877,43 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const points = searchRows(mapPoints(data), search);
       // A flight's own map shows its whole route too: where it left and where it's going.
       // With nothing to show yet (or nothing near), the feed's own area: its point or airport, out to its radius.
-      // Fitted to the open aircraft's route instead, when asked from its summary.
-      const routed = routeFor ? points.find((p) => p.key === routeFor && p.payload.aircraft?.route) : undefined;
-      const shown = routed
-        ? [routed.payload, ...routeNear(routed.payload.aircraft!.route!, routed.payload)]
+      // Fitted to the point gone to instead, with its route: an aircraft's airports, or a transit vehicle's line.
+      const pickedNow = transitRoute ? points.find((p) => p.key === picked) : undefined;
+      const trip = pickedNow?.payload.transit;
+      const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
+      const focused = routeFor ? points.find((p) => p.key === routeFor) : undefined;
+      const flown = focused?.payload.aircraft?.route;
+      const focusRoute = !focused
+        ? []
+        : flown && flown.length > 1
+          ? routeNear(flown, focused.payload)
+          : line && focused.key === picked
+            ? [...line.behind, ...line.ahead]
+            : [];
+      const shown = focused
+        ? [focused.payload, ...focusRoute]
         : info?.flight
           ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)])
           : points.map((p) => p.payload);
       let next: MapArea | null;
       // A route (asked for, or a flight's own map) is fitted to the part of the map a docked summary leaves showing.
-      const besidePanel = docked && Boolean(pickedEvent) && (Boolean(routed) || Boolean(info?.flight));
-      if (routed || (besidePanel && shown.length)) {
-        const covered = besidePanel ? dockedCover(true, w) : 0;
-        routeArea.current = fitView(shown, w - covered, bodyH, routeArea.current);
-        const moved = routeArea.current && shiftedLeft(routeArea.current, covered);
+      const besidePanel = docked && Boolean(pickedEvent) && (Boolean(focused) || Boolean(info?.flight));
+      const covered = besidePanel ? dockedCover(Boolean(pickedEvent?.payload.aircraft), w) : 0;
+      if (chosen) {
+        // Where the person zoomed or panned to.
+        routeArea.current = null;
+        next = chosen;
+      } else if (focused && focusRoute.length === 0) {
+        // A point without a route: the same zoom (on a new map, the one showing every point), moved
+        // only to bring it into view, not into its street.
+        routeArea.current = null;
+        const base = area.current ?? fitView(points.length || !home ? points.map((p) => p.payload) : home, w, bodyH, null);
+        next = base && centreOn(base, focused.payload, w, bodyH, covered);
+      } else if (focused || (besidePanel && shown.length)) {
+        // And to the part of the map that shows above a summary below it (the window, `h`), moved up into it.
+        const coveredBelow = below && pickedEvent ? bodyH - h : 0;
+        routeArea.current = fitView(shown, w - covered, bodyH - coveredBelow, routeArea.current);
+        const moved = routeArea.current && panView(shiftedLeft(routeArea.current, covered), 0, -coveredBelow / 2);
         const same = moved && area.current && moved.lat === area.current.lat && moved.lon === area.current.lon && moved.zoom === area.current.zoom;
         next = same ? area.current : moved;
       } else {
@@ -782,12 +924,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         area.current = next;
         setShownArea(next);
       }
-      const pickedNow = transitRoute ? points.find((p) => p.key === picked) : undefined;
-      const trip = pickedNow?.payload.transit;
-      const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
       drawMap(ctx, points, area.current, w, bodyH, widgetColors(), hover?.key ?? null, picked, !tiled, data.trails, Boolean(info?.flight), line);
     },
-    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}-${below ? h : 0}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
     NO_POSITIONS,
   );
   const pointer = usePointer(origin);
@@ -796,21 +935,83 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   // `at` is in the window's pixels: the map's own are `offset` further down.
   const nearest = (at: { x: number; y: number }) =>
     feed ? pointNear(searchRows(mapPoints(feed), search), area.current, w, bodyH, at.x, at.y + offset, reach()) : null;
-  // A tap or click (not a drag, which moves the canvas or the widget) opens the point's summary, or closes it.
+  // A drag pans the map on its own page, or on a canvas once it's been zoomed or panned (before
+  // that a drag moves the widget, as before); two fingers pinch it on its own page. A tap or click
+  // (not a drag) opens the point's summary, or closes it.
+  const pans = alone || chosen !== null;
+  const toBody = (clientX: number, clientY: number) => {
+    const at = world.toWorld(clientX, clientY);
+    return { x: at.x - origin.x, y: at.y - origin.y };
+  };
+  // The gesture under way: the pointers down on the map, in the body's pixels (two make a pinch),
+  // and whether it has moved, which makes it a drag rather than a tap. One set of window listeners serves it all.
+  const gesture = useRef<{ fingers: Map<number, { x: number; y: number }>; dragged: boolean } | null>(null);
+  // On a canvas the widget's frame sees the press too: it doesn't move the widget when the map pans (data-pans).
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || commenting) return;
+    if (e.button !== 0 || (commenting && !pans)) return;
     const { pointerId, clientX, clientY } = e;
     const at = pointer(e);
+    if (gesture.current) {
+      // A second finger: a pinch, never a tap.
+      if (pans) gesture.current.fingers.set(pointerId, toBody(clientX, clientY));
+      gesture.current.dragged = true;
+      return;
+    }
+    const g = { fingers: new Map([[pointerId, toBody(clientX, clientY)]]), dragged: false };
+    gesture.current = g;
+    const move = (m: PointerEvent) => {
+      const before = g.fingers.get(m.pointerId);
+      if (!before) return;
+      if (!g.dragged && Math.hypot(m.clientX - clientX, m.clientY - clientY) <= CLICK_SLOP) return;
+      g.dragged = true;
+      if (!pans) return;
+      const now = toBody(m.clientX, m.clientY);
+      if (g.fingers.size >= 2) {
+        // A pinch: zoom by the change in the first two fingers' distance, about their midpoint, then follow it.
+        const [a, b] = [...g.fingers.keys()];
+        g.fingers.set(m.pointerId, now);
+        if (m.pointerId !== a && m.pointerId !== b) return;
+        const other = g.fingers.get(m.pointerId === a ? b! : a!)!;
+        const d0 = Math.hypot(before.x - other.x, before.y - other.y);
+        const d1 = Math.hypot(now.x - other.x, now.y - other.y);
+        if (d0 < 1) return;
+        zoom(Math.log2(d1 / d0), { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 + offset });
+        pan((now.x - before.x) / 2, (now.y - before.y) / 2);
+        return;
+      }
+      g.fingers.set(m.pointerId, now);
+      pan(now.x - before.x, now.y - before.y);
+    };
     // On window, while capturing: the widget's frame captures the pointer, so the up doesn't reach the map.
     const up = (u: PointerEvent) => {
-      if (u.pointerId !== pointerId) return;
+      g.fingers.delete(u.pointerId);
+      // With the comment tool a click comments (the frame does that), so it doesn't open a summary.
+      if (u.pointerId === pointerId && u.type === "pointerup" && !g.dragged && !commenting) setPicked(nearest(at)?.key ?? null);
+      if (g.fingers.size > 0) return;
+      gesture.current = null;
+      window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);
-      if (u.type === "pointerup" && Math.hypot(u.clientX - clientX, u.clientY - clientY) <= CLICK_SLOP) setPicked(nearest(at)?.key ?? null);
     };
+    window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
   };
+  // On its own page the wheel (or a trackpad pinch) zooms the map about the pointer. Not passive, so the page doesn't scroll.
+  const onWheel = useEffectEvent((e: WheelEvent) => {
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? bodyH : 1;
+    const dy = Math.max(-100, Math.min(100, e.deltaY * unit));
+    const at = toBody(e.clientX, e.clientY);
+    zoom(-dy * (e.ctrlKey ? PINCH_ZOOM : WHEEL_ZOOM), { x: at.x, y: at.y + offset });
+  });
+  useEffect(() => {
+    const el = canvas.current;
+    if (!alone || !el) return;
+    const listener = (e: WheelEvent) => onWheel(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [alone, canvas]);
   const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
   // The points either side of the open one, drawn beside its summary so a swipe slides them in.
   const neighbour = (by: 1 | -1) => {
@@ -851,7 +1052,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           <canvas
             ref={canvas}
             aria-hidden="true"
-            className="relative block rounded-md"
+            className={`relative block rounded-md ${alone ? "touch-none" : ""} ${pans ? "cursor-grab active:cursor-grabbing" : ""}`}
             style={{ width: w, height: bodyH }}
             onPointerMove={(e) => {
               if (!feed) return;
@@ -861,6 +1062,16 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
             }}
             onPointerLeave={() => setHover(null)}
             onPointerDown={onPointerDown}
+            // On its own page: a double-click zooms in there (with Shift, out).
+            data-pans={pans || undefined}
+            onDoubleClick={
+              alone
+                ? (e) => {
+                    const at = toBody(e.clientX, e.clientY);
+                    zoom(e.shiftKey ? -ZOOM_STEP : ZOOM_STEP, { x: at.x, y: at.y + offset });
+                  }
+                : undefined
+            }
           />
         </div>
       </div>
@@ -903,7 +1114,18 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           onGo={(index) => order[index] && setPicked(order[index])}
           onClose={() => setPicked(null)}
           routeShown={routeFor === pickedEvent.key}
-          onShowRoute={() => setRouteFor(routeFor === pickedEvent.key ? null : pickedEvent.key)}
+          onShowRoute={() => showRoute(routeFor === pickedEvent.key ? null : pickedEvent.key)}
+        />
+      )}
+      {shownArea && h >= ZOOM_CONTROLS_MIN_H && (
+        <ZoomControls
+          bottom={bodyH - h + 8}
+          zoomed={chosen !== null || routeFor !== null}
+          alone={alone}
+          canZoomIn={(chosen ?? shownArea).zoom < MAX_MAP_ZOOM}
+          canZoomOut={(chosen ?? shownArea).zoom > MIN_USER_ZOOM}
+          onZoom={(by) => zoom(by, pickedAt ? { x: pickedAt.x, y: pickedAt.y } : undefined)}
+          onFit={fit}
         />
       )}
       {/* At the top: the map's credit is at the bottom right. */}
