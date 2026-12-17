@@ -93,7 +93,7 @@ sidebar_label: Project structure
 │       ├── main.tsx           Entry point: the app, and the update notice
 │       ├── appVersion.ts      Notices a newer client version from the server (versionWatcher, useUpdateAvailable)
 │       ├── appVersion.test.ts Tests for noticing a new version
-│       ├── UpdateNotice.tsx   "A new version is available": Reload or Later
+│       ├── UpdateNotice.tsx   "New version ready": Reload or Later
 │       ├── ConnectionBanner.tsx "You're offline", "Can't reach the server", "You're back online", or "Reload"
 │       ├── connection.ts      Checking the connection: pings, retry delays, when to say it's lost
 │       ├── online.ts          useOnline(): navigator.onLine, with useSyncExternalStore
