@@ -92,8 +92,9 @@ function hasReplies(thread: Thread, commentId: string): boolean {
   return thread.comments.some((c) => c.parentId === commentId);
 }
 
-function touch(thread: Thread): void {
-  thread.updatedAt = new Date().toISOString();
+/** Marks a thread changed, at `at` when the change already has a time, so the two match. */
+function touch(thread: Thread, at = new Date().toISOString()): void {
+  thread.updatedAt = at;
 }
 
 /** A new thread on `canvas`. A blank canvas has no items, so its pins aren't on one. */
@@ -132,7 +133,7 @@ export function editComment(thread: Thread, author: string, commentId: unknown, 
   if (comment.body === body) return;
   comment.body = body;
   comment.editedAt = new Date().toISOString();
-  touch(thread);
+  touch(thread, comment.editedAt);
 }
 
 /** Anyone can resolve or reopen a thread (there are no roles in this demo). */
@@ -144,7 +145,7 @@ export function setResolved(thread: Thread, author: string, resolved: unknown): 
   thread.resolvedBy = resolved ? author : null;
   thread.resolvedAt = resolved ? at : null;
   thread.events.push({ type: resolved ? "resolved" : "reopened", by: author, at });
-  touch(thread);
+  touch(thread, at);
 }
 
 /**
