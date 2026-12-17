@@ -62,7 +62,7 @@ With a widget selected:
 | **Delete** | Delete the selected widget |
 | **Escape** | Deselect the widget |
 
-In a vehicle's or aircraft's [summary](widgets.md#a-vehicles-or-aircrafts-summary) on a map, once you've used its arrows or clicked in it (or, any time, swipe it sideways with two fingers on a trackpad, or drag it sideways with the mouse):
+In a vehicle's or aircraft's [summary](widgets.md#a-vehicles-or-aircrafts-summary) on a map, once you've reached it with **Tab** or clicked in it (or, any time, swipe it sideways with two fingers on a trackpad, or drag it sideways with the mouse):
 
 | Key | Action |
 |---|---|

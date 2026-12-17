@@ -124,6 +124,46 @@ export function RouteSummary({
   );
 }
 
+/**
+ * The route's place in an aircraft's summary before its route is known, the same height as
+ * `RouteSummary` (the same rows, with blank text), so nothing below it moves when the route comes.
+ * `waiting`: it may still come (the server fetches an airline's routes when first needed), so the
+ * rows pulse; otherwise it says there's none.
+ */
+export function RoutePlaceholder({ width, collapsible = false, waiting }: { width: number; collapsible?: boolean; waiting: boolean }) {
+  // Text of about the right length, hidden behind a bar of its own size.
+  const bar = "rounded bg-line text-transparent select-none motion-safe:animate-pulse";
+  return (
+    <section aria-label="Route" aria-busy={waiting} className="relative mt-2 border-t border-line pt-2">
+      {/* Once there's no route, the rows keep their room but don't show: a quiet box with the words instead. */}
+      <div aria-hidden="true" className={`${collapsible ? "-mx-1 px-1 py-0.5 " : ""}${waiting ? "" : "invisible"}`}>
+        {!collapsible && <div className={bar} style={{ width, height: ROUTE_MAP_HEIGHT }} />}
+        <div className={`${collapsible ? "" : "mt-1.5 "}flex items-start justify-between gap-2`}>
+          {[false, true].map((end) => (
+            <div key={String(end)} className={`flex flex-col ${end ? "items-end" : ""}`}>
+              <span className={`text-sm font-semibold ${bar}`}>XXX</span>
+              <span className={bar}>Somewhere</span>
+            </div>
+          ))}
+        </div>
+        <div className={`mt-1.5 h-1 ${bar}`} />
+        <div className="mt-1.5 flex">
+          <span className={bar}>0,000 km to go</span>
+        </div>
+        <div className="min-h-4" />
+        {collapsible && <div className="h-4" />}
+      </div>
+      {waiting ? (
+        <p className="sr-only">Looking for the route</p>
+      ) : (
+        <p className="absolute inset-x-0 top-2 bottom-0 grid place-items-center rounded-md border border-dashed border-line px-2 text-center text-muted">
+          Route not known for this flight
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Airport({ airport, end = false }: { airport: RouteAirport; end?: boolean }) {
   const country = airport.country ? countryName(airport.country) : null;
   return (
