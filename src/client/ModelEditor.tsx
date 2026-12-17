@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import {
   DEFAULT_ORIENTATION,
   DEFAULT_SHAPE,
+  EXPLODE_LIMITS,
   FINISHES,
   FINISH_NAMES,
   type Finish,
@@ -54,7 +55,10 @@ const SLIDERS: { key: keyof ModelShape; label: string; step: number; format: (v:
   { key: "twist", label: "Twist", step: 5, format: (v) => `${Math.round(v)}°` },
 ];
 
-type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "wireframe" | "shape" | "orientation">>;
+type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation">>;
+
+/** Explosion is shown as a percentage of the furthest. */
+const formatExplode = (v: number) => `${Math.round(v * 100)}%`;
 
 /** Each axis's colour, as in most 3D apps: x red, y green, z blue. */
 const AXIS_COLORS = { x: "#e03131", y: "#2b8a3e", z: "#1c7ed6" } as const;
@@ -75,7 +79,7 @@ interface Props {
 let sessions = 0;
 
 /**
- * The selected model's colour and finish (or, for furniture, each part's material), wireframe, orientation and shape: stretched along each axis, pinched, bulged and
+ * The selected model's colour and finish (or, for furniture, each part's material), wireframe, explosion, orientation and shape: stretched along each axis, pinched, bulged and
  * twisted. Changes show at once and are sent when they rest; a run of changes to the same thing
  * is one undo step.
  */
@@ -88,6 +92,8 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   const finish = draft.finish ?? model.finish;
   const materials = draft.materials ?? model.materials;
   const wireframe = draft.wireframe ?? model.wireframe;
+  const explode = draft.explode ?? model.explode;
+  const pieces = usePieceCount(model.assetId);
   const shape = draft.shape ?? model.shape;
   const orientation = draft.orientation ?? model.orientation;
 
@@ -178,6 +184,25 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
           />
         </button>
       </div>
+
+      <div className="mt-3 flex items-baseline justify-between">
+        <h3 className={label}>Explode</h3>
+        {pieces !== null && pieces > 1 && <span className="text-xs text-muted">{pieces} pieces</span>}
+      </div>
+      <div className="mt-1 grid grid-cols-[4rem_1fr_2.75rem] items-center gap-x-2 gap-y-0.5">
+        <SliderRow
+          label="Distance"
+          value={explode}
+          step={0.01}
+          format={formatExplode}
+          limits={EXPLODE_LIMITS}
+          disabled={pieces === 1}
+          onChange={(v) => change({ explode: v })}
+        />
+      </div>
+      <p className="text-xs text-muted">
+        {pieces === 1 ? "It's made in one piece, so there's nothing to pull apart." : "Pull its parts and pieces apart from the centre."}
+      </p>
 
       <div className="mt-3 flex items-baseline justify-between">
         <h3 className={label}>Orientation</h3>
@@ -348,12 +373,32 @@ function PartMaterials({
   );
 }
 
+/** How many pieces a library model comes apart into, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
+function usePieceCount(assetId: string): number | null {
+  const [found, setFound] = useState<{ assetId: string; count: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    // Loaded lazily, as the canvas's models are: three.js stays out of the main bundle.
+    import("./canvas/modelScene.js")
+      .then((scene) => scene.pieceCount(assetId))
+      .then(
+        (count) => live && setFound({ assetId, count }),
+        () => {},
+      );
+    return () => {
+      live = false;
+    };
+  }, [assetId]);
+  return found?.assetId === assetId ? found.count : null;
+}
+
 function SliderRow({
   label,
   value,
   step,
   format,
   limits,
+  disabled = false,
   onChange,
 }: {
   label: string;
@@ -361,6 +406,7 @@ function SliderRow({
   step: number;
   format: (v: number) => string;
   limits: { min: number; max: number };
+  disabled?: boolean;
   onChange: (value: number) => void;
 }) {
   const id = useId();
@@ -376,9 +422,10 @@ function SliderRow({
         max={limits.max}
         step={step}
         value={value}
+        disabled={disabled}
         aria-valuetext={format(value)}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="h-6 w-full cursor-pointer accent-accent"
+        className="h-6 w-full cursor-pointer accent-accent disabled:cursor-default disabled:opacity-40"
       />
       <output htmlFor={id} className="text-right text-xs text-muted tabular-nums">
         {format(value)}

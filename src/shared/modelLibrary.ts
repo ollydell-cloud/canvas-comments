@@ -293,6 +293,13 @@ export const DEFAULT_ORIENTATION: ModelOrientation = { x: 25, y: -30, z: 0 };
 /** Each turn is from −180 to 180 degrees, in whole degrees. */
 export const ORIENTATION_LIMITS = { min: -180, max: 180 } as const;
 
+/**
+ * How far a model's pieces are pulled apart (an exploded view): 0 together, as made, to 1 the
+ * furthest. Its pieces are its parts (each in its own material) and, within each, the pieces that
+ * don't touch (a chair's four legs). Stored to 1/100.
+ */
+export const EXPLODE_LIMITS = { min: 0, max: 1 } as const;
+
 /** Whether an orientation is a new model's. */
 export const isDefaultOrientation = (o: ModelOrientation) => o.x === DEFAULT_ORIENTATION.x && o.y === DEFAULT_ORIENTATION.y && o.z === DEFAULT_ORIENTATION.z;
 

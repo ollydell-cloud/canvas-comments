@@ -617,6 +617,11 @@ export interface CanvasModel {
   materials: Record<string, string>;
   /** Drawn as a wireframe: the edges of its triangles only, in its colour (or each part's material's). New ones false. */
   wireframe: boolean;
+  /**
+   * How far its pieces are pulled apart, 0 (together; new ones) to 1 (EXPLODE_LIMITS): each part, and
+   * each piece of a part that doesn't touch the rest, moves away from the centre.
+   */
+  explode: number;
   /** How it's stretched, pinched, twisted and bulged (DEFAULT_SHAPE for none). */
   shape: ModelShape;
   /** Which way it faces (DEFAULT_ORIENTATION for a new one). It doesn't turn by itself. */
@@ -1163,6 +1168,7 @@ export type ClientMessage =
       finish?: Finish;
       materials?: Record<string, string>;
       wireframe?: boolean;
+      explode?: number;
       shape?: ModelShape;
       orientation?: ModelOrientation;
       w?: number;
@@ -1170,7 +1176,7 @@ export type ClientMessage =
       requestId?: string;
     }
   /**
-   * Changes a model's shape in the library, colour, finish, parts' materials, wireframe, reshaping, orientation,
+   * Changes a model's shape in the library, colour, finish, parts' materials, wireframe, explosion, reshaping, orientation,
    * position, size or layer (any of them; `shape` and `orientation` whole). `materials` may name only
    * some parts: the others keep theirs, or take the library's when `assetId` changes. Answered with
    * model.upsert. Comments pinned to it move with it.
@@ -1183,6 +1189,7 @@ export type ClientMessage =
       finish?: Finish;
       materials?: Record<string, string>;
       wireframe?: boolean;
+      explode?: number;
       shape?: ModelShape;
       orientation?: ModelOrientation;
       x?: number;

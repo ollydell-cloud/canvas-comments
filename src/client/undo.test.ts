@@ -391,6 +391,7 @@ describe("3D models", () => {
     finish: "matte",
     materials: {},
     wireframe: false,
+    explode: 0,
     shape: { ...DEFAULT_SHAPE },
     orientation: { x: 25, y: -30, z: 0 },
     z: 0,
@@ -423,6 +424,10 @@ describe("3D models", () => {
     expect(undoFor({ type: "model.update", modelId: "m1", wireframe: true }, withModel(m1))).toEqual({
       step: { kind: "model", modelId: "m1", fields: { wireframe: false } },
       label: "wireframe",
+    });
+    expect(undoFor({ type: "model.update", modelId: "m1", explode: 0.6 }, withModel(m1))).toEqual({
+      step: { kind: "model", modelId: "m1", fields: { explode: 0 } },
+      label: "explode model",
     });
     const chair: CanvasModel = { ...m1, assetId: "dining-chair", materials: { frame: "oak", legs: "oak", seat: "mustard" } };
     expect(undoFor({ type: "model.update", modelId: "m1", materials: { frame: "oak", legs: "brass", seat: "mustard" } }, withModel(chair))).toEqual({

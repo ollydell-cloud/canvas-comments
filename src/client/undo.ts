@@ -56,7 +56,7 @@ export type ChecklistFields = Partial<Pick<Checklist, "title" | "tasks" | "x" | 
 export type StrokeFields = Partial<Pick<Stroke, "color" | "x" | "y" | "z">>;
 /** The parts of a 3D model a step can set. */
 export type ModelFields = Partial<
-  Pick<CanvasModel, "assetId" | "color" | "finish" | "materials" | "wireframe" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">
+  Pick<CanvasModel, "assetId" | "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">
 >;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
@@ -453,15 +453,17 @@ export function undoFor(msg: Change, state: State): Entry | null {
                 ? "model materials"
                 : "wireframe" in fields
                   ? "wireframe"
-                  : "shape" in fields
-                    ? "reshape model"
-                    : "orientation" in fields
-                      ? "turn model"
-                      : "x" in fields
-                        ? "move model"
-                        : "z" in fields
-                          ? "layer order"
-                          : "resize model";
+                  : "explode" in fields
+                    ? "explode model"
+                    : "shape" in fields
+                      ? "reshape model"
+                      : "orientation" in fields
+                        ? "turn model"
+                        : "x" in fields
+                          ? "move model"
+                          : "z" in fields
+                            ? "layer order"
+                            : "resize model";
       return step && { step, label };
     }
     case "model.delete":

@@ -426,7 +426,7 @@ operations:
         - $ref: "#/channels/socket/messages/error"
   receiveModelUpdate:
     action: receive
-    title: Change a 3D model's library shape, colour, finish, materials, wireframe, reshaping, position, size or layer (anyone)
+    title: Change a 3D model's library shape, colour, finish, materials, wireframe, explosion, reshaping, position, size or layer (anyone)
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelUpdate" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
@@ -1218,6 +1218,7 @@ components:
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
           wireframe: { type: boolean, description: "Draw only the edges of its triangles. New ones false." }
+          explode: { $ref: "#/components/schemas/ModelExplode" }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           w: { $ref: "#/components/schemas/ModelSize" }
@@ -1228,7 +1229,7 @@ components:
       title: model.update
       summary: >-
         Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
-        named; the others keep theirs, or take the library's when assetId changes), wireframe, reshaping (shape, given whole),
+        named; the others keep theirs, or take the library's when assetId changes), wireframe, explosion (explode), reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
         it (threads.upsert). A change that changes nothing is answered with ok.
       payload:
@@ -1244,6 +1245,7 @@ components:
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
           wireframe: { type: boolean, description: "Draw only the edges of its triangles. New ones false." }
+          explode: { $ref: "#/components/schemas/ModelExplode" }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           x: { $ref: "#/components/schemas/Coordinate" }
@@ -2150,11 +2152,18 @@ components:
         x: { type: number, minimum: -180, maximum: 180 }
         y: { type: number, minimum: -180, maximum: 180 }
         z: { type: number, minimum: -180, maximum: 180 }
+    ModelExplode:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: >-
+        How far the model's pieces are pulled apart (an exploded view), rounded to 1/100: 0 together (new ones), 1 the
+        furthest. Its pieces are its parts (each in its own material) and each part's pieces that don't touch.
     ModelSize: { type: number, minimum: 60, maximum: 2000, description: World units, rounded. The app keeps w and h equal. }
     CanvasModel:
       type: object
       description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, wireframe, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -2167,6 +2176,7 @@ components:
         finish: { $ref: "#/components/schemas/ModelFinish" }
         materials: { $ref: "#/components/schemas/ModelMaterials" }
         wireframe: { type: boolean, description: Drawn as a wireframe, only the edges of its triangles. }
+        explode: { $ref: "#/components/schemas/ModelExplode" }
         shape: { $ref: "#/components/schemas/ModelShape" }
         orientation: { $ref: "#/components/schemas/ModelOrientation" }
         z: { $ref: "#/components/schemas/LayerOrder" }

@@ -185,6 +185,8 @@ sidebar_label: Project structure
 │           ├── LibraryModel.tsx    One library model, drawn by modelScene.ts (lazy-loaded with three.js)
 │           ├── modelScene.ts       One shared WebGL renderer drawing every library model into its own 2D canvas; loading .glb files
 │           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
+│           ├── explode.ts          A model's pieces (its parts, and each part's pieces that don't touch), pulled apart from its centre
+│           ├── explode.test.ts     Tests for exploding
 │           ├── reshape.test.ts     Tests for reshaping
 │           ├── orientation.ts      A model's orientation: wrapping angles, turning by a drag, where its axes point
 │           ├── orientation.test.ts Tests for orientation, checked against three.js

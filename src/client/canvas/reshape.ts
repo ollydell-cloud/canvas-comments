@@ -48,7 +48,7 @@ export function reshapePositions(positions: Float32Array, shape: ModelShape): Fl
 }
 
 /** Moves positions so their bounds are centred on the origin, and scales them to fit FIT_RADIUS. In place. */
-function fitted(p: Float32Array): Float32Array {
+export function fitted(p: Float32Array): Float32Array {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < p.length; i += 3) {
