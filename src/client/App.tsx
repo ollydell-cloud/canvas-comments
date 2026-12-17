@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { ThemeButton } from "./theme.js";
 import {
   type Anchor,
+  CHECKLIST_DEFAULT_WIDTH,
   DIAGRAM_DEFAULT_SIZE,
   FEEDS,
   NOTE_COLORS,
@@ -43,6 +44,8 @@ import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
+import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
+import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
 import { ModelBrowser } from "./ModelBrowser.js";
@@ -124,7 +127,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
-  const stacked = useMemo(() => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models], [rt.notes, rt.diagrams, rt.widgets, rt.models]);
+  const stacked = useMemo(
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists],
+  );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
    * The sticky notes, diagrams and widgets as items: comments can be pinned to them, and the thumbnail
@@ -132,10 +138,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
    */
   const noteItems = useMemo(
     () =>
-      [...modelsAsItems(rt.models), ...widgetsAsItems(rt.widgets), ...diagramsAsItems(rt.diagrams), ...asItems(rt.notes)].sort(
-        (a, b) => layers.get(a.id)! - layers.get(b.id)!,
-      ),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, layers],
+      [
+        ...modelsAsItems(rt.models),
+        ...widgetsAsItems(rt.widgets),
+        ...diagramsAsItems(rt.diagrams),
+        ...checklistsAsItems(rt.checklists),
+        ...asItems(rt.notes),
+      ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -197,6 +207,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [browsing, setBrowsing] = useState<{ place: { x: number; y: number } | null } | null>(null);
   const [modelPreview, setModelPreview] = useState<ModelPreview | null>(null);
   const selectedModel = rt.models.find((m) => m.id === selectedModelId) ?? null;
+  /** The selected checklist, and the one being edited in place (with its editing session: one undo step). */
+  const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(null);
+  const [editingChecklist, setEditingChecklist] = useState<{ checklistId: string; session: string } | null>(null);
+  const selectedChecklist = rt.checklists.find((c) => c.id === selectedChecklistId) ?? null;
   const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
@@ -378,8 +392,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
   /** Selects one note, diagram or widget, never two. */
   /** Selects one note, diagram, widget or model, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model", id: string | null) => {
+  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist", id: string | null) => {
     if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
+    if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
     if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
     if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
     if (kind === "model" || id) {
@@ -393,8 +408,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectDiagram = useCallback((id: string | null) => selectOne("diagram", id), [selectOne]);
   const selectWidget = useCallback((id: string | null) => selectOne("widget", id), [selectOne]);
   const selectModel = useCallback((id: string | null) => selectOne("model", id), [selectOne]);
+  const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
   const deselectAll = () => {
     setSelectedNoteId(null);
+    setSelectedChecklistId(null);
     setSelectedDiagramId(null);
     setSelectedWidgetId(null);
     setSelectedModelId(null);
@@ -410,25 +427,45 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
   const sending = useRef<string | null>(null);
   /** What's selected now, for after a capture (which is async). */
-  const selection = useRef({ note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId });
+  const selection = useRef({
+    note: selectedNoteId,
+    diagram: selectedDiagramId,
+    widget: selectedWidgetId,
+    model: selectedModelId,
+    checklist: selectedChecklistId,
+  });
   useEffect(() => {
-    selection.current = { note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId };
+    selection.current = {
+      note: selectedNoteId,
+      diagram: selectedDiagramId,
+      widget: selectedWidgetId,
+      model: selectedModelId,
+      checklist: selectedChecklistId,
+    };
   });
   const sendThumbnail = useEffectEvent(async (key: string) => {
     if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
     sending.current = key;
     // Nothing selected or focused in the picture: no selection rings, resize handles or a widget's
     // edit controls. The selection comes back afterwards, unless another was made meanwhile.
-    const was = { note: selectedNoteId, diagram: selectedDiagramId, widget: selectedWidgetId, model: selectedModelId, editingModel };
+    const was = {
+      note: selectedNoteId,
+      diagram: selectedDiagramId,
+      widget: selectedWidgetId,
+      model: selectedModelId,
+      checklist: selectedChecklistId,
+      editingModel,
+    };
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model]")) focused.blur();
-    if (was.note || was.diagram || was.widget || was.model) flushSync(deselectAll);
+    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist]")) focused.blur();
+    if (was.note || was.diagram || was.widget || was.model || was.checklist) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
       setSelectedDiagramId(was.diagram);
       setSelectedWidgetId(was.widget);
       setSelectedModelId(was.model);
+      setSelectedChecklistId(was.checklist);
       setEditingModel(was.editingModel);
     }
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
@@ -436,7 +473,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   });
   // Captured on a timer only when nothing is selected or being written in; leaving the canvas or
   // hiding its tab captures at once, deselecting first.
-  const anySelected = !!(selectedNoteId || selectedDiagramId || selectedWidgetId || selectedModelId || editing);
+  const anySelected = !!(selectedNoteId || selectedDiagramId || selectedWidgetId || selectedModelId || selectedChecklistId || editing || editingChecklist);
   useEffect(() => {
     if (!thumbnailDue || !itemsKey) return;
     const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
@@ -563,8 +600,47 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setEditingModel(false);
   };
 
+  // ---------- Checklists ----------
+  const { createChecklist, updateChecklist, tickTask, deleteChecklist } = changes;
+  const editChecklist = useCallback(
+    (id: string) => {
+      if (notesReadOnly) return;
+      selectChecklist(id);
+      setEditingChecklist({ checklistId: id, session: `k${++sessions.current}` });
+    },
+    [notesReadOnly, selectChecklist],
+  );
+  /** Adds a checklist with its top centre at a world point, selected and open for writing its title and tasks. */
+  const addChecklist = useCallback(
+    (x: number, y: number) => {
+      const w = CHECKLIST_DEFAULT_WIDTH;
+      const created = createChecklist({ x: Math.round(x - w / 2), y: Math.round(y - 40) });
+      chooseTool("select");
+      created?.then(
+        (checklist) => {
+          selectChecklist(checklist.id);
+          setEditingChecklist({ checklistId: checklist.id, session: `k${++sessions.current}` });
+        },
+        () => {},
+      );
+    },
+    [createChecklist, chooseTool, selectChecklist],
+  );
+  const stopEditingChecklist = useCallback((id: string) => setEditingChecklist((e) => (e?.checklistId === id ? null : e)), []);
+  const moveChecklist = useCallback((id: string, x: number, y: number) => updateChecklist(id, { x, y }), [updateChecklist]);
+  const writeChecklist = useCallback(
+    (id: string, fields: Pick<ChecklistFields, "title" | "tasks">, session: string) => void updateChecklist(id, fields, session),
+    [updateChecklist],
+  );
+  const tickChecklistTask = useCallback((id: string, taskId: string, done: boolean) => void tickTask(id, taskId, done), [tickTask]);
+  const removeChecklist = (id: string) => {
+    deleteChecklist(id);
+    setSelectedChecklistId(null);
+    setEditingChecklist(null);
+  };
+
   // ---------- Layer order ----------
-  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel;
+  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
@@ -578,17 +654,20 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedDiagram) void updateDiagram(selectedDiagram.id, { z });
     else if (selectedWidget) void updateWidget(selectedWidget.id, { z });
     else if (selectedModel) void updateModel(selectedModel.id, { z });
+    else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
   };
 
-  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget or model. */
+  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model or checklist. */
   const removeSelected = () =>
-    selectedModel
-      ? removeModel(selectedModel.id)
-      : selectedWidget
-        ? removeWidget(selectedWidget.id)
-        : selectedDiagram
-          ? removeDiagram(selectedDiagram.id)
-          : removeSelectedNote();
+    selectedChecklist
+      ? removeChecklist(selectedChecklist.id)
+      : selectedModel
+        ? removeModel(selectedModel.id)
+        : selectedWidget
+          ? removeWidget(selectedWidget.id)
+          : selectedDiagram
+            ? removeDiagram(selectedDiagram.id)
+            : removeSelectedNote();
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -602,6 +681,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedDiagramId(null);
       setSelectedWidgetId(null);
       setSelectedModelId(null);
+      setSelectedChecklistId(null);
       setEditingModel(false);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
@@ -623,6 +703,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         if (!readOnly) addModel(x, y, modelAssetId);
         return;
       }
+      if (toolRef.current === "checklist") {
+        if (!readOnly) addChecklist(x, y);
+        return;
+      }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
@@ -631,7 +715,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram, addWidget, widgetFeed, addModel, modelAssetId],
+    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram, addWidget, widgetFeed, addModel, modelAssetId, addChecklist],
   );
 
   // A click on a note with the comment tool comments on it: the same as a click on the canvas there.
@@ -656,6 +740,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "diagram") return addDiagram(at.x, at.y, STARTER_DIAGRAM, true);
     if (what === "widget") return addWidget(at.x, at.y, widgetFeed);
     if (what === "model") return addModel(at.x, at.y, modelAssetId);
+    if (what === "checklist") return addChecklist(at.x, at.y);
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -685,20 +770,25 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "o") {
       if (toolRef.current !== "model") chooseTool("model");
       else if (connected && canvas.current) addModel(canvas.current.centre().x, canvas.current.centre().y, modelAssetId);
+    } else if (key === "l") {
+      if (toolRef.current !== "checklist") chooseTool("checklist");
+      else if (connected && canvas.current) addChecklist(canvas.current.centre().x, canvas.current.centre().y);
     } else if (key === "c") {
       chooseTool("comment");
       return; // the canvas then adds a comment in the centre
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
-    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram || selectedWidget || selectedModel)) {
+    } else if ((key === "Delete" || key === "Backspace") && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist)) {
       removeSelected();
     } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
       editModel(selectedModel.id);
+    } else if (key === "Enter" && selectedChecklist && !target.closest?.("button, a, input")) {
+      editChecklist(selectedChecklist.id);
     } else if (key === "Enter" && selectedDiagram && !target.closest?.("button, a")) {
       editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel)) {
+    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist)) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
       chooseTool("select");
@@ -734,36 +824,45 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
   const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e) || !e.clipboardData) return;
-    const item: CopiedItem | null = selectedNote
-      ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
-      : selectedDiagram
-        ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
-        : selectedWidget
-          ? {
-              kind: "widget",
-              x: selectedWidget.x,
-              y: selectedWidget.y,
-              w: selectedWidget.w,
-              h: selectedWidget.h,
-              feedId: selectedWidget.feedId,
-              view: selectedWidget.view,
-              key: selectedWidget.key,
-              label: widgetLabel(selectedWidget),
-            }
-          : selectedModel
+    const item: CopiedItem | null = selectedChecklist
+      ? {
+          kind: "checklist",
+          x: selectedChecklist.x,
+          y: selectedChecklist.y,
+          w: selectedChecklist.w,
+          title: selectedChecklist.title,
+          tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
+        }
+      : selectedNote
+        ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
+        : selectedDiagram
+          ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
+          : selectedWidget
             ? {
-                kind: "model",
-                x: selectedModel.x,
-                y: selectedModel.y,
-                size: selectedModel.w,
-                assetId: selectedModel.assetId,
-                color: selectedModel.color,
-                finish: selectedModel.finish,
-                shape: selectedModel.shape,
-                orientation: selectedModel.orientation,
-                label: modelLabel(selectedModel),
+                kind: "widget",
+                x: selectedWidget.x,
+                y: selectedWidget.y,
+                w: selectedWidget.w,
+                h: selectedWidget.h,
+                feedId: selectedWidget.feedId,
+                view: selectedWidget.view,
+                key: selectedWidget.key,
+                label: widgetLabel(selectedWidget),
               }
-            : null;
+            : selectedModel
+              ? {
+                  kind: "model",
+                  x: selectedModel.x,
+                  y: selectedModel.y,
+                  size: selectedModel.w,
+                  assetId: selectedModel.assetId,
+                  color: selectedModel.color,
+                  finish: selectedModel.finish,
+                  shape: selectedModel.shape,
+                  orientation: selectedModel.orientation,
+                  label: modelLabel(selectedModel),
+                }
+              : null;
     if (!item) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", clipboardText(item));
@@ -785,6 +884,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const { x, y, w, h, feedId, view, key } = item;
       createWidget({ x, y, w, h, feedId, view, key })?.then(
         (widget) => selectWidget(widget.id),
+        () => {},
+      );
+      return;
+    }
+    if (item.kind === "checklist") {
+      const { x, y, w, title, tasks } = item;
+      createChecklist({ x, y, w, title, tasks })?.then(
+        (checklist) => selectChecklist(checklist.id),
         () => {},
       );
       return;
@@ -1095,6 +1202,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onMove={moveDiagram}
                           onComment={commentOnNote}
                         />
+                        <ChecklistsLayer
+                          checklists={rt.checklists}
+                          tool={tool}
+                          selectedId={selectedChecklistId}
+                          editing={editingChecklist}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectChecklist}
+                          onEdit={editChecklist}
+                          onStopEdit={stopEditingChecklist}
+                          onMove={moveChecklist}
+                          onWrite={writeChecklist}
+                          onTick={tickChecklistTask}
+                          onComment={commentOnNote}
+                        />
                         <NotesLayer
                           notes={rt.notes}
                           tool={tool}
@@ -1228,10 +1350,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   </div>
                 )}
-                {rt.canvas && !readOnly && !playback && (
+                {rt.canvas && !readOnly && !playback && !moving && (
                   // What the tool or selection can change: bottom centre where there's room beside the zoom controls; at the top on
-                  // narrow canvases, clear of the tools at the left.
-                  <div className="pointer-events-none absolute inset-x-0 top-16 z-10 flex justify-center pr-4 pl-[4.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
+                  // narrow canvases, clear of the tools at the left. Hidden while moving a thread, whose bar is there.
+                  <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
                     <div className="pointer-events-auto">
                       <ContextToolbar
                         tool={tool}
@@ -1241,6 +1363,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         selectedDiagram={selectedDiagram}
                         selectedWidget={selectedWidget}
                         selectedModel={selectedModel}
+                        selectedChecklist={selectedChecklist}
+                        onEditChecklist={editChecklist}
                         modelAssetId={modelAssetId}
                         onBrowseModels={() => setBrowsing({ place: null })}
                         onEditModel={() => selectedModel && setEditingModel((v) => !v)}
@@ -1259,7 +1383,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 )}
                 {selectedModel && editingModel && !notesReadOnly && !playback && (
                   // At the top left of the canvas, beside the tools and below the tool options when those are at the top, clear of the comments; at the bottom on phones.
-                  <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-30 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
+                  <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                     <ModelEditor
                       key={selectedModel.id}
                       model={selectedModel}

@@ -1,9 +1,10 @@
 import type { NoteColor, WidgetView } from "../../shared/protocol.js";
 import type { Finish, ModelOrientation, ModelShape } from "../../shared/modelLibrary.js";
 
-/** What copying a sticky note, diagram, widget or 3D model keeps: enough to make another one like it. */
+/** What copying a sticky note, diagram, widget, 3D model or checklist keeps: enough to make another one like it. */
 export type CopiedItem =
   | { kind: "note"; x: number; y: number; text: string; color: NoteColor }
+  | { kind: "checklist"; x: number; y: number; w: number; title: string; tasks: { text: string; done: boolean }[] }
   | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string }
   /** `label`: its name, the text other apps get. */
   | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string }
@@ -34,7 +35,12 @@ export const CLIPBOARD_TYPE = "application/x-canvas-comments+json";
 let copied: { item: CopiedItem; token: string; text: string; last: { x: number; y: number } } | null = null;
 
 /** What goes on the system clipboard for an item: its text, for pasting into other apps. */
-export const clipboardText = (item: CopiedItem) => (item.kind === "note" ? item.text : item.kind === "diagram" ? item.source : item.label);
+export const clipboardText = (item: CopiedItem) =>
+  item.kind === "note" ? item.text : item.kind === "diagram" ? item.source : item.kind === "checklist" ? checklistText(item) : item.label;
+
+/** A checklist as text for other apps: its title, then a Markdown task list ("- [x] Done"). */
+export const checklistText = (c: { title: string; tasks: readonly { text: string; done: boolean }[] }) =>
+  [c.title, ...c.tasks.map((t) => `- [${t.done ? "x" : " "}] ${t.text}`)].filter((line, i) => i > 0 || line !== "").join("\n");
 
 /** Remembers a copied item; returns the token to put on the clipboard alongside its text. */
 export function copyItem(item: CopiedItem): string {

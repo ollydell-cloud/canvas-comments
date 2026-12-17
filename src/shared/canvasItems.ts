@@ -89,3 +89,56 @@ export const TEMPLATE_PLACEMENTS = {
   },
   workshop: workshopPlacements(),
 } as const satisfies Record<CanvasTemplate, Record<string, ItemPlacement>>;
+
+/** The themes of the ideas workshop: a colour for its notes, what it's about, and six things to work on. */
+export const WORKSHOP_THEMES: { name: string; about: string; color: string; subjects: string[] }[] = [
+  {
+    name: "Onboarding",
+    about: "Getting new people to their first comment",
+    color: "#ffe58a",
+    subjects: ["the sign-up form", "the welcome tour", "the first canvas", "invites", "the empty state", "sample comments"],
+  },
+  {
+    name: "Search",
+    about: "Finding a comment, a canvas or a person",
+    color: "#ffc2d1",
+    subjects: ["search results", "filters", "recent canvases", "people search", "saved searches", "search speed"],
+  },
+  {
+    name: "Sharing",
+    about: "Getting a canvas in front of the right people",
+    color: "#b9dcff",
+    subjects: ["share links", "link previews", "embeds", "permissions", "guest access", "the share dialog"],
+  },
+  {
+    name: "Notifications",
+    about: "Knowing when something needs you",
+    color: "#c3f0c8",
+    subjects: ["mentions", "email digests", "reply alerts", "quiet hours", "the inbox", "push alerts"],
+  },
+  {
+    name: "Mobile",
+    about: "Commenting from a phone",
+    color: "#ffd3a8",
+    subjects: ["pinch zoom", "the comment box", "pin targets", "offline mode", "the home screen icon", "touch dragging"],
+  },
+  {
+    name: "Performance",
+    about: "Large canvases that stay smooth",
+    color: "#dccbff",
+    subjects: ["load time", "panning", "3D models", "big canvases", "thumbnails", "the minimap"],
+  },
+  {
+    name: "Accessibility",
+    about: "Usable by keyboard and screen reader",
+    color: "#aee8e0",
+    subjects: ["keyboard shortcuts", "focus order", "screen reader labels", "colour contrast", "reduced motion", "zoom controls"],
+  },
+  {
+    name: "Pricing",
+    about: "What people pay for, and why",
+    color: "#f5d0f0",
+    subjects: ["the free plan", "team plans", "the upgrade prompt", "trials", "invoices", "usage limits"],
+  },
+];
+export const WORKSHOP_ACTIONS = ["Simplify", "Speed up", "Explain", "Test", "Redesign", "Measure"];

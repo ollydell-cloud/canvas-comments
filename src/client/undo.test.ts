@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, CanvasModel, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Checklist, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
 import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
@@ -41,6 +41,7 @@ const state = (
   diagrams: Diagram[] = [],
   widgets: Widget[] = [],
   models: CanvasModel[] = [],
+  checklists: Checklist[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -48,6 +49,7 @@ const state = (
   diagrams: new Map(diagrams.map((d) => [d.id, d])),
   widgets: new Map(widgets.map((w) => [w.id, w])),
   models: new Map(models.map((m) => [m.id, m])),
+  checklists: new Map(checklists.map((c) => [c.id, c])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -405,5 +407,63 @@ describe("3D models", () => {
     expect(inverse({ kind: "modelRestore", modelId: "m1" }, withModel(null))).toEqual({ kind: "modelDelete", modelId: "m1" });
     expect(messageFor({ kind: "modelRestore", modelId: "m1" }, withModel(m1))).toBe("unchanged");
     expect(messageFor({ kind: "modelDelete", modelId: "m1" }, withModel(null))).toBe("unchanged");
+  });
+});
+
+describe("checklists", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const list = (extra: Partial<Checklist> = {}): Checklist => ({
+    id: "k1",
+    canvasId: "c1",
+    x: 0,
+    y: 0,
+    w: 280,
+    title: "Launch",
+    tasks: [
+      { id: "a", text: "Write", done: true },
+      { id: "b", text: "Test", done: false },
+    ],
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (c: Checklist) => state([], CANVAS, "Ann", [], [], [], [], [c]);
+
+  it("undoes adding a task by putting the old list back, ticks included", () => {
+    const entry = undoFor({ type: "checklist.update", checklistId: "k1", tasks: [...list().tasks, { id: "c", text: "" }] }, on(list()));
+    expect(entry).toEqual({ step: { kind: "checklist", checklistId: "k1", fields: { tasks: list().tasks } }, label: "checklist text" });
+    // Applying it after the task was added sends the old list.
+    const now = list({ tasks: [...list().tasks, { id: "c", text: "Ship", done: false }] });
+    expect(messageFor(entry!.step, on(now))).toEqual({ type: "checklist.update", checklistId: "k1", tasks: list().tasks });
+  });
+
+  it("leaves a list as it is when only a tick differs: ticks are their own steps", () => {
+    const step: Step = { kind: "checklist", checklistId: "k1", fields: { tasks: list().tasks.map((t) => ({ ...t, done: !t.done })) } };
+    expect(messageFor(step, on(list()))).toBe("unchanged");
+  });
+
+  it("undoes a tick by unticking", () => {
+    const entry = undoFor({ type: "checklist.tick", checklistId: "k1", taskId: "b", done: true }, on(list()));
+    expect(entry).toEqual({ step: { kind: "checklistTick", checklistId: "k1", taskId: "b", done: false }, label: "tick" });
+    expect(messageFor(entry!.step, on(list()))).toBe("unchanged");
+    const ticked = list({ tasks: [list().tasks[0]!, { id: "b", text: "Test", done: true }] });
+    expect(messageFor(entry!.step, on(ticked))).toEqual({ type: "checklist.tick", checklistId: "k1", taskId: "b", done: false });
+    expect(inverse(entry!.step, on(ticked))).toEqual({ kind: "checklistTick", checklistId: "k1", taskId: "b", done: true });
+  });
+
+  it("undoes a move with both coordinates, and a delete by restoring", () => {
+    expect(undoFor({ type: "checklist.update", checklistId: "k1", x: 5, y: 6 }, on(list()))).toMatchObject({
+      step: { fields: { x: 0, y: 0 } },
+      label: "move checklist",
+    });
+    expect(undoFor({ type: "checklist.delete", checklistId: "k1" }, on(list()))).toEqual({
+      step: { kind: "checklistRestore", checklistId: "k1" },
+      label: "delete checklist",
+    });
+    expect(messageFor({ kind: "checklistRestore", checklistId: "k1" }, on(list()))).toBe("unchanged");
+    expect(inverse({ kind: "checklistDelete", checklistId: "k1" }, on(list()))).toEqual({ kind: "checklistRestore", checklistId: "k1" });
   });
 });

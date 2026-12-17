@@ -11,7 +11,9 @@ import {
   type Thread,
   type Widget,
   type CanvasModel,
+  type Checklist,
 } from "../shared/protocol.js";
+import { publicChecklist, type StoredChecklist } from "./checklists.js";
 import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
 import { publicModel, type StoredModel, upgradeModel } from "./models.js";
@@ -301,8 +303,9 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
     return this.items.get(canvasId)?.[this.key] ?? [];
   }
 
-  private entry(id: string, list: S[]): CanvasItems<K, S> {
-    return { id, [this.key]: list } as CanvasItems<K, S>;
+  /** A canvas's entry with these items; other fields of `from` (a subclass's own, such as ChecklistStore's `seeded`) are kept. */
+  protected entry(id: string, list: S[], from?: object): CanvasItems<K, S> {
+    return { ...from, id, [this.key]: list } as CanvasItems<K, S>;
   }
 
   async load(now = Date.now()): Promise<void> {
@@ -319,7 +322,7 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
       let upgraded = false;
       for (const item of all) upgraded = this.upgradeItem(item) || upgraded;
       const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
-      this.items.set(entry.id, this.entry(entry.id, kept));
+      this.items.set(entry.id, this.entry(entry.id, kept, entry));
       if (kept.length !== all.length || upgraded) await this.save(this.items.get(entry.id)!);
     }
   }
@@ -353,7 +356,7 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
     for (const entry of this.items.values()) {
       const all = entry[this.key];
       const kept = all.filter((n) => n.deletedAt === null || restorable(n, now));
-      if (kept.length !== all.length) await this.save(this.entry(entry.id, kept));
+      if (kept.length !== all.length) await this.save(this.entry(entry.id, kept, entry));
     }
   }
 }
@@ -383,5 +386,27 @@ export class WidgetStore extends CanvasItemStore<"widgets", StoredWidget, Widget
 export class ModelStore extends CanvasItemStore<"models", StoredModel, CanvasModel> {
   constructor(dir: string) {
     super(dir, "models", publicModel, upgradeModel);
+  }
+}
+
+/**
+ * Checklists: `<dir>/<canvasId>.json` holds `{ id, checklists: [...], seeded? }`. `seeded` says the
+ * canvas's starting checklists (STARTING_CHECKLISTS) were added, so they're added only once, and one
+ * that was deleted doesn't come back.
+ */
+export class ChecklistStore extends CanvasItemStore<"checklists", StoredChecklist, Checklist> {
+  constructor(dir: string) {
+    super(dir, "checklists", publicChecklist);
+  }
+
+  /** Whether the canvas's starting checklists were added. */
+  seeded(canvasId: string): boolean {
+    return (this.items.get(canvasId) as { seeded?: boolean } | undefined)?.seeded === true;
+  }
+
+  /** Adds a canvas's starting checklists (none for some kinds), and remembers it was done. */
+  async seed(canvasId: string, checklists: StoredChecklist[]): Promise<void> {
+    const entry = this.items.get(canvasId);
+    await this.save(this.entry(canvasId, [...(entry?.checklists ?? []), ...checklists], { ...entry, seeded: true }));
   }
 }

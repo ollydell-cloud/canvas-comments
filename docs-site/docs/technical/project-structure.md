@@ -13,6 +13,7 @@ sidebar_label: Project structure
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
+│   │   ├── checklist.ts       A checklist's height from its tasks, and each canvas type's starting checklists
 │   │   ├── polyline.ts        Google's encoded polylines: encodePolyline(), decodePolyline() (route shapes)
 │   │   ├── geo.ts             Great-circle maths for routes: distances, routeFits(), greatCircle(), routeNear() (the Pacific crossing), splitRoute(), routeProgress(), minutesToArrival()
 │   │   ├── geo.test.ts        Tests for the route maths
@@ -29,6 +30,8 @@ sidebar_label: Project structure
 │   │   ├── canvases.test.ts   Tests for the canvas rules
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note
 │   │   ├── notes.test.ts      Tests for the sticky note rules
+│   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists
+│   │   ├── checklists.test.ts Tests for the checklist rules
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
@@ -184,6 +187,7 @@ sidebar_label: Project structure
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
+│           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
 │           ├── slider.ts           A panel as a slider of slides (touch, mouse drag, trackpad, buttons): useSlider(), slideOutcome()

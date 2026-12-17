@@ -1,13 +1,21 @@
 import { describe, expect, it } from "vitest";
 import keys from "../../../public/templates/keys.json" with { type: "json" };
 import { TEMPLATE_PLACEMENTS } from "../../shared/canvasItems.js";
-import { CANVAS_TEMPLATES } from "../../shared/protocol.js";
+import { STARTING_CHECKLISTS } from "../../shared/checklist.js";
+import { CANVAS_TEMPLATES, type Checklist, type CanvasTemplate } from "../../shared/protocol.js";
+import { checklistItems } from "./Checklists.js";
 import { TEMPLATE_ITEMS } from "./items.js";
 import { itemsKey } from "./thumbnail.js";
 
+/** A new canvas's starting checklists as the canvas shows them (as the server seeds them: tasks t1, t2…). */
+const startingItems = (template: CanvasTemplate) =>
+  checklistItems(STARTING_CHECKLISTS[template].map((c) => ({ ...c, tasks: c.tasks.map((t, k) => ({ id: `t${k + 1}`, ...t })) }) as Checklist));
+
 describe("TEMPLATE_ITEMS", () => {
+  // A checklist's place is in TEMPLATE_PLACEMENTS (for pins), but it's a stored checklist, not an item.
   it.each(CANVAS_TEMPLATES)("%s puts each item at its shared placement", (template) => {
-    const places = Object.values(TEMPLATE_PLACEMENTS[template]);
+    const lists = new Set(STARTING_CHECKLISTS[template].map((c) => c.id));
+    const places = Object.values(TEMPLATE_PLACEMENTS[template]).filter((p) => !lists.has(p.id));
     expect(TEMPLATE_ITEMS[template].map(({ id, x, y, w, h }) => ({ id, x, y, w, h }))).toEqual(places);
   });
 
@@ -21,6 +29,6 @@ describe("TEMPLATE_ITEMS", () => {
   });
 
   it.each(CANVAS_TEMPLATES.filter((t) => t !== "blank"))("%s matches its preview picture's fingerprint", (template) => {
-    expect(itemsKey(TEMPLATE_ITEMS[template])).toBe((keys as Record<string, string>)[template]);
+    expect(itemsKey([...TEMPLATE_ITEMS[template], ...startingItems(template)])).toBe((keys as Record<string, string>)[template]);
   });
 });

@@ -298,6 +298,28 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a 3D model{subject && <>:{subject}</>}</>;
     case "model.restored":
       return <>brought back a 3D model{subject && <>:{subject}</>}</>;
+    case "checklist.added":
+      return <>added a checklist{subject && <>:{subject}</>}</>;
+    case "checklist.edited":
+      return <>edited a checklist{subject && <>:{subject}</>}</>;
+    case "checklist.ticked":
+      return (
+        <>
+          ticked {entry.to ? <span className="text-fg">“{entry.to}”</span> : "a task"} in a checklist{subject && <>:{subject}</>}
+        </>
+      );
+    case "checklist.unticked":
+      return (
+        <>
+          unticked {entry.to ? <span className="text-fg">“{entry.to}”</span> : "a task"} in a checklist{subject && <>:{subject}</>}
+        </>
+      );
+    case "checklist.moved":
+      return <>moved a checklist{subject && <>:{subject}</>}</>;
+    case "checklist.deleted":
+      return <>deleted a checklist{subject && <>:{subject}</>}</>;
+    case "checklist.restored":
+      return <>brought back a checklist{subject && <>:{subject}</>}</>;
   }
 }
 

@@ -65,7 +65,12 @@ export const FEATURES: Feature[] = [
     id: "notes",
     title: "Sticky notes",
     summary: "Add a note in one of six colours and type straight away. Everyone sees it change as you write.",
-    points: ["Drag notes around; comments pinned to a note move with it", "Copy and paste notes, and choose which is on top", "Press **N** for the note tool"],
+    points: [
+      "Drag notes around; comments pinned to a note move with it",
+      "Copy and paste notes, and choose which is on top",
+      "Press **N** for the note tool",
+      "**Checklists** too (**L**): each line you write is a box to tick, and everyone sees the ticks",
+    ],
     shot: "notes-diagrams",
     alt: "Two sticky notes beside a flowchart on the canvas",
     guide: guide("sticky-notes/"),

@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, CanvasModel, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Checklist, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -31,7 +31,11 @@ export type Step =
   | { kind: "widgetRestore"; widgetId: string }
   | { kind: "model"; modelId: string; fields: ModelFields }
   | { kind: "modelDelete"; modelId: string }
-  | { kind: "modelRestore"; modelId: string };
+  | { kind: "modelRestore"; modelId: string }
+  | { kind: "checklist"; checklistId: string; fields: ChecklistFields }
+  | { kind: "checklistTick"; checklistId: string; taskId: string; done: boolean }
+  | { kind: "checklistDelete"; checklistId: string }
+  | { kind: "checklistRestore"; checklistId: string };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
@@ -39,6 +43,8 @@ export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a widget a step can set. */
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a checklist a step can set. `tasks` is the whole list; a task's `done` comes back only with a task that comes back. */
+export type ChecklistFields = Partial<Pick<Checklist, "title" | "tasks" | "x" | "y" | "w" | "z">>;
 /** The parts of a 3D model a step can set. */
 export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">>;
 
@@ -61,6 +67,7 @@ export interface State {
   diagrams: ReadonlyMap<string, Diagram>;
   widgets: ReadonlyMap<string, Widget>;
   models: ReadonlyMap<string, CanvasModel>;
+  checklists: ReadonlyMap<string, Checklist>;
   canvas: Canvas | null;
 }
 
@@ -95,6 +102,16 @@ const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields =>
       key === "shape" || key === "orientation" ? JSON.stringify(model[key]) !== JSON.stringify(value) : model[key as keyof CanvasModel] !== value,
     ),
   ) as ModelFields;
+/** A checklist's fields that differ from `fields`: its tasks are compared by their ids and text (ticks are their own steps). */
+const taskWords = (tasks: readonly { id: string; text: string }[]) => JSON.stringify(tasks.map((t) => [t.id, t.text]));
+const checklistDiffering = (checklist: Checklist, fields: ChecklistFields): ChecklistFields =>
+  Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) =>
+      key === "tasks" ? taskWords(checklist.tasks) !== taskWords(value as Checklist["tasks"]) : checklist[key as keyof Checklist] !== value,
+    ),
+  ) as ChecklistFields;
+const checklistPairs = (checklist: Checklist, fields: ChecklistFields) =>
+  "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? checklist.x, y: fields.y ?? checklist.y } : fields;
 const sameAnchor = (a: Anchor, b: Anchor) => a.x === b.x && a.y === b.y && a.zoom === b.zoom && a.objectId === b.objectId;
 
 /**
@@ -195,6 +212,24 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "modelRestore":
       if (state.models.has(step.modelId)) return "unchanged";
       return { type: "model.restore", modelId: step.modelId };
+    case "checklist": {
+      const checklist = state.checklists.get(step.checklistId);
+      if (!checklist) return { type: "checklist.update", checklistId: step.checklistId, ...step.fields }; // gone: the server says so
+      const fields = checklistDiffering(checklist, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "checklist.update", checklistId: step.checklistId, ...checklistPairs(checklist, fields) };
+    }
+    case "checklistTick": {
+      const task = state.checklists.get(step.checklistId)?.tasks.find((t) => t.id === step.taskId);
+      if (task?.done === step.done) return "unchanged";
+      return { type: "checklist.tick", checklistId: step.checklistId, taskId: step.taskId, done: step.done };
+    }
+    case "checklistDelete":
+      if (!state.checklists.has(step.checklistId)) return "unchanged";
+      return { type: "checklist.delete", checklistId: step.checklistId };
+    case "checklistRestore":
+      if (state.checklists.has(step.checklistId)) return "unchanged";
+      return { type: "checklist.restore", checklistId: step.checklistId };
   }
 }
 
@@ -261,6 +296,18 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "modelRestore", modelId: step.modelId };
     case "modelRestore":
       return { kind: "modelDelete", modelId: step.modelId };
+    case "checklist": {
+      const checklist = state.checklists.get(step.checklistId);
+      return checklist ? { ...step, fields: currentOf(checklist, checklistPairs(checklist, step.fields)) } : null;
+    }
+    case "checklistTick": {
+      const task = state.checklists.get(step.checklistId)?.tasks.find((t) => t.id === step.taskId);
+      return task ? { ...step, done: task.done } : null;
+    }
+    case "checklistDelete":
+      return { kind: "checklistRestore", checklistId: step.checklistId };
+    case "checklistRestore":
+      return { kind: "checklistDelete", checklistId: step.checklistId };
   }
 }
 
@@ -358,6 +405,21 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "model.delete":
       return state.models.has(msg.modelId) ? { step: { kind: "modelRestore", modelId: msg.modelId }, label: "delete model" } : null;
+    case "checklist.update": {
+      const { type: _type, checklistId, ...rest } = msg;
+      const fields: ChecklistFields = { ...rest, tasks: rest.tasks?.map((t) => ({ id: t.id, text: t.text, done: t.done ?? false })) };
+      if (!rest.tasks) delete fields.tasks;
+      const step = inverse({ kind: "checklist", checklistId, fields }, state);
+      const label =
+        "tasks" in fields || "title" in fields ? "checklist text" : "x" in fields ? "move checklist" : "z" in fields ? "layer order" : "resize checklist";
+      return step && { step, label };
+    }
+    case "checklist.tick": {
+      const step = inverse({ kind: "checklistTick", checklistId: msg.checklistId, taskId: msg.taskId, done: msg.done }, state);
+      return step && { step, label: msg.done ? "tick" : "untick" };
+    }
+    case "checklist.delete":
+      return state.checklists.has(msg.checklistId) ? { step: { kind: "checklistRestore", checklistId: msg.checklistId }, label: "delete checklist" } : null;
     default:
       return null;
   }

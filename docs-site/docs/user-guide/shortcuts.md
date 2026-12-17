@@ -21,12 +21,13 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md) and [3D models](3d-models.md) |
+| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md) and [checklists](checklists.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
 | **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
 | **O** | Choose the **3D model** tool; press again to add a [3D model](3d-models.md) in the centre of the view |
-| **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget or 3D model you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
+| **L** | Choose the **Checklist** tool; press again to add a [checklist](checklists.md) in the centre of the view |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget, 3D model or checklist you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
 | **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
 | **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
 | **?** | Show the keyboard shortcuts |
@@ -52,6 +53,18 @@ With a diagram selected:
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected diagram |
 | **Escape** | Close the editor, or the samples menu in it; then deselect the diagram |
+
+With a checklist selected, or while writing in one:
+
+| Key | Action |
+|---|---|
+| **Enter** | Write in the selected checklist (or double-click it). While writing: add a task after this one; in the title, go to the first task |
+| **Backspace** | While writing, in an empty task: remove it |
+| **↑** / **↓** | While writing: the task above or below |
+| **⌘ + C** (Mac) or **Ctrl + C** | Copy the selected checklist |
+| **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
+| **Delete** | Delete the selected checklist |
+| **Escape** | Stop writing, then deselect the checklist |
 
 With a widget selected:
 
