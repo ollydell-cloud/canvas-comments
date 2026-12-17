@@ -426,7 +426,7 @@ operations:
         - $ref: "#/channels/socket/messages/error"
   receiveModelUpdate:
     action: receive
-    title: Change a 3D model's library shape, colour, finish, materials, reshaping, position, size or layer (anyone)
+    title: Change a 3D model's library shape, colour, finish, materials, wireframe, reshaping, position, size or layer (anyone)
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelUpdate" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
@@ -1217,6 +1217,7 @@ components:
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
+          wireframe: { type: boolean, description: "Draw only the edges of its triangles. New ones false." }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           w: { $ref: "#/components/schemas/ModelSize" }
@@ -1227,7 +1228,7 @@ components:
       title: model.update
       summary: >-
         Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
-        named; the others keep theirs, or take the library's when assetId changes), reshaping (shape, given whole),
+        named; the others keep theirs, or take the library's when assetId changes), wireframe, reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
         it (threads.upsert). A change that changes nothing is answered with ok.
       payload:
@@ -1242,6 +1243,7 @@ components:
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
+          wireframe: { type: boolean, description: "Draw only the edges of its triangles. New ones false." }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           x: { $ref: "#/components/schemas/Coordinate" }
@@ -2152,7 +2154,7 @@ components:
     CanvasModel:
       type: object
       description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, wireframe, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -2164,6 +2166,7 @@ components:
         color: { $ref: "#/components/schemas/ModelColor" }
         finish: { $ref: "#/components/schemas/ModelFinish" }
         materials: { $ref: "#/components/schemas/ModelMaterials" }
+        wireframe: { type: boolean, description: Drawn as a wireframe, only the edges of its triangles. }
         shape: { $ref: "#/components/schemas/ModelShape" }
         orientation: { $ref: "#/components/schemas/ModelOrientation" }
         z: { $ref: "#/components/schemas/LayerOrder" }

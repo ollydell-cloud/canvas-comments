@@ -7,7 +7,7 @@ sidebar_label: 3D models
 
 Add 3D shapes to a canvas from the **model library**: simple shapes such as a cube, sphere and cone, more interesting ones such as knots, a Möbius strip, a gear, a seashell and a crystal cluster, and furniture such as an armchair, a sofa and a dining table. Models stand still: turn them to face whichever way you like. Change a model's colour and finish (or, for furniture, what each part is made of), stretch it, pinch it, twist it, or swap it for another shape. You can pin comments to a model like to anything else on the canvas.
 
-![A torus knot on a canvas, selected, with its editor open beside it: colours, finishes, and a turning pad with X, Y and Z sliders, and sliders for width, height, depth, pinch, bulge and twist](img/3d-models.jpg)
+![A torus knot on a canvas, selected, with its editor open beside it: colours, finishes, a Wireframe switch, and a turning pad with X, Y and Z sliders, and sliders for width, height, depth, pinch, bulge and twist](img/3d-models.jpg)
 
 ## Add a model
 
@@ -36,10 +36,11 @@ The models are standard glTF files, the open format most 3D apps use, so you can
 
 Select it with the **Select** tool (press **V**), then:
 
-- **Change its colour, finish, materials, orientation or shape:** select **Edit model** in the toolbar (the sliders), press **Enter**, or double-click the model. Its editor opens at the top left of the canvas, beside the toolbar (at the bottom on a phone):
+- **Change its colour, finish, materials, wireframe, orientation or shape:** select **Edit model** in the toolbar (the sliders), press **Enter**, or double-click the model. Its editor opens at the top left of the canvas, beside the toolbar (at the bottom on a phone):
   - **Colour:** pick one of the colours, or **+** for any colour.
   - **Finish:** **Glossy**, **Matte**, **Faceted** (flat faces, like a cut stone), **Metal** or **Glow** (lit from within).
   - **Materials** (furniture only, in place of **Colour** and **Finish**): what each part is made of. See [Furniture materials](#furniture-materials).
+  - **Wireframe:** turn it on to show only the edges of the triangles the model is made of, like a see-through drawing of its structure, in the same colours. Turn it off to make it solid again.
   - **Orientation:** which way the model faces. Drag in the square **turning pad** to turn it like a ball under your finger: left and right turn it around its upright axis, up and down tip it towards or away from you. With the pad selected, the arrow keys turn it 15° at a time. The lines in the pad show where its **X** (red), **Y** (green) and **Z** (blue) axes point; a dashed line points away from you. For exact angles, the **X**, **Y** and **Z** sliders turn it around each axis, from −180° to 180°. **Reset** puts back the way models face when they're added.
   - **Shape:** **Width**, **Height** and **Depth** stretch it, from a quarter of its size to four times. **Pinch** narrows the top and widens the bottom (or the other way, below 0). **Bulge** swells the middle (or narrows it, below 0). **Twist** turns the top against the bottom, up to a full turn either way. The model always fits its frame, so stretching changes its proportions, not how much room it takes.
   - **Reset shape** puts back the library's own shape. **Change model…** opens the library.

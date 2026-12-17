@@ -20,7 +20,7 @@ import { UserError } from "./threads.js";
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
 export type StoredModel = CanvasModel & { deletedAt: string | null; deletedBy: string | null };
 
-/** What a model.update changed, for History: its library shape, colour, finish or materials ("look"), reshaping, orientation, place, size or layer. */
+/** What a model.update changed, for History: its library shape, colour, finish, materials or wireframe ("look"), reshaping, orientation, place, size or layer. */
 export type ModelChange = "look" | "shape" | "orientation" | "position" | "size" | "order";
 
 /** The fields of a model.create or model.update, cleaned; only the ones given. */
@@ -30,6 +30,7 @@ export interface ModelFields {
   finish?: Finish;
   /** Part id to material id: checked against the model's parts when it's applied (materialsFor()). */
   materials?: Record<string, string>;
+  wireframe?: boolean;
   shape?: ModelShape;
   orientation?: ModelOrientation;
   x?: number;
@@ -112,6 +113,7 @@ export function cleanModelFields(msg: {
   color?: unknown;
   finish?: unknown;
   materials?: unknown;
+  wireframe?: unknown;
   shape?: unknown;
   orientation?: unknown;
   x?: unknown;
@@ -125,6 +127,10 @@ export function cleanModelFields(msg: {
   if (msg.color !== undefined) fields.color = cleanModelColor(msg.color);
   if (msg.finish !== undefined) fields.finish = cleanFinish(msg.finish);
   if (msg.materials !== undefined) fields.materials = cleanMaterials(msg.materials);
+  if (msg.wireframe !== undefined) {
+    if (typeof msg.wireframe !== "boolean") throw new UserError("A model's wireframe must be true or false.");
+    fields.wireframe = msg.wireframe;
+  }
   if (msg.shape !== undefined) fields.shape = cleanShape(msg.shape);
   if (msg.orientation !== undefined) fields.orientation = cleanOrientation(msg.orientation);
   if (msg.z !== undefined) fields.z = cleanZ(msg.z);
@@ -158,6 +164,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     color: fields.color ?? asset.color,
     finish: fields.finish ?? asset.finish,
     materials: materialsFor(fields.assetId, fields.materials),
+    wireframe: fields.wireframe ?? false,
     shape: fields.shape ?? { ...DEFAULT_SHAPE },
     orientation: fields.orientation ?? { ...DEFAULT_ORIENTATION },
     z: Date.parse(at), // the server puts a new model on top (topZ in index.ts)
@@ -183,12 +190,14 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
     assetId !== model.assetId ||
     (fields.color !== undefined && fields.color !== model.color) ||
     (fields.finish !== undefined && fields.finish !== model.finish) ||
-    !sameMaterials(materials, model.materials)
+    !sameMaterials(materials, model.materials) ||
+    (fields.wireframe !== undefined && fields.wireframe !== model.wireframe)
   ) {
     model.assetId = assetId;
     model.color = fields.color ?? model.color;
     model.finish = fields.finish ?? model.finish;
     model.materials = materials;
+    model.wireframe = fields.wireframe ?? model.wireframe;
     changes.push("look");
   }
   if (fields.shape !== undefined && !sameShape(fields.shape, model.shape)) {
@@ -244,6 +253,10 @@ export function upgradeModel(model: StoredModel): boolean {
   const materials = materialsFor(model.assetId, model.materials ?? {});
   if (!model.materials || !sameMaterials(materials, model.materials)) {
     model.materials = materials;
+    changed = true;
+  }
+  if (typeof model.wireframe !== "boolean") {
+    model.wireframe = false;
     changed = true;
   }
   if (!FINISHES.includes(model.finish)) {

@@ -137,6 +137,8 @@ export interface ModelLook {
   finish: Finish;
   /** Each part's material, for a model with parts: then colour and finish aren't used. */
   materials: Readonly<Record<string, string>>;
+  /** Only the edges of its triangles. */
+  wireframe: boolean;
   shape: ModelShape;
   orientation: ModelOrientation;
 }
@@ -146,7 +148,7 @@ const sameShape = (a: ModelShape, b: ModelShape) => JSON.stringify(a) === JSON.s
 
 /**
  * One model drawn into a 2D canvas, standing still: redrawn only when its look, orientation or
- * size changes. A new orientation alone only turns the mesh; a new colour, finish, material or shape rebuilds it.
+ * size changes. A new orientation alone only turns the mesh; a new colour, finish, material, wireframe or shape rebuilds it.
  */
 export class ModelView {
   private mesh: THREE.Mesh | null = null;
@@ -183,6 +185,7 @@ export class ModelView {
       was.color === look.color &&
       was.finish === look.finish &&
       sameMaterials(was.materials, look.materials) &&
+      was.wireframe === look.wireframe &&
       sameShape(was.shape, look.shape)
     ) {
       this.orient();
@@ -218,6 +221,8 @@ export class ModelView {
             return m ? partMaterial(m, source.doubleSided) : materialFor(look.color, look.finish, source.doubleSided);
           })
         : materialFor(look.color, look.finish, source.doubleSided);
+    // A wireframe: the same materials, lit the same, drawing only the triangles' edges (one device pixel wide).
+    for (const m of [material].flat()) m.wireframe = look.wireframe;
     this.release();
     this.mesh = new THREE.Mesh(geometry, material);
     this.orient();
