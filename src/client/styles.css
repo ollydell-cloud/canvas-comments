@@ -57,3 +57,21 @@
 :root[data-drag-cursor="no-drop"] {
   cursor: no-drop;
 }
+
+/*
+ * Highlighter strokes (Strokes.tsx): see-through, so what's under them shows. On the light theme
+ * they multiply with it, like ink on paper: text under them stays dark. On the dark theme, which
+ * multiplying would hide them on, they're just see-through.
+ */
+.highlight {
+  opacity: 0.65;
+}
+:root:not([data-theme="dark"]) .highlight {
+  opacity: 0.6;
+  mix-blend-mode: multiply;
+}
+
+/* The Highlighter tool draws wherever it's pressed, over items too: one cursor over the whole canvas. */
+[data-drawing] * {
+  cursor: inherit !important;
+}

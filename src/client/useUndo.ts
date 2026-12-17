@@ -4,6 +4,8 @@ import {
   type CanvasModel,
   type Checklist,
   type ClientMessage,
+  type HighlighterColor,
+  type Stroke,
   type Diagram,
   LIMITS,
   type Note,
@@ -16,6 +18,7 @@ import type { Answer, Realtime } from "./useRealtime.js";
 import {
   type Change,
   type ChecklistFields,
+  type StrokeFields,
   type DiagramFields,
   type Entry,
   type ModelFields,
@@ -57,6 +60,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "checklist.update",
   "checklist.tick",
   "checklist.delete",
+  "stroke.create",
+  "stroke.update",
+  "stroke.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -104,6 +110,11 @@ export interface Undo {
   /** Ticks or unticks a task. */
   tickTask: (checklistId: string, taskId: string, done: boolean) => boolean;
   deleteChecklist: (checklistId: string) => boolean;
+  /** Adds a highlighter stroke through `points` (world coordinates, flat); resolves with it. */
+  createStroke: (points: number[], color: HighlighterColor, width: number) => Promise<Stroke> | null;
+  /** Recolours, moves or restacks a stroke. Resolves once the server has answered. */
+  updateStroke: (strokeId: string, fields: StrokeFields) => Promise<Answer> | null;
+  deleteStroke: (strokeId: string) => boolean;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -141,6 +152,7 @@ const isDiagram = (answer: Answer): answer is Diagram => answer !== null && !Arr
 const isWidget = (answer: Answer): answer is Widget => answer !== null && !Array.isArray(answer) && "feedId" in answer && "view" in answer;
 const isModel = (answer: Answer): answer is CanvasModel => answer !== null && !Array.isArray(answer) && "assetId" in answer;
 const isChecklist = (answer: Answer): answer is Checklist => answer !== null && !Array.isArray(answer) && "tasks" in answer;
+const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -192,13 +204,16 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isModel(answer)) record({ step: { kind: "modelDelete", modelId: answer.id }, label: "new model" });
           } else if (msg.type === "checklist.create") {
             if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
+          } else if (msg.type === "stroke.create") {
+            if (isStroke(answer)) record({ step: { kind: "strokeDelete", strokeId: answer.id }, label: "highlight" });
           } else if (
             (msg.type === "note.update" ||
               msg.type === "diagram.update" ||
               msg.type === "widget.update" ||
               msg.type === "model.update" ||
               msg.type === "checklist.update" ||
-              msg.type === "checklist.tick") &&
+              msg.type === "checklist.tick" ||
+              msg.type === "stroke.update") &&
             answer === null
           ) {
             // Nothing changed ("ok"): nothing to undo.
@@ -263,6 +278,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteChecklist = useCallback((checklistId: string) => change({ type: "checklist.delete", checklistId }) !== null, [change]);
+  const createStroke = useCallback(
+    (points: number[], color: HighlighterColor, width: number) => change({ type: "stroke.create", points, color, width }) as Promise<Stroke> | null,
+    [change],
+  );
+  const updateStroke = useCallback((strokeId: string, fields: StrokeFields) => change({ type: "stroke.update", strokeId, ...fields }), [change]);
+  const deleteStroke = useCallback((strokeId: string) => change({ type: "stroke.delete", strokeId }) !== null, [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -339,6 +360,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     updateChecklist,
     tickTask,
     deleteChecklist,
+    createStroke,
+    updateStroke,
+    deleteStroke,
     undo,
     redo,
     undoLabel: labels.undo,

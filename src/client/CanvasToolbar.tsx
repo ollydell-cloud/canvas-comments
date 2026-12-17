@@ -1,10 +1,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { MAC } from "./UndoButtons.js";
-import { type CanvasModel, type Checklist, type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import {
+  type CanvasModel,
+  type Checklist,
+  type Diagram,
+  feedInfo,
+  HIGHLIGHTER_SIZES,
+  type HighlighterColor,
+  NOTE_COLORS,
+  type Note,
+  type NoteColor,
+  type Stroke,
+  type Widget,
+} from "../shared/protocol.js";
 import { modelAsset } from "../shared/modelLibrary.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
+import { HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
 import { useFeeds } from "./config.js";
@@ -35,6 +48,14 @@ interface ContextProps {
   selectedWidget: Widget | null;
   selectedModel: CanvasModel | null;
   selectedChecklist: Checklist | null;
+  selectedStroke: Stroke | null;
+  /** The highlighter's colour, shown when no stroke is selected. */
+  highlighterColor: HighlighterColor;
+  /** Sets the colour of the selected stroke, or of the highlighter when none is. */
+  onHighlighterColor: (color: HighlighterColor) => void;
+  /** The highlighter's size: an index into HIGHLIGHTER_SIZES. */
+  highlighterSize: number;
+  onHighlighterSize: (size: number) => void;
   /** Opens the selected checklist for writing in. */
   onEditChecklist: (id: string) => void;
   /** The library model new 3D models are, shown when no model is selected. */
@@ -49,7 +70,7 @@ interface ContextProps {
   widgetFeed: string;
   /** Sets the feed of the selected widget, or of new widgets when none is. */
   onWidgetFeed: (feedId: string) => void;
-  /** Deletes the selected note, diagram, widget or model. */
+  /** Deletes the selected note, diagram, widget, model, checklist or highlight. */
   onDelete: () => void;
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
@@ -61,7 +82,7 @@ interface ContextProps {
 
 /** Tools that can be dragged onto the canvas. */
 export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "comment";
-const placeable = (tool: Tool): tool is Placeable => tool !== "select";
+const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
 
@@ -76,7 +97,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models and checklists. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -148,6 +169,19 @@ const TOOLS: {
     ),
   },
   {
+    tool: "highlighter",
+    label: "Highlighter",
+    key: "H",
+    title: "Draw see-through lines over anything: press and drag. Choose its colour and size below",
+    icon: (
+      <>
+        <path d="M14 4l6 6-8 8H8v-4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M8 18l-2 2H3l3-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M11 21h10" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" opacity="0.55" />
+      </>
+    ),
+  },
+  {
     tool: "comment",
     label: "Comment",
     key: "C",
@@ -161,7 +195,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model and comment. Each tool but Select can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, highlighter and comment. Each tool but Select and Highlighter can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -281,6 +315,11 @@ export function ContextToolbar({
   selectedWidget,
   selectedModel,
   selectedChecklist,
+  selectedStroke,
+  highlighterColor,
+  onHighlighterColor,
+  highlighterSize,
+  onHighlighterSize,
   onEditChecklist,
   modelAssetId,
   onBrowseModels,
@@ -296,16 +335,18 @@ export function ContextToolbar({
   disabled,
 }: ContextProps) {
   const shown = selectedNote?.color ?? color;
-  const deleteLabel = selectedChecklist
-    ? "Delete checklist"
-    : selectedModel
-      ? "Delete model"
-      : selectedWidget
-        ? "Delete widget"
-        : selectedDiagram
-          ? "Delete diagram"
-          : "Delete note";
-  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist);
+  const deleteLabel = selectedStroke
+    ? "Delete highlight"
+    : selectedChecklist
+      ? "Delete checklist"
+      : selectedModel
+        ? "Delete model"
+        : selectedWidget
+          ? "Delete widget"
+          : selectedDiagram
+            ? "Delete diagram"
+            : "Delete note";
+  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke);
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
@@ -319,7 +360,9 @@ export function ContextToolbar({
   const forModel = selectedModel || (tool === "model" && !anySelected);
   const forWidget = selectedWidget || (tool === "widget" && !anySelected);
   const forNote = selectedNote || (tool === "note" && !anySelected);
-  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist) return null;
+  const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
+  const shownHighlight = selectedStroke?.color ?? highlighterColor;
+  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !forHighlighter) return null;
 
   return (
     <div
@@ -327,7 +370,68 @@ export function ContextToolbar({
       aria-label={anySelected ? "Selected item" : "Tool options"}
       className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
     >
-      {selectedChecklist ? (
+      {forHighlighter ? (
+        <>
+          <div
+            role="radiogroup"
+            aria-label={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
+            className="flex items-center gap-1 @max-[30rem]:gap-0"
+          >
+            {HIGHLIGHTER_COLORS.map((c, i) => (
+              <Tooltip
+                key={c}
+                label={HIGHLIGHTER_NAMES[c]}
+                keys={[String(i + 1)]}
+                detail={selectedStroke ? "Colour of the selected highlight" : "Highlighter colour"}
+              >
+                <button
+                  role="radio"
+                  aria-checked={shownHighlight === c}
+                  aria-label={HIGHLIGHTER_NAMES[c]}
+                  disabled={disabled}
+                  onClick={() => onHighlighterColor(c)}
+                  className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px]"
+                >
+                  <span
+                    className={`size-5 rounded-full border border-black/15 ${shownHighlight === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                    style={{ backgroundColor: HIGHLIGHTER_HEX[c] }}
+                  />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+          {!selectedStroke && (
+            <>
+              <span className="mx-1 h-6 w-px bg-line @max-[30rem]:mx-0.5" />
+              <div role="radiogroup" aria-label="Highlighter size" className="flex items-center gap-1 @max-[30rem]:gap-0">
+                {HIGHLIGHTER_SIZES.map((px, i) => (
+                  <Tooltip
+                    key={px}
+                    label={HIGHLIGHTER_SIZE_NAMES[i]!}
+                    keys={i === 0 ? ["["] : i === HIGHLIGHTER_SIZES.length - 1 ? ["]"] : undefined}
+                    detail="Highlighter size: [ and ] for thinner and thicker"
+                  >
+                    <button
+                      role="radio"
+                      aria-checked={highlighterSize === i}
+                      aria-label={HIGHLIGHTER_SIZE_NAMES[i]}
+                      disabled={disabled}
+                      onClick={() => onHighlighterSize(i)}
+                      className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-bg aria-checked:bg-accent/15 disabled:cursor-default disabled:opacity-40 @max-[30rem]:size-[26px]"
+                    >
+                      <span
+                        className="rounded-full"
+                        // As thick as it draws, up to the button's size.
+                        style={{ width: Math.min(20, px / 2 + 3), height: Math.min(20, px / 2 + 3), backgroundColor: HIGHLIGHTER_HEX[highlighterColor] }}
+                      />
+                    </button>
+                  </Tooltip>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      ) : selectedChecklist ? (
         <Tooltip label="Edit checklist" keys={["Enter"]} detail="Its title and tasks: Enter adds a task. Or double-click it">
           <button className={BUTTON} onClick={() => onEditChecklist(selectedChecklist.id)} disabled={disabled} aria-label="Edit checklist">
             <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">

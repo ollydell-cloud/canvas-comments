@@ -1007,6 +1007,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People write long checklists together at the same time (merge per task), or want to reorder tasks by dragging, assign them, or give them due dates.
 
+### 99. A highlighter, drawn as stored strokes
+
+**Decision:** The **Highlighter** tool (**H**), as in Miro, draws freehand lines in six bright colours and four sizes, see-through so what's under them shows (multiplied on the light theme, like ink). Each line is a stored item like a sticky note (`StrokeStore`, `stroke.create`), sent once when the pointer is let go, simplified to at most 1,000 points, with its points relative to its box so moving it changes only `x` and `y`. Sizes are screen pixels, saved as world units at the zoom it was drawn at. While the tool is chosen, a press anywhere on the canvas draws, over items too; two fingers still pinch. Comments aren't pinned to strokes.
+
+**Why:** The owner asked for a highlighter like Miro's, with sizes and colours. A stroke as its own item gets everything items have for free: realtime, layer order, undo, history, delete, the map and thumbnails. Sending the finished line, not every point as it's drawn, keeps messages and saves few and the rate limit untouched; the drawer sees their line at once (`StrokePreview`). Keeping the thickness as it looked on screen is what people expect from a pen.
+
+**Cost:** Others see a line only once it's finished, not as it's drawn. There's no eraser that rubs out part of a line: a line is selected and deleted whole, or undone. A line's shape can't be edited. Many short strokes are many items (up to 2,000 a canvas), each its own SVG.
+
+**Revisit when:** People want to watch each other draw (send points as they go, as cursors do), a partial eraser, a pen that isn't see-through, or shapes; or canvases near the limit get slow to draw (draw all strokes into one `<canvas>`).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

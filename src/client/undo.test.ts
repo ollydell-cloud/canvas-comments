@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, CanvasModel, Checklist, Comment, Diagram, Note, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, Checklist, Comment, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
 import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
@@ -42,6 +42,7 @@ const state = (
   widgets: Widget[] = [],
   models: CanvasModel[] = [],
   checklists: Checklist[] = [],
+  strokes: Stroke[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -50,6 +51,7 @@ const state = (
   widgets: new Map(widgets.map((w) => [w.id, w])),
   models: new Map(models.map((m) => [m.id, m])),
   checklists: new Map(checklists.map((c) => [c.id, c])),
+  strokes: new Map(strokes.map((s) => [s.id, s])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -465,5 +467,51 @@ describe("checklists", () => {
     });
     expect(messageFor({ kind: "checklistRestore", checklistId: "k1" }, on(list()))).toBe("unchanged");
     expect(inverse({ kind: "checklistDelete", checklistId: "k1" }, on(list()))).toEqual({ kind: "checklistRestore", checklistId: "k1" });
+  });
+});
+
+describe("highlighter strokes", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const line = (extra: Partial<Stroke> = {}): Stroke => ({
+    id: "s1",
+    canvasId: "c1",
+    x: 10,
+    y: 20,
+    w: 112,
+    h: 12,
+    points: [6, 6, 106, 6],
+    color: "yellow",
+    width: 12,
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (s: Stroke | null) => state([], CANVAS, "Ann", [], [], [], [], [], s ? [s] : []);
+
+  it("undoes a recolour by putting the old colour back", () => {
+    const entry = undoFor({ type: "stroke.update", strokeId: "s1", color: "pink" }, on(line()));
+    expect(entry).toEqual({ step: { kind: "stroke", strokeId: "s1", fields: { color: "yellow" } }, label: "highlight colour" });
+    expect(messageFor(entry!.step, on(line({ color: "pink" })))).toEqual({ type: "stroke.update", strokeId: "s1", color: "yellow" });
+    expect(messageFor(entry!.step, on(line()))).toBe("unchanged");
+  });
+
+  it("undoes a move with both coordinates", () => {
+    const entry = undoFor({ type: "stroke.update", strokeId: "s1", x: 50, y: 60 }, on(line()));
+    expect(entry).toEqual({ step: { kind: "stroke", strokeId: "s1", fields: { x: 10, y: 20 } }, label: "move highlight" });
+    expect(messageFor(entry!.step, on(line({ x: 50, y: 60 })))).toEqual({ type: "stroke.update", strokeId: "s1", x: 10, y: 20 });
+  });
+
+  it("undoes a delete by restoring, and skips what's already so", () => {
+    expect(undoFor({ type: "stroke.delete", strokeId: "s1" }, on(line()))).toEqual({
+      step: { kind: "strokeRestore", strokeId: "s1" },
+      label: "delete highlight",
+    });
+    expect(messageFor({ kind: "strokeRestore", strokeId: "s1" }, on(line()))).toBe("unchanged");
+    expect(messageFor({ kind: "strokeDelete", strokeId: "s1" }, on(null))).toBe("unchanged");
+    expect(messageFor({ kind: "strokeDelete", strokeId: "s1" }, on(line()))).toEqual({ type: "stroke.delete", strokeId: "s1" });
+    expect(inverse({ kind: "strokeDelete", strokeId: "s1" }, on(line()))).toEqual({ kind: "strokeRestore", strokeId: "s1" });
   });
 });

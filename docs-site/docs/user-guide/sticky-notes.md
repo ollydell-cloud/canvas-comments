@@ -13,12 +13,13 @@ The toolbar down the left of the canvas chooses what a click on the canvas does.
 
 | Tool | Key | A click on the canvas… |
 |---|---|---|
-| **Select** | **V** | Selects a sticky note, diagram, widget, 3D model or checklist. Clicking empty canvas selects nothing |
+| **Select** | **V** | Selects a sticky note, diagram, widget, 3D model, checklist or highlighter line. Clicking empty canvas selects nothing |
 | **Sticky note** | **N** | Adds a sticky note there |
 | **Diagram** | **D** | Adds a diagram there (see [Diagrams](diagrams.md)) |
 | **Widget** | **W** | Adds a live data widget there (see [Live data widgets](widgets.md)) |
 | **3D model** | **O** | Adds a 3D model there (see [3D models](3d-models.md)) |
 | **Checklist** | **L** | Adds a checklist there (see [Checklists](checklists.md)) |
+| **Highlighter** | **H** | Nothing: press and drag to draw a see-through line (see [Highlighter](highlighter.md)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
 A second bar shows what you can change about the tool you chose or the thing you selected. It's at the bottom of the canvas, or at the top on a narrower window, and it's hidden when there's nothing to change:
@@ -28,6 +29,7 @@ A second bar shows what you can change about the tool you chose or the thing you
 - **3D model** tool, or a model selected: the model, and **Edit model** for a selected one.
 - A diagram selected: **Edit diagram** and **Download .mmd**.
 - A checklist selected: **Edit checklist**.
+- **Highlighter** tool: its six colours and four sizes. A highlighter line selected: its colour.
 - Anything selected: also **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete**.
 
 ![Two sticky notes beside 3D vases, one selected, the toolbar down the left with Select chosen, and a bar with the six colours, Arrange and Delete note](img/sticky-notes.jpg)

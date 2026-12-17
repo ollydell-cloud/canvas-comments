@@ -60,6 +60,11 @@ export const LIMITS = {
   /** A checklist's narrowest and widest, in world units; its height follows its tasks (checklistHeight()). */
   checklistWidthMin: 200,
   checklistWidthMax: 1200,
+  /** Highlighter strokes on one canvas, the points in one (after the client simplifies it), and a stroke's thinnest and thickest, in world units. */
+  strokesMax: 2000,
+  strokePointsMax: 1000,
+  strokeWidthMin: 0.01,
+  strokeWidthMax: 4000,
   /** Live data widgets on one canvas, and a widget's smallest and largest width or height, in world units. */
   widgetsMax: 50,
   widgetSizeMin: 160,
@@ -649,6 +654,37 @@ export interface Checklist {
   updatedAt: string;
 }
 
+/** The highlighter's colours. Drawn see-through (Strokes.tsx), so what's under them still shows. */
+export const HIGHLIGHTER_COLORS = ["yellow", "green", "pink", "blue", "orange", "purple"] as const;
+export type HighlighterColor = (typeof HIGHLIGHTER_COLORS)[number];
+/** The highlighter's sizes: a stroke's thickness on screen when it's drawn, in pixels. Saved in world units (size ÷ zoom). */
+export const HIGHLIGHTER_SIZES = [6, 12, 24, 40] as const;
+
+/**
+ * A highlighter stroke on a canvas: a freehand line, drawn see-through. Anyone who can comment can
+ * recolour, move or delete it. Its points are fixed once drawn.
+ */
+export interface Stroke {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size of the box around the line and its thickness, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The line's points, relative to (x, y): x0, y0, x1, y1, … At least one point (a dot). */
+  points: number[];
+  color: HighlighterColor;
+  /** Its thickness, in world units. */
+  width: number;
+  /** Stacking order among the canvas's notes, diagrams, widgets, models, checklists and strokes: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -899,7 +935,12 @@ export type HistoryType =
   | "checklist.unticked"
   | "checklist.moved"
   | "checklist.deleted"
-  | "checklist.restored";
+  | "checklist.restored"
+  | "stroke.added"
+  | "stroke.recoloured"
+  | "stroke.moved"
+  | "stroke.deleted"
+  | "stroke.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -942,6 +983,8 @@ export interface HistoryEntry {
   modelId?: string;
   /** The checklist it's about, if any (checklist.*). `subject` is then its title; for checklist.ticked and unticked, `to` is the task. */
   checklistId?: string;
+  /** The highlighter stroke it's about, if any (stroke.*). Strokes one person draws in a row are one stroke.added entry, about the first. */
+  strokeId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -965,7 +1008,7 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
-  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models and checklists, not its comments. Answered with canvas.upsert. */
+  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists and highlighter strokes, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /** Owner only. */
@@ -1117,6 +1160,18 @@ export type ClientMessage =
   /** Brings back a checklist deleted in the last LIMITS.trashTtlMs (undo). Answered with checklist.upsert. */
   | { type: "checklist.restore"; checklistId: string; requestId?: string }
   /**
+   * A new highlighter stroke through `points` (world coordinates, x0, y0, x1, y1, …, at most
+   * LIMITS.strokePointsMax points), `width` thick in world units. The server places it (its box,
+   * points relative to it) and puts it on top. Answered with stroke.upsert.
+   */
+  | { type: "stroke.create"; points: number[]; color: HighlighterColor; width: number; requestId?: string }
+  /** Recolours, moves (x, y: its box's new top left) or restacks a stroke. Answered with stroke.upsert. */
+  | { type: "stroke.update"; strokeId: string; color?: HighlighterColor; x?: number; y?: number; z?: number; requestId?: string }
+  /** Deletes a stroke; the server keeps it for LIMITS.trashTtlMs, for stroke.restore. Answered with stroke.remove. */
+  | { type: "stroke.delete"; strokeId: string; requestId?: string }
+  /** Brings back a stroke deleted in the last LIMITS.trashTtlMs (undo). Answered with stroke.upsert. */
+  | { type: "stroke.restore"; strokeId: string; requestId?: string }
+  /**
    * Watch one feed without a canvas (a widget's own page), or stop with null; one feed at a time per
    * connection, and a new hello stops it. Answered with feed.snapshot, then feed.batch as it updates.
    */
@@ -1146,6 +1201,7 @@ export type ServerMessage =
       widgets: Widget[];
       models: CanvasModel[];
       checklists: Checklist[];
+      strokes: Stroke[];
     }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
@@ -1184,6 +1240,10 @@ export type ServerMessage =
   | { type: "checklist.upsert"; checklist: Checklist; requestId?: string }
   /** A checklist was deleted, by `by`. */
   | { type: "checklist.remove"; checklistId: string; by: string; requestId?: string }
+  /** A highlighter stroke was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "stroke.upsert"; stroke: Stroke; requestId?: string }
+  /** A highlighter stroke was deleted, by `by`. */
+  | { type: "stroke.remove"; strokeId: string; by: string; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

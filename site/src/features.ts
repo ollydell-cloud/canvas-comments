@@ -70,6 +70,7 @@ export const FEATURES: Feature[] = [
       "Copy and paste notes, and choose which is on top",
       "Press **N** for the note tool",
       "**Checklists** too (**L**): each line you write is a box to tick, and everyone sees the ticks",
+      "And a **highlighter** (**H**): see-through lines in six colours and four sizes, drawn over anything",
     ],
     shot: "notes-diagrams",
     alt: "Two sticky notes beside a flowchart on the canvas",

@@ -32,6 +32,8 @@ sidebar_label: Project structure
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists
 │   │   ├── checklists.test.ts Tests for the checklist rules
+│   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, change
+│   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
@@ -60,7 +62,7 @@ sidebar_label: Project structure
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
 │   │   │   ├── gtfsVehicles.ts  A GTFS-Realtime vehicles source: polling with ETags, sending only what moved
 │   │   │   └── *.test.ts      Tests for each, with a fake clock
-│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore and WidgetStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore, WidgetStore, ModelStore, ChecklistStore and StrokeStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)
 │   │   ├── range.test.ts      Tests for Range headers
@@ -188,6 +190,8 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them
+│           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, simplifying a line
+│           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
 │           ├── slider.ts           A panel as a slider of slides (touch, mouse drag, trackpad, buttons): useSlider(), slideOutcome()

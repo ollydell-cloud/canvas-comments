@@ -43,7 +43,7 @@ Someone deleted the last comment in that thread while you were looking at it.
 
 ### Can I move, add or delete items on the canvas?
 
-You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md) and [checklists](checklists.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
+You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md) and [highlighter lines](highlighter.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
 
 ### Are checklist ticks saved?
 

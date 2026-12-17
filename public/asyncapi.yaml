@@ -120,6 +120,10 @@ channels:
       checklistTick: { $ref: "#/components/messages/checklistTick" }
       checklistDelete: { $ref: "#/components/messages/checklistDelete" }
       checklistRestore: { $ref: "#/components/messages/checklistRestore" }
+      strokeCreate: { $ref: "#/components/messages/strokeCreate" }
+      strokeUpdate: { $ref: "#/components/messages/strokeUpdate" }
+      strokeDelete: { $ref: "#/components/messages/strokeDelete" }
+      strokeRestore: { $ref: "#/components/messages/strokeRestore" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -145,6 +149,8 @@ channels:
       modelRemove: { $ref: "#/components/messages/modelRemove" }
       checklistUpsert: { $ref: "#/components/messages/checklistUpsert" }
       checklistRemove: { $ref: "#/components/messages/checklistRemove" }
+      strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
+      strokeRemove: { $ref: "#/components/messages/strokeRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -469,6 +475,40 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/checklistRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *checklistAnswers }
+  receiveStrokeCreate:
+    action: receive
+    title: Draw a highlighter stroke
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &strokeAnswers
+        - $ref: "#/channels/socket/messages/strokeUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveStrokeUpdate:
+    action: receive
+    title: Recolour, move or restack a highlighter stroke (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *strokeAnswers }
+  receiveStrokeDelete:
+    action: receive
+    title: Delete a highlighter stroke (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/strokeRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveStrokeRestore:
+    action: receive
+    title: Bring back a deleted highlighter stroke (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *strokeAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -612,6 +652,16 @@ operations:
     title: A checklist was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/checklistRemove" }]
+  sendStrokeUpsert:
+    action: send
+    title: A highlighter stroke was drawn or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeUpsert" }]
+  sendStrokeRemove:
+    action: send
+    title: A highlighter stroke was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeRemove" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -1271,6 +1321,65 @@ components:
           type: { const: checklist.restore }
           checklistId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeCreate:
+      name: stroke.create
+      title: stroke.create
+      summary: >-
+        Draw a highlighter stroke through points (world coordinates x0, y0, x1, y1, …; 1 to 1000
+        points), width thick in world units. The server fits its box (x, y, w, h) around the line,
+        keeps the points relative to it, and puts it on top. At most 2000 strokes a canvas. Answered
+        with stroke.upsert.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, points, color, width]
+        properties:
+          type: { const: stroke.create }
+          points: { type: array, minItems: 2, maxItems: 2000, items: { $ref: "#/components/schemas/Coordinate" }, description: Pairs of x and y. }
+          color: { $ref: "#/components/schemas/HighlighterColor" }
+          width: { $ref: "#/components/schemas/StrokeWidth" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeUpdate:
+      name: stroke.update
+      title: stroke.update
+      summary: Change a highlighter stroke's colour, position (x with y, its box's top left) or layer order (z). Its points can't change.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, strokeId]
+        dependentRequired: { x: [y], y: [x] }
+        properties:
+          type: { const: stroke.update }
+          strokeId: { $ref: "#/components/schemas/Id" }
+          color: { $ref: "#/components/schemas/HighlighterColor" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeDelete:
+      name: stroke.delete
+      title: stroke.delete
+      summary: Delete a highlighter stroke. The server keeps it for a day for stroke.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, strokeId]
+        properties:
+          type: { const: stroke.delete }
+          strokeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeRestore:
+      name: stroke.restore
+      title: stroke.restore
+      summary: Bring back a highlighter stroke deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, strokeId]
+        properties:
+          type: { const: stroke.restore }
+          strokeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     feedWatch:
       name: feed.watch
       title: feed.watch
@@ -1370,7 +1479,7 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists]
+        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists, strokes]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
@@ -1380,6 +1489,7 @@ components:
           widgets: { type: array, items: { $ref: "#/components/schemas/Widget" }, description: "Followed by a feed.snapshot for each feed they use." }
           models: { type: array, items: { $ref: "#/components/schemas/CanvasModel" } }
           checklists: { type: array, items: { $ref: "#/components/schemas/Checklist" } }
+          strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
     canvases:
       name: canvases
       title: canvases
@@ -1559,6 +1669,29 @@ components:
         properties:
           type: { const: checklist.remove }
           checklistId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeUpsert:
+      name: stroke.upsert
+      title: stroke.upsert
+      summary: A highlighter stroke was drawn, recoloured, moved or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, stroke]
+        properties:
+          type: { const: stroke.upsert }
+          stroke: { $ref: "#/components/schemas/Stroke" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeRemove:
+      name: stroke.remove
+      title: stroke.remove
+      summary: A highlighter stroke was deleted.
+      payload:
+        type: object
+        required: [type, strokeId, by]
+        properties:
+          type: { const: stroke.remove }
+          strokeId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     feedSnapshot:
@@ -1958,6 +2091,29 @@ components:
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    HighlighterColor: { type: string, enum: [yellow, green, pink, blue, orange, purple] }
+    StrokeWidth: { type: number, minimum: 0.01, maximum: 4000, description: "World units, rounded to 0.01: the size chosen (6, 12, 24 or 40 screen pixels) divided by the zoom it was drawn at." }
+    Stroke:
+      type: object
+      description: >-
+        A highlighter stroke: a see-through freehand line, width thick, through points relative to
+        its box's top left corner (x, y). The box (w by h) fits the line and its thickness.
+      required: [id, canvasId, x, y, w, h, points, color, width, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { type: number, minimum: 0 }
+        h: { type: number, minimum: 0 }
+        points: { type: array, minItems: 2, maxItems: 2000, items: { type: number }, description: "x0, y0, x1, y1, …: one point is a dot." }
+        color: { $ref: "#/components/schemas/HighlighterColor" }
+        width: { $ref: "#/components/schemas/StrokeWidth" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
     FeedEvent:
       type: object
       description: >-
@@ -2193,6 +2349,11 @@ components:
         - checklist.moved
         - checklist.deleted
         - checklist.restored
+        - stroke.added
+        - stroke.recoloured
+        - stroke.moved
+        - stroke.deleted
+        - stroke.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -2207,6 +2368,7 @@ components:
         widgetId: { $ref: "#/components/schemas/Id" }
         modelId: { $ref: "#/components/schemas/Id" }
         checklistId: { $ref: "#/components/schemas/Id" }
+        strokeId: { $ref: "#/components/schemas/Id", description: "stroke.*: strokes one person draws in a row are one stroke.added entry, about the first." }
         subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, or the checklist's title, when it happened." }
         from: { type: string, description: "canvas.renamed: the old name." }
         to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }

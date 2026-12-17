@@ -46,7 +46,18 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, StrokeStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import {
+  cleanStrokeColor,
+  cleanStrokeFields,
+  cleanStrokePoints,
+  cleanStrokeWidth,
+  createStroke,
+  publicStroke,
+  type StoredStroke,
+  type StrokeChange,
+  updateStroke,
+} from "./strokes.js";
 import {
   type ChecklistChange,
   cleanChecklistFields,
@@ -120,6 +131,7 @@ const DIAGRAMS_DIR = path.resolve(DATA_ROOT, "diagrams");
 const WIDGETS_DIR = path.resolve(DATA_ROOT, "widgets");
 const MODELS_DIR = path.resolve(DATA_ROOT, "models");
 const CHECKLISTS_DIR = path.resolve(DATA_ROOT, "checklists");
+const STROKES_DIR = path.resolve(DATA_ROOT, "strokes");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -157,6 +169,9 @@ await models.load();
 /** Checklists, per canvas; deleted ones kept for a day, for undo. */
 const checklists = new ChecklistStore(CHECKLISTS_DIR);
 await checklists.load();
+/** Highlighter strokes, per canvas; deleted ones kept for a day, for undo. */
+const strokes = new StrokeStore(STROKES_DIR);
+await strokes.load();
 
 /**
  * Adds a canvas's starting checklists (STARTING_CHECKLISTS), once: a new canvas when it's made,
@@ -497,6 +512,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "checklist.tick": "notes",
   "checklist.delete": "notes",
   "checklist.restore": "notes",
+  "stroke.create": "notes",
+  "stroke.update": "notes",
+  "stroke.delete": "notes",
+  "stroke.restore": "notes",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -607,6 +626,7 @@ function topZ(canvasId: string): number {
     ...widgets.live(canvasId).map((w) => w.z + 1),
     ...models.live(canvasId).map((m) => m.z + 1),
     ...checklists.live(canvasId).map((c) => c.z + 1),
+    ...strokes.live(canvasId).map((s) => s.z + 1),
   );
 }
 
@@ -783,6 +803,41 @@ async function recordChecklistChange(checklist: StoredChecklist, change: Checkli
     }
   }
   await record(checklist.canvasId, change === "content" ? "checklist.edited" : "checklist.moved", author, fields, checklist.updatedAt);
+}
+
+/** Sends a stroke change to the canvas's clients; the sender's copy carries the request id. */
+function publishStroke(ws: WebSocket, msg: Extract<ServerMessage, { type: "stroke.upsert" | "stroke.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A highlighter stroke on the connection's canvas, not deleted. */
+function requireStroke(ws: WebSocket, strokeId: unknown) {
+  const canvas = currentCanvas(ws);
+  const stroke = typeof strokeId === "string" ? strokes.find(canvas.id, strokeId) : undefined;
+  if (!stroke || stroke.deletedAt !== null) throw new UserError("That highlighter stroke no longer exists.");
+  return stroke;
+}
+
+/**
+ * Records a stroke being drawn or changed. Strokes the same person draws within NOTE_EDIT_WINDOW_MS
+ * of the last entry are one entry, as are recolourings and moves of the same stroke; a new layer order isn't recorded.
+ */
+async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "added", author: string): Promise<void> {
+  if (change === "order") return;
+  const type = change === "added" ? "stroke.added" : change === "color" ? "stroke.recoloured" : "stroke.moved";
+  const at = change === "added" ? stroke.createdAt : stroke.updatedAt;
+  const last = (await history.read(stroke.canvasId)).at(-1);
+  if (
+    last?.type === type &&
+    last.by === author &&
+    (type === "stroke.added" || last.strokeId === stroke.id) &&
+    Date.parse(at) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+  ) {
+    return;
+  }
+  await record(stroke.canvasId, type, author, { strokeId: stroke.id }, at);
 }
 
 // ---------- Live data feeds ----------
@@ -1079,6 +1134,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         widgets: widgets.live(canvas.id),
         models: models.live(canvas.id),
         checklists: checklists.live(canvas.id),
+        strokes: strokes.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -1124,6 +1180,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         canvas.id,
         checklists.live(from.id).map((c) => ({ ...c, tasks: c.tasks.map((t) => ({ ...t })), canvasId: canvas.id, deletedAt: null, deletedBy: null })),
       );
+      for (const stroke of strokes.live(from.id)) await strokes.put({ ...stroke, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
@@ -1174,6 +1231,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await widgets.remove(canvas.id);
       await models.remove(canvas.id);
       await checklists.remove(canvas.id);
+      await strokes.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -1391,6 +1449,56 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await checklists.put(checklist);
       publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
       await record(canvas.id, "checklist.restored", author, { checklistId: checklist.id, subject: checklistSubject(checklist) });
+      return;
+    }
+    case "stroke.create": {
+      const canvas = currentCanvas(ws);
+      if (strokes.count(canvas.id) >= LIMITS.strokesMax) throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
+      const stroke = createStroke(canvas.id, author, cleanStrokePoints(msg.points), cleanStrokeColor(msg.color), cleanStrokeWidth(msg.width));
+      stroke.z = topZ(canvas.id);
+      await strokes.put(stroke);
+      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, cleanRequestId(msg.requestId));
+      await recordStrokeChange(stroke, "added", author);
+      return;
+    }
+    case "stroke.update": {
+      const stroke = requireStroke(ws, msg.strokeId);
+      const fields = cleanStrokeFields(msg);
+      const changes = updateStroke(stroke, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "stroke.upsert", stroke: publicStroke(stroke), requestId });
+        return;
+      }
+      await strokes.put(stroke);
+      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
+      for (const change of changes) await recordStrokeChange(stroke, change, author);
+      return;
+    }
+    case "stroke.delete": {
+      const stroke = requireStroke(ws, msg.strokeId);
+      stroke.deletedAt = new Date().toISOString();
+      stroke.deletedBy = author;
+      await strokes.put(stroke);
+      publishStroke(ws, { type: "stroke.remove", strokeId: stroke.id, by: author }, cleanRequestId(msg.requestId));
+      await record(stroke.canvasId, "stroke.deleted", author, { strokeId: stroke.id }, stroke.deletedAt);
+      return;
+    }
+    case "stroke.restore": {
+      const canvas = currentCanvas(ws);
+      const stroke = typeof msg.strokeId === "string" ? strokes.find(canvas.id, msg.strokeId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (stroke && stroke.deletedAt === null) {
+        if (requestId) send(ws, { type: "stroke.upsert", stroke: publicStroke(stroke), requestId }); // already back
+        return;
+      }
+      if (!stroke || !restorable(stroke)) throw new UserError("That highlighter stroke was deleted too long ago to bring back.");
+      if (strokes.count(canvas.id) >= LIMITS.strokesMax) throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
+      stroke.deletedAt = null;
+      stroke.deletedBy = null;
+      await strokes.put(stroke);
+      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
+      await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
       return;
     }
     case "diagram.create": {
@@ -1757,6 +1865,7 @@ const heartbeat = setInterval(() => {
   void widgets.prune();
   void models.prune();
   void checklists.prune();
+  void strokes.prune();
 }, 30_000);
 
 server.listen(PORT, () => {
