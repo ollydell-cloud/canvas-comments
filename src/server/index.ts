@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { type AddressSource, type Kind, RATE_LIMITS, RateLimiter, visitorAddress } from "./rateLimit.js";
+import { IpLocator } from "./locate.js";
 import {
   type Canvas,
   type ClientMessage,
@@ -282,6 +283,18 @@ const server = http.createServer(async (req, res) => {
     const match = await routeBook.resolve(q);
     return match ? sendJson(res, 200, match) : sendJson(res, 404, { error: "Not a flight number." });
   }
+  // Where the visitor roughly is, from their address (ipapi.co), for "Use my location" when the device can't say.
+  if (url.pathname === "/api/locate") {
+    res.setHeader("cache-control", "private, no-store");
+    const address = visitorAddress(req, ADDRESS_SOURCE);
+    const allowed = limiter.take(address, "lookups");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
+    }
+    const place = await ipLocator.locate(address);
+    return place ? sendJson(res, 200, place) : sendJson(res, 404, { error: "Couldn't tell where your network is." });
+  }
   // A transit route's details (name, shape, stops), for drawing a vehicle's route: TransitRouteBook.
   if (url.pathname === "/api/transit/route") {
     const feed = url.searchParams.get("feed") ?? "";
@@ -401,6 +414,12 @@ const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024, pe
 // address comes from X-Real-IP. Elsewhere set TRUST_PROXY=1 only behind a proxy that adds X-Forwarded-For.
 const ADDRESS_SOURCE: AddressSource = process.env.TRUST_PROXY === "1" ? "forwarded" : process.env.RAILWAY_PROJECT_ID ? "railway" : "socket";
 const limiter = new RateLimiter();
+// Locally the visitor's address is private, so it looks up the developer's own network instead.
+const ipLocator = new IpLocator({
+  apiKey: process.env.IPAPI_KEY?.trim() || null,
+  privateAsServer: !process.env.RAILWAY_PROJECT_ID,
+  log: (message, error) => console.warn(message, error ?? ""),
+});
 const visitors = new Map<WebSocket, string>();
 const connectionsFrom = (visitor: string) => [...visitors.values()].filter((v) => v === visitor).length;
 /** Which limit a message counts against; typing is already throttled by the client and expires on its own. */

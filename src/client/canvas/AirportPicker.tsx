@@ -1,23 +1,82 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { airportByCode } from "../../shared/protocol.js";
+import { airportByCode, airportFeedId, feedInfo, nearestAirport, pointFeedId, pointName } from "../../shared/protocol.js";
 import { countryName, searchAirports } from "../airports.js";
+import { type Found, findMe } from "../locate.js";
 import { TOUCH } from "../media.js";
 import { Tooltip } from "../Tooltip.js";
 
 const WIDTH = 288;
 const MARGIN = 8;
 
+/** A crosshair: "where I am". */
+export function LocateIcon({ className = "size-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+      <path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /**
- * An aircraft widget's airport in its header: a button with the code that opens a search of the
- * airports (AIRPORTS), by city, name, code or country. The list is in the page, not the canvas, so
- * it keeps its size at any zoom and the wheel scrolls it.
+ * "Use my location": finds where the person is (findMe(): the device, else the network) and gives
+ * the feed of aircraft around it, or says why it couldn't.
  */
-export function AirportButton({ code, onPick }: { code: string; onPick: (code: string) => void }) {
+export function UseMyLocation({ onFound, className }: { onFound: (feedId: string, found: Found) => void; className?: string }) {
+  const [finding, setFinding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const find = async () => {
+    setFinding(true);
+    setError(null);
+    const found = await findMe();
+    setFinding(false);
+    const feedId = "error" in found ? null : pointFeedId(found.lat, found.lon);
+    if (feedId) onFound(feedId, found);
+    else setError("error" in found ? found.error : "Couldn't find your location. Choose an airport instead.");
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={finding}
+        aria-busy={finding}
+        className={
+          className ??
+          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md border border-line bg-card px-2 text-left text-sm text-fg hover:border-accent disabled:cursor-wait disabled:text-muted"
+        }
+        onClick={() => void find()}
+      >
+        <LocateIcon className="size-4 shrink-0 text-accent" />
+        {finding ? "Finding your location…" : "Use my location"}
+      </button>
+      {/* Reserved, so the list below doesn't move when a message appears. */}
+      <p role="status" className="min-h-0 text-xs text-muted empty:hidden">
+        {error}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * An aircraft widget's centre in its header: a button with the airport's code, or "Near" and the
+ * nearest airport's code for a chosen point (a location feed), that opens a search of the airports
+ * (AIRPORTS), by city, name, code or country, with "Use my location" above it. The list is in the
+ * page, not the canvas, so it keeps its size at any zoom and the wheel scrolls it. `onPick` gets
+ * the new feed: an airport's or a point's.
+ */
+export function AirportButton({ feedId, onPick }: { feedId: string; onPick: (feedId: string) => void }) {
   const button = useRef<HTMLButtonElement>(null);
   /** Where the list opens: below the button, or above it when there's more room there. */
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
-  const airport = airportByCode(code);
+  const info = feedInfo(feedId);
+  const code = info?.airport ?? null;
+  const airport = code ? airportByCode(code) : undefined;
+  const centre = info?.centre ?? null;
+  const near = centre ? nearestAirport(centre) : null;
+  const shown = code ?? (near && near.km <= 100 ? `Near ${near.airport.code}` : "Location");
+  const described = airport ? `${airport.city}, ${code}` : centre ? `around ${pointName(centre)}` : shown;
 
   const open = () => {
     const r = button.current!.getBoundingClientRect();
@@ -35,21 +94,29 @@ export function AirportButton({ code, onPick }: { code: string; onPick: (code: s
 
   return (
     <>
-      <Tooltip label="Change the airport" detail={airport ? `${airport.name}, ${airport.city}` : undefined} side="bottom">
+      <Tooltip
+        label="Change the airport"
+        detail={airport ? `${airport.name}, ${airport.city}` : centre ? `Around ${pointName(centre)}, or use your location again` : undefined}
+        side="bottom"
+      >
         <button
           ref={button}
           type="button"
           aria-haspopup="dialog"
           aria-expanded={at != null}
-          aria-label={`Airport: ${airport ? `${airport.city}, ${code}` : code}. Change`}
+          aria-label={`${airport ? "Airport" : "Centre"}: ${described}. Change`}
           className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-line bg-card px-1.5 text-xs text-fg hover:border-accent"
           onClick={() => (at ? close(false) : open())}
         >
-          <svg className="size-3.5" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 21s-6-5.4-6-10.5a6 6 0 0 1 12 0C18 15.6 12 21 12 21z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-            <circle cx="12" cy="10.5" r="2" fill="currentColor" />
-          </svg>
-          {code}
+          {centre ? (
+            <LocateIcon />
+          ) : (
+            <svg className="size-3.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 21s-6-5.4-6-10.5a6 6 0 0 1 12 0C18 15.6 12 21 12 21z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+              <circle cx="12" cy="10.5" r="2" fill="currentColor" />
+            </svg>
+          )}
+          {shown}
           <svg className="size-3 text-muted" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -63,7 +130,7 @@ export function AirportButton({ code, onPick }: { code: string; onPick: (code: s
             anchor={button}
             onPick={(picked) => {
               close(true);
-              if (picked !== code) onPick(picked);
+              if (picked !== feedId) onPick(picked);
             }}
             onClose={close}
           />,
@@ -75,9 +142,11 @@ export function AirportButton({ code, onPick }: { code: string; onPick: (code: s
 
 interface ListProps {
   at: { left: number; top?: number; bottom?: number; maxHeight: number };
-  current: string;
+  /** The airport shown now, if it's an airport's feed. */
+  current: string | null;
   anchor: React.RefObject<HTMLButtonElement | null>;
-  onPick: (code: string) => void;
+  /** The feed picked: an airport's (airportFeedId()) or the person's location's (pointFeedId()). */
+  onPick: (feedId: string) => void;
   onClose: (refocus: boolean) => void;
 }
 
@@ -133,7 +202,7 @@ function AirportList({ at, current, anchor, onPick, onClose }: ListProps) {
     else if (e.key === "ArrowUp") setActive(Math.max(0, shown - 1));
     else if (e.key === "PageDown") setActive(Math.min(last, shown + 8));
     else if (e.key === "PageUp") setActive(Math.max(0, shown - 8));
-    else if (e.key === "Enter" && found[shown]) onPick(found[shown].code);
+    else if (e.key === "Enter" && found[shown]) onPick(airportFeedId(found[shown].code));
     else if (e.key === "Escape") onClose(true);
     else return;
     e.preventDefault();
@@ -154,7 +223,8 @@ function AirportList({ at, current, anchor, onPick, onClose }: ListProps) {
       className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-line bg-card shadow-xl"
       style={{ left: at.left, top: at.top, bottom: at.bottom, width: `min(${WIDTH}px, calc(100vw - ${MARGIN * 2}px))`, maxHeight: Math.min(380, at.maxHeight) }}
     >
-      <div className="border-b border-line p-2">
+      <div className="flex flex-col gap-2 border-b border-line p-2">
+        <UseMyLocation onFound={(feedId) => onPick(feedId)} />
         <input
           ref={input}
           role="combobox"
@@ -184,7 +254,7 @@ function AirportList({ at, current, anchor, onPick, onClose }: ListProps) {
             aria-selected={i === shown}
             className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 ${i === shown ? "bg-bg" : ""}`}
             onPointerMove={() => i !== shown && setActive(i)}
-            onClick={() => onPick(a.code)}
+            onClick={() => onPick(airportFeedId(a.code))}
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">

@@ -1,6 +1,7 @@
 // Types and limits shared by the server and the browser client.
 
 import { type Airport, AIRPORTS } from "./airports.js";
+import { distanceKm } from "./geo.js";
 import type { Finish, ModelOrientation, ModelShape } from "./modelLibrary.js";
 
 export const LIMITS = {
@@ -120,6 +121,8 @@ export interface FeedInfo {
   airport?: string;
   /** For one flight followed wherever it is (`flight.<callsign>`): its callsign, such as RAM270. */
   flight?: string;
+  /** For aircraft around a chosen point (`aircraft.at.<lat>,<lon>`, pointFeedId()): the point. */
+  centre?: { lat: number; lon: number };
   /** For positions: what a map says before the first one arrives. Default "Waiting for positions…". */
   waiting?: string;
   /**
@@ -255,6 +258,69 @@ export const FEEDS: readonly FeedInfo[] = [
   },
 ];
 
+/**
+ * Aircraft feeds around a chosen point (a device's location, or its network's) start with this,
+ * then the point: `aircraft.at.51.5074,-0.1278`. Not an airport code, which is three letters.
+ */
+export const AIRCRAFT_AT_FEED = "aircraft.at.";
+/** Decimal places a point's feed keeps: about 11 m, as precise as a phone's location usually is. */
+const POINT_PLACES = 4;
+const POINT_ID = /^(-?\d{1,2}(?:\.\d{1,4})?),(-?\d{1,3}(?:\.\d{1,4})?)$/;
+
+/** A coordinate as a point's feed id writes it: rounded to POINT_PLACES, no trailing zeros, no "-0". */
+const coordinate = (n: number) => String(Number(n.toFixed(POINT_PLACES)) + 0);
+
+/** The feed of aircraft around a point, its coordinates rounded (POINT_PLACES); null if it isn't on the Earth. */
+export function pointFeedId(lat: number, lon: number): string | null {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return `${AIRCRAFT_AT_FEED}${coordinate(lat)},${coordinate(lon)}`;
+}
+
+/** A point's feed id's point, or null unless it's written exactly as pointFeedId() writes it. */
+export function pointOfFeed(feedId: string): { lat: number; lon: number } | null {
+  if (!feedId.startsWith(AIRCRAFT_AT_FEED)) return null;
+  const match = POINT_ID.exec(feedId.slice(AIRCRAFT_AT_FEED.length));
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lon = Number(match[2]);
+  return pointFeedId(lat, lon) === feedId ? { lat, lon } : null;
+}
+
+/** A point as people read it: 51.507°N 0.128°W. */
+export function pointName({ lat, lon }: { lat: number; lon: number }): string {
+  const part = (n: number, plus: string, minus: string) => `${Math.abs(n).toFixed(3)}°${n < 0 ? minus : plus}`;
+  return `${part(lat, "N", "S")} ${part(lon, "E", "W")}`;
+}
+
+/** The airport in AIRPORTS nearest a point, and how far it is (km). */
+export function nearestAirport(p: { lat: number; lon: number }): { airport: Airport; km: number } {
+  let best = { airport: AIRPORTS[0]!, km: Infinity };
+  for (const airport of AIRPORTS) {
+    const km = distanceKm(p, airport);
+    if (km < best.km) best = { airport, km };
+  }
+  return best;
+}
+
+/** The aircraft feed around a chosen point: named by the point, and the nearest airport if it's close. */
+function pointFeed(feedId: string, centre: { lat: number; lon: number }): FeedInfo {
+  const near = nearestAirport(centre);
+  const by = near.km <= 100 ? `, ${Math.round(near.km)} km from ${near.airport.name}` : "";
+  return {
+    id: feedId,
+    name: near.km <= 100 ? `Aircraft near ${near.airport.city} (${pointName(centre)})` : `Aircraft near ${pointName(centre)}`,
+    kind: "geo_point",
+    about: `Aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles of a chosen point${by}, from adsb.lol's open ADS-B data, every 15 seconds`,
+    everyMs: 15_000,
+    polled: true,
+    words: { one: "aircraft", many: "aircraft", label: "Flight" },
+    centre,
+    topSpeed: AIRCRAFT_TOP_SPEED,
+  };
+}
+
+const pointFeeds = new Map<string, FeedInfo>();
+
 /** Airport feeds made so far, so each id always gives the same object (React compares them). */
 const airportFeeds = new Map<string, FeedInfo>();
 
@@ -289,12 +355,22 @@ function flightFeed(callsign: string): FeedInfo {
 }
 
 /**
- * A feed by its id: one of FEEDS, aircraft around any airport in AIRPORTS (`aircraft.JFK`), or one
- * flight (`flight.RAM270`), which aren't listed one by one.
+ * A feed by its id: one of FEEDS, aircraft around any airport in AIRPORTS (`aircraft.JFK`) or any
+ * point (`aircraft.at.51.5074,-0.1278`), or one flight (`flight.RAM270`), which aren't listed one by one.
  */
 export function feedInfo(feedId: string): FeedInfo | undefined {
   const listed = FEEDS.find((f) => f.id === feedId);
   if (listed) return listed;
+  const centre = pointOfFeed(feedId);
+  if (centre) {
+    let info = pointFeeds.get(feedId);
+    if (!info) {
+      // Kept for a while, not for ever: anyone can ask for any point.
+      if (pointFeeds.size >= 1000) pointFeeds.delete(pointFeeds.keys().next().value!);
+      pointFeeds.set(feedId, (info = pointFeed(feedId, centre)));
+    }
+    return info;
+  }
   if (feedId.startsWith(FLIGHT_FEED)) {
     const callsign = feedId.slice(FLIGHT_FEED.length);
     if (!CALLSIGN.test(callsign)) return undefined;

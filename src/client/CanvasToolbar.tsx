@@ -157,8 +157,8 @@ export function CanvasToolbar({
   const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel);
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
-  // FEEDS lists aircraft near one airport; when another is chosen (in the widget's header), list that one instead.
-  const airportShown = feedInfo(feedId)?.airport ? feedInfo(feedId)! : null;
+  // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
+  const airportShown = feedInfo(feedId)?.airport || feedInfo(feedId)?.centre ? feedInfo(feedId)! : null;
   const feeds = useFeeds();
   const listed = feeds.map((f) => (f.airport && airportShown ? airportShown : f));
   // A selected widget's feed stays in the menu even when it isn't listed (its key was removed).

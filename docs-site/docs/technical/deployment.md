@@ -148,6 +148,8 @@ With a key in `ADSBLOL_API_KEY`, the server sends it as `x-api-key` and the requ
 
 An anonymous key expires after 30 days: renew it on the same page and update the variable, or adsb.lol refuses the requests until it is.
 
+**Aircraft around a point** ("Use my location", `aircraft.at.<lat>,<lon>`) poll the same way, each from the same quota, and at most 25 run at once. When a browser can't give its location, the server asks [ipapi.co](https://ipapi.co) where the visitor's address is (`GET /api/locate`). Its free tier allows about 1,000 lookups a day from the server's address, and may refuse a shared cloud address sooner: search the **Deploy Logs** for `IP location lookup failed: HTTP 429`. To lift that, buy a plan and set `IPAPI_KEY` in Railway's **Variables**. Either way, someone who allows their browser's location doesn't need it.
+
 ## Backups
 
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:

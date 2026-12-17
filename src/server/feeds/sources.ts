@@ -50,20 +50,50 @@ export function feedSources(
     apiKey: keyIn(env, "ADSBLOL_API_KEY"),
     routes: routes && (((callsign, at) => routes.routeNow(callsign, at)) satisfies RouteLookup | undefined),
     log,
+    points: { running: 0 },
   };
   return (feedId) => (Object.hasOwn(listed, feedId) ? listed[feedId] : aircraftSource(feedId, adsbLol));
 }
 
 /**
- * Aircraft from adsb.lol: around an airport for `aircraft.<code>` with a code in AIRPORTS, or one
- * flight for `flight.<callsign>`. With `apiKey` (ADSBLOL_API_KEY), its requests count against the
- * key's quota.
+ * Point feeds (`aircraft.at.<lat>,<lon>`) that may run at once. Anyone can ask for any point, and
+ * each polls adsb.lol every 15 seconds while watched, so past this a new one stays waiting until
+ * another stops.
+ */
+export const POINT_FEEDS_MAX = 25;
+
+/** A point feed's source, counted in `points`: it starts only while fewer than POINT_FEEDS_MAX run. */
+export function cappedPointSource(source: FeedSource, points: { running: number }, log?: (message: string, error: unknown) => void): FeedSource {
+  return {
+    start(emit) {
+      if (points.running >= POINT_FEEDS_MAX) {
+        log?.(`Not starting another point feed: ${POINT_FEEDS_MAX} are running`, null);
+        return () => {};
+      }
+      points.running++;
+      const stop = source.start(emit);
+      return () => {
+        points.running--;
+        stop();
+      };
+    },
+  };
+}
+
+/**
+ * Aircraft from adsb.lol: around an airport for `aircraft.<code>` with a code in AIRPORTS, around
+ * a point for `aircraft.at.<lat>,<lon>` (at most POINT_FEEDS_MAX at once), or one flight for
+ * `flight.<callsign>`. With `apiKey` (ADSBLOL_API_KEY), its requests count against the key's quota.
  */
 function aircraftSource(
   feedId: string,
-  options: { apiKey: string | null; routes?: RouteLookup; log?: (message: string, error: unknown) => void },
+  { points, ...options }: { apiKey: string | null; routes?: RouteLookup; log?: (message: string, error: unknown) => void; points: { running: number } },
 ): FeedSource | undefined {
   const info = feedInfo(feedId);
+  if (info?.centre) {
+    const area = { lat: info.centre.lat, lon: info.centre.lon, radiusNm: AIRCRAFT_RADIUS_NM };
+    return cappedPointSource(adsbLolAircraft({ area, everyMs: 15_000, ...options }), points, options.log);
+  }
   if (info?.flight) {
     // Starts fetching its route's files now, the answer ignored, so the route is there from its first
     // update rather than the one after (a lookup is undefined while they load).
