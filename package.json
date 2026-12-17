@@ -41,6 +41,7 @@
   "dependencies": {
     "country-flag-icons": "^1.6.20",
     "mermaid": "12.4.1",
+    "mmdb-lib": "^3.0.5",
     "modern-screenshot": "4.7.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

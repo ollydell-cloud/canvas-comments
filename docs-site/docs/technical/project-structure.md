@@ -73,8 +73,8 @@ sidebar_label: Project structure
 │   │   ├── robotLines.ts      What robot users say when they reply, for each kind of canvas
 │   │   ├── history.test.ts    Tests for the history
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
-│   │   ├── locate.ts          IpLocator: roughly where a visitor's network is, from ipapi.co, for GET /api/locate
-│   │   ├── locate.test.ts     Tests for it: private addresses, answers, keeping them
+│   │   ├── locate.ts          IpLocator: roughly where a visitor's network is, from DB-IP's database, for GET /api/locate
+│   │   ├── locate.test.ts     Tests for it: private addresses, records, monthly downloads
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
