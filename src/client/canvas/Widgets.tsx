@@ -1064,12 +1064,11 @@ function TableView({ widget, feeds, w, h, onShowOnMap, search = "" }: BodyProps)
   // On a wide screen, an aircraft table with room shows each flight's route in columns of its own.
   const wide = useMediaQuery(WIDE);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
-  const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
   return (
     <DataTable
       widget={widget}
       feed={feed}
-      rows={rows}
+      height={h}
       onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined}
       query={search}
       routeColumns={wide && w >= ROUTE_COLUMNS_MIN}
@@ -1089,22 +1088,51 @@ const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
+/** Rows drawn above and below those in view, so a quick scroll doesn't show blank ones. */
+const OVERSCAN = 10;
+
 /**
- * The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key),
- * as many as fit, and how many more there are. With `onShowOnMap`, a row is chosen by a click
- * anywhere on it, or its key's button from the keyboard.
+ * Over a scrolling box on the canvas, where the wheel pans: while the box can still scroll the way
+ * the wheel goes, the wheel scrolls it (the canvas doesn't hear it); at either end it pans the canvas
+ * again. ⌘ or Ctrl with the wheel still zooms. Off a canvas the browser does this by itself.
+ */
+function useWheelScroll(box: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      const up = e.deltaY < 0;
+      const canScroll = up ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+      if (canScroll) e.stopPropagation();
+    };
+    el.addEventListener("wheel", onWheel, { passive: true });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [box]);
+}
+
+/**
+ * The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key).
+ * Every row, in a box `height` px tall that scrolls, its header staying at the top; only the rows in
+ * view (and OVERSCAN either side) are drawn, so a feed of thousands stays quick. With `rows` instead
+ * (the hidden table for screen readers), the first that many, unscrolled. With `onShowOnMap`, a row
+ * is chosen by a click anywhere on it, or its key's button from the keyboard.
  */
 function DataTable({
   widget,
   feed,
   rows,
+  height,
   onShowOnMap,
   query = "",
   routeColumns = false,
 }: {
   widget: Widget;
   feed: FeedData;
-  rows: number;
+  /** Only the first this many rows, unscrolled. */
+  rows?: number;
+  /** The scrolling box's height, for which rows are in view. */
+  height?: number;
   onShowOnMap?: (key: string) => void;
   /** The widget's search, in its header: only the rows searchRows() keeps. */
   query?: string;
@@ -1118,9 +1146,16 @@ function DataTable({
     all.map((e) => (e.kind === "geo_point" ? e.payload.label : null)),
   );
   const ordered = searchRows(all, query);
-  const shown = ordered.slice(0, rows);
-  const more = ordered.length - shown.length;
-  const th = "px-2 py-1 text-left text-xs font-medium text-muted";
+  // Which rows are in view: the box's scroll, kept in state so scrolling draws the rows it reaches.
+  const box = useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  useWheelScroll(box);
+  const scrolls = rows === undefined;
+  const from = scrolls ? Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN) : 0;
+  const to = scrolls ? Math.min(ordered.length, Math.ceil((scrollTop + (height ?? 0)) / ROW) + OVERSCAN) : Math.min(rows, ordered.length);
+  const shown = ordered.slice(from, to);
+  // Each header cell sticks, with its own background: a sticky <thead> doesn't paint one in Chrome.
+  const th = "sticky top-0 z-10 bg-card px-2 py-1 text-left text-xs font-medium text-muted";
   const td = "px-2 py-1 truncate";
   const first = (key: string) => feed.keys.get(key)?.[0];
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
@@ -1132,81 +1167,93 @@ function DataTable({
   const [chosenUnit, setUnit] = useSpeedUnit();
   const unit = shownUnit(chosenUnit, aircraft);
   return (
-    <div className="flex size-full flex-col overflow-hidden text-sm">
-      <table className="w-full table-fixed border-collapse">
-        <caption className="sr-only">{widgetLabel(widget)}</caption>
-        <thead>
-          <tr className="border-b border-line" style={{ height: ROW }}>
-            {kind === "geo_point" && (
-              <>
-                {/* An aircraft's id (its ICAO address) and when it last reported say little: its flight names it. */}
-                {!aircraft && <th className={th}>{capitalise(words.one)}</th>}
-                <th className={aircraft ? `${th} ${route ? "w-[16%]" : "w-[34%]"}` : th}>{words.label}</th>
-                {typed && <th className={th}>Type</th>}
-                {aircraft && <th className={th}>Airline</th>}
-                {route && (
+    // A second clip around the scrolling box: on a zoomed canvas Chrome can let a few pixels of the
+    // rows scrolled out of view show above the box.
+    <div className="size-full overflow-hidden">
+      <div
+        ref={box}
+        className={`flex size-full flex-col text-sm ${scrolls ? "overflow-y-auto overscroll-contain" : "overflow-hidden"}`}
+        onScroll={scrolls ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
+      >
+        {/* The space of the rows not drawn, above and below, so the scrollbar is the whole table's. The
+          top space is always scrolled past (it's OVERSCAN rows short of the view), so the header can stick. */}
+        <div style={scrolls ? { paddingTop: from * ROW, paddingBottom: (ordered.length - to) * ROW } : undefined}>
+          <table className="w-full table-fixed border-collapse">
+            <caption className="sr-only">{widgetLabel(widget)}</caption>
+            {/* The header stays at the top while the rows scroll under it. */}
+            <thead>
+              <tr className="border-b border-line" style={{ height: ROW }}>
+                {kind === "geo_point" && (
                   <>
-                    <th className={`${th} w-[15%]`}>From</th>
-                    <th className={`${th} w-[15%]`}>To</th>
-                    <th className={`${th} w-20 text-right`}>Left</th>
-                    <th className={`${th} w-20 text-right`}>Lands</th>
+                    {/* An aircraft's id (its ICAO address) and when it last reported say little: its flight names it. */}
+                    {!aircraft && <th className={th}>{capitalise(words.one)}</th>}
+                    <th className={aircraft ? `${th} ${route ? "w-[16%]" : "w-[34%]"}` : th}>{words.label}</th>
+                    {typed && <th className={th}>Type</th>}
+                    {aircraft && <th className={th}>Airline</th>}
+                    {route && (
+                      <>
+                        <th className={`${th} w-[15%]`}>From</th>
+                        <th className={`${th} w-[15%]`}>To</th>
+                        <th className={`${th} w-20 text-right`}>Left</th>
+                        <th className={`${th} w-20 text-right`}>Lands</th>
+                      </>
+                    )}
+                    <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
+                      <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
+                    </th>
+                    {!aircraft && <th className={`${th} text-right`}>Updated</th>}
                   </>
                 )}
-                <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
-                  <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
-                </th>
-                {!aircraft && <th className={`${th} text-right`}>Updated</th>}
-              </>
-            )}
-            {kind === "price_tick" && (
-              <>
-                <th className={th}>Symbol</th>
-                <th className={`${th} text-right`}>Price</th>
-                <th className={`${th} text-right`}>Change</th>
-              </>
-            )}
-            {kind === "counter" && (
-              <>
-                <th className={th}>Name</th>
-                <th className={`${th} w-24 text-right`}>Value</th>
-              </>
-            )}
-            {kind === "status_event" && (
-              <>
-                <th className={`${th} w-24`}>Level</th>
-                <th className={th}>Message</th>
-                <th className={`${th} w-28 text-right`}>Time</th>
-              </>
-            )}
-          </tr>
-        </thead>
-        <tbody className="tabular-nums">
-          {shown.map((e) => (
-            <tr
-              key={e.key}
-              className={`border-b border-line/60 ${onShowOnMap ? "cursor-pointer hover:bg-accent/10" : ""}`}
-              style={{ height: ROW }}
-              // The frame doesn't start a drag here, so the click reaches the row.
-              data-show-on-map={onShowOnMap ? "" : undefined}
-              onClick={onShowOnMap && (() => onShowOnMap(e.key))}
-            >
-              <Row
-                event={e}
-                first={first(e.key)}
-                slot={slotOf(feed, e.key)}
-                td={td}
-                aircraft={aircraft}
-                typed={typed}
-                route={route}
-                unit={unit}
-                onShowOnMap={onShowOnMap}
-              />
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {searching && ordered.length === 0 && <p className="pt-3 text-center text-muted">Nothing matches “{query.trim()}”</p>}
-      {more > 0 && <p className="mt-auto pt-1 text-xs text-muted">and {more} more</p>}
+                {kind === "price_tick" && (
+                  <>
+                    <th className={th}>Symbol</th>
+                    <th className={`${th} text-right`}>Price</th>
+                    <th className={`${th} text-right`}>Change</th>
+                  </>
+                )}
+                {kind === "counter" && (
+                  <>
+                    <th className={th}>Name</th>
+                    <th className={`${th} w-24 text-right`}>Value</th>
+                  </>
+                )}
+                {kind === "status_event" && (
+                  <>
+                    <th className={`${th} w-24`}>Level</th>
+                    <th className={th}>Message</th>
+                    <th className={`${th} w-28 text-right`}>Time</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {shown.map((e) => (
+                <tr
+                  key={e.key}
+                  className={`border-b border-line/60 ${onShowOnMap ? "cursor-pointer hover:bg-accent/10" : ""}`}
+                  style={{ height: ROW }}
+                  // The frame doesn't start a drag here, so the click reaches the row.
+                  data-show-on-map={onShowOnMap ? "" : undefined}
+                  onClick={onShowOnMap && (() => onShowOnMap(e.key))}
+                >
+                  <Row
+                    event={e}
+                    first={first(e.key)}
+                    slot={slotOf(feed, e.key)}
+                    td={td}
+                    aircraft={aircraft}
+                    typed={typed}
+                    route={route}
+                    unit={unit}
+                    onShowOnMap={onShowOnMap}
+                  />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {searching && ordered.length === 0 && <p className="pt-3 text-center text-muted">Nothing matches “{query.trim()}”</p>}
+      </div>
     </div>
   );
 }
