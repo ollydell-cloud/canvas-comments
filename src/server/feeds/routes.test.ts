@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import { RouteBook, STANDING_DATA, parseCsv, splitCallsign } from "./routes.js";
 
 const FILES: Record<string, string> = {
@@ -23,16 +26,28 @@ const FILES: Record<string, string> = {
     'Code,Name,ICAO,IATA,Location,CountryISO2,Latitude,Longitude,AltitudeFeet\nEGLL,"London Heathrow Airport",EGLL,LHR,London,GB,51.4706,-0.461941,83\n',
 };
 
-/** A fake GitHub: the files above, 404 for others, and a record of what was asked for. */
+/**
+ * A fake GitHub: the files above with an ETag each (304 when asked with it), 404 for others, and a
+ * record of what was asked for and how it was answered.
+ */
 function fakeData(fail = new Set<string>()) {
   const asked: string[] = [];
-  const fetch = (async (url: string) => {
+  const answers: number[] = [];
+  const fetch = (async (url: string, init?: RequestInit) => {
     const path = String(url).slice(STANDING_DATA.length + 1);
     asked.push(path);
-    if (fail.has(path)) return new Response("down", { status: 503 });
-    return path in FILES ? new Response(FILES[path]) : new Response("Not Found", { status: 404 });
+    const etag = `"${path.length}"`;
+    const response = fail.has(path)
+      ? new Response("down", { status: 503 })
+      : !(path in FILES)
+        ? new Response("Not Found", { status: 404 })
+        : (init?.headers as Record<string, string> | undefined)?.["If-None-Match"] === etag
+          ? new Response(null, { status: 304 })
+          : new Response(FILES[path], { headers: { etag } });
+    answers.push(response.status);
+    return response;
   }) as typeof globalThis.fetch;
-  return { fetch, asked };
+  return { fetch, asked, answers };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -126,5 +141,55 @@ describe("RouteBook", () => {
     expect(asked.filter((p) => p.includes("RAM-all"))).toHaveLength(1); // not yet
     now += 31 * 60_000;
     expect((await book.resolve("AT270"))?.route?.map((a) => a.iata)).toEqual(["CMN", "CAI"]);
+  });
+
+  describe("kept on disk", () => {
+    const dirs: string[] = [];
+    const tempDir = () => {
+      const dir = mkdtempSync(join(tmpdir(), "routes-"));
+      dirs.push(dir);
+      return dir;
+    };
+    afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+    const DAY = 24 * 60 * 60 * 1000;
+
+    it("reads the files back after a restart instead of fetching them", async () => {
+      const dir = tempDir();
+      const first = fakeData();
+      expect((await new RouteBook({ fetch: first.fetch, dir }).resolve("AT270"))?.route?.map((a) => a.iata)).toEqual(["CMN", "CAI"]);
+      expect(first.asked.length).toBeGreaterThan(0);
+      const second = fakeData();
+      expect((await new RouteBook({ fetch: second.fetch, dir }).resolve("AT270"))?.route?.map((a) => a.iata)).toEqual(["CMN", "CAI"]);
+      expect(second.asked).toEqual([]);
+    });
+
+    it("asks with the ETag after a day, and keeps an unchanged file without downloading it", async () => {
+      const dir = tempDir();
+      let now = 1_000_000;
+      await new RouteBook({ fetch: fakeData().fetch, now: () => now, dir }).resolve("AT270");
+      now += DAY + 1;
+      const later = fakeData();
+      const book = new RouteBook({ fetch: later.fetch, now: () => now, dir });
+      expect((await book.resolve("AT270"))?.route?.map((a) => a.iata)).toEqual(["CMN", "CAI"]);
+      // The files that exist come back unchanged; the 404s are asked again.
+      expect(later.answers.filter((a) => a !== 404).every((a) => a === 304)).toBe(true);
+      expect(later.answers).toContain(304);
+      // And that counts as fetched: the next restart asks nothing.
+      const next = fakeData();
+      await new RouteBook({ fetch: next.fetch, now: () => now, dir }).resolve("AT270");
+      expect(next.asked).toEqual([]);
+    });
+
+    it("uses an old copy when GitHub can't be reached", async () => {
+      const dir = tempDir();
+      let now = 1_000_000;
+      await new RouteBook({ fetch: fakeData().fetch, now: () => now, dir }).resolve("AT270");
+      now += 3 * DAY;
+      const down = fakeData(new Set(Object.keys(FILES)));
+      const errors: string[] = [];
+      const book = new RouteBook({ fetch: down.fetch, now: () => now, dir, log: (m) => errors.push(m) });
+      expect((await book.resolve("AT270"))?.route?.map((a) => a.iata)).toEqual(["CMN", "CAI"]);
+      expect(errors.length).toBeGreaterThan(0);
+    });
   });
 });
