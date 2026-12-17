@@ -824,6 +824,11 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     window.addEventListener("pointercancel", up, true);
   };
   const step = (by: 1 | -1) => picked && setPicked(stepKey(order, picked, by));
+  // The points either side of the open one, drawn beside its summary so a swipe slides them in.
+  const neighbour = (by: 1 | -1) => {
+    const key = picked && order.length > 1 ? stepKey(order, picked, by) : null;
+    return (key && feed && mapPoints(feed).find((e) => e.key === key)) || null;
+  };
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
   // While searching: how many of the points the search keeps, which are all the map shows.
   const searching = search.trim() !== "";
@@ -932,7 +937,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           placement={below ? "below" : docked ? "docked" : "beside"}
           onHeight={setSummaryHeight}
           position={{ index: order.indexOf(pickedEvent.key), count: order.length }}
+          neighbours={{ prev: neighbour(-1), next: neighbour(1) }}
           onStep={step}
+          onGo={(index) => order[index] && setPicked(order[index])}
           onClose={() => setPicked(null)}
         />
       )}

@@ -937,6 +937,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Memory gets tight (read the file from disk instead of loading it), DB-IP changes its terms, or people find the city-level guesses too rough.
 
+### 93. A map summary is a slider with controls, not a swipe with dots
+
+**Decision:** A vehicle's or aircraft's summary steps through the points with a bar at its top (**‹**, a rail to click or drag along, "3 of 41", **›**) and slides like a carousel: the neighbouring points' summaries are drawn either side, out of view, so a drag moves the row 1:1 and the next one comes in beside it, snapping on release past a quarter or on a flick (`useSlider()`, `SliderBar`). It has one layout on every screen, the phone's: an aircraft's drawing beside its name, and the type's seats, crew, engines and length in a container that expands from the type's name.
+
+**Why:** The swipe with only dots (PRs #113–#115) had nothing to show it could be swiped, nothing to click with a mouse, and content that drifted at 60% of the finger and faded in, so it felt like a nudge rather than a page turn. Seven dots couldn't say where you were among 41 vehicles. Two layouts (the drawing and figures after the route on a computer) meant slides changed shape between screens and the figures took room most people didn't need. Showing the next summary while dragging, visible buttons and a position you can jump along are what people expect from a slider.
+
+**Cost:** Each open summary renders three points' details instead of one. The bar takes 16 px more height than the dots.
+
+**Revisit when:** Summaries get heavy enough that rendering the neighbours shows in `npm run profile:renders`, or a feed has thousands of points and the rail is too coarse to pick one (add search to the summary).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
