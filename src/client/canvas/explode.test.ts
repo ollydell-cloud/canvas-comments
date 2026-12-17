@@ -57,14 +57,14 @@ describe("explodePositions", () => {
   const pieces = findPieces(positions, null);
 
   it("changes nothing at 0, or with one piece", () => {
-    expect(explodePositions(positions, pieces, 0)).toBe(positions);
+    expect(explodePositions(positions, pieces, 0)).toEqual({ positions, grow: 1 });
     const one = new Float32Array(tri(0, 0, 0));
-    expect(explodePositions(one, findPieces(one, null), 1)).toBe(one);
+    expect(explodePositions(one, findPieces(one, null), 1)).toEqual({ positions: one, grow: 1 });
   });
 
   it("moves each piece away from the centre, keeping each piece's own shape, and fits the whole", () => {
     expect(pieces.count).toBe(4);
-    const out = explodePositions(positions, pieces, 1);
+    const { positions: out, grow } = explodePositions(positions, pieces, 1);
     const radius = Math.max(...[0, 1, 2, 3].flatMap((p) => [0, 1, 2].map((a) => Math.abs(centreOf(out, pieces.of, p)[a]!))));
     // Pieces spread further apart relative to their size: each triangle's 0.1 side is now smaller next to the distance.
     const side = out[3]! - out[0]!;
@@ -77,6 +77,12 @@ describe("explodePositions", () => {
     let far = 0;
     for (let i = 0; i < out.length; i += 3) far = Math.max(far, Math.hypot(out[i]!, out[i + 1]!, out[i + 2]!));
     expect(far).toBeCloseTo(FIT_RADIUS, 5);
+    // Drawn `grow` times bigger, each piece is the size it was: before, the shape reached about 1.1 from its
+    // centre (fitted to FIT_RADIUS when drawn), so a side's 0.1 is drawn as 0.1 / reach × FIT_RADIUS.
+    let reach = 0;
+    for (let i = 0; i < positions.length; i += 3) reach = Math.max(reach, Math.hypot(positions[i]! - 0.05, positions[i + 1]! - 0.05, positions[i + 2]!));
+    expect(grow).toBeGreaterThan(2);
+    expect(side * grow).toBeCloseTo((0.1 / reach) * FIT_RADIUS, 5);
   });
 
   it("parts pieces around the centre along the upright axis, the largest staying", () => {
@@ -88,7 +94,7 @@ describe("explodePositions", () => {
       { start: 0, count: 6 },
       { start: 6, count: 3 },
     ]);
-    const out = explodePositions(centred, p, 1);
+    const out = explodePositions(centred, p, 1).positions;
     expect(centreOf(out, p.of, 1)[1]! - centreOf(out, p.of, 0)[1]!).toBeGreaterThan(0.2);
     expect(centreOf(out, p.of, 0)[0]).toBeCloseTo(0, 5);
   });
@@ -127,7 +133,7 @@ describe("findFaces", () => {
     const faces = findFaces(cube.positions, cube.index);
     const split = faces.split!;
     const positions = new Float32Array([...split.from].flatMap((v) => cube.positions.slice(v * 3, v * 3 + 3)));
-    const out = explodePositions(positions, faces, 1);
+    const out = explodePositions(positions, faces, 1).positions;
     // The right side (its first vertex is copy of corner 1, at x = 1) moves along x only.
     const right = faces.of[split.index[30]!]!;
     const centre = centreOf(out, faces.of, right);

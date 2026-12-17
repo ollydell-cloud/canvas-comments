@@ -133,20 +133,20 @@ function load(assetId: string): Promise<Source> {
 }
 
 /**
- * A geometry with its pieces pulled apart: new positions, the same normals, triangles and groups
+ * A geometry with its pieces pulled apart, and how many times further it reaches (explodePositions()): new positions, the same normals, triangles and groups
  * (moving pieces doesn't turn them), as copies: disposing a geometry frees its attributes' GPU
  * buffers, which other models of the same shape would still be drawing with. The same geometry if nothing moves.
  */
-function exploded(geometry: THREE.BufferGeometry, pieces: Pieces, amount: number): THREE.BufferGeometry {
+function exploded(geometry: THREE.BufferGeometry, pieces: Pieces, amount: number): { geometry: THREE.BufferGeometry; grow: number } {
   const positions = geometry.getAttribute("position").array as Float32Array;
-  const moved = explodePositions(positions, pieces, amount);
-  if (moved === positions) return geometry;
+  const { positions: moved, grow } = explodePositions(positions, pieces, amount);
+  if (moved === positions) return { geometry, grow };
   const copy = new THREE.BufferGeometry();
   copy.setAttribute("position", new THREE.BufferAttribute(moved, 3));
   copy.setAttribute("normal", geometry.getAttribute("normal").clone());
   if (geometry.index) copy.setIndex(geometry.index.clone());
   for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
-  return copy;
+  return { geometry: copy, grow };
 }
 
 /** The library model's geometry in a shape: its own (shared), or a reshaped copy. */
@@ -211,6 +211,10 @@ export class ModelView {
   private source: Source | null = null;
   private look: ModelLook | null = null;
   private side = 0;
+  /** The frame's side, in device pixels; the drawing's is `grow` times it (fit()). */
+  private frame = 0;
+  /** How many times bigger than its frame the model is drawn: more than 1 when exploded. */
+  private grow = 1;
   private disposed = false;
   /** Called once the model's file has loaded and it's been drawn (or failed: with the error). */
   onReady: (error?: unknown) => void = () => {};
@@ -256,14 +260,30 @@ export class ModelView {
     if (this.mesh && o) this.mesh.rotation.set(o.x * DEGREES, o.y * DEGREES, o.z * DEGREES);
   }
 
-  /** The canvas's side in device pixels. */
+  /** The model's frame's side in device pixels. */
   resize(side: number): void {
-    const s = Math.max(1, Math.min(MAX_DRAW_SIDE, Math.round(side)));
-    if (s === this.side) return;
+    if (side === this.frame) return;
+    this.frame = side;
+    if (this.fit()) this.draw();
+  }
+
+  /**
+   * Sizes the canvas to the frame, or, exploded, to `grow` times it, centred on it and spilling out,
+   * so the pieces stay the size they were together. The frame itself (selecting, resizing) stays as
+   * it is, and the pointer passes through the canvas. True if the drawing's size changed.
+   */
+  private fit(): boolean {
+    const style = this.canvas.style;
+    const out = (this.grow - 1) * 50;
+    style.width = style.height = `${this.grow * 100}%`;
+    // A margin in % is of the frame's width, which is its height too.
+    style.margin = this.grow === 1 ? "" : `${-out}% 0 0 ${-out}%`;
+    const s = Math.max(1, Math.min(MAX_DRAW_SIDE, Math.round(this.frame * this.grow)));
+    if (s === this.side) return false;
     this.side = s;
     this.canvas.width = s;
     this.canvas.height = s;
-    this.draw();
+    return true;
   }
 
   private build(): void {
@@ -273,11 +293,12 @@ export class ModelView {
     const reshaped = shaped(source.geometry, look.shape);
     let geometry = reshaped;
     let doubleSided = source.doubleSided;
+    let grow = 1;
     if (look.explode > 0) {
       const pieces = piecesOf(source);
       // By faces: their shared vertices copied first, so they can part.
       const whole = pieces.split ? splitGeometry(reshaped, pieces.split) : reshaped;
-      geometry = exploded(whole, pieces, look.explode);
+      ({ geometry, grow } = exploded(whole, pieces, look.explode));
       // In-between copies, never drawn, are let go.
       for (const g of new Set([reshaped, whole])) if (g !== geometry && g !== source.geometry) g.dispose();
       // Faces pulled apart are thin shells: their insides show through the gaps.
@@ -296,6 +317,8 @@ export class ModelView {
     this.release();
     this.mesh = new THREE.Mesh(geometry, material);
     this.orient();
+    this.grow = grow;
+    this.fit();
     this.draw();
   }
 

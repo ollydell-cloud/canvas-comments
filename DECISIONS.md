@@ -1051,9 +1051,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Decision:** A model can be pulled apart into an exploded view: **Explode** in the model editor sets `explode`, from 0 (together) to 1, stored on the model. Its pieces come from its geometry, in the browser: each part (a glTF primitive, one material) split into the bits that don't touch (`findPieces()`, joining triangles' corners and vertices at the same place). Each piece moves away from the model's centre in proportion to its distance from it, then the whole is fitted back into its frame. Pieces at the centre move up and down instead. A change is recorded in History as a reshaping.
 
-**Why:** The owner asked for an explosion based on submeshes and materials, with a distance to control. Parts give the materials; splitting them into the bits that don't touch gives a chair four legs rather than one leg piece, without the library having to name every piece. Moving pieces in proportion to their distance keeps the layout recognisable, as in assembly drawings. Finding pieces from the geometry needs nothing new in the .glb files, works for every library model, and costs a few milliseconds once per model. Fitting back into the frame keeps the rule that changing a model's shape never changes the room it takes.
+**Why:** The owner asked for an explosion based on submeshes and materials, with a distance to control. Parts give the materials; splitting them into the bits that don't touch gives a chair four legs rather than one leg piece, without the library having to name every piece. Moving pieces in proportion to their distance keeps the layout recognisable, as in assembly drawings. Finding pieces from the geometry needs nothing new in the .glb files, works for every library model, and costs a few milliseconds once per model. (Fitting back into the frame, as first built, made the pieces shrink as they spread: see decision 105.)
 
-**Cost:** Pieces that overlap without sharing a vertex (a cushion resting on a frame) count as separate, and pieces that are joined count as one, whatever they look like. The model gets smaller as it spreads. Pieces only move straight out; there's no choice of direction or of which pieces move. One-piece models come apart by faces instead (decision 104).
+**Cost:** Pieces that overlap without sharing a vertex (a cushion resting on a frame) count as separate, and pieces that are joined count as one, whatever they look like. Pieces only move straight out; there's no choice of direction or of which pieces move. One-piece models come apart by faces instead (decision 104).
 
 **Revisit when:** People want to explode along one axis, pick pieces to move, animate the explosion.
 
@@ -1066,6 +1066,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** Curved surfaces come apart into irregular patches whose edges follow the mesh's triangles, and tubes into many small ones (a spring into 365), which looks shattered rather than taken apart. Only one-piece models use faces: a model of two or more pieces moves them whole.
 
 **Revisit when:** People want curved shapes split cleanly (by the mesh's own rows and columns), a choice between pieces and faces, or a limit to how many patches a tube makes.
+
+### 105. Exploded models spill out of their frame
+
+**Decision:** An exploded model is drawn bigger than its frame, by as much as its pieces spread (`grow`, from `explodePositions()`), centred on the frame, so its pieces stay the size they were together. The frame, which is what's selected, moved, resized and stored, doesn't change, and the drawing outside it lets the pointer through.
+
+**Why:** The owner asked that parts not shrink to fit the model's space. Fitting an exploded model into its frame shrank its pieces to between 40% and 60% of their size at 100% (a dining chair's to 47%), which made the explosion read as the model getting smaller rather than coming apart. Growing the drawing instead of the frame keeps the stored size and layout untouched (nothing to save or undo, and other people's canvases don't change shape), and keeps exploding a pure look that can be turned back to 0.
+
+**Cost:** An exploded model can cover its neighbours, and parts of it lie outside its frame, so clicking them doesn't select it. Fit and the minimap use the frame, so they can cut off its spilled edges. At 100% the drawing is 1.7 to 2.5 times the frame's side, so very large models at a high zoom reach `MAX_DRAW_SIDE` sooner and soften.
+
+**Revisit when:** People want to pick an exploded model by its pieces, or want Fit to include them.
 
 ## Not done yet
 

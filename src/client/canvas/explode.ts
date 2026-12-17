@@ -97,10 +97,12 @@ export function findPieces(positions: ArrayLike<number>, index: ArrayLike<number
  * centre, `amount` (0 to 1) times EXPLODE_SPREAD its distance from it, so far pieces go further and
  * the layout is kept. Pieces around the centre (a planet and its ring) would not move, so all but
  * the largest of them part along the upright axis instead, above and below in turn. The result is
- * fitted back into FIT_RADIUS around the centre. With nothing to move, the input is returned as it is.
+ * fitted back into FIT_RADIUS around the centre, and `grow` says how many times further out it
+ * reaches than before: drawn that many times bigger, its pieces keep their size. With nothing to
+ * move, the input is returned as it is, and `grow` is 1.
  */
-export function explodePositions(positions: Float32Array, pieces: Pieces, amount: number): Float32Array {
-  if (amount <= 0 || pieces.count < 2) return positions;
+export function explodePositions(positions: Float32Array, pieces: Pieces, amount: number): { positions: Float32Array; grow: number } {
+  if (amount <= 0 || pieces.count < 2) return { positions, grow: 1 };
   const n = pieces.count;
   const min = new Float64Array(n * 3).fill(Infinity);
   const max = new Float64Array(n * 3).fill(-Infinity);
@@ -137,7 +139,25 @@ export function explodePositions(positions: Float32Array, pieces: Pieces, amount
     const p = pieces.of[v]!;
     for (let a = 0; a < 3; a++) out[v * 3 + a] = positions[v * 3 + a]! + (p === NO_PIECE ? 0 : offset[p * 3 + a]!);
   }
-  return fitted(out);
+  const grow = radiusOf(out) / (radiusOf(positions) || 1);
+  return { positions: fitted(out), grow };
+}
+
+/** How far positions reach from the centre of their bounds. */
+function radiusOf(p: Float32Array): number {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 3) {
+    for (let a = 0; a < 3; a++) {
+      min[a] = Math.min(min[a]!, p[i + a]!);
+      max[a] = Math.max(max[a]!, p[i + a]!);
+    }
+  }
+  let radius = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    radius = Math.max(radius, Math.hypot(p[i]! - (min[0]! + max[0]!) / 2, p[i + 1]! - (min[1]! + max[1]!) / 2, p[i + 2]! - (min[2]! + max[2]!) / 2));
+  }
+  return radius;
 }
 
 /**
