@@ -194,7 +194,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | HTTP port. Railway sets it. |
-| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `avatars.json` and `accounts.json` |
+| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `avatars.json` and `accounts.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |

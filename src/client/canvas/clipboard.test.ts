@@ -16,6 +16,15 @@ describe("copying and pasting canvas items", () => {
     expect(clipboardText(diagram)).toBe(diagram.source);
   });
 
+  it("puts a checklist on the clipboard as its title and a Markdown task list", () => {
+    const tasks = [
+      { text: "Write", done: true },
+      { text: "Test", done: false },
+    ];
+    expect(clipboardText({ kind: "checklist", x: 0, y: 0, w: 280, title: "Launch", tasks })).toBe("Launch\n- [x] Write\n- [ ] Test");
+    expect(clipboardText({ kind: "checklist", x: 0, y: 0, w: 280, title: "", tasks })).toBe("- [x] Write\n- [ ] Test");
+  });
+
   it("pastes the copy offset from the original, cascading", () => {
     const token = copyItem(note);
     expect(itemToPaste(token, "Ship it", 24)).toEqual({ ...note, x: 124, y: 224 });

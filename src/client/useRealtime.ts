@@ -25,6 +25,7 @@ import {
   type Typing,
   type Widget,
   type CanvasModel,
+  type Checklist,
 } from "../shared/protocol.js";
 
 /**
@@ -60,6 +61,8 @@ export interface Realtime {
   widgets: Widget[];
   /** The canvas's 3D models from the model library, oldest first. */
   models: CanvasModel[];
+  /** The canvas's checklists, oldest first. */
+  checklists: Checklist[];
   /** The live data of the feeds the canvas's widgets show; outside React state (see FeedStore). */
   feeds: FeedStore;
   online: string[];
@@ -126,6 +129,7 @@ export interface Now {
   diagrams: ReadonlyMap<string, Diagram>;
   widgets: ReadonlyMap<string, Widget>;
   models: ReadonlyMap<string, CanvasModel>;
+  checklists: ReadonlyMap<string, Checklist>;
   canvas: Canvas | null;
 }
 
@@ -142,7 +146,7 @@ export interface Person {
 }
 
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -177,12 +181,14 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [diagrams, setDiagrams] = useState<Map<string, Diagram>>(new Map());
   const [widgets, setWidgets] = useState<Map<string, Widget>>(new Map());
   const [models, setModels] = useState<Map<string, CanvasModel>>(new Map());
+  const [checklists, setChecklists] = useState<Map<string, Checklist>>(new Map());
   const latest = useRef<{
     threads: Map<string, Thread>;
     notes: Map<string, Note>;
     diagrams: Map<string, Diagram>;
     widgets: Map<string, Widget>;
     models: Map<string, CanvasModel>;
+    checklists: Map<string, Checklist>;
     canvas: Canvas | null;
   }>({
     threads: new Map(),
@@ -190,6 +196,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     diagrams: new Map(),
     widgets: new Map(),
     models: new Map(),
+    checklists: new Map(),
     canvas: null,
   });
   const [feeds] = useState(() => new FeedStore());
@@ -334,6 +341,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               diagrams: new Map((msg.diagrams ?? []).map((d) => [d.id, d])),
               widgets: new Map((msg.widgets ?? []).map((w) => [w.id, w])),
               models: new Map((msg.models ?? []).map((m) => [m.id, m])),
+              checklists: new Map((msg.checklists ?? []).map((c) => [c.id, c])),
               canvas: msg.canvas,
             };
             feeds.clear(); // the feeds' snapshots follow
@@ -343,6 +351,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setDiagrams(latest.current.diagrams);
             setWidgets(latest.current.widgets);
             setModels(latest.current.models);
+            setChecklists(latest.current.checklists);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -424,6 +433,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setModels(latest.current.models);
             if (msg.requestId) settle(msg.requestId, msg.model);
             break;
+          case "checklist.upsert":
+            latest.current.checklists = new Map(latest.current.checklists).set(msg.checklist.id, msg.checklist);
+            setChecklists(latest.current.checklists);
+            if (msg.requestId) settle(msg.requestId, msg.checklist);
+            break;
+          case "checklist.remove": {
+            const next = new Map(latest.current.checklists);
+            next.delete(msg.checklistId);
+            latest.current.checklists = next;
+            setChecklists(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
           case "model.remove": {
             const next = new Map(latest.current.models);
             next.delete(msg.modelId);
@@ -623,6 +645,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const diagramList = useMemo(() => [...diagrams.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [diagrams]);
   const widgetList = useMemo(() => [...widgets.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [widgets]);
   const modelList = useMemo(() => [...models.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [models]);
+  const checklistList = useMemo(() => [...checklists.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [checklists]);
   return {
     // Not connected while the browser has no network: say offline, whatever the last attempt did.
     status: status !== "open" && !isOnline ? "offline" : status,
@@ -639,6 +662,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     diagrams: diagramList,
     widgets: widgetList,
     models: modelList,
+    checklists: checklistList,
     feeds,
     online,
     avatars,

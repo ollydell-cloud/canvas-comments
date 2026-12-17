@@ -1,5 +1,5 @@
-import { lazy, memo, Suspense, useState } from "react";
-import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHOP } from "../../shared/canvasItems.js";
+import { lazy, memo, Suspense } from "react";
+import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHOP, WORKSHOP_ACTIONS, WORKSHOP_THEMES } from "../../shared/canvasItems.js";
 import type { CanvasTemplate } from "../../shared/protocol.js";
 import type { Rect } from "./camera.js";
 import type { Finish, ModelKind } from "./Model3D.js";
@@ -12,6 +12,7 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "model"; model: ModelKind; color: string; finish?: Finish }
     | { kind: "note"; text: string; color?: string }
     | { kind: "image"; src: string; alt: string }
+    /** A checklist (Checklists.tsx). */
     | { kind: "checklist"; title: string; tasks: { text: string; done: boolean }[] }
     | { kind: "diagram"; source: string }
     | { kind: "widget"; feedId: string; view: string }
@@ -40,18 +41,6 @@ const DEMO: CanvasItem[] = [
     text: "Welcome to the canvas.\n\nPress C, or choose Comment in the toolbar, then click to comment. Drag to pan. Pinch, or hold ⌘/Ctrl and scroll, to zoom.",
   },
   { ...at.image, kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" },
-  {
-    ...at.checklist,
-    kind: "checklist",
-    label: "Component · Checklist",
-    title: "Canvas milestone",
-    tasks: [
-      { text: "Pan and zoom", done: true },
-      { text: "Placeholder items", done: true },
-      { text: "Zoom indicator", done: true },
-      { text: "Pin comments to items", done: false },
-    ],
-  },
   { ...at.crystal, kind: "model", model: "crystal", color: "#f0708a", label: "3D model · Crystal" },
 ];
 
@@ -86,17 +75,6 @@ const PLANETS: CanvasItem[] = [
     label: "Sticky note",
     text: "The solar system, not to scale.\n\nPin questions and facts to each planet.",
   }),
-  placed(pl.facts, {
-    kind: "checklist",
-    label: "Component · Checklist",
-    title: "Facts to check",
-    tasks: [
-      { text: "Distances from the Sun", done: true },
-      { text: "Number of moons", done: false },
-      { text: "Length of a day", done: false },
-      { text: "What the rings are made of", done: false },
-    ],
-  }),
 ];
 
 /** A product review: three turned vases, with a brief and a sign-off list. */
@@ -109,71 +87,7 @@ const CERAMICS: CanvasItem[] = [
     label: "Sticky note",
     text: "Spring ceramics range.\n\nThree shapes, three glazes. Which pairs should we make?",
   }),
-  placed(ce["sign-off"], {
-    kind: "checklist",
-    label: "Component · Checklist",
-    title: "Before sign-off",
-    tasks: [
-      { text: "Proportions", done: true },
-      { text: "Glaze colours", done: false },
-      { text: "Stands steady", done: false },
-      { text: "Fits the packaging", done: false },
-    ],
-  }),
 ];
-
-/** The themes of the ideas workshop: a colour for its notes, what it's about, and six things to work on. */
-const THEMES: { name: string; about: string; color: string; subjects: string[] }[] = [
-  {
-    name: "Onboarding",
-    about: "Getting new people to their first comment",
-    color: "#ffe58a",
-    subjects: ["the sign-up form", "the welcome tour", "the first canvas", "invites", "the empty state", "sample comments"],
-  },
-  {
-    name: "Search",
-    about: "Finding a comment, a canvas or a person",
-    color: "#ffc2d1",
-    subjects: ["search results", "filters", "recent canvases", "people search", "saved searches", "search speed"],
-  },
-  {
-    name: "Sharing",
-    about: "Getting a canvas in front of the right people",
-    color: "#b9dcff",
-    subjects: ["share links", "link previews", "embeds", "permissions", "guest access", "the share dialog"],
-  },
-  {
-    name: "Notifications",
-    about: "Knowing when something needs you",
-    color: "#c3f0c8",
-    subjects: ["mentions", "email digests", "reply alerts", "quiet hours", "the inbox", "push alerts"],
-  },
-  {
-    name: "Mobile",
-    about: "Commenting from a phone",
-    color: "#ffd3a8",
-    subjects: ["pinch zoom", "the comment box", "pin targets", "offline mode", "the home screen icon", "touch dragging"],
-  },
-  {
-    name: "Performance",
-    about: "Large canvases that stay smooth",
-    color: "#dccbff",
-    subjects: ["load time", "panning", "3D models", "big canvases", "thumbnails", "the minimap"],
-  },
-  {
-    name: "Accessibility",
-    about: "Usable by keyboard and screen reader",
-    color: "#aee8e0",
-    subjects: ["keyboard shortcuts", "focus order", "screen reader labels", "colour contrast", "reduced motion", "zoom controls"],
-  },
-  {
-    name: "Pricing",
-    about: "What people pay for, and why",
-    color: "#f5d0f0",
-    subjects: ["the free plan", "team plans", "the upgrade prompt", "trials", "invoices", "usage limits"],
-  },
-];
-const ACTIONS = ["Simplify", "Speed up", "Explain", "Test", "Redesign", "Measure"];
 
 /** A placement of the workshop, by id: they're generated, so the type can't list them. */
 function ws(id: string): ItemPlacement {
@@ -199,25 +113,16 @@ const WORKSHOP_ITEMS: CanvasItem[] = [
   }),
   placed(ws("moodboard"), { kind: "image", label: "Image", src: landscapeUrl, alt: "Illustrated mountains at sunset" }),
   ...PROTOTYPES.map(([kind, color, finish], i) => model(ws(`prototype-${i + 1}`), kind, `Prototype ${String.fromCharCode(65 + i)}`, color, finish)),
-  ...THEMES.flatMap((theme, t) => [
+  ...WORKSHOP_THEMES.flatMap((theme, t) => [
     placed(ws(`theme-${t + 1}`), { kind: "note", label: `Theme ${t + 1}`, text: `${theme.name}\n${theme.about}`, color: theme.color }),
     ...Array.from({ length: WORKSHOP.cols * WORKSHOP.rows }, (_, i) =>
       placed(ws(`theme-${t + 1}-idea-${i + 1}`), {
         kind: "note",
         label: `${theme.name} · Idea ${i + 1}`,
-        text: `${ACTIONS[i % ACTIONS.length]} ${theme.subjects[Math.floor(i / ACTIONS.length)]}`,
+        text: `${WORKSHOP_ACTIONS[i % WORKSHOP_ACTIONS.length]} ${theme.subjects[Math.floor(i / WORKSHOP_ACTIONS.length)]}`,
         color: theme.color,
       }),
     ),
-    placed(ws(`theme-${t + 1}-picks`), {
-      kind: "checklist",
-      label: "Component · Checklist",
-      title: `${theme.name}: top picks`,
-      tasks: [0, 7, 14, 21].map((i, k) => ({
-        text: `${ACTIONS[i % ACTIONS.length]} ${theme.subjects[Math.floor(i / ACTIONS.length)]}`,
-        done: k < t % 4,
-      })),
-    }),
   ]),
 ];
 
@@ -280,7 +185,7 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
     case "image":
       return <img className={`${frame} object-cover`} src={item.src} alt={item.alt} draggable={false} />;
     case "checklist":
-      return <Checklist title={item.title} tasks={item.tasks} />;
+      return null; // drawn by ChecklistsLayer
     case "diagram":
       return null; // drawn by DiagramsLayer
     case "widget":
@@ -288,43 +193,4 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
     case "asset":
       return null; // drawn by ModelsLayer
   }
-}
-
-/** Ticks are kept in the page only: they reset on reload and aren't shared. */
-function Checklist({ title, tasks }: { title: string; tasks: { text: string; done: boolean }[] }) {
-  const [done, setDone] = useState<boolean[]>(() => tasks.map((t) => t.done));
-  const count = done.filter(Boolean).length;
-  const TASKS = tasks.map((t) => t.text);
-
-  return (
-    <div className={`${frame} flex flex-col gap-3 bg-card p-4`}>
-      <div className="flex items-baseline justify-between">
-        <h3 className="font-semibold">{title}</h3>
-        <span className="text-xs text-muted" aria-hidden="true">
-          {count}/{TASKS.length}
-        </span>
-      </div>
-      <div
-        role="progressbar"
-        aria-label={`${title} progress`}
-        aria-valuemin={0}
-        aria-valuemax={TASKS.length}
-        aria-valuenow={count}
-        aria-valuetext={`${count} of ${TASKS.length} done`}
-        className="h-1.5 overflow-hidden rounded-full bg-line"
-      >
-        <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${(count / TASKS.length) * 100}%` }} />
-      </div>
-      <ul className="flex flex-col gap-2 text-sm">
-        {TASKS.map((task, i) => (
-          <li key={task}>
-            <label className="flex cursor-pointer items-center gap-2" data-no-pan>
-              <input type="checkbox" className="size-4 accent-accent" checked={done[i]} onChange={() => setDone((d) => d.map((v, j) => (j === i ? !v : v)))} />
-              <span className={done[i] ? "text-muted line-through" : ""}>{task}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }

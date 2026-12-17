@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import {
   type Anchor,
   type CanvasModel,
+  type Checklist,
   type ClientMessage,
   type Diagram,
   LIMITS,
@@ -14,6 +15,7 @@ import {
 import type { Answer, Realtime } from "./useRealtime.js";
 import {
   type Change,
+  type ChecklistFields,
   type DiagramFields,
   type Entry,
   type ModelFields,
@@ -51,6 +53,10 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "model.create",
   "model.update",
   "model.delete",
+  "checklist.create",
+  "checklist.update",
+  "checklist.tick",
+  "checklist.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -91,6 +97,13 @@ export interface Undo {
   /** Changes a model; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
   updateModel: (modelId: string, fields: ModelFields, merge?: string) => Promise<Answer> | null;
   deleteModel: (modelId: string) => boolean;
+  /** Adds a checklist; resolves with it. `tasks` only for a pasted copy. */
+  createChecklist: (fields: NewChecklist) => Promise<Checklist> | null;
+  /** Changes a checklist; changes with the same `merge` key in a row are undone together (typing in it). */
+  updateChecklist: (checklistId: string, fields: ChecklistFields, merge?: string) => Promise<Answer> | null;
+  /** Ticks or unticks a task. */
+  tickTask: (checklistId: string, taskId: string, done: boolean) => boolean;
+  deleteChecklist: (checklistId: string) => boolean;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -110,6 +123,15 @@ export interface NewWidget {
   h?: number;
 }
 
+/** What a new checklist needs: a place; a width, title and tasks (a pasted copy's) are optional. */
+export interface NewChecklist {
+  x: number;
+  y: number;
+  w?: number;
+  title?: string;
+  tasks?: { text: string; done?: boolean }[];
+}
+
 /** What a new model needs: a place and a library model; the rest defaults to the library's. */
 export type NewModel = { x: number; y: number; assetId: string } & ModelFields;
 
@@ -118,6 +140,7 @@ const isThread = (answer: Answer): answer is Thread => answer !== null && !Array
 const isDiagram = (answer: Answer): answer is Diagram => answer !== null && !Array.isArray(answer) && "source" in answer;
 const isWidget = (answer: Answer): answer is Widget => answer !== null && !Array.isArray(answer) && "feedId" in answer && "view" in answer;
 const isModel = (answer: Answer): answer is CanvasModel => answer !== null && !Array.isArray(answer) && "assetId" in answer;
+const isChecklist = (answer: Answer): answer is Checklist => answer !== null && !Array.isArray(answer) && "tasks" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -167,8 +190,15 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isWidget(answer)) record({ step: { kind: "widgetDelete", widgetId: answer.id }, label: "new widget" });
           } else if (msg.type === "model.create") {
             if (isModel(answer)) record({ step: { kind: "modelDelete", modelId: answer.id }, label: "new model" });
+          } else if (msg.type === "checklist.create") {
+            if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
           } else if (
-            (msg.type === "note.update" || msg.type === "diagram.update" || msg.type === "widget.update" || msg.type === "model.update") &&
+            (msg.type === "note.update" ||
+              msg.type === "diagram.update" ||
+              msg.type === "widget.update" ||
+              msg.type === "model.update" ||
+              msg.type === "checklist.update" ||
+              msg.type === "checklist.tick") &&
             answer === null
           ) {
             // Nothing changed ("ok"): nothing to undo.
@@ -223,6 +253,16 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteModel = useCallback((modelId: string) => change({ type: "model.delete", modelId }) !== null, [change]);
+  const createChecklist = useCallback((fields: NewChecklist) => change({ type: "checklist.create", ...fields }) as Promise<Checklist> | null, [change]);
+  const updateChecklist = useCallback(
+    (checklistId: string, fields: ChecklistFields, merge?: string) => change({ type: "checklist.update", checklistId, ...fields }, merge),
+    [change],
+  );
+  const tickTask = useCallback(
+    (checklistId: string, taskId: string, done: boolean) => change({ type: "checklist.tick", checklistId, taskId, done }) !== null,
+    [change],
+  );
+  const deleteChecklist = useCallback((checklistId: string) => change({ type: "checklist.delete", checklistId }) !== null, [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -295,6 +335,10 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createModel,
     updateModel,
     deleteModel,
+    createChecklist,
+    updateChecklist,
+    tickTask,
+    deleteChecklist,
     undo,
     redo,
     undoLabel: labels.undo,

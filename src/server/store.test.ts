@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { LIMITS } from "../shared/protocol.js";
-import { CanvasStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { createChecklist, seedChecklists } from "./checklists.js";
+import { STARTING_CHECKLISTS } from "../shared/checklist.js";
 import { createModel } from "./models.js";
 import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { createWidget } from "./widgets.js";
@@ -345,6 +347,30 @@ describe("layer order", () => {
     const store = new NoteStore(dir);
     await store.load();
     expect(store.live("demo")[0]?.z).toBe(Date.parse("2026-12-01T10:00:00.000Z"));
+  });
+});
+
+describe("ChecklistStore", () => {
+  it("adds a canvas's starting checklists once, and remembers it after a deleted one is pruned", async () => {
+    const store = new ChecklistStore(dir);
+    await store.load();
+    expect(store.seeded("demo")).toBe(false);
+    await store.seed("demo", seedChecklists("demo", STARTING_CHECKLISTS.demo, "Ann"));
+    expect(store.seeded("demo")).toBe(true);
+    const added = createChecklist("demo", "Bob", { x: 0, y: 0 }, "Mine", []);
+    await store.put(added);
+    const seeded = store.find("demo", "checklist")!;
+    seeded.deletedAt = new Date(Date.now() - LIMITS.trashTtlMs - 1000).toISOString();
+    seeded.deletedBy = "Bob";
+    await store.put(seeded);
+
+    const reloaded = new ChecklistStore(dir);
+    await reloaded.load();
+    expect(reloaded.seeded("demo")).toBe(true);
+    expect(reloaded.live("demo").map((c) => c.id)).toEqual([added.id]);
+    await reloaded.prune();
+    expect(reloaded.seeded("demo")).toBe(true);
+    expect(await readJson("demo")).toMatchObject({ id: "demo", seeded: true });
   });
 });
 

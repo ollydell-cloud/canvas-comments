@@ -46,7 +46,22 @@ import {
   requireUnlocked,
   setLocked,
 } from "./canvases.js";
-import { CanvasStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import {
+  type ChecklistChange,
+  cleanChecklistFields,
+  cleanChecklistTitle,
+  cleanChecklistWidth,
+  cleanNewTasks,
+  createChecklist,
+  DEFAULT_CHECKLIST_TITLE,
+  publicChecklist,
+  seedChecklists,
+  type StoredChecklist,
+  tickTask,
+  updateChecklist,
+} from "./checklists.js";
+import { STARTING_CHECKLISTS } from "../shared/checklist.js";
 import { type ModelChange, type StoredModel, cleanModelFields, createModel, modelSubject, publicModel, updateModel } from "./models.js";
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
@@ -104,6 +119,7 @@ const NOTES_DIR = path.resolve(DATA_ROOT, "notes");
 const DIAGRAMS_DIR = path.resolve(DATA_ROOT, "diagrams");
 const WIDGETS_DIR = path.resolve(DATA_ROOT, "widgets");
 const MODELS_DIR = path.resolve(DATA_ROOT, "models");
+const CHECKLISTS_DIR = path.resolve(DATA_ROOT, "checklists");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -138,6 +154,20 @@ await widgets.load();
 /** 3D models from the model library, per canvas; deleted ones kept for a day, for undo. */
 const models = new ModelStore(MODELS_DIR);
 await models.load();
+/** Checklists, per canvas; deleted ones kept for a day, for undo. */
+const checklists = new ChecklistStore(CHECKLISTS_DIR);
+await checklists.load();
+
+/**
+ * Adds a canvas's starting checklists (STARTING_CHECKLISTS), once: a new canvas when it's made,
+ * and at start-up every canvas made before checklists could be edited, whose checklists were fixed.
+ */
+async function seedCanvasChecklists(canvas: Canvas): Promise<void> {
+  const starting = STARTING_CHECKLISTS[canvas.template];
+  if (starting.length === 0 || checklists.seeded(canvas.id)) return;
+  await checklists.seed(canvas.id, seedChecklists(canvas.id, starting, canvas.createdBy ?? "Canvas Comments", new Date(canvas.createdAt)));
+}
+for (const canvas of canvases.list()) await seedCanvasChecklists(canvas);
 
 /**
  * Gives a canvas without a thumbnail its type's picture (see TemplatePreviews), saved like a
@@ -462,6 +492,11 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "model.update": "notes", // the editor sends a change when a slider or colour is let go, not while dragging
   "model.delete": "notes",
   "model.restore": "notes",
+  "checklist.create": "notes",
+  "checklist.update": "notes", // typing in a checklist saves it about once a second
+  "checklist.tick": "notes",
+  "checklist.delete": "notes",
+  "checklist.restore": "notes",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -571,6 +606,7 @@ function topZ(canvasId: string): number {
     ...diagrams.live(canvasId).map((d) => d.z + 1),
     ...widgets.live(canvasId).map((w) => w.z + 1),
     ...models.live(canvasId).map((m) => m.z + 1),
+    ...checklists.live(canvasId).map((c) => c.z + 1),
   );
 }
 
@@ -708,6 +744,45 @@ async function recordModelChange(model: StoredModel, change: ModelChange, author
       return;
   }
   await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
+}
+
+/** Sends a checklist change to the canvas's clients; the sender's copy carries the request id. */
+function publishChecklist(ws: WebSocket, msg: Extract<ServerMessage, { type: "checklist.upsert" | "checklist.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A checklist on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireChecklist(ws: WebSocket, checklistId: unknown) {
+  const canvas = currentCanvas(ws);
+  const checklist = typeof checklistId === "string" ? checklists.find(canvas.id, checklistId) : undefined;
+  if (!checklist || checklist.deletedAt !== null) throw new UserError("That checklist no longer exists.");
+  return checklist;
+}
+
+/** A checklist's title, for History. */
+const checklistSubject = (checklist: { title: string }) => excerpt(checklist.title);
+
+/**
+ * Records a change to a checklist, like recordNoteChange: edits by the same person to the same
+ * checklist within NOTE_EDIT_WINDOW_MS of the last entry are one entry. A new width or layer order isn't recorded.
+ */
+async function recordChecklistChange(checklist: StoredChecklist, change: ChecklistChange, author: string): Promise<void> {
+  if (change === "width" || change === "order") return;
+  const fields = { checklistId: checklist.id, subject: checklistSubject(checklist) };
+  if (change === "content") {
+    const last = (await history.read(checklist.canvasId)).at(-1);
+    if (
+      last?.type === "checklist.edited" &&
+      last.checklistId === checklist.id &&
+      last.by === author &&
+      Date.parse(checklist.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+    ) {
+      return;
+    }
+  }
+  await record(checklist.canvasId, change === "content" ? "checklist.edited" : "checklist.moved", author, fields, checklist.updatedAt);
 }
 
 // ---------- Live data feeds ----------
@@ -1003,6 +1078,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         diagrams: diagrams.live(canvas.id),
         widgets: widgets.live(canvas.id),
         models: models.live(canvas.id),
+        checklists: checklists.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -1026,6 +1102,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template), cleanRobots(msg.robots));
       await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
+      await seedCanvasChecklists(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.created", author, {}, canvas.createdAt);
       return;
@@ -1041,7 +1118,12 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         canvas.thumbnail = { ...from.thumbnail };
       } else await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
-      // Sticky notes, diagrams and widgets, with new ids; deleted ones aren't copied. Comments aren't either.
+      // Sticky notes, diagrams, widgets, models and checklists, with new ids; deleted ones aren't copied. Comments aren't either.
+      // Checklists keep their ids, so a starting one stays where the kind's comments expect it; they're the copy's starting ones.
+      await checklists.seed(
+        canvas.id,
+        checklists.live(from.id).map((c) => ({ ...c, tasks: c.tasks.map((t) => ({ ...t })), canvasId: canvas.id, deletedAt: null, deletedBy: null })),
+      );
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
@@ -1091,6 +1173,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await diagrams.remove(canvas.id);
       await widgets.remove(canvas.id);
       await models.remove(canvas.id);
+      await checklists.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -1230,6 +1313,84 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await notes.put(note);
       publishNote(ws, { type: "note.upsert", note: publicNote(note) }, requestId);
       await record(canvas.id, "note.restored", author, { noteId: note.id, subject: noteSubject(note) });
+      return;
+    }
+    case "checklist.create": {
+      const canvas = currentCanvas(ws);
+      if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
+      const place = { x: cleanNoteCoordinate(msg.x), y: cleanNoteCoordinate(msg.y), w: msg.w === undefined ? undefined : cleanChecklistWidth(msg.w) };
+      const title = msg.title === undefined ? DEFAULT_CHECKLIST_TITLE : cleanChecklistTitle(msg.title);
+      const checklist = createChecklist(canvas.id, author, place, title, msg.tasks === undefined ? [] : cleanNewTasks(msg.tasks));
+      checklist.z = topZ(canvas.id);
+      await checklists.put(checklist);
+      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
+      return;
+    }
+    case "checklist.update": {
+      const checklist = requireChecklist(ws, msg.checklistId);
+      const fields = cleanChecklistFields(msg);
+      const from = { x: checklist.x, y: checklist.y };
+      const changes = updateChecklist(checklist, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId });
+        return;
+      }
+      await checklists.put(checklist);
+      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the checklist go with it.
+        const moved = moveNoteThreads(store.list(checklist.canvasId), checklist.id, checklist.x - from.x, checklist.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, checklist.canvasId);
+      }
+      for (const change of changes) await recordChecklistChange(checklist, change, author);
+      return;
+    }
+    case "checklist.tick": {
+      const checklist = requireChecklist(ws, msg.checklistId);
+      const task = tickTask(checklist, msg.taskId, msg.done, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (!task) {
+        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId });
+        return;
+      }
+      await checklists.put(checklist);
+      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
+      await record(
+        checklist.canvasId,
+        task.done ? "checklist.ticked" : "checklist.unticked",
+        author,
+        { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
+        checklist.updatedAt,
+      );
+      return;
+    }
+    case "checklist.delete": {
+      const checklist = requireChecklist(ws, msg.checklistId);
+      checklist.deletedAt = new Date().toISOString();
+      checklist.deletedBy = author;
+      await checklists.put(checklist);
+      publishChecklist(ws, { type: "checklist.remove", checklistId: checklist.id, by: author }, cleanRequestId(msg.requestId));
+      await record(checklist.canvasId, "checklist.deleted", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.deletedAt);
+      return;
+    }
+    case "checklist.restore": {
+      const canvas = currentCanvas(ws);
+      const checklist = typeof msg.checklistId === "string" ? checklists.find(canvas.id, msg.checklistId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (checklist && checklist.deletedAt === null) {
+        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId }); // already back
+        return;
+      }
+      if (!checklist || !restorable(checklist)) throw new UserError("That checklist was deleted too long ago to bring back.");
+      if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
+      checklist.deletedAt = null;
+      checklist.deletedBy = null;
+      await checklists.put(checklist);
+      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
+      await record(canvas.id, "checklist.restored", author, { checklistId: checklist.id, subject: checklistSubject(checklist) });
       return;
     }
     case "diagram.create": {
@@ -1595,6 +1756,7 @@ const heartbeat = setInterval(() => {
   void diagrams.prune();
   void widgets.prune();
   void models.prune();
+  void checklists.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

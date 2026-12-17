@@ -997,6 +997,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People miss the options next to the selection: place the bar above the selected item, moved by `render()` in `InfiniteCanvas.tsx` like the thread card beside a pin.
 
+### 98. Checklists are stored items, and ticks are their own message
+
+**Decision:** Checklists are a kind of canvas item like sticky notes: added with the **Checklist** tool (**L**), stored per canvas (`ChecklistStore`), written in with one input per task, where Enter starts the next task. A tick is `checklist.tick` (one task, one value); `checklist.update` sends the title and the whole task list but leaves existing tasks' ticks alone. The checklists the demo, solar system, ceramics and workshop canvases showed as fixed examples became stored checklists, seeded once per canvas under their placement's id, so the test content generator's pins on them still land.
+
+**Why:** The owner asked for checklists that can be added and edited, where writing five action points makes five boxes. Ticks were only on each person's screen; a checklist is shared work, so they're saved. A separate tick message lets two people tick different tasks at once without one overwriting the other, and makes undoing a tick undo only that tick.
+
+**Cost:** The template's checklist is now editable and deletable by anyone, like the rest of what people add; deleting it doesn't bring it back (the canvas is marked seeded). Concurrent writing in one checklist is last-save-wins for the list, as with notes. The height is estimated from character counts, not measured, so a task in wide letters can be clipped at three lines.
+
+**Revisit when:** People write long checklists together at the same time (merge per task), or want to reorder tasks by dragging, assign them, or give them due dates.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

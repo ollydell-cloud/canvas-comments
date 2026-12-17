@@ -52,6 +52,14 @@ export const LIMITS = {
   /** A diagram's smallest and largest width or height, in world units. */
   diagramSizeMin: 80,
   diagramSizeMax: 4000,
+  /** Checklists on one canvas, the tasks in one, and the length of a task's text and of a checklist's title. */
+  checklistsMax: 200,
+  checklistTasksMax: 50,
+  checklistTaskMax: 200,
+  checklistTitleMax: 100,
+  /** A checklist's narrowest and widest, in world units; its height follows its tasks (checklistHeight()). */
+  checklistWidthMin: 200,
+  checklistWidthMax: 1200,
   /** Live data widgets on one canvas, and a widget's smallest and largest width or height, in world units. */
   widgetsMax: 50,
   widgetSizeMin: 160,
@@ -609,6 +617,38 @@ export interface CanvasModel {
   updatedAt: string;
 }
 
+/** A new checklist's width, in world units. */
+export const CHECKLIST_DEFAULT_WIDTH = 280;
+
+/** One task of a checklist. Its id is made by the client that adds it, unique within the checklist. */
+export interface ChecklistTask {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/**
+ * A checklist on a canvas: a title and tasks, each with a checkbox. Anyone who can comment can
+ * tick its tasks, change them, move or delete it. Its height follows its tasks (checklistHeight()
+ * in shared/checklist.ts).
+ */
+export interface Checklist {
+  id: string;
+  canvasId: string;
+  /** Top left corner and width, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  title: string;
+  tasks: ChecklistTask[];
+  /** Stacking order among the canvas's notes, diagrams, widgets, models and checklists: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -852,7 +892,14 @@ export type HistoryType =
   | "model.moved"
   | "model.resized"
   | "model.deleted"
-  | "model.restored";
+  | "model.restored"
+  | "checklist.added"
+  | "checklist.edited"
+  | "checklist.ticked"
+  | "checklist.unticked"
+  | "checklist.moved"
+  | "checklist.deleted"
+  | "checklist.restored";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -893,6 +940,8 @@ export interface HistoryEntry {
   widgetId?: string;
   /** The 3D model it's about, if any (model.*). `subject` is then its library name ("Torus knot"). */
   modelId?: string;
+  /** The checklist it's about, if any (checklist.*). `subject` is then its title; for checklist.ticked and unticked, `to` is the task. */
+  checklistId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -916,7 +965,7 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
-  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes and diagrams, not its comments. Answered with canvas.upsert. */
+  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models and checklists, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /** Owner only. */
@@ -1040,6 +1089,34 @@ export type ClientMessage =
   /** Brings back a model deleted in the last LIMITS.trashTtlMs (undo). Answered with model.upsert. */
   | { type: "model.restore"; modelId: string; requestId?: string }
   /**
+   * A new checklist, top left at (x, y), `w` wide (CHECKLIST_DEFAULT_WIDTH if left out). `title`
+   * defaults to "Checklist"; `tasks` (a pasted copy's) to none: the server gives them ids. Answered with checklist.upsert.
+   */
+  | { type: "checklist.create"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[]; requestId?: string }
+  /**
+   * Changes a checklist's title, tasks, position, width or layer (any of them). `tasks` is the whole
+   * list, in order: tasks left out are removed, new ids are added. A task's `done` is kept as it
+   * is for tasks still there (checklist.tick changes it), and taken from the message only for ones
+   * coming back (undo). Answered with checklist.upsert. Comments pinned to it move with it.
+   */
+  | {
+      type: "checklist.update";
+      checklistId: string;
+      title?: string;
+      tasks?: { id: string; text: string; done?: boolean }[];
+      x?: number;
+      y?: number;
+      w?: number;
+      z?: number;
+      requestId?: string;
+    }
+  /** Ticks or unticks one task. Answered with checklist.upsert. */
+  | { type: "checklist.tick"; checklistId: string; taskId: string; done: boolean; requestId?: string }
+  /** Deletes a checklist; the server keeps it for LIMITS.trashTtlMs, for checklist.restore. Answered with checklist.remove. */
+  | { type: "checklist.delete"; checklistId: string; requestId?: string }
+  /** Brings back a checklist deleted in the last LIMITS.trashTtlMs (undo). Answered with checklist.upsert. */
+  | { type: "checklist.restore"; checklistId: string; requestId?: string }
+  /**
    * Watch one feed without a canvas (a widget's own page), or stop with null; one feed at a time per
    * connection, and a new hello stops it. Answered with feed.snapshot, then feed.batch as it updates.
    */
@@ -1060,7 +1137,16 @@ export type ClientMessage =
 
 export type ServerMessage =
   /** After a hello with a canvas: that canvas and its threads. */
-  | { type: "snapshot"; canvas: Canvas; threads: Thread[]; notes: Note[]; diagrams: Diagram[]; widgets: Widget[]; models: CanvasModel[] }
+  | {
+      type: "snapshot";
+      canvas: Canvas;
+      threads: Thread[];
+      notes: Note[];
+      diagrams: Diagram[];
+      widgets: Widget[];
+      models: CanvasModel[];
+      checklists: Checklist[];
+    }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
   /** A 3D model was deleted, by `by`. */
@@ -1094,6 +1180,10 @@ export type ServerMessage =
   | { type: "feed.batch"; feedId: string; events: FeedEvent[] }
   /** A diagram was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "diagram.upsert"; diagram: Diagram; requestId?: string }
+  /** A checklist was added, changed (a tick too) or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "checklist.upsert"; checklist: Checklist; requestId?: string }
+  /** A checklist was deleted, by `by`. */
+  | { type: "checklist.remove"; checklistId: string; by: string; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

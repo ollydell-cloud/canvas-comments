@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { MAC } from "./UndoButtons.js";
-import { type CanvasModel, type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
+import { type CanvasModel, type Checklist, type Diagram, feedInfo, NOTE_COLORS, type Note, type NoteColor, type Widget } from "../shared/protocol.js";
 import { modelAsset } from "../shared/modelLibrary.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
@@ -34,6 +34,9 @@ interface ContextProps {
   selectedDiagram: Diagram | null;
   selectedWidget: Widget | null;
   selectedModel: CanvasModel | null;
+  selectedChecklist: Checklist | null;
+  /** Opens the selected checklist for writing in. */
+  onEditChecklist: (id: string) => void;
   /** The library model new 3D models are, shown when no model is selected. */
   modelAssetId: string;
   /** Opens the model library: for new models, or to change the selected one. */
@@ -57,7 +60,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -73,7 +76,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets and 3D models. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models and checklists. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -122,6 +125,25 @@ const TOOLS: {
       <>
         <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         <path d="M4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  {
+    tool: "checklist",
+    label: "Checklist",
+    key: "L",
+    title: "A list of tasks to tick: click where it goes, or drag it onto the canvas, then write a task on each line",
+    icon: (
+      <>
+        <path
+          d="M4 6.5l1.5 1.5L8 5.5M4 12.5l1.5 1.5L8 11.5M4 18.5l1.5 1.5L8 17.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path d="M11 7h9M11 13h9M11 19h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </>
     ),
   },
@@ -228,7 +250,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         >
           {ghost.tool === "model" ? (
             <img src={previewUrl(modelAssetId)} alt="" className="size-16 -translate-x-1/2 -translate-y-1/2 opacity-90" />
-          ) : ghost.tool === "diagram" || ghost.tool === "widget" ? (
+          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -247,8 +269,8 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
 /**
  * What the chosen tool or the selected item can change, in a bar of its own: the colour of a note
  * (or of new notes with the Sticky note tool), the model of a 3D model, the feed of a widget, a
- * diagram's actions, and, for anything selected, Arrange and Delete. Nothing when there's nothing
- * to change: the Select, Diagram and Comment tools with nothing selected.
+ * diagram's or checklist's Edit, and, for anything selected, Arrange and Delete. Nothing when there's nothing
+ * to change: the Select, Diagram, Checklist and Comment tools with nothing selected.
  */
 export function ContextToolbar({
   tool,
@@ -258,6 +280,8 @@ export function ContextToolbar({
   selectedDiagram,
   selectedWidget,
   selectedModel,
+  selectedChecklist,
+  onEditChecklist,
   modelAssetId,
   onBrowseModels,
   onEditModel,
@@ -272,8 +296,16 @@ export function ContextToolbar({
   disabled,
 }: ContextProps) {
   const shown = selectedNote?.color ?? color;
-  const deleteLabel = selectedModel ? "Delete model" : selectedWidget ? "Delete widget" : selectedDiagram ? "Delete diagram" : "Delete note";
-  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel);
+  const deleteLabel = selectedChecklist
+    ? "Delete checklist"
+    : selectedModel
+      ? "Delete model"
+      : selectedWidget
+        ? "Delete widget"
+        : selectedDiagram
+          ? "Delete diagram"
+          : "Delete note";
+  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist);
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
@@ -287,7 +319,7 @@ export function ContextToolbar({
   const forModel = selectedModel || (tool === "model" && !anySelected);
   const forWidget = selectedWidget || (tool === "widget" && !anySelected);
   const forNote = selectedNote || (tool === "note" && !anySelected);
-  if (!forModel && !forWidget && !forNote && !selectedDiagram) return null;
+  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist) return null;
 
   return (
     <div
@@ -295,7 +327,15 @@ export function ContextToolbar({
       aria-label={anySelected ? "Selected item" : "Tool options"}
       className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
     >
-      {forModel ? (
+      {selectedChecklist ? (
+        <Tooltip label="Edit checklist" keys={["Enter"]} detail="Its title and tasks: Enter adds a task. Or double-click it">
+          <button className={BUTTON} onClick={() => onEditChecklist(selectedChecklist.id)} disabled={disabled} aria-label="Edit checklist">
+            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </Tooltip>
+      ) : forModel ? (
         <>
           <Tooltip
             label={selectedModel ? "Change the model" : "Model of new ones"}

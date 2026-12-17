@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
     "user-guide/diagrams",
     "user-guide/widgets",
     "user-guide/3d-models",
+    "user-guide/checklists",
     "user-guide/adding-comments",
     "user-guide/conversations",
     "user-guide/thread-views",

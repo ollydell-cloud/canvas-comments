@@ -13,9 +13,9 @@ A click only adds a comment if the pointer barely moves while the button is down
 
 The pointer moved too little to count as a drag. Drag a little further, or press **Escape** to close the box.
 
-### Clicking a checkbox on the checklist didn't add a comment
+### Clicking a checkbox on a checklist didn't add a comment
 
-That's intended. Buttons and checkboxes keep working normally, so clicking them doesn't add a comment. Click next to them instead.
+With the **Select** tool, clicking a box ticks it. Choose the **Comment** tool first (press **C**): then a click on a checklist adds a comment there.
 
 ### Why can't I edit or delete someone else's comment?
 
@@ -43,11 +43,11 @@ Someone deleted the last comment in that thread while you were looking at it.
 
 ### Can I move, add or delete items on the canvas?
 
-Not yet. The items are fixed examples.
+You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md) and [checklists](checklists.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
 
-### My checklist ticks disappeared when I reloaded
+### Are checklist ticks saved?
 
-Checklist ticks are only on your screen and aren't saved or shared.
+Yes. Ticks are saved and everyone sees them. Before checklists could be edited, ticks were only on your screen.
 
 ### Is anything private?
 

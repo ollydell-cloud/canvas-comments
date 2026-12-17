@@ -115,6 +115,11 @@ channels:
       modelUpdate: { $ref: "#/components/messages/modelUpdate" }
       modelDelete: { $ref: "#/components/messages/modelDelete" }
       modelRestore: { $ref: "#/components/messages/modelRestore" }
+      checklistCreate: { $ref: "#/components/messages/checklistCreate" }
+      checklistUpdate: { $ref: "#/components/messages/checklistUpdate" }
+      checklistTick: { $ref: "#/components/messages/checklistTick" }
+      checklistDelete: { $ref: "#/components/messages/checklistDelete" }
+      checklistRestore: { $ref: "#/components/messages/checklistRestore" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -138,6 +143,8 @@ channels:
       widgetRemove: { $ref: "#/components/messages/widgetRemove" }
       modelUpsert: { $ref: "#/components/messages/modelUpsert" }
       modelRemove: { $ref: "#/components/messages/modelRemove" }
+      checklistUpsert: { $ref: "#/components/messages/checklistUpsert" }
+      checklistRemove: { $ref: "#/components/messages/checklistRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -422,6 +429,46 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
+  receiveChecklistCreate:
+    action: receive
+    title: Add a checklist
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &checklistAnswers
+        - $ref: "#/channels/socket/messages/checklistUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveChecklistUpdate:
+    action: receive
+    title: Change a checklist's title, tasks, position, width or layer (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *checklistAnswers }
+  receiveChecklistTick:
+    action: receive
+    title: Tick or untick a task (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistTick" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *checklistAnswers }
+  receiveChecklistDelete:
+    action: receive
+    title: Delete a checklist (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/checklistRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveChecklistRestore:
+    action: receive
+    title: Bring back a deleted checklist (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *checklistAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -555,6 +602,16 @@ operations:
     title: A 3D model was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelRemove" }]
+  sendChecklistUpsert:
+    action: send
+    title: A checklist was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistUpsert" }]
+  sendChecklistRemove:
+    action: send
+    title: A checklist was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/checklistRemove" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -1115,6 +1172,105 @@ components:
           type: { const: model.restore }
           modelId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistCreate:
+      name: checklist.create
+      title: checklist.create
+      summary: >-
+        Add a checklist with its top left corner at a world point, w wide (default 280). title defaults
+        to "Checklist"; tasks, only for a pasted copy, get ids from the server. At most 200 checklists a
+        canvas. Answered with checklist.upsert.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y]
+        properties:
+          type: { const: checklist.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ChecklistWidth" }
+          title: { $ref: "#/components/schemas/ChecklistTitle" }
+          tasks:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { $ref: "#/components/schemas/ChecklistTaskText" }
+                done: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistUpdate:
+      name: checklist.update
+      title: checklist.update
+      summary: >-
+        Change any of a checklist's title, tasks, position (x with y), width or layer order (z). tasks is
+        the whole list in order: tasks left out are removed, new ids added. A task still there keeps
+        its done (checklist.tick changes it); done is used only for a task coming back (undo). Comments
+        pinned to the checklist move with it (threads.upsert).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, checklistId]
+        dependentRequired: { x: [y], y: [x] }
+        properties:
+          type: { const: checklist.update }
+          checklistId: { $ref: "#/components/schemas/Id" }
+          title: { $ref: "#/components/schemas/ChecklistTitle" }
+          tasks:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              additionalProperties: false
+              required: [id, text]
+              properties:
+                id: { $ref: "#/components/schemas/TaskId" }
+                text: { $ref: "#/components/schemas/ChecklistTaskText" }
+                done: { type: boolean }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ChecklistWidth" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistTick:
+      name: checklist.tick
+      title: checklist.tick
+      summary: Tick (done true) or untick one task. Answered with checklist.upsert.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, checklistId, taskId, done]
+        properties:
+          type: { const: checklist.tick }
+          checklistId: { $ref: "#/components/schemas/Id" }
+          taskId: { $ref: "#/components/schemas/TaskId" }
+          done: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistDelete:
+      name: checklist.delete
+      title: checklist.delete
+      summary: Delete a checklist. The server keeps it for a day for checklist.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, checklistId]
+        properties:
+          type: { const: checklist.delete }
+          checklistId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistRestore:
+      name: checklist.restore
+      title: checklist.restore
+      summary: Bring back a checklist deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, checklistId]
+        properties:
+          type: { const: checklist.restore }
+          checklistId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     feedWatch:
       name: feed.watch
       title: feed.watch
@@ -1214,7 +1370,7 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes, diagrams, widgets, models]
+        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
@@ -1223,6 +1379,7 @@ components:
           diagrams: { type: array, items: { $ref: "#/components/schemas/Diagram" } }
           widgets: { type: array, items: { $ref: "#/components/schemas/Widget" }, description: "Followed by a feed.snapshot for each feed they use." }
           models: { type: array, items: { $ref: "#/components/schemas/CanvasModel" } }
+          checklists: { type: array, items: { $ref: "#/components/schemas/Checklist" } }
     canvases:
       name: canvases
       title: canvases
@@ -1379,6 +1536,29 @@ components:
         properties:
           type: { const: model.remove }
           modelId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistUpsert:
+      name: checklist.upsert
+      title: checklist.upsert
+      summary: A checklist was added, written in, ticked, moved or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, checklist]
+        properties:
+          type: { const: checklist.upsert }
+          checklist: { $ref: "#/components/schemas/Checklist" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    checklistRemove:
+      name: checklist.remove
+      title: checklist.remove
+      summary: A checklist was deleted.
+      payload:
+        type: object
+        required: [type, checklistId, by]
+        properties:
+          type: { const: checklist.remove }
+          checklistId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     feedSnapshot:
@@ -1567,7 +1747,7 @@ components:
           code: { type: string, enum: [canvas-not-found], description: Errors the client acts on beyond showing the message. }
 
   schemas:
-    Id: { type: string, minLength: 1, maxLength: 128, description: A thread, comment or canvas id (a UUID; the default canvas is "demo"). }
+    Id: { type: string, minLength: 1, maxLength: 128, description: A thread, comment, canvas or item id (a UUID; the default canvas is "demo", and a canvas's starting checklists keep their places' ids, such as "sign-off"). }
     RequestId: { type: string, minLength: 1, maxLength: 64, description: Chosen by the client; echoed on its answer, to the sender only. }
     Timestamp: { type: string, format: date-time }
     Author: { type: string, minLength: 1, maxLength: 40, description: A username. There are no accounts. }
@@ -1743,6 +1923,36 @@ components:
         finish: { $ref: "#/components/schemas/ModelFinish" }
         shape: { $ref: "#/components/schemas/ModelShape" }
         orientation: { $ref: "#/components/schemas/ModelOrientation" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    ChecklistWidth: { type: number, minimum: 200, maximum: 1200, description: World units, rounded. The height follows the tasks. }
+    ChecklistTitle: { type: string, maxLength: 100, description: One line; may be empty. }
+    ChecklistTaskText: { type: string, maxLength: 200, description: One line; may be empty while it's being written. }
+    TaskId: { type: string, pattern: "^[\\w-]{1,64}$", description: Made by the client that adds the task; unique within its checklist. }
+    Checklist:
+      type: object
+      description: A title and tasks to tick, w world units wide, its top left corner at x, y.
+      required: [id, canvasId, x, y, w, title, tasks, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/ChecklistWidth" }
+        title: { $ref: "#/components/schemas/ChecklistTitle" }
+        tasks:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [id, text, done]
+            properties:
+              id: { $ref: "#/components/schemas/TaskId" }
+              text: { $ref: "#/components/schemas/ChecklistTaskText" }
+              done: { type: boolean }
         z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -1976,6 +2186,13 @@ components:
         - model.resized
         - model.deleted
         - model.restored
+        - checklist.added
+        - checklist.edited
+        - checklist.ticked
+        - checklist.unticked
+        - checklist.moved
+        - checklist.deleted
+        - checklist.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -1989,9 +2206,10 @@ components:
         diagramId: { $ref: "#/components/schemas/Id" }
         widgetId: { $ref: "#/components/schemas/Id" }
         modelId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, or the 3D model's library name, when it happened." }
+        checklistId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, or the checklist's title, when it happened." }
         from: { type: string, description: "canvas.renamed: the old name." }
-        to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words." }
+        to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:

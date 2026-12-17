@@ -199,6 +199,30 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Checklists: one being written, five tasks, two ticked, beside the ceramics' own sign-off list.
+{
+  const { Maya: maya } = people;
+  const tasks = ["Pick the glaze for the vases", "Order sample tiles", "Photograph the bowl", "Price the range", "Write the shop text"];
+  const { checklist } = await maya.ask({
+    type: "checklist.create",
+    x: 400,
+    y: 330,
+    title: "Launch week",
+    tasks: tasks.map((text, i) => ({ text, done: i < 2 })),
+  });
+  const page = await onCanvas();
+  const list = page.locator(`[data-checklist="${checklist.id}"]`);
+  await list.waitFor();
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await list.dblclick();
+  await page.getByRole("button", { name: "Add a task" }).waitFor();
+  await wait(400);
+  const box = await list.boundingBox();
+  const m = 48;
+  await save("checklists", page, { clip: { x: box.x - m, y: box.y - m, width: box.width + 2 * m, height: box.height + 2 * m } });
+  await done(page);
+}
+
 // Diagrams: a flowchart with decision diamonds, open in the editor beside its drawing.
 {
   const { Maya: maya } = people;
