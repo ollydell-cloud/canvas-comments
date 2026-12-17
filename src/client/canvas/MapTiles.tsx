@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useConfig } from "../config.js";
 import { useTheme } from "../theme.js";
 import { MAP_CREDIT, tileZoom, tilesFor } from "./tiles.js";
 import type { MapView } from "./widgetDraw.js";
@@ -8,16 +9,18 @@ import type { MapView } from "./widgetDraw.js";
  * style. When the tiles' zoom or the theme changes, the last set that had loaded stays underneath,
  * scaled to the new view, until every new tile has, so the map never goes blank. `onReady` hears
  * whether a set has loaded (until then, or if they can't load, the caller can draw its own grid).
+ * Without CARTO's key (`mapKey`, until the config arrives or when the server has none) there are no tiles.
  */
 export function MapTiles({ view, w, h, onReady }: { view: MapView; w: number; h: number; onReady?: (ready: boolean) => void }) {
   const dark = useTheme() === "dark";
+  const { mapKey } = useConfig();
   const z = tileZoom(view.zoom);
-  const tiles = tilesFor(view, w, h, dark, z);
+  const tiles = mapKey ? tilesFor(view, w, h, dark, mapKey, z) : [];
   // The tiles that have loaded, by address; and the last zoom and style all of whose tiles had.
   const loaded = useRef(new Set<string>());
   const [ready, setReady] = useState<{ z: number; dark: boolean } | null>(null);
   const current = ready !== null && ready.z === z && ready.dark === dark;
-  const under = ready && !current ? tilesFor(view, w, h, ready.dark, ready.z) : [];
+  const under = mapKey && ready && !current ? tilesFor(view, w, h, ready.dark, mapKey, ready.z) : [];
   const onLoad = (url: string) => {
     loaded.current.add(url);
     if (!current && tiles.every((t) => loaded.current.has(t.url))) setReady({ z, dark });
