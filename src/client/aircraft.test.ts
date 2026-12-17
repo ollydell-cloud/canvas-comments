@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aircraftType, airlineFor, airlinesWithTails, crewLabel, enginesLabel, knownTypes, seatsLabel, shapeForCategory } from "./aircraft.js";
+import { aircraftType, airlineFor, airlinesWithTails, crewLabel, enginesLabel, flyingFor, knownTypes, seatsLabel, shapeForCategory } from "./aircraft.js";
 
 describe("aircraft types", () => {
   it("knows the common types by their ICAO designators", () => {
@@ -75,5 +75,15 @@ describe("airline tails", () => {
     expect(airlineFor("EDV5021")).toMatchObject({ name: "Endeavor Air", flies: "Delta Connection", tail: airlineFor("DAL1")!.tail });
     expect(airlineFor("SKW3512")).toMatchObject({ tail: null, flies: expect.stringContaining("United Express") });
     expect(airlineFor("BAW12K")!.tail![0]).toBe("#ffffff");
+  });
+});
+
+describe("flyingFor", () => {
+  it("names the main airlines a regional one flies for, for a phone", () => {
+    expect(flyingFor("American Eagle, Delta Connection and United Express")).toBe("American, Delta, United");
+    expect(flyingFor("United Express, Delta Connection, American Eagle and Alaska")).toBe("United, Delta, American, Alaska");
+    expect(flyingFor("Air Canada Express")).toBe("Air Canada");
+    expect(flyingFor("Aeroméxico Connect")).toBe("Aeroméxico");
+    expect(flyingFor("British Airways")).toBe("British Airways");
   });
 });

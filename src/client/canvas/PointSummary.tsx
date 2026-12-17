@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
+import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, flyingFor, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { flagUrl } from "../flags.js";
 import { registrationCountry } from "../registration.js";
@@ -100,18 +100,26 @@ export function PointSummary({
   const besideTitle = !wide && !!drawn;
   // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
   const group = groupFor(event.feedId, p.label);
-  // The airline, whom it flies as and its group. On a phone they go under the row of the name and the drawing, full width and
-  // wrapped, so a long airline's name isn't cut off.
-  const lines = besideTitle ? "text-muted" : "truncate text-muted";
+  // The airline, whom it flies as and its group, beside the tail fin or the drawing.
+  // On a phone they sit beside the drawing, so they're short and wrap: the country as its code,
+  // whom it flies for by the main airlines' names, and the group's dot beside the airline when the group is the airline.
+  const lines = besideTitle ? "text-xs text-muted" : "truncate text-muted";
+  const dot = group && <span className="inline-block size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />;
+  const groupIsAirline = besideTitle && !!group && !!airline && group.name === airline.name;
   const details = (
     <>
-      <div className={lines}>
-        {airline ? `${airline.name}, ${countryName(airline.country)}` : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+      <div className={groupIsAirline ? `flex items-baseline gap-1.5 ${lines}` : lines}>
+        {groupIsAirline && dot}
+        <span>
+          {airline
+            ? `${airline.name}, ${besideTitle ? airline.country : countryName(airline.country)}`
+            : `${capitalise(p.vehicle ? VEHICLE_NAMES[p.vehicle] : one)} ${event.key}`}
+        </span>
       </div>
-      {airline?.flies && <div className={lines}>Flies as {airline.flies}</div>}
-      {group && (
+      {airline?.flies && <div className={lines}>{besideTitle ? `For ${flyingFor(airline.flies)}` : `Flies as ${airline.flies}`}</div>}
+      {group && !groupIsAirline && (
         <div className={`flex items-center gap-1.5 ${lines}`}>
-          <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
+          {dot}
           {group.name}
         </div>
       )}
@@ -184,7 +192,7 @@ export function PointSummary({
           {airline && !drawn && <TailFin airline={airline} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{title}</div>
-            {!besideTitle && details}
+            {details}
           </div>
           {besideTitle && (
             <div className="shrink-0 rounded-md bg-bg px-1 py-1">
@@ -192,7 +200,6 @@ export function PointSummary({
             </div>
           )}
         </div>
-        {besideTitle && <div className="mt-1">{details}</div>}
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
         {/* What it is first, its route next, then (on a wide screen) its drawing and the type's typical figures. */}
         {facts && <AircraftFacts type={type} code={facts.type} reg={facts.reg} drawn={!!drawn} />}

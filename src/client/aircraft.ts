@@ -741,3 +741,14 @@ export function airlineFor(callsign: string | null | undefined): Airline | null 
   if (!code || !row) return null;
   return { code, name: row[0], country: row[1], cargo: row[2] === "cargo", tail: TAILS[code]?.split(" ") ?? null, flies: FLIES_AS[code] ?? null };
 }
+
+/**
+ * Whom a regional airline flies for, by the main airlines' names, for a phone: "American Eagle,
+ * Delta Connection and United Express" is "American, Delta, United".
+ */
+export function flyingFor(flies: string): string {
+  return flies
+    .split(/, | and /)
+    .map((brand) => brand.replace(/ (Eagle|Connection|Express|Connect|Regional)$/, ""))
+    .join(", ");
+}
