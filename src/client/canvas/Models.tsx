@@ -147,7 +147,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
     if (!r) return;
     const at = world.toWorld(e.clientX, e.clientY);
     const grow = Math.max(at.x - r.start.x, at.y - r.start.y);
-    r.size = Math.round(Math.min(LIMITS.modelSizeMax, Math.max(LIMITS.modelSizeMin, model.w + grow)));
+    r.size = world.size(model.w + grow, LIMITS.modelSizeMin, LIMITS.modelSizeMax);
     setSizing(r.size);
   };
   const onResizeUp = () => {

@@ -69,7 +69,7 @@ import {
 import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, panView, zoomView } from "./widgetDraw.js";
 import { AIRPORTS } from "../../shared/airports.js";
 import { navigate, widgetPath } from "../route.js";
-import { WorldContext, snapPoint } from "./world.js";
+import { WorldContext, snapPoint, snapSize } from "./world.js";
 
 /** Each view's name, in menus and labels. */
 export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number" };
@@ -241,7 +241,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     const r = resize.current;
     if (!r) return;
     const at = world.toWorld(e.clientX, e.clientY);
-    const clamp = (v: number) => Math.round(Math.min(LIMITS.widgetSizeMax, Math.max(LIMITS.widgetSizeMin, v)));
+    const clamp = (v: number) => world.size(v, LIMITS.widgetSizeMin, LIMITS.widgetSizeMax);
     r.size = { w: clamp(widget.w + at.x - r.start.x), h: clamp(widget.h + at.y - r.start.y) };
     setSizing(r.size);
   };
@@ -343,6 +343,7 @@ export function StandaloneWidget({
     },
     zoom: () => 1,
     place: (x: number, y: number) => snapPoint(x, y, false),
+    size: (value: number, min: number, max: number) => snapSize(value, min, max, false),
   }));
   const [pick, setPick] = useState<string | null>(null);
   const showOnMap = (key: string) => {

@@ -16,7 +16,7 @@ import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBou
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
-import { SettledZoomContext, type World, WorldContext, snapPoint } from "./world.js";
+import { SettledZoomContext, type World, WorldContext, snapPoint, snapSize } from "./world.js";
 import { CANVAS_BACKGROUNDS, type CanvasBackground, type CanvasGrid, GRID_SIZE } from "../../shared/protocol.js";
 import { useDragCursor } from "../dragCursor.js";
 import { Tooltip } from "../Tooltip.js";
@@ -518,6 +518,7 @@ export function InfiniteCanvas({
       },
       zoom: () => camera.current.zoom,
       place: (x, y) => snapPoint(x, y, snapping.current),
+      size: (value, min, max) => snapSize(value, min, max, snapping.current),
     }),
     [],
   );

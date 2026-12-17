@@ -223,7 +223,7 @@ sidebar_label: Project structure
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
-│           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas; SettledZoomContext
+│           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas, and snapping to the grid (place, size); SettledZoomContext
 │           ├── minimap.ts          The minimap's maths (frame, layout, view) and drawing
 │           ├── minimap.test.ts     Tests for the minimap's maths
 │           └── assets/             Images used by items
