@@ -963,6 +963,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Update:** On 25 September 2026 CARTO stopped serving raster tiles without a key, sending an "API key required" tile instead, so maps showed that. The app now uses a CARTO basemaps key, `CARTO_API_KEY`, one for production and a separate one restricted to `localhost` for development. The key reaches browsers through `GET /api/config` and is in every tile's address, so it's public: CARTO's website restrictions protect it. Without a key, maps show their own grid rather than the notice.
 
+**Update:** Maps now use CARTO's vector basemaps (the same Positron and Dark Matter styles) drawn with MapLibre GL JS, as CARTO recommends: fewer requests than raster tiles (one 512-pixel vector tile covers four raster ones, and the style, sprites and fonts are shared), and labels drawn at their designed size at every zoom instead of scaled between whole ones. Because a canvas can hold many maps and a browser allows only about 16 WebGL contexts, one MapLibre map off screen draws every map in turn and copies each picture into the map's own canvas, as the 3D models do (`vectorMap.ts`). MapLibre and its worker, about 450 KB compressed, load only when a map is shown. The maps stay pictures, not maps people can pan themselves; that's now a smaller step. Cost: maps draw one after another, so a canvas full of maps fills in over a second or two, and a browser without WebGL shows the grid.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

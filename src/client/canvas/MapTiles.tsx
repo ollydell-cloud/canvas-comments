@@ -1,56 +1,91 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useConfig } from "../config.js";
 import { useTheme } from "../theme.js";
-import { MAP_CREDIT, tileZoom, tilesFor } from "./tiles.js";
-import type { MapView } from "./widgetDraw.js";
+import { MAP_CREDIT, styleUrl } from "./basemap.js";
+import { registerSnapshot } from "./thumbnail.js";
+import { cancelMap, renderMap } from "./vectorMap.js";
+import { type MapView, worldX, worldY } from "./widgetDraw.js";
+
+/** What the canvas shows: the view and size it was drawn for. */
+interface Drawn {
+  view: MapView;
+  w: number;
+  h: number;
+}
 
 /**
- * The map under a view: OpenStreetMap tiles (tilesFor()) as images, `w` × `h`, in the theme's
- * style. When the tiles' zoom or the theme changes, the last set that had loaded stays underneath,
- * scaled to the new view, until every new tile has, so the map never goes blank. `onReady` hears
- * whether a set has loaded (until then, or if they can't load, the caller can draw its own grid).
- * Without CARTO's key (`mapKey`, until the config arrives or when the server has none) there are no tiles.
+ * The map under a view, `w` × `h`: CARTO's vector basemap in the theme's style, drawn by the shared
+ * renderer (vectorMap.ts) into this map's own canvas. Until a new picture arrives the last one stays,
+ * moved and scaled to the new view (placed()), so the map never goes blank and stays under what's
+ * drawn over it. `onReady` hears whether a picture has been drawn (until then the caller can draw its
+ * own grid). Without CARTO's key (`mapKey`, until the config arrives or when the server has none) there
+ * is no map.
  */
 export function MapTiles({ view, w, h, onReady }: { view: MapView; w: number; h: number; onReady?: (ready: boolean) => void }) {
   const dark = useTheme() === "dark";
   const { mapKey } = useConfig();
-  const z = tileZoom(view.zoom);
-  const tiles = mapKey ? tilesFor(view, w, h, dark, mapKey, z) : [];
-  // The tiles that have loaded, by address; and the last zoom and style all of whose tiles had.
-  const loaded = useRef(new Set<string>());
-  const [ready, setReady] = useState<{ z: number; dark: boolean } | null>(null);
-  const current = ready !== null && ready.z === z && ready.dark === dark;
-  const under = mapKey && ready && !current ? tilesFor(view, w, h, ready.dark, mapKey, ready.z) : [];
-  const onLoad = (url: string) => {
-    loaded.current.add(url);
-    if (!current && tiles.every((t) => loaded.current.has(t.url))) setReady({ z, dark });
-  };
-  const tell = useEffectEvent((isReady: boolean) => onReady?.(isReady));
-  useEffect(() => tell(ready !== null), [ready]);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState<Drawn | null>(null);
+  const { lat, lon, zoom } = view;
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !mapKey || w < 1 || h < 1) return;
+    // Sharp when the canvas is zoomed in, as CARTO's @2x tiles were.
+    const ratio = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const at = { lat, lon, zoom };
+    renderMap(el, {
+      style: styleUrl(dark, mapKey),
+      key: mapKey,
+      view: at,
+      w,
+      h,
+      ratio,
+      draw: (picture) => {
+        el.width = Math.round(w * ratio);
+        el.height = Math.round(h * ratio);
+        el.getContext("2d")?.drawImage(picture, 0, 0, el.width, el.height);
+        setDrawn({ view: at, w, h });
+      },
+    });
+    return () => cancelMap(el);
+  }, [lat, lon, zoom, w, h, dark, mapKey]);
+
+  // A thumbnail of the canvas waits for the first picture, then copies it.
+  const hasPicture = drawn !== null;
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !hasPicture) return;
+    return registerSnapshot(el, () => el.toDataURL());
+  }, [hasPicture]);
+
+  const tell = useEffectEvent((ready: boolean) => onReady?.(ready));
+  useEffect(() => tell(hasPicture), [hasPicture]);
+
+  if (!mapKey) return null;
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      {under.map((t) => (
-        <img key={`under-${t.url}`} src={t.url} crossOrigin="anonymous" alt="" draggable={false} className="absolute max-w-none" style={box(t)} />
-      ))}
-      {tiles.map((t) => (
-        <img
-          key={t.url}
-          src={t.url}
-          crossOrigin="anonymous"
-          alt=""
-          draggable={false}
-          className="absolute max-w-none"
-          style={box(t)}
-          onLoad={() => onLoad(t.url)}
-          // A tile that can't load counts as done, so the rest still replace the old set.
-          onError={() => onLoad(t.url)}
-        />
-      ))}
+      <canvas
+        ref={canvas}
+        className="absolute top-0 left-0 origin-top-left"
+        style={drawn ? placed(drawn, view, w, h) : { width: w, height: h, visibility: "hidden" }}
+      />
     </div>
   );
 }
 
-const box = (t: { left: number; top: number; size: number }) => ({ left: t.left, top: t.top, width: t.size, height: t.size });
+/**
+ * Where a picture drawn for one view goes in another: its top left corner, in the new view's pixels,
+ * and its scale. The same once it's drawn for the view it's shown in.
+ */
+export function placed(drawn: Drawn, view: MapView, w: number, h: number) {
+  const s = 2 ** (view.zoom - drawn.view.zoom);
+  const from = 2 ** drawn.view.zoom;
+  const to = 2 ** view.zoom;
+  const left = (worldX(drawn.view.lon) * from - drawn.w / 2) * s - (worldX(view.lon) * to - w / 2);
+  const top = (worldY(drawn.view.lat) * from - drawn.h / 2) * s - (worldY(view.lat) * to - h / 2);
+  return { width: drawn.w, height: drawn.h, transform: `translate(${left}px, ${top}px) scale(${s})` };
+}
 
 /**
  * The credit OpenStreetMap's licence and CARTO's terms ask for, at the bottom right of a map: small,
