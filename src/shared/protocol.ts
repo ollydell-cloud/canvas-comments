@@ -165,6 +165,9 @@ export const AIRCRAFT_RADIUS_NM = 60;
 export const airportByCode = (code: string): Airport | undefined => AIRPORTS.find((a) => a.code === code);
 export const airportFeedId = (code: string) => `${AIRCRAFT_FEED}${code}`;
 
+/** What an aircraft area's map says while it has none: the map shows the area anyway. */
+const AIRCRAFT_WAITING = `No aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles yet. They appear as soon as a receiver hears one.`;
+
 /** The aircraft feed around one airport. */
 export function airportFeed(airport: Airport): FeedInfo {
   return {
@@ -177,6 +180,7 @@ export function airportFeed(airport: Airport): FeedInfo {
     words: { one: "aircraft", many: "aircraft", label: "Flight" },
     airport: airport.code,
     topSpeed: AIRCRAFT_TOP_SPEED,
+    waiting: AIRCRAFT_WAITING,
   };
 }
 
@@ -316,6 +320,7 @@ function pointFeed(feedId: string, centre: { lat: number; lon: number }): FeedIn
     words: { one: "aircraft", many: "aircraft", label: "Flight" },
     centre,
     topSpeed: AIRCRAFT_TOP_SPEED,
+    waiting: AIRCRAFT_WAITING,
   };
 }
 
