@@ -530,6 +530,8 @@ export function drawMap(
   trails: ReadonlyMap<string, readonly TrailPoint[]> | null = null,
   allRoutes = false,
   transit: TransitLine | null = null,
+  airports: readonly MapAirport[] | null = null,
+  hoverAirport: string | null = null,
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
@@ -550,7 +552,13 @@ export function drawMap(
   }
   // Each point's colour: its group's (markerGroups.ts), or the first series colour for a feed without groups.
   const colorOf = (e: FeedEvent<"geo_point">) => groupDrawColor(groupFor(e.feedId, e.payload.label), colors);
-  // Routes first, under everything: the picked aircraft's, or every one's on a flight's own map (`allRoutes`),
+  // The airports the app watches, under everything else: those on a route drawn below are left to it.
+  if (airports) {
+    const routed = new Set<string>();
+    for (const e of points) if (allRoutes || e.key === pickedKey) for (const a of e.payload.aircraft?.route ?? []) if (a.iata) routed.add(a.iata);
+    drawAirports(ctx, airports, view, w, h, colors, routed, hoverAirport);
+  }
+  // Routes next, under the markers: the picked aircraft's, or every one's on a flight's own map (`allRoutes`),
   // and the picked transit vehicle's line (`transit`).
   for (const e of points) {
     const route = e.payload.aircraft?.route;
@@ -616,6 +624,86 @@ export function drawMap(
   // Last, so it's on top, then the name of its next stop over everything.
   if (picked) draw(picked, true);
   if (picked && transit) drawStopName(ctx, transit, view, w, h, colors);
+}
+
+/** An airport an aircraft map marks (AIRPORTS in src/shared/airports.ts): its code and position, and its name and city for its tooltip. */
+export interface MapAirport {
+  code: string;
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+}
+
+/**
+ * The airports the app watches (AIRPORTS), on an aircraft map: each a small grey dot ringed in the
+ * card's colour, with its code beside it, so they read as places rather than aircraft. Codes that
+ * would overlap one already drawn are left out (on a zoomed-out map many airports are close), and
+ * so are the airports in `skip`, which a route draws itself. The one pointed at (`hover`) is drawn
+ * stronger, with its code always.
+ */
+export function drawAirports(
+  ctx: CanvasRenderingContext2D,
+  airports: readonly MapAirport[],
+  view: MapView,
+  w: number,
+  h: number,
+  colors: DrawColors,
+  skip: ReadonlySet<string> = new Set(),
+  hover: string | null = null,
+): void {
+  ctx.save();
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  const labels: { x: number; y: number; w: number }[] = [];
+  const overlaps = (x: number, y: number, width: number) => labels.some((l) => x < l.x + l.w && x + width > l.x && Math.abs(y - l.y) < 12);
+  // The one pointed at last, over the rest.
+  const ordered = hover ? [...airports.filter((a) => a.code !== hover), ...airports.filter((a) => a.code === hover)] : airports;
+  for (const a of ordered) {
+    if (skip.has(a.code)) continue;
+    const { x, y } = project(view, w, h, a);
+    if (x < -30 || x > w + 30 || y < -10 || y > h + 10) continue;
+    const pointed = a.code === hover;
+    ctx.globalAlpha = pointed ? 1 : 0.75;
+    ctx.beginPath();
+    ctx.arc(x, y, pointed ? 4.5 : 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = colors.muted;
+    ctx.fill();
+    ctx.strokeStyle = colors.card;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    const width = ctx.measureText(a.code).width;
+    if (!pointed && overlaps(x + 6, y, width)) continue;
+    labels.push({ x: x + 6, y, w: width });
+    // On a halo of the card's colour, so it reads on any map.
+    ctx.strokeStyle = colors.card;
+    ctx.lineWidth = 3;
+    ctx.strokeText(a.code, x + 6, y);
+    ctx.fillStyle = pointed ? colors.text : colors.muted;
+    ctx.fillText(a.code, x + 6, y);
+  }
+  ctx.restore();
+}
+
+/** The airport drawn nearest `x`, `y` on a map, within `radius` pixels: for its tooltip and click. */
+export function airportNear<T extends MapAirport>(
+  airports: readonly T[],
+  view: MapView | null,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  radius: number,
+): T | null {
+  if (!view) return null;
+  let best: { airport: T; d: number } | null = null;
+  for (const airport of airports) {
+    const p = project(view, w, h, airport);
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d <= radius && (!best || d < best.d)) best = { airport, d };
+  }
+  return best?.airport ?? null;
 }
 
 /** How strongly the other markers and trails are drawn while one is picked. */

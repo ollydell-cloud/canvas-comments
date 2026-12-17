@@ -98,6 +98,10 @@ In the table, each vehicle's name or route starts with its marker's shape in its
 
 The speed column's heading is its unit, so the speeds are plain numbers (**603**). Select the heading to change the unit: **km/h**, **mph**, **kn** (knots) and, in aircraft tables, **Mach** (a fraction of the speed of sound, which is slower high up, where the air is colder). Mach is approximate: it's worked out from the speed over the ground and the altitude, so wind changes it; aircraft on the ground say **ground**. Your choice applies to every table and is kept in this browser.
 
+### Airports on the map
+
+Aircraft maps, an airport's and a flight's, mark the airports the app can show aircraft around: a small grey dot with the airport's code, such as **LHR**. Zoom out to see more of them; where codes would overlap, some are left out until you zoom in. Point at one to see its name and city. On a widget's own page, select it to see the aircraft around that airport instead. The airports on a flight's route are marked in the route's colour instead.
+
 ### Zoom in on a map
 
 A map zooms by itself to show everything on it, and follows things as they move.

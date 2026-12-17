@@ -5,6 +5,7 @@ import {
   CHART_SERIES_MAX,
   shiftedLeft,
   panView,
+  airportNear,
   centreOn,
   zoomView,
   MIN_USER_ZOOM,
@@ -366,5 +367,20 @@ describe("centreOn", () => {
     const moved = centreOn(view, right, 400, 300, 200);
     expect(moved).not.toBe(view);
     expect(project(moved, 400, 300, right).x).toBeCloseTo(100, 6);
+  });
+});
+
+describe("airportNear", () => {
+  const view = { lat: 50, lon: 5, zoom: 5 };
+  const airports = [
+    { code: "CDG", name: "Charles de Gaulle", city: "Paris", lat: 49.0097, lon: 2.5479 },
+    { code: "ORY", name: "Orly", city: "Paris", lat: 48.7262, lon: 2.3652 },
+    { code: "AMS", name: "Schiphol", city: "Amsterdam", lat: 52.3086, lon: 4.7639 },
+  ];
+  it("finds the nearest airport within reach, or none", () => {
+    const cdg = project(view, 600, 400, airports[0]!);
+    expect(airportNear(airports, view, 600, 400, cdg.x + 2, cdg.y - 1, 12)?.code).toBe("CDG");
+    expect(airportNear(airports, view, 600, 400, cdg.x + 40, cdg.y + 40, 12)).toBeNull();
+    expect(airportNear(airports, null, 600, 400, cdg.x, cdg.y, 12)).toBeNull();
   });
 });
