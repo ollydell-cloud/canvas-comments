@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Canvas, DEFAULT_CANVAS_OPTIONS, LIMITS, type Thread } from "../shared/protocol.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, rebuiltHistory, subjectOf } from "./history.js";
 
 const CANVAS: Canvas = {
@@ -14,6 +14,7 @@ const CANVAS: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  ...DEFAULT_CANVAS_OPTIONS,
 };
 
 const comment = (id: string, author: string, body: string, createdAt: string, extra: object = {}) => ({

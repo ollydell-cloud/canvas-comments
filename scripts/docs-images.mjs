@@ -108,6 +108,23 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await wait(400);
   await save("share", dialog(page));
+  await page.keyboard.press("Escape");
+  // Background and grid: a light colour and lines, shown on the canvas behind the dialog, then back as it was.
+  const options = async () => {
+    await page.getByRole("button", { name: /^Actions for / }).click();
+    await page.getByRole("menuitem", { name: "Background and grid…" }).click();
+    await dialog(page).waitFor();
+  };
+  await options();
+  await dialog(page).getByRole("radio", { name: "Sky" }).click();
+  await dialog(page).getByRole("radio", { name: "Lines" }).click();
+  await page.locator('[data-background="sky"]').waitFor();
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await wait(500);
+  await save("background-and-grid", page);
+  await dialog(page).getByRole("radio", { name: "Default" }).click();
+  await dialog(page).getByRole("radio", { name: "Dots" }).click();
+  await page.locator('[data-background="default"]').waitFor();
   await done(page);
 }
 

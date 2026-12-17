@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
-import { LIMITS } from "../shared/protocol.js";
+import { DEFAULT_CANVAS_OPTIONS, LIMITS } from "../shared/protocol.js";
 import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
 import { createChecklist, seedChecklists } from "./checklists.js";
 import { STARTING_CHECKLISTS } from "../shared/checklist.js";
@@ -25,6 +25,7 @@ const DEMO: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  ...DEFAULT_CANVAS_OPTIONS,
 };
 
 let dir: string;
@@ -222,7 +223,19 @@ describe("CanvasStore", () => {
     const store = new CanvasStore(dir);
     await store.load("2025-06-01T00:00:00.000Z");
     expect(store.list()).toEqual([
-      { id: "demo", name: "Demo canvas", template: "demo", createdAt: "2025-06-01T00:00:00.000Z", createdBy: null, locked: false, thumbnail: null, robots: 0 },
+      {
+        id: "demo",
+        name: "Demo canvas",
+        template: "demo",
+        createdAt: "2025-06-01T00:00:00.000Z",
+        createdBy: null,
+        locked: false,
+        thumbnail: null,
+        robots: 0,
+        background: "default",
+        grid: "dots",
+        snap: false,
+      },
     ]);
     expect(await readJson("demo")).toMatchObject({ id: "demo", name: "Demo canvas" });
   });
@@ -234,6 +247,7 @@ describe("CanvasStore", () => {
     await store.load();
     expect(store.get("demo")?.name).toBe("Launch review");
     expect(store.get(ID_A)).toMatchObject({ name: "Sketches", template: "blank", createdBy: "Ann", locked: false, thumbnail: null, robots: 0 });
+    expect(store.get(ID_A)).toMatchObject({ background: "default", grid: "dots", snap: false }); // from before canvas options
     expect(store.size).toBe(2);
   });
 

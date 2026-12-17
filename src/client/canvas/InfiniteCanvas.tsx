@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type ReactNode,
   type Ref,
   useCallback,
@@ -15,7 +16,8 @@ import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBou
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
-import { SettledZoomContext, type World, WorldContext } from "./world.js";
+import { SettledZoomContext, type World, WorldContext, snapPoint } from "./world.js";
+import { CANVAS_BACKGROUNDS, type CanvasBackground, type CanvasGrid, GRID_SIZE } from "../../shared/protocol.js";
 import { useDragCursor } from "../dragCursor.js";
 import { Tooltip } from "../Tooltip.js";
 import {
@@ -56,8 +58,8 @@ function boundsFor(items: CanvasItem[]): Rect {
 }
 const NO_MARKERS: readonly MapMarker[] = [];
 
-/** Grid spacing in world pixels. */
-const GRID = 24;
+/** Grid spacing in world pixels: what items snap to. */
+const GRID = GRID_SIZE;
 /**
  * The dot grid is drawn once as a tile of this many pixels on its own layer, then
  * moved and scaled with a transform (scale 1–2×), so the GPU composites it instead
@@ -71,6 +73,32 @@ const SETTLE_MS = 150;
  * How full the zoom indicator's background is, from 0 at 100% (or less) to 1 at the maximum
  * zoom. Logarithmic, so each doubling of the zoom fills the same amount.
  */
+const backgroundOf = (id: CanvasBackground) => CANVAS_BACKGROUNDS.find((b) => b.id === id) ?? CANVAS_BACKGROUNDS[0];
+
+/**
+ * The viewport's colour, and `--on-canvas`: the colour of captions drawn straight on the canvas
+ * (an item's label above it), readable on a chosen background. Unset on the default, where they're `--muted`.
+ */
+function backgroundStyle(background: (typeof CANVAS_BACKGROUNDS)[number], cursor: string | undefined): CSSProperties {
+  if (background.hex === null) return { cursor };
+  return { cursor, backgroundColor: background.hex, ["--on-canvas" as string]: background.dark ? "#c9ccd1" : "#5c6066" };
+}
+
+/**
+ * The grid layer's tile: a dot at each corner, or a line along its top and left. Grey from the
+ * theme on the default background; on a chosen colour, black or white, faint, to suit it.
+ */
+function gridStyle(kind: CanvasGrid, background: (typeof CANVAS_BACKGROUNDS)[number]): CSSProperties {
+  const ink = background.hex === null ? "var(--muted)" : background.dark ? "#ffffff" : "#000000";
+  const dots = background.hex === null ? 45 : background.dark ? 35 : 25;
+  const color = `color-mix(in srgb, ${ink} ${kind === "lines" ? Math.round(dots * 0.45) : dots}%, transparent)`;
+  const image =
+    kind === "lines"
+      ? `linear-gradient(to right, ${color} 1px, transparent 1px), linear-gradient(to bottom, ${color} 1px, transparent 1px)`
+      : `radial-gradient(circle at 1px 1px, ${color} 0.8px, transparent 0)`;
+  return { backgroundImage: image, backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` };
+}
+
 const zoomFill = (zoom: number) => Math.min(1, Math.max(0, Math.log(zoom) / Math.log(MAX_ZOOM)));
 const ANIMATION_MS = 220;
 const BUTTON_ZOOM_STEP = 1.25;
@@ -167,6 +195,10 @@ interface Props {
    * draws a line instead of panning. Two fingers still pinch and pan; the wheel still zooms.
    */
   draw?: DrawHandler | null;
+  /** The canvas's background colour, grid, and whether dragged items snap to the grid (`World.place`). */
+  background?: CanvasBackground;
+  grid?: CanvasGrid;
+  snap?: boolean;
 }
 const NO_ITEMS: CanvasItem[] = [];
 
@@ -184,6 +216,9 @@ export function InfiniteCanvas({
   noteItems = NO_ITEMS,
   crosshair = canComment,
   draw = null,
+  background = "default",
+  grid: gridKind = "dots",
+  snap = false,
 }: Props) {
   // The template's items and the notes: everything "fit", the map and the thumbnail show.
   const items = useMemo(() => (noteItems.length ? [...templateItems, ...noteItems] : templateItems), [templateItems, noteItems]);
@@ -469,6 +504,11 @@ export function InfiniteCanvas({
   }, [animateTo, bounds]);
 
   /** World coordinates for notes being dragged: read from the camera, so they never re-render on a pan. */
+  // Read when an item is dropped, so the world object (and every item using it) stays the same when it changes.
+  const snapping = useRef(snap);
+  useEffect(() => {
+    snapping.current = snap;
+  }, [snap]);
   const world = useMemo<World>(
     () => ({
       toWorld(clientX, clientY) {
@@ -477,6 +517,7 @@ export function InfiniteCanvas({
         return { x: (clientX - r.left - c.x) / c.zoom, y: (clientY - r.top - c.y) / c.zoom };
       },
       zoom: () => camera.current.zoom,
+      place: (x, y) => snapPoint(x, y, snapping.current),
     }),
     [],
   );
@@ -828,7 +869,8 @@ export function InfiniteCanvas({
       <div
         ref={viewportRef}
         className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${(onCanvasClick && crosshair) || draw ? "cursor-crosshair" : "cursor-grab"}`}
-        style={draw?.cursor ? { cursor: draw.cursor } : undefined}
+        style={backgroundStyle(backgroundOf(background), draw?.cursor)}
+        data-background={background}
         data-drawing={draw ? "" : undefined}
         onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}
@@ -851,8 +893,9 @@ export function InfiniteCanvas({
         <div
           ref={gridRef}
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 origin-top-left bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] will-change-transform"
-          style={{ backgroundSize: `${GRID_TILE}px ${GRID_TILE}px` }}
+          hidden={gridKind === "none"}
+          className="pointer-events-none absolute top-0 left-0 origin-top-left will-change-transform"
+          style={gridStyle(gridKind, backgroundOf(background))}
         />
         <WorldContext value={world}>
           <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">

@@ -130,7 +130,7 @@ const ChecklistView = memo(function ChecklistView({
     if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.at) dragCursor("grabbing");
     const at = world.toWorld(e.clientX, e.clientY);
-    p.at = { x: Math.round((at.x - p.grab.x) * 10) / 10, y: Math.round((at.y - p.grab.y) * 10) / 10 };
+    p.at = world.place(at.x - p.grab.x, at.y - p.grab.y);
     setDragAt(p.at);
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {

@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Anchor, Canvas, CanvasModel, Checklist, Comment, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
+import {
+  type Anchor,
+  type Canvas,
+  type CanvasModel,
+  type Checklist,
+  type Comment,
+  type Diagram,
+  type Note,
+  type Stroke,
+  type Thread,
+  type Widget,
+  DEFAULT_CANVAS_OPTIONS,
+} from "../shared/protocol.js";
 import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { type State, type Step, addedStep, inverse, messageFor, pushEntry, undoFor } from "./undo.js";
 
@@ -8,6 +20,7 @@ const CANVAS: Canvas = {
   id: "c1",
   name: "Plan",
   template: "blank",
+  ...DEFAULT_CANVAS_OPTIONS,
   createdAt: "2026-01-01T00:00:00.000Z",
   createdBy: "Ann",
   locked: false,
@@ -104,6 +117,16 @@ describe("undoFor", () => {
       label: "rename",
     });
     expect(undoFor({ type: "canvas.lock", canvasId: "c1", locked: true }, s)).toEqual({ step: { kind: "lock", canvasId: "c1", locked: false }, label: "lock" });
+    expect(undoFor({ type: "canvas.options", canvasId: "c1", background: "sky" }, s)).toEqual({
+      step: { kind: "options", canvasId: "c1", options: { background: "default" } },
+      label: "background",
+    });
+    expect(undoFor({ type: "canvas.options", canvasId: "c1", snap: true }, s)).toEqual({
+      step: { kind: "options", canvasId: "c1", options: { snap: false } },
+      label: "snap to grid",
+    });
+    expect(messageFor({ kind: "options", canvasId: "c1", options: { grid: "dots" } }, s)).toBe("unchanged");
+    expect(messageFor({ kind: "options", canvasId: "c1", options: { grid: "lines" } }, s)).toEqual({ type: "canvas.options", canvasId: "c1", grid: "lines" });
   });
 
   it("has nothing for messages that aren't changes", () => {

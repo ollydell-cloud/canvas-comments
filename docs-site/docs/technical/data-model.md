@@ -19,6 +19,9 @@ interface Canvas {
   locked: boolean;         // read-only for everyone but the owner
   thumbnail: CanvasThumbnail | null; // a picture of its items; null until captured
   robots: number;          // robot users, 0–50, chosen at creation (see Realtime protocol, Robot users)
+  background: CanvasBackground; // "default" (the theme's --bg) or a fixed colour in CANVAS_BACKGROUNDS: "white", "grey-1"…"grey-5", "black", "cream", "peach", "pink", "lavender", "sky", "mint"
+  grid: "dots" | "lines" | "none";
+  snap: boolean;           // items moved or added snap to the grid (GRID_SIZE, 24 world pixels)
 }
 
 interface CanvasThumbnail {
@@ -30,9 +33,9 @@ interface CanvasThumbnail {
 
 Rules, in `src/server/canvases.ts`:
 
-- **Anyone** can create a canvas, and rename one that isn't locked.
+- **Anyone** can create a canvas, and rename one that isn't locked, or change its background, grid and snapping (`setOptions()`, values checked by `cleanOptions()`). Canvases saved before these existed load with `"default"`, `"dots"` and `false` (`upgrade` in `CanvasStore.load()`); copies keep the original's.
 - **The owner** (`createdBy`, matched by name, like a comment's author) can lock, unlock and delete it, and change it while locked. The default canvas has no owner, so it can't be locked or deleted.
-- **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve or rename (`requireUnlocked()`).
+- **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve, rename or change the background and grid (`requireUnlocked()`).
 - **Deleting** removes the canvas's file and every thread on it. On a blank canvas there are no items, so a new thread's `anchor.objectId` is always `null` there. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. The rules are below.
 
 ## Sticky note
@@ -413,7 +416,8 @@ Every change to a canvas is recorded, for its **History** panel:
 ```ts
 interface HistoryEntry {
   id: string;
-  type: HistoryType;   // canvas.created, canvas.copied (from: the original's name), canvas.renamed, canvas.locked, canvas.unlocked, thread.created,
+  type: HistoryType;   // canvas.created, canvas.copied (from: the original's name), canvas.renamed, canvas.locked, canvas.unlocked,
+                       // canvas.background and canvas.grid (from, to: the names, "Default" → "Sky", "Dots" → "Lines"), canvas.snap (to: "on" or "off"), thread.created,
                        // thread.moved, thread.resolved, thread.reopened, threads.resolved, threads.reopened,
                        // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,
                        // comment.restored, note.added, note.edited, note.recoloured, note.moved,

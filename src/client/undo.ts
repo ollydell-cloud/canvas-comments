@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, CanvasModel, Checklist, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, CanvasOptions, Checklist, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 
 /**
@@ -20,6 +20,7 @@ export type Step =
   | { kind: "like"; threadId: string; commentId: string; liked: boolean }
   | { kind: "rename"; canvasId: string; name: string }
   | { kind: "lock"; canvasId: string; locked: boolean }
+  | { kind: "options"; canvasId: string; options: Partial<CanvasOptions> }
   | { kind: "note"; noteId: string; fields: NoteFields }
   | { kind: "noteDelete"; noteId: string }
   | { kind: "noteRestore"; noteId: string }
@@ -168,6 +169,10 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "lock":
       if (state.canvas?.id === step.canvasId && state.canvas.locked === step.locked) return "unchanged";
       return { type: "canvas.lock", canvasId: step.canvasId, locked: step.locked };
+    case "options": {
+      if (state.canvas?.id === step.canvasId && Object.keys(differing(state.canvas, step.options)).length === 0) return "unchanged";
+      return { type: "canvas.options", canvasId: step.canvasId, ...step.options };
+    }
     case "note": {
       const note = state.notes.get(step.noteId);
       if (!note) return { type: "note.update", noteId: step.noteId, ...step.fields }; // gone: the server says so
@@ -291,6 +296,8 @@ export function inverse(step: Step, state: State): Step | null {
       return state.canvas?.id === step.canvasId ? { ...step, name: state.canvas.name } : null;
     case "lock":
       return state.canvas?.id === step.canvasId ? { ...step, locked: state.canvas.locked } : null;
+    case "options":
+      return state.canvas?.id === step.canvasId ? { ...step, options: currentOf(state.canvas, step.options) } : null;
     case "note": {
       const note = state.notes.get(step.noteId);
       return note ? { ...step, fields: currentOf(note, withBothCoordinates(note, step.fields)) } : null;
@@ -387,6 +394,12 @@ export function undoFor(msg: Change, state: State): Entry | null {
     case "canvas.lock": {
       const step = inverse({ kind: "lock", canvasId: msg.canvasId, locked: msg.locked }, state);
       return step && { step, label: msg.locked ? "lock" : "unlock" };
+    }
+    case "canvas.options": {
+      const { type: _type, canvasId, ...options } = msg;
+      const step = inverse({ kind: "options", canvasId, options }, state);
+      const label = "background" in options ? "background" : "grid" in options ? "grid" : "snap to grid";
+      return step && { step, label };
     }
     case "note.update": {
       const { type: _type, noteId, ...fields } = msg;

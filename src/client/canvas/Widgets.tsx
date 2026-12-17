@@ -69,7 +69,7 @@ import {
 import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, panView, zoomView } from "./widgetDraw.js";
 import { AIRPORTS } from "../../shared/airports.js";
 import { navigate, widgetPath } from "../route.js";
-import { WorldContext } from "./world.js";
+import { WorldContext, snapPoint } from "./world.js";
 
 /** Each view's name, in menus and labels. */
 export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number" };
@@ -209,7 +209,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.at) dragCursor("grabbing");
     const at = world.toWorld(e.clientX, e.clientY);
-    p.at = { x: Math.round((at.x - p.grab.x) * 10) / 10, y: Math.round((at.y - p.grab.y) * 10) / 10 };
+    p.at = world.place(at.x - p.grab.x, at.y - p.grab.y);
     setDragAt(p.at);
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -342,6 +342,7 @@ export function StandaloneWidget({
       return { x: clientX - (r?.left ?? 0), y: clientY - (r?.top ?? 0) };
     },
     zoom: () => 1,
+    place: (x: number, y: number) => snapPoint(x, y, false),
   }));
   const [pick, setPick] = useState<string | null>(null);
   const showOnMap = (key: string) => {

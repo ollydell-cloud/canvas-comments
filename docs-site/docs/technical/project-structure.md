@@ -108,6 +108,7 @@ sidebar_label: Project structure
 │       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link, setBeforeLeave (work to finish before leaving a page)
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
+│       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
 │       ├── dashboard.test.ts  Tests for the dashboard's order
 │       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state, requests

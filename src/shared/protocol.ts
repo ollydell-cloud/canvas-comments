@@ -797,6 +797,42 @@ export type CanvasTemplate = (typeof CANVAS_TEMPLATES)[number];
 /** The canvas that existed before there could be several. Threads saved before then belong to it. */
 export const DEFAULT_CANVAS_ID = "demo";
 
+/**
+ * A canvas's background colours, for **Background and grid…** in its ⋯ menu. "default" follows the
+ * light or dark theme (`--bg`); the others are fixed colours, the same in both themes. `dark` marks
+ * those that need a light grid.
+ */
+export const CANVAS_BACKGROUNDS = [
+  { id: "default", name: "Default", hex: null, dark: false },
+  { id: "white", name: "White", hex: "#ffffff", dark: false },
+  { id: "grey-1", name: "Light grey", hex: "#f1f3f5", dark: false },
+  { id: "grey-2", name: "Grey", hex: "#dee2e6", dark: false },
+  { id: "grey-3", name: "Mid grey", hex: "#adb5bd", dark: false },
+  { id: "grey-4", name: "Dark grey", hex: "#495057", dark: true },
+  { id: "grey-5", name: "Charcoal", hex: "#25282c", dark: true },
+  { id: "black", name: "Black", hex: "#000000", dark: true },
+  { id: "cream", name: "Cream", hex: "#fdf6e3", dark: false },
+  { id: "peach", name: "Peach", hex: "#fdebdc", dark: false },
+  { id: "pink", name: "Pink", hex: "#fce8ee", dark: false },
+  { id: "lavender", name: "Lavender", hex: "#eee9fb", dark: false },
+  { id: "sky", name: "Sky", hex: "#e3f0fb", dark: false },
+  { id: "mint", name: "Mint", hex: "#e3f5ea", dark: false },
+] as const;
+export type CanvasBackground = (typeof CANVAS_BACKGROUNDS)[number]["id"];
+export const CANVAS_BACKGROUND_IDS: readonly CanvasBackground[] = CANVAS_BACKGROUNDS.map((b) => b.id);
+
+/** A canvas's grid: dots (the default), lines, or none. */
+export const CANVAS_GRIDS = ["dots", "lines", "none"] as const;
+export type CanvasGrid = (typeof CANVAS_GRIDS)[number];
+export const CANVAS_GRID_NAMES: Record<CanvasGrid, string> = { dots: "Dots", lines: "Lines", none: "None" };
+
+/** The grid's spacing in world pixels: what items snap to with snap to grid on. */
+export const GRID_SIZE = 24;
+
+/** A canvas's look and snapping, set with canvas.options. */
+export type CanvasOptions = Pick<Canvas, "background" | "grid" | "snap">;
+export const DEFAULT_CANVAS_OPTIONS: CanvasOptions = { background: "default", grid: "dots", snap: false };
+
 export interface Canvas {
   id: string;
   name: string;
@@ -810,6 +846,11 @@ export interface Canvas {
   thumbnail: CanvasThumbnail | null;
   /** Robot users (0 to LIMITS.robotsMax): pretend people whose pointers move around while someone has the canvas open. */
   robots: number;
+  /** Its background colour (CANVAS_BACKGROUNDS). */
+  background: CanvasBackground;
+  grid: CanvasGrid;
+  /** Whether items dragged or placed on it snap to the grid (GRID_SIZE), whether the grid shows or not. */
+  snap: boolean;
 }
 
 export const THUMBNAIL_TYPES = ["webp", "png", "jpeg"] as const;
@@ -894,6 +935,9 @@ export type HistoryType =
   | "canvas.renamed"
   | "canvas.locked"
   | "canvas.unlocked"
+  | "canvas.background"
+  | "canvas.grid"
+  | "canvas.snap"
   | "thread.created"
   | "thread.moved"
   | "thread.resolved"
@@ -990,7 +1034,7 @@ export interface HistoryEntry {
   strokeId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
-  /** canvas.renamed: the old and new names. comment.added and comment.edited: the comment's first words, in `to`. */
+  /** canvas.renamed: the old and new names. canvas.background and canvas.grid: the old and new names ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
   from?: string;
   to?: string;
   /** threads.resolved and threads.reopened: how many. */
@@ -1014,6 +1058,11 @@ export type ClientMessage =
   /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists and highlighter strokes, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
+  /**
+   * Changes a canvas's background, grid or snapping (any of them). Anyone, unless it's locked.
+   * Answered with canvas.upsert (or ok, when nothing changed).
+   */
+  | { type: "canvas.options"; canvasId: string; background?: CanvasBackground; grid?: CanvasGrid; snap?: boolean; requestId?: string }
   /** Owner only. */
   | { type: "canvas.lock"; canvasId: string; locked: boolean; requestId?: string }
   /** Owner only: deletes the canvas and all its threads. */

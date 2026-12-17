@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Canvas, LIMITS, type Thread } from "../shared/protocol.js";
+import { type Canvas, DEFAULT_CANVAS_OPTIONS, LIMITS, type Thread } from "../shared/protocol.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -14,6 +14,8 @@ import {
   requireOwner,
   requireUnlocked,
   setLocked,
+  cleanOptions,
+  setOptions,
 } from "./canvases.js";
 import { UserError, createThread } from "./threads.js";
 
@@ -26,6 +28,7 @@ const DEMO: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  ...DEFAULT_CANVAS_OPTIONS,
 };
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };
 
@@ -66,12 +69,13 @@ describe("cleanRobots", () => {
 describe("copyCanvas", () => {
   it("copies the type and robots into a new, unlocked canvas owned by the copier", () => {
     const from: Canvas = {
-      ...createCanvas("Ann", "Launch review", "ceramics", 4),
+      ...createCanvas("Ann", "Launch review", "ceramics", 4, { background: "sky", grid: "lines", snap: true }),
       locked: true,
       thumbnail: { type: "webp", key: "k", at: "2026-01-01T00:00:00.000Z" },
     };
     const copy = copyCanvas(from, "Bob");
     expect(copy).toMatchObject({ name: "Copy of Launch review", template: "ceramics", robots: 4, createdBy: "Bob", locked: false, thumbnail: null });
+    expect(copy).toMatchObject({ background: "sky", grid: "lines", snap: true });
     expect(copy.id).not.toBe(from.id);
   });
 
@@ -197,5 +201,36 @@ describe("thumbnails", () => {
   it("accepts short fingerprints of letters, digits, dots and dashes", () => {
     expect(cleanThumbnailKey("demo-v1.3f9a")).toBe("demo-v1.3f9a");
     for (const value of ["", "a/b", "x".repeat(LIMITS.thumbnailKeyMax + 1), 1, null]) expect(() => cleanThumbnailKey(value)).toThrow(UserError);
+  });
+});
+
+describe("cleanOptions and setOptions", () => {
+  it("starts new canvases with the default background, dots and no snapping", () => {
+    expect(createCanvas("Ann", "One", "blank")).toMatchObject({ background: "default", grid: "dots", snap: false });
+  });
+
+  it("keeps only the options given, and refuses invalid ones", () => {
+    expect(cleanOptions({ grid: "lines" })).toEqual({ grid: "lines" });
+    expect(cleanOptions({ background: "black", snap: true })).toEqual({ background: "black", snap: true });
+    expect(() => cleanOptions({ background: "#123456" })).toThrow(UserError);
+    expect(() => cleanOptions({ grid: "hex" })).toThrow(UserError);
+    expect(() => cleanOptions({ snap: "yes" })).toThrow(UserError);
+  });
+
+  it("sets them, reporting each change by name", () => {
+    const canvas = { ...DEMO };
+    expect(setOptions(canvas, "Bob", { background: "default", grid: "dots" })).toEqual([]);
+    expect(setOptions(canvas, "Bob", { background: "mint", grid: "none", snap: true })).toEqual([
+      { type: "canvas.background", from: "Default", to: "Mint" },
+      { type: "canvas.grid", from: "Dots", to: "None" },
+      { type: "canvas.snap", from: "off", to: "on" },
+    ]);
+    expect(canvas).toMatchObject({ background: "mint", grid: "none", snap: true });
+  });
+
+  it("can't be changed on a locked canvas but by its owner", () => {
+    const canvas = { ...DEMO, createdBy: "Ann", locked: true };
+    expect(() => setOptions(canvas, "Bob", { grid: "lines" })).toThrow(UserError);
+    expect(setOptions(canvas, "Ann", { grid: "lines" })).toHaveLength(1);
   });
 });

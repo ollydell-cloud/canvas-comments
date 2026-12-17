@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
-import { type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
+import { type Canvas, type CanvasOptions, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { PROVIDER_LABELS, signOut } from "./auth.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
@@ -17,6 +17,7 @@ import { useFeeds } from "./config.js";
 import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
 import { ShareDialog, shareCanvas } from "./Share.js";
+import { CanvasOptionsDialog } from "./CanvasOptions.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger", offline: "text-danger" } as const;
 const STATUS_TEXT = { open: "Live", connecting: "Connecting…", closed: "Reconnecting…", offline: "Offline" } as const;
@@ -695,15 +696,17 @@ interface CanvasMenuProps {
   actions: EntryActions;
   /** On the canvas's own page: **Rename…** edits the name in place, and there's no **Open in new tab**. */
   onRenameHere?: () => void;
+  /** On the canvas's own page: **Background and grid…** opens its options (CanvasOptionsDialog). */
+  onOptionsHere?: () => void;
 }
 
 /**
  * The ⋯ menu on a canvas, on the dashboard and next to the name on the canvas's page: open it in
- * a new tab (dashboard), rename it, share it, copy its link (dashboard), and for its owner, lock
+ * a new tab (dashboard), rename it, its background and grid (its page), share it, copy its link (dashboard), and for its owner, lock
  * or unlock and delete it. On the dashboard it sits above the stretched link, so clicking it
  * doesn't open the canvas.
  */
-export function CanvasMenu({ canvas, threads, actions, onRenameHere }: CanvasMenuProps) {
+export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHere }: CanvasMenuProps) {
   const here = onRenameHere !== undefined;
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "share" | "delete" | null>(null);
@@ -771,6 +774,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere }: CanvasMen
         >
           {!here && item("Open in new tab", () => window.open(url, "_blank", "noopener"))}
           {!readOnly && item("Rename…", () => (onRenameHere ? onRenameHere() : setDialog("rename")), false, actions.disabled)}
+          {!readOnly && onOptionsHere && item("Background and grid…", onOptionsHere, false, actions.disabled)}
           {item("Share…", () => shareCanvas(canvas.name, url, () => setDialog("share")))}
           {actions.onCopyLink && item("Copy link", () => actions.onCopyLink?.(canvas))}
           {item("Copy this canvas", () => actions.onCopy(canvas.id), false, actions.disabled)}
@@ -915,16 +919,18 @@ interface CanvasNameProps {
   threadCount: number;
   onRename: (canvasId: string, name: string) => boolean;
   onLock: (canvasId: string, locked: boolean) => boolean;
+  onOptions: (canvasId: string, options: Partial<CanvasOptions>) => boolean;
   onDelete: (canvasId: string) => void;
 }
 
 /**
  * The canvas's name in the board's header, renamed in place, with its ⋯ menu (`CanvasMenu`):
- * rename (anyone, unless it's locked), share, and lock or delete (its owner). On a locked
+ * rename and background and grid (anyone, unless it's locked), share, and lock or delete (its owner). On a locked
  * canvas it shows "Locked".
  */
-export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onDelete, onCopy }: CanvasNameProps) {
+export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock, onOptions, onDelete, onCopy }: CanvasNameProps) {
   const [editing, setEditing] = useState<string | null>(null);
+  const [options, setOptions] = useState(false);
   const owner = canvas !== null && canvas.createdBy === me;
   const readOnly = canvas !== null && canvas.locked && !owner;
 
@@ -979,7 +985,11 @@ export function CanvasName({ canvas, me, disabled, threadCount, onRename, onLock
           threads={threadCount}
           actions={{ me, disabled, onRename, onLock, onDelete, onCopy }}
           onRenameHere={() => setEditing(canvas.name)}
+          onOptionsHere={() => setOptions(true)}
         />
+      )}
+      {canvas && (
+        <CanvasOptionsDialog open={options && !readOnly} options={canvas} onChange={(o) => onOptions(canvas.id, o)} onClose={() => setOptions(false)} />
       )}
     </span>
   );

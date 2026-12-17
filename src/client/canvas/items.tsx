@@ -150,7 +150,7 @@ export const ItemsLayer = memo(function ItemsLayer({ items, zoom }: { items: Can
     <>
       {items.map((item) => (
         <div key={item.id} className="absolute" style={{ left: item.x, top: item.y, width: item.w, height: item.h }}>
-          <div className="absolute -top-6 left-0 truncate text-xs font-medium whitespace-nowrap text-muted">{item.label}</div>
+          <div className="absolute -top-6 left-0 truncate text-xs font-medium whitespace-nowrap text-(--on-canvas,var(--muted))">{item.label}</div>
           <ItemBody item={item} zoom={zoom} />
         </div>
       ))}

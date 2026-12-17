@@ -215,6 +215,20 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return "locked the canvas";
     case "canvas.unlocked":
       return "unlocked the canvas";
+    case "canvas.background":
+      return (
+        <>
+          changed the background from {quote(entry.from)} to {quote(entry.to)}
+        </>
+      );
+    case "canvas.grid":
+      return (
+        <>
+          changed the grid from {quote(entry.from)} to {quote(entry.to)}
+        </>
+      );
+    case "canvas.snap":
+      return `turned snap to grid ${entry.to === "on" ? "on" : "off"}`;
     case "thread.created":
       return <>started a thread:{subject}</>;
     case "thread.moved":

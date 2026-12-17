@@ -109,7 +109,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
     if (!p.at && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.at) dragCursor("grabbing");
     const at = world.toWorld(e.clientX, e.clientY);
-    p.at = { x: Math.round((at.x - p.grab.x) * 10) / 10, y: Math.round((at.y - p.grab.y) * 10) / 10 };
+    p.at = world.place(at.x - p.grab.x, at.y - p.grab.y);
     setDragAt(p.at);
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -173,7 +173,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(model.id)}
     >
       <div
-        className={`pointer-events-none absolute -top-6 left-0 max-w-full truncate text-xs font-medium whitespace-nowrap text-muted ${
+        className={`pointer-events-none absolute -top-6 left-0 max-w-full truncate text-xs font-medium whitespace-nowrap text-(--on-canvas,var(--muted)) ${
           selected ? "" : "opacity-0 group-hover:not-in-data-capturing:opacity-100"
         }`}
       >
