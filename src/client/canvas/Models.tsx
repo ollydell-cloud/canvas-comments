@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, use, useRef, useState } from "react";
 import { LIMITS, type CanvasModel } from "../../shared/protocol.js";
-import { modelAsset } from "../../shared/modelLibrary.js";
+import { modelAsset, modelMaterial } from "../../shared/modelLibrary.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -18,7 +18,7 @@ export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
     kind: "asset",
     label: modelLabel(m),
     assetId: m.assetId,
-    color: m.color,
+    color: modelColor(m),
     finish: m.finish,
     shape: m.shape,
     orientation: m.orientation,
@@ -29,8 +29,14 @@ export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
   }));
 }
 
+/** A model's main colour, for the map: its colour, or its first part's material's (a sofa's frame). */
+export function modelColor(model: Pick<CanvasModel, "assetId" | "color" | "materials">): string {
+  const first = modelAsset(model.assetId)?.parts?.[0];
+  return (first && modelMaterial(model.materials[first.id] ?? "")?.color) ?? model.color;
+}
+
 /** A change being tried out in the model editor, shown before it's sent. */
-export type ModelPreview = { id: string } & Partial<Pick<CanvasModel, "color" | "finish" | "shape" | "orientation">>;
+export type ModelPreview = { id: string } & Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "shape" | "orientation">>;
 
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
@@ -190,6 +196,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
           assetId={model.assetId}
           color={preview?.color ?? model.color}
           finish={preview?.finish ?? model.finish}
+          materials={preview?.materials ?? model.materials}
           shape={preview?.shape ?? model.shape}
           orientation={preview?.orientation ?? model.orientation}
           size={size}

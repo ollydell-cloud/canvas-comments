@@ -607,9 +607,14 @@ export interface CanvasModel {
   h: number;
   /** Its shape in the library (modelAsset()). */
   assetId: string;
-  /** "#rrggbb". */
+  /** "#rrggbb". Not used for a model with parts (furniture), which has `materials` instead. */
   color: string;
   finish: Finish;
+  /**
+   * What each of its parts is made of, for a model with parts (furniture): part id (the library's
+   * `parts`) to material id (MODEL_MATERIALS), one for every part. Empty for a model without parts.
+   */
+  materials: Record<string, string>;
   /** How it's stretched, pinched, twisted and bulged (DEFAULT_SHAPE for none). */
   shape: ModelShape;
   /** Which way it faces (DEFAULT_ORIENTATION for a new one). It doesn't turn by itself. */
@@ -1143,9 +1148,9 @@ export type ClientMessage =
   /** Brings back a widget deleted in the last LIMITS.trashTtlMs (undo). Answered with widget.upsert. */
   | { type: "widget.restore"; widgetId: string; requestId?: string }
   /**
-   * A new 3D model from the model library, top left at (x, y). `color` and `finish` default to the
-   * library's, `shape` to DEFAULT_SHAPE, `orientation` to DEFAULT_ORIENTATION, `w` and `h` to
-   * MODEL_DEFAULT_SIZE. Answered with model.upsert.
+   * A new 3D model from the model library, top left at (x, y). `color`, `finish` and each part's
+   * material (`materials`) default to the library's, `shape` to DEFAULT_SHAPE, `orientation` to
+   * DEFAULT_ORIENTATION, `w` and `h` to MODEL_DEFAULT_SIZE. Answered with model.upsert.
    */
   | {
       type: "model.create";
@@ -1154,6 +1159,7 @@ export type ClientMessage =
       assetId: string;
       color?: string;
       finish?: Finish;
+      materials?: Record<string, string>;
       shape?: ModelShape;
       orientation?: ModelOrientation;
       w?: number;
@@ -1161,8 +1167,10 @@ export type ClientMessage =
       requestId?: string;
     }
   /**
-   * Changes a model's shape in the library, colour, finish, reshaping, orientation, position, size or
-   * layer (any of them; `shape` and `orientation` whole). Answered with model.upsert. Comments pinned to it move with it.
+   * Changes a model's shape in the library, colour, finish, parts' materials, reshaping, orientation,
+   * position, size or layer (any of them; `shape` and `orientation` whole). `materials` may name only
+   * some parts: the others keep theirs, or take the library's when `assetId` changes. Answered with
+   * model.upsert. Comments pinned to it move with it.
    */
   | {
       type: "model.update";
@@ -1170,6 +1178,7 @@ export type ClientMessage =
       assetId?: string;
       color?: string;
       finish?: Finish;
+      materials?: Record<string, string>;
       shape?: ModelShape;
       orientation?: ModelOrientation;
       x?: number;

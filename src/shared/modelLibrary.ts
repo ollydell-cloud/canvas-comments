@@ -10,8 +10,89 @@ export type Finish = (typeof FINISHES)[number];
 export const FINISH_NAMES: Record<Finish, string> = { glossy: "Glossy", matte: "Matte", faceted: "Faceted", metal: "Metal", glow: "Glow" };
 
 /** The library's sections, in the browser's order. */
-export const MODEL_CATEGORIES = ["Basic shapes", "Polyhedra", "Knots and curves", "Objects", "Organic"] as const;
+export const MODEL_CATEGORIES = ["Basic shapes", "Polyhedra", "Knots and curves", "Objects", "Furniture", "Organic"] as const;
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number];
+
+/** The materials' groups, in the editor's order. */
+export const MATERIAL_GROUPS = ["Wood", "Metal", "Fabric", "Leather", "Stone and lacquer"] as const;
+export type MaterialGroup = (typeof MATERIAL_GROUPS)[number];
+
+/**
+ * A material a part of a model can be made of (a chair's legs in oak, its cushion in green velvet):
+ * a colour and how its surface takes the light, as glTF's metallic-roughness model has it. Leather,
+ * lacquer and polished wood and stone have a clear coat too, when drawn on the canvas.
+ */
+export interface ModelMaterial {
+  id: string;
+  name: string;
+  group: MaterialGroup;
+  /** "#rrggbb". */
+  color: string;
+  /** 0 (mirror-smooth) to 1 (chalky). */
+  roughness: number;
+  /** 0 (anything else) to 1 (metal). */
+  metalness: number;
+  /** A clear, smooth layer on top, as on leather, lacquer or polished stone: 0 to 1. */
+  clearcoat?: number;
+}
+
+const material = (
+  id: string,
+  name: string,
+  group: MaterialGroup,
+  color: string,
+  roughness: number,
+  metalness: number,
+  extra: Partial<ModelMaterial> = {},
+): ModelMaterial => ({
+  id,
+  name,
+  group,
+  color,
+  roughness,
+  metalness,
+  ...extra,
+});
+
+/** Every material, by group. Its id is stored on models, so never rename or remove one. */
+export const MODEL_MATERIALS: readonly ModelMaterial[] = [
+  material("oak", "Oak", "Wood", "#c49a6c", 0.6, 0, { clearcoat: 0.15 }),
+  material("ash", "Pale ash", "Wood", "#e2cfae", 0.65, 0, { clearcoat: 0.1 }),
+  material("walnut", "Walnut", "Wood", "#6b4630", 0.55, 0, { clearcoat: 0.2 }),
+  material("cherry", "Cherry", "Wood", "#9a4f35", 0.5, 0, { clearcoat: 0.25 }),
+  material("ebony", "Ebonised wood", "Wood", "#2b2522", 0.5, 0, { clearcoat: 0.2 }),
+  material("black-steel", "Black steel", "Metal", "#2a2c30", 0.45, 0.8),
+  material("steel", "Brushed steel", "Metal", "#b4b8bd", 0.35, 1),
+  material("chrome", "Chrome", "Metal", "#e4e6e9", 0.08, 1),
+  material("brass", "Brass", "Metal", "#d4a64a", 0.28, 1),
+  material("copper", "Copper", "Metal", "#c77b52", 0.3, 1),
+  material("linen", "Natural linen", "Fabric", "#ddd2bf", 0.9, 0),
+  material("charcoal", "Charcoal wool", "Fabric", "#4a4d52", 0.9, 0),
+  material("navy", "Navy", "Fabric", "#2f3f63", 0.85, 0),
+  material("sage", "Sage velvet", "Fabric", "#8ba68a", 0.75, 0),
+  material("mustard", "Mustard velvet", "Fabric", "#d1a136", 0.75, 0),
+  material("terracotta", "Terracotta", "Fabric", "#c3694a", 0.85, 0),
+  material("blush", "Blush pink", "Fabric", "#e3aaa6", 0.85, 0),
+  material("tan-leather", "Tan leather", "Leather", "#b5733f", 0.5, 0, { clearcoat: 0.3 }),
+  material("cognac-leather", "Cognac leather", "Leather", "#7f3f22", 0.45, 0, { clearcoat: 0.35 }),
+  material("black-leather", "Black leather", "Leather", "#1f1d1c", 0.45, 0, { clearcoat: 0.4 }),
+  material("white-lacquer", "White lacquer", "Stone and lacquer", "#f1efea", 0.3, 0, { clearcoat: 1 }),
+  material("black-lacquer", "Black lacquer", "Stone and lacquer", "#1b1b1d", 0.3, 0, { clearcoat: 1 }),
+  material("marble", "White marble", "Stone and lacquer", "#e8e6e1", 0.2, 0, { clearcoat: 0.6 }),
+  material("terrazzo", "Grey stone", "Stone and lacquer", "#9d9a94", 0.7, 0),
+];
+
+/** A material by its id, or undefined. */
+export const modelMaterial = (id: string): ModelMaterial | undefined => MODEL_MATERIALS.find((m) => m.id === id);
+
+/** A part of a model that can be made of its own material: a chair's frame, legs or cushion. */
+export interface ModelPart {
+  /** Its id, stored with the model's materials, and its material's name in the glTF file. Never rename one. */
+  id: string;
+  name: string;
+  /** A new model's material for it: an id in MODEL_MATERIALS. */
+  material: string;
+}
 
 export interface ModelAsset {
   /** Its id, and its file's name: public/models/<id>.glb. */
@@ -25,6 +106,11 @@ export interface ModelAsset {
   /** A new model's colour and finish. */
   color: string;
   finish: Finish;
+  /**
+   * Its parts, if it's made of several materials (furniture): each part is drawn in the material
+   * chosen for it, and the model's colour and finish aren't used.
+   */
+  parts?: readonly ModelPart[];
 }
 
 const asset = (id: string, name: string, category: ModelCategory, about: string, color: string, finish: Finish, tags: string[] = []): ModelAsset => ({
@@ -35,6 +121,14 @@ const asset = (id: string, name: string, category: ModelCategory, about: string,
   tags,
   color,
   finish,
+});
+
+const part = (id: string, name: string, material: string): ModelPart => ({ id, name, material });
+
+/** A piece of furniture: its parts in materials, the first part's colour shown where one colour is needed. */
+const furniture = (id: string, name: string, about: string, tags: string[], parts: ModelPart[]): ModelAsset => ({
+  ...asset(id, name, "Furniture", about, modelMaterial(parts[0]!.material)!.color, "matte", tags),
+  parts,
 });
 
 export const MODEL_ASSETS: readonly ModelAsset[] = [
@@ -74,6 +168,62 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
   asset("tall-vase", "Tall vase", "Objects", "A slim turned vase", "#c96f4a", "glossy", ["pottery", "ceramics"]),
   asset("round-vase", "Round vase", "Objects", "A wide turned vase", "#8fae8b", "matte", ["pottery", "ceramics"]),
   asset("bowl", "Bowl", "Objects", "An open turned bowl", "#5c6f82", "glossy", ["pottery", "ceramics", "dish"]),
+  furniture(
+    "armchair",
+    "Armchair",
+    "A deep, upholstered armchair with wooden legs",
+    ["chair", "seat", "sofa", "lounge"],
+    [part("frame", "Frame", "sage"), part("cushions", "Cushions", "linen"), part("legs", "Legs", "walnut")],
+  ),
+  furniture(
+    "sofa",
+    "Sofa",
+    "A three-seater sofa with loose cushions",
+    ["couch", "settee", "seat", "lounge"],
+    [part("frame", "Frame", "charcoal"), part("cushions", "Cushions", "charcoal"), part("legs", "Legs", "black-steel")],
+  ),
+  furniture(
+    "dining-chair",
+    "Dining chair",
+    "A wooden chair with a padded seat",
+    ["chair", "seat", "kitchen"],
+    [part("frame", "Frame", "oak"), part("legs", "Legs", "oak"), part("seat", "Seat cushion", "mustard")],
+  ),
+  furniture(
+    "bar-stool",
+    "Bar stool",
+    "A tall stool with a round seat and a footrest",
+    ["stool", "seat", "kitchen", "counter"],
+    [part("seat", "Seat", "tan-leather"), part("legs", "Legs", "black-steel"), part("footrest", "Footrest", "brass")],
+  ),
+  furniture(
+    "dining-table",
+    "Dining table",
+    "A table for six",
+    ["table", "desk", "kitchen"],
+    [part("top", "Top", "walnut"), part("legs", "Legs", "black-steel")],
+  ),
+  furniture(
+    "coffee-table",
+    "Coffee table",
+    "A low, round table on a pedestal",
+    ["table", "side table", "round"],
+    [part("top", "Top", "marble"), part("base", "Base", "brass")],
+  ),
+  furniture(
+    "floor-lamp",
+    "Floor lamp",
+    "A lamp with a fabric shade on a tall stand",
+    ["lamp", "light", "standard lamp"],
+    [part("shade", "Shade", "linen"), part("stand", "Stand", "brass"), part("base", "Base", "marble")],
+  ),
+  furniture(
+    "bed",
+    "Bed",
+    "A double bed with a headboard, bedding and pillows",
+    ["bed", "bedroom", "mattress", "sleep"],
+    [part("frame", "Frame", "ash"), part("bedding", "Bedding", "linen"), part("pillows", "Pillows", "blush")],
+  ),
   asset("ringed-planet", "Ringed planet", "Objects", "A planet with a flat ring around it", "#d8b47a", "matte", ["saturn", "space"]),
   asset("seashell", "Seashell", "Organic", "A shell spiralling out from its tip", "#ffa8a8", "glossy", ["shell", "spiral", "snail"]),
   asset("mushroom", "Mushroom", "Organic", "A domed cap on a short stem", "#e8590c", "matte", ["fungus", "toadstool"]),
@@ -84,6 +234,16 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
 
 /** A library model by its id, or undefined. */
 export const modelAsset = (id: string): ModelAsset | undefined => MODEL_ASSETS.find((a) => a.id === id);
+
+/** A model's materials, part id to material id: what it's given, for its parts, else each part's default. Empty for a model without parts. */
+export function materialsFor(assetId: string, given: Readonly<Record<string, string>> = {}): Record<string, string> {
+  const parts = modelAsset(assetId)?.parts ?? [];
+  return Object.fromEntries(parts.map((p) => [p.id, given[p.id] && modelMaterial(given[p.id]!) ? given[p.id]! : p.material]));
+}
+
+/** Whether two models' materials are the same. */
+export const sameMaterials = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>) =>
+  Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
 
 /** Where a model's glTF file is served. */
 export const modelUrl = (id: string) => `/models/${encodeURIComponent(id)}.glb`;

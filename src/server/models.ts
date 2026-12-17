@@ -9,7 +9,10 @@ import {
   type ModelShape,
   ORIENTATION_LIMITS,
   SHAPE_LIMITS,
+  materialsFor,
   modelAsset,
+  modelMaterial,
+  sameMaterials,
 } from "../shared/modelLibrary.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { UserError } from "./threads.js";
@@ -17,7 +20,7 @@ import { UserError } from "./threads.js";
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
 export type StoredModel = CanvasModel & { deletedAt: string | null; deletedBy: string | null };
 
-/** What a model.update changed, for History: its library shape, colour or finish ("look"), reshaping, orientation, place, size or layer. */
+/** What a model.update changed, for History: its library shape, colour, finish or materials ("look"), reshaping, orientation, place, size or layer. */
 export type ModelChange = "look" | "shape" | "orientation" | "position" | "size" | "order";
 
 /** The fields of a model.create or model.update, cleaned; only the ones given. */
@@ -25,6 +28,8 @@ export interface ModelFields {
   assetId?: string;
   color?: string;
   finish?: Finish;
+  /** Part id to material id: checked against the model's parts when it's applied (materialsFor()). */
+  materials?: Record<string, string>;
   shape?: ModelShape;
   orientation?: ModelOrientation;
   x?: number;
@@ -48,6 +53,23 @@ export function cleanModelColor(value: unknown): string {
 export function cleanFinish(value: unknown): Finish {
   if (!FINISHES.includes(value as Finish)) throw new UserError(`A model's finish must be one of ${FINISHES.join(", ")}.`);
   return value as Finish;
+}
+
+/** Part ids to material ids: each material must be in MODEL_MATERIALS. Which parts there are is checked with the model (checkParts()). */
+export function cleanMaterials(value: unknown): Record<string, string> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new UserError("A model's materials must name a material for each part.");
+  const out: Record<string, string> = {};
+  for (const [part, id] of Object.entries(value)) {
+    if (typeof id !== "string" || !modelMaterial(id)) throw new UserError("There's no such material.");
+    out[part] = id;
+  }
+  return out;
+}
+
+/** Refuses materials for parts the library model doesn't have. */
+function checkParts(assetId: string, materials: Record<string, string>): void {
+  const parts = new Set((modelAsset(assetId)?.parts ?? []).map((p) => p.id));
+  for (const part of Object.keys(materials)) if (!parts.has(part)) throw new UserError(`This model has no part called "${part}".`);
 }
 
 /** A whole shape: every reshaping, each a finite number within SHAPE_LIMITS, rounded to 1/1000 (twist to whole degrees). */
@@ -89,6 +111,7 @@ export function cleanModelFields(msg: {
   assetId?: unknown;
   color?: unknown;
   finish?: unknown;
+  materials?: unknown;
   shape?: unknown;
   orientation?: unknown;
   x?: unknown;
@@ -101,6 +124,7 @@ export function cleanModelFields(msg: {
   if (msg.assetId !== undefined) fields.assetId = cleanAssetId(msg.assetId);
   if (msg.color !== undefined) fields.color = cleanModelColor(msg.color);
   if (msg.finish !== undefined) fields.finish = cleanFinish(msg.finish);
+  if (msg.materials !== undefined) fields.materials = cleanMaterials(msg.materials);
   if (msg.shape !== undefined) fields.shape = cleanShape(msg.shape);
   if (msg.orientation !== undefined) fields.orientation = cleanOrientation(msg.orientation);
   if (msg.z !== undefined) fields.z = cleanZ(msg.z);
@@ -121,6 +145,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
   if (fields.x === undefined || fields.y === undefined || fields.assetId === undefined)
     throw new UserError("A new model needs a place and a shape from the library.");
   const asset = modelAsset(fields.assetId)!;
+  if (fields.materials) checkParts(fields.assetId, fields.materials);
   const at = now.toISOString();
   return {
     id: randomUUID(),
@@ -132,6 +157,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     assetId: fields.assetId,
     color: fields.color ?? asset.color,
     finish: fields.finish ?? asset.finish,
+    materials: materialsFor(fields.assetId, fields.materials),
     shape: fields.shape ?? { ...DEFAULT_SHAPE },
     orientation: fields.orientation ?? { ...DEFAULT_ORIENTATION },
     z: Date.parse(at), // the server puts a new model on top (topZ in index.ts)
@@ -149,14 +175,20 @@ const sameShape = (a: ModelShape, b: ModelShape) => (Object.keys(DEFAULT_SHAPE) 
 /** Applies `fields` to the model, and says what changed (nothing if they were already so). */
 export function updateModel(model: StoredModel, fields: ModelFields, author: string, now = new Date()): ModelChange[] {
   const changes: ModelChange[] = [];
+  const assetId = fields.assetId ?? model.assetId;
+  if (fields.materials) checkParts(assetId, fields.materials);
+  // Parts not named keep their material, unless it's another library model: then they take its own.
+  const materials = materialsFor(assetId, { ...(assetId === model.assetId ? model.materials : {}), ...fields.materials });
   if (
-    (fields.assetId !== undefined && fields.assetId !== model.assetId) ||
+    assetId !== model.assetId ||
     (fields.color !== undefined && fields.color !== model.color) ||
-    (fields.finish !== undefined && fields.finish !== model.finish)
+    (fields.finish !== undefined && fields.finish !== model.finish) ||
+    !sameMaterials(materials, model.materials)
   ) {
-    model.assetId = fields.assetId ?? model.assetId;
+    model.assetId = assetId;
     model.color = fields.color ?? model.color;
     model.finish = fields.finish ?? model.finish;
+    model.materials = materials;
     changes.push("look");
   }
   if (fields.shape !== undefined && !sameShape(fields.shape, model.shape)) {
@@ -208,6 +240,12 @@ export function upgradeModel(model: StoredModel): boolean {
     }
   }
   model.orientation = o as ModelOrientation;
+  // Every part of the library model, and only those, with a material.
+  const materials = materialsFor(model.assetId, model.materials ?? {});
+  if (!model.materials || !sameMaterials(materials, model.materials)) {
+    model.materials = materials;
+    changed = true;
+  }
   if (!FINISHES.includes(model.finish)) {
     model.finish = modelAsset(model.assetId)?.finish ?? "glossy";
     changed = true;

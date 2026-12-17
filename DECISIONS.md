@@ -1037,6 +1037,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want any colour, a per-person view (their own grid), snapping when resizing, or a finer or coarser grid.
 
+### 102. Furniture with a material for each part
+
+**Decision:** The model library has a **Furniture** group (an armchair, a sofa, a dining chair, a bar stool, two tables, a floor lamp and a bed). Each piece lists its parts (`parts` in `MODEL_ASSETS`: a frame, legs, a seat cushion…), and a model stores a material for each (`materials`: part id to an id in `MODEL_MATERIALS`, 24 materials in five groups: wood, metal, fabric, leather, stone and lacquer). Each part is a primitive of its own in the .glb file, its glTF material named by the part's id; the browser joins them into one geometry with a group per part, and draws each group in its part's material. Furniture has no colour and finish in the editor; a list of parts, each opening a choice of materials, takes their place.
+
+**Why:** The owner asked for furniture whose frame, legs and seat cushion can each be a different material. A fixed list of named materials, rather than a colour and finish per part, keeps the editor short (one choice per part, not two), keeps combinations that look like real furniture, and gives each a name for the editor and History. Parts named in the file, rather than vertex ranges in code, keep the models readable by other 3D apps, which see each part as its own material. One geometry with groups lets the existing reshaping stretch and twist all the parts together, so they stay joined.
+
+**Cost:** Materials are a colour and how shiny it is: no wood grain or weave, since the models have no texture coordinates. Any part can be any material, so velvet chair legs are allowed. Material ids are stored, so a material can't be renamed or removed without an upgrade step. The furniture is simple and stylised, not any real product.
+
+**Revisit when:** People want textures (grain, weave, marble veining), their own colours for a part, or furniture uploaded from elsewhere.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

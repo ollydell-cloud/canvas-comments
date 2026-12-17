@@ -16,6 +16,7 @@ export type CopiedItem =
       assetId: string;
       color: string;
       finish: Finish;
+      materials: Record<string, string>;
       shape: ModelShape;
       orientation: ModelOrientation;
       label: string;
