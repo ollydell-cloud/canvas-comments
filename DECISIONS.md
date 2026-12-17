@@ -1047,6 +1047,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want textures (grain, weave, marble veining), their own colours for a part, or furniture uploaded from elsewhere.
 
+### 103. Exploding a model into its pieces
+
+**Decision:** A model can be pulled apart into an exploded view: **Explode** in the model editor sets `explode`, from 0 (together) to 1, stored on the model. Its pieces come from its geometry, in the browser: each part (a glTF primitive, one material) split into the bits that don't touch (`findPieces()`, joining triangles' corners and vertices at the same place). Each piece moves away from the model's centre in proportion to its distance from it, then the whole is fitted back into its frame. Pieces at the centre move up and down instead. A change is recorded in History as a reshaping.
+
+**Why:** The owner asked for an explosion based on submeshes and materials, with a distance to control. Parts give the materials; splitting them into the bits that don't touch gives a chair four legs rather than one leg piece, without the library having to name every piece. Moving pieces in proportion to their distance keeps the layout recognisable, as in assembly drawings. Finding pieces from the geometry needs nothing new in the .glb files, works for every library model, and costs a few milliseconds once per model. Fitting back into the frame keeps the rule that changing a model's shape never changes the room it takes.
+
+**Cost:** Most basic shapes are one piece, so they don't explode: the editor says so and disables the slider. Pieces that overlap without sharing a vertex (a cushion resting on a frame) count as separate, and pieces that are joined count as one, whatever they look like. The model gets smaller as it spreads. Pieces only move straight out; there's no choice of direction or of which pieces move.
+
+**Revisit when:** People want to explode along one axis, pick pieces to move, animate the explosion, or explode single-piece shapes (by faces).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

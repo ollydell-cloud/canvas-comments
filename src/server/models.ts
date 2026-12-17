@@ -3,6 +3,7 @@ import { type CanvasModel, LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol
 import {
   DEFAULT_ORIENTATION,
   DEFAULT_SHAPE,
+  EXPLODE_LIMITS,
   FINISHES,
   type Finish,
   type ModelOrientation,
@@ -20,7 +21,7 @@ import { UserError } from "./threads.js";
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
 export type StoredModel = CanvasModel & { deletedAt: string | null; deletedBy: string | null };
 
-/** What a model.update changed, for History: its library shape, colour, finish, materials or wireframe ("look"), reshaping, orientation, place, size or layer. */
+/** What a model.update changed, for History: its library shape, colour, finish, materials or wireframe ("look"), reshaping or explosion ("shape"), orientation, place, size or layer. */
 export type ModelChange = "look" | "shape" | "orientation" | "position" | "size" | "order";
 
 /** The fields of a model.create or model.update, cleaned; only the ones given. */
@@ -31,6 +32,7 @@ export interface ModelFields {
   /** Part id to material id: checked against the model's parts when it's applied (materialsFor()). */
   materials?: Record<string, string>;
   wireframe?: boolean;
+  explode?: number;
   shape?: ModelShape;
   orientation?: ModelOrientation;
   x?: number;
@@ -87,6 +89,14 @@ export function cleanShape(value: unknown): ModelShape {
   return shape;
 }
 
+/** How far a model's pieces are pulled apart: a finite number within EXPLODE_LIMITS, rounded to 1/100. */
+export function cleanExplode(value: unknown): number {
+  const { min, max } = EXPLODE_LIMITS;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max)
+    throw new UserError(`A model's explode must be from ${min} to ${max}.`);
+  return Math.round(value * 100) / 100 + 0; // + 0: never -0
+}
+
 /** A whole orientation: x, y and z, each a finite number of degrees within ORIENTATION_LIMITS, rounded to whole degrees. */
 export function cleanOrientation(value: unknown): ModelOrientation {
   if (typeof value !== "object" || value === null) throw new UserError("A model's orientation must give x, y and z.");
@@ -114,6 +124,7 @@ export function cleanModelFields(msg: {
   finish?: unknown;
   materials?: unknown;
   wireframe?: unknown;
+  explode?: unknown;
   shape?: unknown;
   orientation?: unknown;
   x?: unknown;
@@ -131,6 +142,7 @@ export function cleanModelFields(msg: {
     if (typeof msg.wireframe !== "boolean") throw new UserError("A model's wireframe must be true or false.");
     fields.wireframe = msg.wireframe;
   }
+  if (msg.explode !== undefined) fields.explode = cleanExplode(msg.explode);
   if (msg.shape !== undefined) fields.shape = cleanShape(msg.shape);
   if (msg.orientation !== undefined) fields.orientation = cleanOrientation(msg.orientation);
   if (msg.z !== undefined) fields.z = cleanZ(msg.z);
@@ -165,6 +177,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     finish: fields.finish ?? asset.finish,
     materials: materialsFor(fields.assetId, fields.materials),
     wireframe: fields.wireframe ?? false,
+    explode: fields.explode ?? 0,
     shape: fields.shape ?? { ...DEFAULT_SHAPE },
     orientation: fields.orientation ?? { ...DEFAULT_ORIENTATION },
     z: Date.parse(at), // the server puts a new model on top (topZ in index.ts)
@@ -203,6 +216,10 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
   if (fields.shape !== undefined && !sameShape(fields.shape, model.shape)) {
     model.shape = { ...fields.shape };
     changes.push("shape");
+  }
+  if (fields.explode !== undefined && fields.explode !== model.explode) {
+    model.explode = fields.explode;
+    if (!changes.includes("shape")) changes.push("shape");
   }
   const o = fields.orientation;
   if (o !== undefined && (o.x !== model.orientation.x || o.y !== model.orientation.y || o.z !== model.orientation.z)) {
@@ -257,6 +274,10 @@ export function upgradeModel(model: StoredModel): boolean {
   }
   if (typeof model.wireframe !== "boolean") {
     model.wireframe = false;
+    changed = true;
+  }
+  if (typeof model.explode !== "number") {
+    model.explode = 0;
     changed = true;
   }
   if (!FINISHES.includes(model.finish)) {

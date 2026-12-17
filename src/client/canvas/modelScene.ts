@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
+import { type Pieces, explodePositions, findPieces } from "./explode.js";
 import { reshapePositions } from "./reshape.js";
 
 /** The largest side a model is drawn at, in device pixels; beyond it, it softens rather than using more memory. */
@@ -45,6 +46,20 @@ interface Source {
   /** Each group's part id (its glTF material's name), for a model with parts; empty for one without. */
   parts: string[];
   doubleSided: boolean;
+  /** Its pieces, for pulling it apart: found the first time it's exploded (piecesOf()). */
+  pieces?: Pieces;
+}
+
+/** A model's pieces: its parts, and each part's pieces that don't touch. Found once per model, from its library geometry. */
+function piecesOf(source: Source): Pieces {
+  const g = source.geometry;
+  source.pieces ??= findPieces(g.getAttribute("position").array, g.index?.array ?? null, g.groups);
+  return source.pieces;
+}
+
+/** How many pieces a library model comes apart into (1 when it's made in one piece): loads its file if it isn't yet. */
+export async function pieceCount(assetId: string): Promise<number> {
+  return piecesOf(await load(assetId)).count;
 }
 
 /** A model's meshes (one per glTF primitive) as one geometry, a group for each, with each one's material name. */
@@ -95,6 +110,23 @@ function load(assetId: string): Promise<Source> {
   return source;
 }
 
+/**
+ * A geometry with its pieces pulled apart: new positions, the same normals, triangles and groups
+ * (moving pieces doesn't turn them), as copies: disposing a geometry frees its attributes' GPU
+ * buffers, which other models of the same shape would still be drawing with. The same geometry if nothing moves.
+ */
+function exploded(geometry: THREE.BufferGeometry, pieces: Pieces, amount: number): THREE.BufferGeometry {
+  const positions = geometry.getAttribute("position").array as Float32Array;
+  const moved = explodePositions(positions, pieces, amount);
+  if (moved === positions) return geometry;
+  const copy = new THREE.BufferGeometry();
+  copy.setAttribute("position", new THREE.BufferAttribute(moved, 3));
+  copy.setAttribute("normal", geometry.getAttribute("normal").clone());
+  if (geometry.index) copy.setIndex(geometry.index.clone());
+  for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
+  return copy;
+}
+
 /** The library model's geometry in a shape: its own (shared), or a reshaped copy. */
 function shaped(geometry: THREE.BufferGeometry, shape: ModelShape): THREE.BufferGeometry {
   const positions = geometry.getAttribute("position").array as Float32Array;
@@ -139,6 +171,8 @@ export interface ModelLook {
   materials: Readonly<Record<string, string>>;
   /** Only the edges of its triangles. */
   wireframe: boolean;
+  /** How far its pieces are pulled apart, 0 to 1. */
+  explode: number;
   shape: ModelShape;
   orientation: ModelOrientation;
 }
@@ -148,7 +182,7 @@ const sameShape = (a: ModelShape, b: ModelShape) => JSON.stringify(a) === JSON.s
 
 /**
  * One model drawn into a 2D canvas, standing still: redrawn only when its look, orientation or
- * size changes. A new orientation alone only turns the mesh; a new colour, finish, material, wireframe or shape rebuilds it.
+ * size changes. A new orientation alone only turns the mesh; a new colour, finish, material, wireframe, explosion or shape rebuilds it.
  */
 export class ModelView {
   private mesh: THREE.Mesh | null = null;
@@ -186,6 +220,7 @@ export class ModelView {
       was.finish === look.finish &&
       sameMaterials(was.materials, look.materials) &&
       was.wireframe === look.wireframe &&
+      was.explode === look.explode &&
       sameShape(was.shape, look.shape)
     ) {
       this.orient();
@@ -212,7 +247,11 @@ export class ModelView {
   private build(): void {
     const { source, look } = this;
     if (!source || !look) return;
-    const geometry = shaped(source.geometry, look.shape);
+    // Reshaped as a whole, so the parts stay joined, then pulled apart: the pieces keep their reshaped forms.
+    const reshaped = shaped(source.geometry, look.shape);
+    const geometry = look.explode > 0 ? exploded(reshaped, piecesOf(source), look.explode) : reshaped;
+    // An in-between reshaped copy, never drawn, is let go.
+    if (reshaped !== geometry && reshaped !== source.geometry) reshaped.dispose();
     // A model with parts: a material for each group; a part without a known material is drawn in its colour and finish.
     const material =
       source.parts.length > 0

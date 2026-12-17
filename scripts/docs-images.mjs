@@ -401,18 +401,18 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
-// Furniture: the 3D models swapped for four pieces, the armchair's editor open on its legs' materials.
+// Furniture: the 3D models swapped for four pieces, the dining chair exploded, the armchair's editor open on its legs' materials.
 {
   const { Maya: maya } = people;
   for (const e of (await maya.ask({ type: "history.get" })).entries.filter((e) => e.type === "model.added")) {
     await maya.ask({ type: "model.delete", modelId: e.modelId }).catch(() => {});
   }
-  const piece = (x, y, assetId, materials, orientation = { x: 20, y: -35, z: 0 }) =>
-    maya.ask({ type: "model.create", x, y, assetId, materials, orientation, w: 300, h: 300 });
+  const piece = (x, y, assetId, materials, orientation = { x: 20, y: -35, z: 0 }, explode = 0) =>
+    maya.ask({ type: "model.create", x, y, assetId, materials, orientation, explode, w: 300, h: 300 });
   const chair = await piece(1100, 20, "armchair", { frame: "cognac-leather", cushions: "cognac-leather", legs: "brass" });
   await piece(760, -320, "sofa", { frame: "sage", cushions: "sage", legs: "walnut" });
   await piece(1100, -320, "floor-lamp", { shade: "linen", stand: "black-steel", base: "marble" });
-  await piece(760, 20, "dining-chair", { frame: "walnut", legs: "walnut", seat: "mustard" });
+  await piece(760, 20, "dining-chair", { frame: "walnut", legs: "walnut", seat: "mustard" }, undefined, 0.4); // exploded
   const page = await onCanvas();
   await page.keyboard.press("+");
   await wait(600);

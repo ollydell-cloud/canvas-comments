@@ -153,14 +153,32 @@ describe("createModel and updateModel", () => {
     expect(() => cleanModelFields({ wireframe: "yes" })).toThrow(/wireframe/);
   });
 
+  it("starts together, and pulls its pieces apart as far as asked, as a reshaping", () => {
+    const m = make();
+    expect(m.explode).toBe(0);
+    expect(createModel("c1", "Ann", { x: 0, y: 0, assetId: "cube", explode: 0.5 }).explode).toBe(0.5);
+    expect(updateModel(m, { explode: 0.4 }, "Bob")).toEqual(["shape"]);
+    expect(m.explode).toBe(0.4);
+    expect(updateModel(m, { explode: 0.4 }, "Bob")).toEqual([]);
+    // A reshaping and an explosion together are one change.
+    expect(updateModel(m, { explode: 0, shape: { ...DEFAULT_SHAPE, twist: 90 } }, "Bob")).toEqual(["shape"]);
+    expect(cleanModelFields({ explode: 0.12345 })).toEqual({ explode: 0.12 });
+    expect(cleanModelFields({ explode: 1 })).toEqual({ explode: 1 });
+    expect(() => cleanModelFields({ explode: 1.5 })).toThrow(/explode/);
+    expect(() => cleanModelFields({ explode: -0.1 })).toThrow(/explode/);
+    expect(() => cleanModelFields({ explode: "far" })).toThrow(/explode/);
+    expect(() => cleanModelFields({ explode: Number.NaN })).toThrow(/explode/);
+  });
+
   it("gives an older saved model the fields it lacks", () => {
-    const old = { ...make(), shape: { stretchX: 2 }, finish: "plastic", wireframe: undefined } as unknown as StoredModel;
+    const old = { ...make(), shape: { stretchX: 2 }, finish: "plastic", wireframe: undefined, explode: undefined } as unknown as StoredModel;
     expect(upgradeModel(old)).toBe(true);
     expect(old.shape).toEqual({ ...DEFAULT_SHAPE, stretchX: 2 });
     expect(old.finish).toBe("glossy");
     expect(old.orientation).toEqual(DEFAULT_ORIENTATION);
     expect(old.materials).toEqual({});
     expect(old.wireframe).toBe(false);
+    expect(old.explode).toBe(0);
     expect(upgradeModel(old)).toBe(false);
     const sofa = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "sofa" }), materials: { legs: "brass", arms: "oak" } } as StoredModel;
     expect(upgradeModel(sofa)).toBe(true);

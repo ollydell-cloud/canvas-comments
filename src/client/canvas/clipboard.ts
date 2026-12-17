@@ -18,6 +18,7 @@ export type CopiedItem =
       finish: Finish;
       materials: Record<string, string>;
       wireframe: boolean;
+      explode: number;
       shape: ModelShape;
       orientation: ModelOrientation;
       label: string;
