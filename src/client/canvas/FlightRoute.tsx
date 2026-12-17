@@ -35,6 +35,8 @@ export function RouteSummary({
   width,
   color,
   collapsible = false,
+  onShowRoute,
+  routeShown = false,
 }: {
   route: readonly RouteAirport[];
   at: GeoPoint;
@@ -42,6 +44,9 @@ export function RouteSummary({
   width: number;
   color: string;
   collapsible?: boolean;
+  /** Clicking the route's map fits the main map to the route, or (`routeShown`) back to everything. */
+  onShowRoute?: () => void;
+  routeShown?: boolean;
 }) {
   const from = route[0]!;
   const to = route.at(-1)!;
@@ -50,7 +55,23 @@ export function RouteSummary({
   const minutes = minutesToArrival(leftKm, at.speed, at.aircraft?.ground);
   const [open, setOpen] = useState(false);
   // Keyed by the route, so another aircraft's starts with its own view.
-  const map = <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />;
+  const drawn = <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />;
+  const label = routeShown ? "Show everything on the map" : "Show this route on the map";
+  const map = onShowRoute ? (
+    <Tooltip label={label} detail={routeShown ? undefined : "Fits the main map to its airports and the aircraft"}>
+      <button
+        type="button"
+        aria-pressed={routeShown}
+        aria-label={label}
+        className={`block cursor-pointer rounded-md outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${routeShown ? "ring-2 ring-accent" : "hover:ring-1 hover:ring-line"}`}
+        onClick={onShowRoute}
+      >
+        {drawn}
+      </button>
+    </Tooltip>
+  ) : (
+    drawn
+  );
   const details = (
     <>
       <div className="flex items-start justify-between gap-2">

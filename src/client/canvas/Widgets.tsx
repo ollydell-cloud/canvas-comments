@@ -18,7 +18,7 @@ import {
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
-import { PointSummary } from "./PointSummary.js";
+import { PointSummary, dockedCover } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
 import { minutesToArrival, routeNear, routeProgress } from "../../shared/geo.js";
 import { duration } from "../time.js";
@@ -48,6 +48,7 @@ import {
   drawMap,
   durationLabel,
   fitView,
+  shiftedLeft,
   formatPercent,
   formatValue,
   mapPoints,
@@ -368,6 +369,7 @@ export function StandaloneWidget({
               origin={{ x: 0, y: 0 }}
               onShowOnMap={showOnMap}
               pick={pick}
+              openFirst={Boolean(feedInfo(feedId)?.flight)}
               search={search}
               onSearch={setSearch}
             />
@@ -520,6 +522,8 @@ interface BodyProps {
   onShowOnMap?: (key: string) => void;
   /** The key the map opens with its summary open (a row chosen in the table), if any. */
   pick?: string | null;
+  /** A flight's own page: its summary opens once its aircraft appears (and stays closed once closed). */
+  openFirst?: boolean;
   /** The table's search, kept by the frame so it stays when the view changes. */
   search?: string;
   onSearch?: (query: string) => void;
@@ -675,7 +679,7 @@ function MapView(props: BodyProps) {
   return <MapArea {...props} />;
 }
 
-function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "", onSearch }: BodyProps) {
+function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, openFirst = false, search = "", onSearch }: BodyProps) {
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
@@ -690,6 +694,21 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     const feedNow = feeds.get(widget.feedId);
     if (picked && feedNow && !searchRows(mapPoints(feedNow), search).some((e) => e.key === picked)) setPicked(null);
   }
+  // A flight's own page opens its summary as soon as its aircraft is there, once.
+  const [openedFirst, setOpenedFirst] = useState(!openFirst);
+  if (!openedFirst) {
+    const first = feeds.get(widget.feedId) && mapPoints(feeds.get(widget.feedId)!)[0];
+    if (first) {
+      setOpenedFirst(true);
+      if (!picked) setPicked(first.key);
+    }
+  }
+  // The point whose route the map is fitted to (a click on its summary's route map), until it's
+  // clicked again, or the summary closes or moves to another point.
+  const [routeFor, setRouteFor] = useState<string | null>(null);
+  if (routeFor && routeFor !== picked) setRouteFor(null);
+  // The route's view before it's moved out from under a docked summary, kept while it still fits.
+  const routeArea = useRef<MapArea | null>(null);
   const world = use(WorldContext);
   const touch = useMediaQuery(TOUCH);
   // A wide screen with a mouse and a map with room: a point's summary is a panel at the map's right.
@@ -739,8 +758,26 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const points = searchRows(mapPoints(data), search);
       // A flight's own map shows its whole route too: where it left and where it's going.
       // With nothing to show yet (or nothing near), the feed's own area: its point or airport, out to its radius.
-      const shown = info?.flight ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)]) : points.map((p) => p.payload);
-      const next = fitView(shown.length || !home ? shown : home, w, bodyH, area.current);
+      // Fitted to the open aircraft's route instead, when asked from its summary.
+      const routed = routeFor ? points.find((p) => p.key === routeFor && p.payload.aircraft?.route) : undefined;
+      const shown = routed
+        ? [routed.payload, ...routeNear(routed.payload.aircraft!.route!, routed.payload)]
+        : info?.flight
+          ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)])
+          : points.map((p) => p.payload);
+      let next: MapArea | null;
+      // A route (asked for, or a flight's own map) is fitted to the part of the map a docked summary leaves showing.
+      const besidePanel = docked && Boolean(pickedEvent) && (Boolean(routed) || Boolean(info?.flight));
+      if (routed || (besidePanel && shown.length)) {
+        const covered = besidePanel ? dockedCover(true, w) : 0;
+        routeArea.current = fitView(shown, w - covered, bodyH, routeArea.current);
+        const moved = routeArea.current && shiftedLeft(routeArea.current, covered);
+        const same = moved && area.current && moved.lat === area.current.lat && moved.lon === area.current.lon && moved.zoom === area.current.zoom;
+        next = same ? area.current : moved;
+      } else {
+        routeArea.current = null;
+        next = fitView(shown.length || !home ? shown : home, w, bodyH, area.current);
+      }
       if (next !== area.current) {
         area.current = next;
         setShownArea(next);
@@ -750,7 +787,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
       drawMap(ctx, points, area.current, w, bodyH, widgetColors(), hover?.key ?? null, picked, !tiled, data.trails, Boolean(info?.flight), line);
     },
-    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}`,
     NO_POSITIONS,
   );
   const pointer = usePointer(origin);
@@ -865,6 +902,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           onStep={step}
           onGo={(index) => order[index] && setPicked(order[index])}
           onClose={() => setPicked(null)}
+          routeShown={routeFor === pickedEvent.key}
+          onShowRoute={() => setRouteFor(routeFor === pickedEvent.key ? null : pickedEvent.key)}
         />
       )}
       {/* At the top: the map's credit is at the bottom right. */}

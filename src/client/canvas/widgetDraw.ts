@@ -417,6 +417,14 @@ export function homeArea(info: FeedInfo | undefined): { lat: number; lon: number
 }
 
 /**
+ * A view moved so what it shows sits in the left `w − covered` pixels of a map `w` wide, rather
+ * than its middle: for a map whose right side a panel covers.
+ */
+export function shiftedLeft(view: MapView, covered: number): MapView {
+  return covered > 0 ? { ...view, lon: view.lon + (covered / 2 / 2 ** view.zoom / WORLD) * 360 } : view;
+}
+
+/**
  * The view a map shows: the points with a margin, centred. `whole` rounds the zoom down to a whole
  * number. The current view is kept while every point is still inside it
  * and fitting again wouldn't zoom in by a whole level, so the map doesn't jitter, or fetch a new
