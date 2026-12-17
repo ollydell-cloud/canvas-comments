@@ -1,3 +1,4 @@
+import { TRAIN_JOURNEY } from "../../shared/protocol.js";
 import type { SocketLike } from "./coinbase.js";
 import { type Clock, type FeedSource, realClock } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
@@ -35,10 +36,12 @@ function degrees(value: string, hemisphere: string, negative: string): number | 
  * A for a fix, latitude, longitude, speed in knots, track in degrees, date, magnetic variation,
  * then `*` and a checksum), followed by Oxyfi's fields: one not used, the vehicle
  * (`1421.trains.se`), one not used, its train numbers (`8955.public.trains.se@2012-12-10`, several
- * separated by `;`, public or internal) and the data's origin. Keyed by the vehicle, which keeps
- * its number for life; labelled with its first public train number, the one on timetables.
+ * separated by `;`, public or internal, each with the date its journey left) and the data's origin.
+ * Keyed by the vehicle, which keeps its number for life; labelled with its first public train
+ * number, the one on timetables. With `journeys`, that train's journey is its `transit.route`
+ * ("2012-12-10_8955"), for its timetable from Trafikverket (trafikverket.ts).
  */
-export function oxyfiEvent(raw: string): RawEvent | null {
+export function oxyfiEvent(raw: string, journeys = false): RawEvent | null {
   const message = raw.trim();
   const star = message.indexOf("*");
   if (!message.startsWith("$GPRMC,") || star < 0) return null;
@@ -62,10 +65,12 @@ export function oxyfiEvent(raw: string): RawEvent | null {
     time && date
       ? Date.UTC(2000 + Number(date[3]), Number(date[2]) - 1, Number(date[1]), Number(time[1]), Number(time[2])) + Number(time[3]) * 1000
       : undefined;
-  const train = (extra[3] ?? "")
+  const publicTrain = (extra[3] ?? "")
     .split(";")
-    .map((t) => /^(\d+)\.public\.trains\.se\b/.exec(t.trim())?.[1])
+    .map((t) => /^(\d+)\.public\.trains\.se(?:@(\d{4}-\d{2}-\d{2}))?/.exec(t.trim()))
     .find(Boolean);
+  const train = publicTrain?.[1];
+  const journey = publicTrain?.[2] ? `${publicTrain[2]}_${train}` : "";
   return {
     key: vehicle,
     ts,
@@ -76,6 +81,7 @@ export function oxyfiEvent(raw: string): RawEvent | null {
       speed: Number.isFinite(knots) ? knots * KNOTS_TO_KMH : null,
       label: train ? `Train ${train}` : null,
       vehicle: "train",
+      ...(journeys && TRAIN_JOURNEY.test(journey) ? { transit: { route: journey, direction: null, stop: null, at: false } } : {}),
     },
   };
 }
@@ -94,6 +100,8 @@ export function loggable(text: string, apiKey: string): string {
 export interface OxyfiOptions {
   /** The Trafiklab key for Oxyfi's API (OXYFI_API_KEY). Never logged. */
   apiKey: string;
+  /** Whether trains carry their journey, for timetables: only when Trafikverket can be asked (TRAFIKVERKET_API_KEY). */
+  journeys?: boolean;
   url?: string;
   connect?: (url: string) => SocketLike;
   clock?: Clock;
@@ -108,6 +116,7 @@ export interface OxyfiOptions {
  */
 export function oxyfiTrains({
   apiKey,
+  journeys = false,
   url = OXYFI_URL,
   connect = (u) => new WebSocket(u) as unknown as SocketLike,
   clock = realClock,
@@ -163,7 +172,7 @@ export function oxyfiTrains({
         s.onmessage = ({ data }) => {
           if (socket !== s || typeof data !== "string" || data.length > MESSAGE_MAX) return;
           lastMessage = clock.now();
-          const event = oxyfiEvent(data);
+          const event = oxyfiEvent(data, journeys);
           if (!event) {
             if (!data.startsWith("$GP")) reply = loggable(data, apiKey);
             else if (!unreadLogged) {

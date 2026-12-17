@@ -108,7 +108,7 @@ A map zooms by itself to show everything on it, and follows things as they move.
 
 When you go to a vehicle or aircraft (select it on the map, use **‹** and **›** or the slider in its summary, or select its row in the table), the map moves to it:
 
-- **With a route,** the map fits the vehicle and its whole route: a flight's airports, or the line a Boston bus, train or ferry, or a Finnish train, is running on.
+- **With a route,** the map fits the vehicle and its whole route: a flight's airports, or the line a Boston bus, train or ferry, or a Finnish or Swedish train, is running on.
 - **Without one,** the map keeps its zoom and moves only if the vehicle is out of sight, to bring it to the middle. It follows the vehicle if it drives out of view.
 
 Close the summary, or select **Fit**, to show everything again. To look closer:
@@ -131,6 +131,8 @@ Tap or click a vehicle or aircraft on a map to open its summary beside it. It sh
 A Boston bus, train or ferry's summary also shows its trip: the route's name and where it's going (**Orange Line, to Forest Hills**), the stop it's at or going to next (**Next stop: Chinatown**), and how many stops are left (**Then 9 more stops to Forest Hills**). Tap or click these lines to see every stop on its way, in the order it travels, top to bottom on a line in the route's colour, with small arrows on the line pointing the way it goes (**In order of travel, to Forest Hills**): stops it has passed are faint, the vehicle is drawn on the line just before the stop it's going to (or that stop is filled in when it's there), and the list opens at that stop. Tap or click again to close it. On the map, its route is drawn in its colour: faint where it has been, stronger where it's going, with its stops as small dots and the next one named. It can take a moment to appear the first time you open a route.
 
 A train in Finland's summary shows its trip the same way, from its timetable: its name and where it's going (**IC 7, to Joensuu**), the next stop with its platform (**Next stop: Joensuu, track 1**), and when it's due and how late (**Due 19:32 EET, 3 min late**, in red when 3 minutes or more). Its list of stops has each stop's time from the timetable, with how late it was or is expected to be (**+3**), and **Cancelled** for a stop it won't call at. Times are Finnish time, as on the station clocks (the list says so above it: **Times in EET**), and update every minute while the summary is open.
+
+A train in Sweden (**Trains in Sweden (Oxyfi)**) shows its trip in the same way, from Trafikverket's timetable, named by the company that runs it and its number (**Värmlandstrafik 8955, to Kil**), in Swedish time (**Times in CET**). This needs a Trafikverket key on the app's server too; without one, Swedish trains show without their trip.
 
 An aircraft's summary also shows:
 

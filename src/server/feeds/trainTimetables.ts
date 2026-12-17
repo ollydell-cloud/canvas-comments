@@ -49,7 +49,7 @@ export function parseStations(body: unknown): Map<string, Station> {
   return stations;
 }
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 function stopTime(row: Row | undefined): StopTime | null {
   const scheduled = iso(row?.scheduledTime);
@@ -59,11 +59,7 @@ function stopTime(row: Row | undefined): StopTime | null {
 
 /**
  * One train's journey as a route (TransitRoute), from its Digitraffic timetable: its name ("IC 27",
- * "R train"), one pattern whose shape runs through every station it passes and whose stops are those
- * where passengers get on or off, each with its arrival and departure times, platform and whether
- * it's cancelled, and the stop it's at or going to next (null when it has left every stop, which
- * a timetable doesn't do: the last has no departure). A station it calls at twice (a ring line)
- * is a second stop, "HKI.2". Null when the answer has no train.
+ * "R train"), and the rest as journeyRoute() makes it. Null when the answer has no train.
  */
 export function parseTimetable(id: string, body: unknown, stations: ReadonlyMap<string, Station>): TransitRoute | null {
   const train = (Array.isArray(body) ? body[0] : null) as Row | null;
@@ -73,7 +69,21 @@ export function parseTimetable(id: string, body: unknown, stations: ReadonlyMap<
   const line = text(train.commuterLineID);
   const type = text(train.trainType);
   const name = line ? `${line} train` : `${type ?? "Train"} ${number ?? ""}`.trim();
+  return journeyRoute(id, name, rows, stations, "Europe/Helsinki");
+}
 
+/**
+ * A journey as a route (TransitRoute) from its timetable's rows, in order, each as Digitraffic gives
+ * them (`stationShortCode`, `type` ARRIVAL or DEPARTURE, `commercialStop`, `scheduledTime`,
+ * `actualTime`, `liveEstimateTime`, `differenceInMinutes`, `commercialTrack`, `cancelled`; Sweden's
+ * are made into these, trafikverket.ts): one pattern whose shape runs through every station it
+ * passes and whose stops are those where passengers get on or off, each with its arrival and
+ * departure times, platform and whether it's cancelled, and the stop it's at or going to next (null
+ * when it has left every stop, which a timetable doesn't do: the last has no departure). A station
+ * it calls at twice (a ring line) is a second stop, "HKI.2". Its times are read in `timeZone`, the
+ * country's. Null with fewer than two stops.
+ */
+export function journeyRoute(id: string, name: string, rows: Row[], stations: ReadonlyMap<string, Station>, timeZone: string): TransitRoute | null {
   // The path: every station in order, each once in a row.
   const path: { lat: number; lon: number }[] = [];
   let lastCode: string | null = null;
@@ -136,7 +146,7 @@ export function parseTimetable(id: string, body: unknown, stations: ReadonlyMap<
     stops,
     next: nextStop,
     at: nextStop !== null && at,
-    timeZone: "Europe/Helsinki",
+    timeZone,
     refreshMs: FRESH_MS,
   };
 }
@@ -149,48 +159,57 @@ interface Entry {
 }
 
 export interface TrainTimetableOptions {
+  /** Looks a journey up, when not Digitraffic's: Trafikverket's for Sweden (trafikverketLookup()). */
+  lookup?: (id: string) => Promise<TransitRoute | null>;
+  /** Who answers, for the log and errors: "Digitraffic" by default. */
+  service?: string;
   fetch?: typeof globalThis.fetch;
   now?: () => number;
   log?: (message: string, error: unknown) => void;
 }
 
-/** Thrown when Digitraffic couldn't answer: ask again later. */
+/** Thrown when the timetable service couldn't answer: ask again later. */
 export class TimetableLookupFailed extends Error {}
 
 /**
- * Finnish trains' journeys as routes, from Digitraffic: a train's timetable when asked for, kept a
- * minute so everyone watching it shares one request, and the stations, kept a day.
+ * Trains' journeys as routes: a train's timetable when asked for, kept a minute so everyone watching
+ * it shares one request. Finland's from Digitraffic by default, with its stations kept a day; any
+ * other country's from `lookup`.
  */
 export class TrainTimetables {
   private readonly entries = new Map<string, Entry>();
   private stations: { at: number; map: Promise<Map<string, Station>> } | null = null;
   private readonly fetch: typeof globalThis.fetch;
   private readonly now: () => number;
+  private readonly lookup: (id: string) => Promise<TransitRoute | null>;
+  private readonly service: string;
 
   constructor(private readonly options: TrainTimetableOptions = {}) {
     this.fetch = options.fetch ?? globalThis.fetch;
     this.now = options.now ?? Date.now;
+    this.lookup = options.lookup ?? ((id) => this.request(id));
+    this.service = options.service ?? "Digitraffic";
   }
 
-  /** The journey "YYYY-MM-DD_N"; null when there's no such train. Throws TimetableLookupFailed when Digitraffic couldn't be asked. */
+  /** The journey "YYYY-MM-DD_N"; null when there's no such train. Throws TimetableLookupFailed when the service couldn't be asked. */
   async get(id: string): Promise<TransitRoute | null> {
     if (!TRAIN_JOURNEY.test(id)) return null;
     const now = this.now();
     const known = this.entries.get(id);
     if (known?.pending) return known.pending;
     if (known && now - known.at < (known.failed ? RETRY_MS : FRESH_MS)) {
-      if (known.failed) throw new TimetableLookupFailed("Digitraffic didn't answer");
+      if (known.failed) throw new TimetableLookupFailed(`${this.service} didn't answer`);
       return known.route ?? null;
     }
-    const pending = this.request(id).then(
+    const pending = this.lookup(id).then(
       (route) => {
         this.entries.set(id, { at: this.now(), route });
         return route;
       },
       (error: unknown) => {
         this.entries.set(id, { at: this.now(), failed: true });
-        this.options.log?.(`Train timetables: couldn't fetch ${id}`, error);
-        throw new TimetableLookupFailed("Digitraffic didn't answer");
+        this.options.log?.(`Train timetables: couldn't fetch ${id} from ${this.service}`, error);
+        throw new TimetableLookupFailed(`${this.service} didn't answer`);
       },
     );
     this.entries.set(id, { at: now, pending });

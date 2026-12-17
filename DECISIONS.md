@@ -1087,6 +1087,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to choose 12-hour times, or a zone other than their own.
 
+### 107. Swedish trains' routes and times from Trafikverket
+
+**Decision:** An Oxyfi train's route, stops and times come from Trafikverket's open API, by the train number and departure date in Oxyfi's message, shown exactly as a Finnish train's (decision 90), in Swedish time. It needs a free key in `TRAFIKVERKET_API_KEY`; without it Oxyfi's trains carry no journey.
+
+**Why:** Oxyfi sends only positions and train numbers. Trafikverket is the national source for Swedish train timetables, with scheduled, estimated and actual times at every station, and its train numbers are the public ones Oxyfi sends. Making its announcements into Digitraffic's row shape lets the same code (`journeyRoute()`) build the route, so both countries behave the same.
+
+**Cost:** Another key to keep. Trafikverket wants the key inside each query, not in a header. The station list is about 1 MB, fetched once a day. The format was written from Trafikverket's documentation and checked first in production, so a field it names differently shows as no route until fixed.
+
+**Revisit when:** Trafikverket changes its schema versions (`TrainAnnouncement` 1.9, `TrainStation` 1.5), or Oxyfi's train numbers stop matching Trafikverket's.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

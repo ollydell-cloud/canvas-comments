@@ -84,6 +84,7 @@ import { feedSources, keyedFeeds } from "./feeds/sources.js";
 import { RouteBook } from "./feeds/routes.js";
 import { TransitRouteBook } from "./feeds/transitRoutes.js";
 import { TrainTimetables } from "./feeds/trainTimetables.js";
+import { trafikverketLookup } from "./feeds/trafikverket.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -356,7 +357,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
     }
     try {
-      const route = feed === "digitraffic.trains" ? await trainTimetables.get(id) : await transitRoutes.get(id);
+      const route =
+        feed === "digitraffic.trains"
+          ? await trainTimetables.get(id)
+          : feed === "oxyfi.trains"
+            ? await (swedishTimetables?.get(id) ?? null)
+            : await transitRoutes.get(id);
       if (route) res.setHeader("cache-control", route.refreshMs ? "no-cache" : "public, max-age=3600");
       return route ? sendJson(res, 200, route) : sendJson(res, 404, { error: "No such route." });
     } catch {
@@ -935,6 +941,11 @@ function presence(): Presence {
 // Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.
 const routeBook = new RouteBook({ log: logFeed, dir: path.join(DATA_ROOT, CACHE_DIR, "routes") });
 const trainTimetables = new TrainTimetables({ log: logFeed });
+// Sweden's, for Oxyfi's trains, only with a Trafikverket key.
+const trafikverketKey = process.env.TRAFIKVERKET_API_KEY?.trim();
+const swedishTimetables = trafikverketKey
+  ? new TrainTimetables({ lookup: trafikverketLookup({ apiKey: trafikverketKey }), service: "Trafikverket", log: logFeed })
+  : null;
 const transitRoutes = new TransitRouteBook({ apiKey: process.env.MBTA_API_KEY?.trim() || null, log: logFeed });
 
 const feedHub = new FeedHub({

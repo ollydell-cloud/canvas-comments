@@ -58,7 +58,8 @@ sidebar_label: Project structure
 │   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve(); its files kept in <DATA_DIR>/cache/routes/
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
-│   │   │   ├── trainTimetables.ts  TrainTimetables: a Finnish train's journey with its timetable, as a route (GET /api/transit/route)
+│   │   │   ├── trainTimetables.ts  TrainTimetables: a train's journey with its timetable, as a route (GET /api/transit/route); Finland's from Digitraffic
+│   │   │   ├── trafikverket.ts  trafikverketLookup(): a Swedish train's journey from Trafikverket's open API, for Oxyfi's trains
 │   │   │   ├── oxyfi.ts       Trains in Sweden from Oxyfi's WebSocket (Trafiklab): NMEA positions
 │   │   │   ├── coinbase.ts    Crypto prices from Coinbase's public WebSocket: subscribing, reconnecting, watching for silence
 │   │   │   ├── testkit.ts     Test helpers shared by the feed tests: a fake clock, a small protobuf writer (not built)
