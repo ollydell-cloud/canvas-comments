@@ -21,7 +21,7 @@ const AIRCRAFT_WIDTH = 288;
 const SIDE_BESIDE_H = 44;
 const sideWidth = (panel: number) => Math.min(160, Math.round((panel - 24) * 0.4));
 const M_TO_FEET = 1 / 0.3048;
-/** Room a docked panel leaves at the bottom of the map, for Google's map credit, which must stay visible. */
+/** Room a docked panel leaves at the bottom of the map, for the map's credit (OpenStreetMap and CARTO), which must stay visible. */
 const CREDIT_ROOM = 22;
 /** The card's padding and border, around what it shows: p-3 and a 1 px border, top and bottom. */
 const FRAME = 2 * 12 + 2;

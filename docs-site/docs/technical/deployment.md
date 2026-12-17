@@ -106,16 +106,9 @@ For your own computer, make a second OAuth app of each kind with `http://localho
 
 How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state in a signed cookie for 10 minutes and goes to the provider; `/auth/<provider>/callback` checks the state, swaps the code for a token, reads the profile, saves the account in `accounts.json`, and sets `cc_session`: the account id and an expiry, signed with HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, `Secure` on https, for 30 days. The WebSocket reads it when it connects. `GET /auth/me` says who's signed in and which providers are on; `GET /auth/check?name=` whether a name is an account's; `POST /auth/signout` clears the cookie. Tokens are used once and not kept; neither are emails.
 
-## Google Maps
+## Maps
 
-Map widgets show a Google map under their positions when the server has `GOOGLE_MAPS_API_KEY`; without it they show a grid. The key goes to every browser (`GET /api/config`), as any Maps key used in a web page does, so what protects it is its restrictions:
-
-1. **Key:** in Google Cloud Console, in a project with billing on, enable the **Maps Static API** (**APIs & Services → Library**). Under **Google Maps Platform → Keys & Credentials**, create an API key.
-2. **Restrict it:** under **Application restrictions**, choose **Websites** and add `https://canvas-comments-production.up.railway.app/*` (and `http://localhost:5173/*` for a key you use locally). Under **API restrictions**, choose **Restrict key** and only **Maps Static API**. Save.
-3. **Set it:** add `GOOGLE_MAPS_API_KEY` to the service's **Variables** in Railway, then deploy (see the note in [Backups](#backups) about staged changes).
-4. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` shows the key, and a map widget (say `/widgets/mbta.vehicles`) shows streets. If it shows the grid, the browser's console says why (an image Google refused, usually a restriction or the API not enabled).
-
-Each map image is one Static Maps request (see [Live data](live-data.md#google-maps)). Set a budget alert or a daily quota in Google Cloud if the app is shared widely. To turn maps off, remove the variable.
+Maps are OpenStreetMap tiles from CARTO's basemaps, fetched by each browser; they need no key or setting (see [Live data](live-data.md#map-tiles)). CARTO's free basemaps are for fair use; if the app is used heavily, take their paid plan or change `tileUrl()` in `src/client/canvas/tiles.ts` to another tile host, and `MAP_CREDIT` to its credit.
 
 ## Trains in Sweden (Oxyfi)
 

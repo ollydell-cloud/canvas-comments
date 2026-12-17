@@ -319,9 +319,9 @@ export function nearestPoint(points: readonly [number, number][], t: number): [n
 // ---------- Map ----------
 
 /**
- * What a map shows: its centre and zoom in Web Mercator, as Google Maps uses: at zoom z the world
- * is 256 × 2^z pixels across. Positions are placed with the same maths, so they line up with
- * Google's map image.
+ * What a map shows: its centre and zoom in Web Mercator, as web maps use: at zoom z the world
+ * is 256 × 2^z pixels across. Positions are placed with the same maths, so they line up with the
+ * map's tiles (tiles.ts).
  */
 export interface MapView {
   lat: number;
@@ -335,7 +335,7 @@ const WORLD = 256;
 const MAX_LAT = 85.05112878;
 /** The smallest area a map fits, in world units: about 200 m, so one vehicle isn't zoomed into a street. */
 const MIN_SPAN = 0.0015;
-/** The deepest zoom a map fits to, as Google's maps of cities go. */
+/** The deepest zoom a map fits to: streets, still with their names. */
 export const MAX_MAP_ZOOM = 18;
 
 /** A longitude as x on the world at zoom 0 (0 to 256, west to east). */
@@ -418,7 +418,7 @@ export function homeArea(info: FeedInfo | undefined): { lat: number; lon: number
 
 /**
  * The view a map shows: the points with a margin, centred. `whole` rounds the zoom down to a whole
- * number, as Google's map images need. The current view is kept while every point is still inside it
+ * number. The current view is kept while every point is still inside it
  * and fitting again wouldn't zoom in by a whole level, so the map doesn't jitter, or fetch a new
  * image, as things move.
  */
@@ -465,63 +465,6 @@ export function unproject(view: MapView, w: number, h: number, x: number, y: num
   return { lat: latitudeOf(worldY(view.lat) + (y - h / 2) / scale), lon: view.lon + (((x - w / 2) / scale) * 360) / WORLD };
 }
 
-/** The largest image Google's Maps Static API makes, in either direction (before `scale=2`). */
-export const STATIC_MAP_MAX = 640;
-
-/**
- * The map's look, as the Maps Static API's `style` parameters. Muted in both themes, so the positions
- * stand out: no points of interest or road-number shields, grey land, pale or dark water. Only road
- * icons are hidden: hiding every label icon also hides towns' names when zoomed out, where a town is
- * a dot and its name.
- */
-const MAP_STYLE_COMMON = ["feature:poi|visibility:off", "feature:poi.park|visibility:simplified", "feature:road|element:labels.icon|visibility:off"];
-const MAP_STYLE_LIGHT = [
-  "element:geometry|color:0xf1f1ee",
-  "element:labels.text.fill|color:0x5f636a",
-  "element:labels.text.stroke|color:0xffffff",
-  "feature:administrative|element:geometry|color:0xc4c7cc",
-  "feature:poi.park|element:geometry|color:0xe2e9dc",
-  "feature:road|element:geometry|color:0xffffff",
-  "feature:road.highway|element:geometry|color:0xdfe1e5",
-  "feature:transit|element:geometry|color:0xd2d5da",
-  "feature:water|element:geometry|color:0xd5dce3",
-];
-const MAP_STYLE_DARK = [
-  "element:geometry|color:0x1f2329",
-  "element:labels.text.fill|color:0x8a9099",
-  "element:labels.text.stroke|color:0x1f2329",
-  "feature:administrative|element:geometry|color:0x3a3f47",
-  "feature:landscape.man_made|element:geometry|color:0x252a31",
-  "feature:poi.park|element:geometry|color:0x1f3029",
-  "feature:road|element:geometry|color:0x30353d",
-  "feature:road.highway|element:geometry|color:0x3d434c",
-  "feature:transit|element:geometry|color:0x3a3f47",
-  "feature:water|element:geometry|color:0x10151c",
-];
-
-/**
- * The Maps Static API image for a map of `w` × `h` pixels showing `view` (whose zoom must be whole),
- * and the size to show it at, centred: larger than 640 pixels, it's asked for at half the size one
- * zoom out (or a quarter, two out), which shows the same area. Null if the view can't be drawn.
- */
-export function staticMap(view: MapView, w: number, h: number, key: string, dark: boolean): { url: string; width: number; height: number } | null {
-  const k = 2 ** Math.max(0, Math.ceil(Math.log2(Math.max(w, h) / STATIC_MAP_MAX)));
-  const zoom = view.zoom - Math.log2(k);
-  if (!Number.isInteger(zoom) || zoom < 0 || w < 1 || h < 1) return null;
-  const sw = Math.ceil(w / k);
-  const sh = Math.ceil(h / k);
-  const params = new URLSearchParams({
-    // A view across ±180° (a route across the Pacific, routeNear()) has its centre's longitude past it: Google wants −180° to 180°.
-    center: `${view.lat.toFixed(6)},${(((((view.lon + 180) % 360) + 360) % 360) - 180).toFixed(6)}`,
-    zoom: String(zoom),
-    size: `${sw}x${sh}`,
-    scale: "2",
-    key,
-  });
-  for (const style of [...MAP_STYLE_COMMON, ...(dark ? MAP_STYLE_DARK : MAP_STYLE_LIGHT)]) params.append("style", style);
-  return { url: `https://maps.googleapis.com/maps/api/staticmap?${params}`, width: sw * k, height: sh * k };
-}
-
 export function drawMap(
   ctx: CanvasRenderingContext2D,
   points: readonly FeedEvent<"geo_point">[],
@@ -538,7 +481,7 @@ export function drawMap(
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
-  // Without a map image under it: a faint grid, so movement reads against something.
+  // Without map tiles under it: a faint grid, so movement reads against something.
   if (grid) {
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1;

@@ -162,7 +162,7 @@ const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
 /** What the browser may know of the environment (`GET /api/config`): public by nature. */
-const CLIENT_CONFIG: ClientConfig = { googleMapsKey: process.env.GOOGLE_MAPS_API_KEY?.trim() || null, keyedFeeds: keyedFeeds(process.env) };
+const CLIENT_CONFIG: ClientConfig = { keyedFeeds: keyedFeeds(process.env) };
 const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 await accounts.load();

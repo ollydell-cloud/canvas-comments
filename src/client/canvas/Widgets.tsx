@@ -1,4 +1,4 @@
-import { memo, use, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import {
   type FeedEvent,
   type FeedKind,
@@ -29,10 +29,10 @@ import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js
 import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { TailFin } from "./TailFin.js";
+import { MapCredit, MapTiles } from "./MapTiles.js";
 import { type SpeedUnit, UNIT_LABELS, UNIT_NAMES, formatSpeed, nextUnit, shownUnit, useSpeedUnit } from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
-import { useConfig } from "../config.js";
 import { TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
@@ -55,8 +55,6 @@ import {
   nearestPoint,
   pointNear,
   slotOf,
-  staticMap,
-  unproject,
   stepKey,
   tableOrder,
   BELOW_GAP,
@@ -180,7 +178,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button, input, select, [data-resize], [data-show-on-map]")) return;
+    if (e.button !== 0 || (e.target as Element).closest("a, button, input, select, [data-resize], [data-show-on-map]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
     press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - widget.x, y: grab.y - widget.y }, at: null };
@@ -658,17 +656,6 @@ const Tip = ({ x, y, w, children }: { x: number; y: number; w: number; children:
 
 // ---------- Map ----------
 
-/** `value`, once it has stayed the same for `ms`: a map image isn't fetched for every step of a resize. */
-function useSettled<T>(value: T, ms: number, same: (a: T, b: T) => boolean): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    if (same(settled, value)) return;
-    const timer = setTimeout(() => setSettled(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, settled, ms, same]);
-  return settled;
-}
-
 /** In a map's hover tip: an aircraft's airline and type, when known ("American Airlines · Boeing 737 MAX 8"). */
 function AircraftLine({ label, type }: { label: string | null; type: string | null }) {
   const airline = airlineFor(label);
@@ -677,29 +664,8 @@ function AircraftLine({ label, type }: { label: string | null; type: string | nu
   return text ? <div>{text}</div> : null;
 }
 
-const sameWindow = (a: { w: number; h: number; top: number }, b: { w: number; h: number; top: number }) => a.w === b.w && a.h === b.h && a.top === b.top;
-
 /** How near the window's top or bottom edge the open point may come before the window moves to it, px. */
 const WINDOW_EDGE = 24;
-
-/** A map image: Google's, of `view`, and the feed it was for. */
-interface MapImage {
-  url: string;
-  width: number;
-  height: number;
-  view: MapArea;
-  feedId: string;
-}
-
-/**
- * Where an image of `image.view` goes on a map of `w` × `h` showing `area`: its centre where its
- * view's centre is, scaled when the map's zoom has changed since.
- */
-function imageBox(image: MapImage, area: MapArea, w: number, h: number) {
-  const at = project(area, w, h, image.view);
-  const scale = 2 ** (area.zoom - image.view.zoom);
-  return { left: at.x - (image.width * scale) / 2, top: at.y - (image.height * scale) / 2, width: image.width * scale, height: image.height * scale };
-}
 
 /**
  * A position feed's map: with the widget's search box above it (when the frame keeps a search), and
@@ -710,8 +676,6 @@ function MapView(props: BodyProps) {
 }
 
 function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "", onSearch }: BodyProps) {
-  const { googleMapsKey } = useConfig();
-  const theme = useTheme();
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
@@ -764,22 +728,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     offset = inside ? kept.offset : Math.round(Math.max(0, Math.min(most, pickedAt.y - h / 2)));
     if (!inside && (kept.key !== picked || kept.offset !== offset)) setKept({ key: picked, offset });
   }
-  // The image is of the part that shows, once the window settles (after its animation, and once a
-  // resize stops), at the map's zoom: so Google's logo and credit, at its bottom, show too.
-  const shot = useSettled({ w, h, top: offset }, 400, sameWindow);
-  const image = useMemo(() => {
-    if (!googleMapsKey || !shownArea) return null;
-    const view = { ...unproject(shownArea, shot.w, bodyH, shot.w / 2, shot.top + shot.h / 2), zoom: shownArea.zoom };
-    const made = staticMap(view, shot.w, shot.h, googleMapsKey, theme === "dark");
-    return made && { ...made, view, feedId: widget.feedId };
-  }, [googleMapsKey, shownArea, shot, bodyH, theme, widget.feedId]);
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  // The last image that loaded: shown, where its view is, until the next one has loaded, so a new
-  // one fades in over it rather than the map going blank. Not another feed's.
-  const [last, setLast] = useState<MapImage | null>(null);
-  const previous = last && image && last.url !== image.url && last.feedId === widget.feedId && failed !== image.url ? last : null;
-  const showing = (image !== null && loaded === image.url) || previous !== null;
+  // Whether the map's tiles have loaded: until then (or if they can't), the drawing has a grid.
+  const [tiled, setTiled] = useState(false);
   const canvas = useDrawing(
     feeds,
     widget.feedId,
@@ -787,12 +737,10 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     bodyH,
     (ctx, data) => {
       const points = searchRows(mapPoints(data), search);
-      // Google's images come in whole zoom levels; without one, any zoom fits better.
-      const whole = googleMapsKey !== null;
       // A flight's own map shows its whole route too: where it left and where it's going.
       // With nothing to show yet (or nothing near), the feed's own area: its point or airport, out to its radius.
       const shown = info?.flight ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)]) : points.map((p) => p.payload);
-      const next = fitView(shown.length || !home ? shown : home, w, bodyH, area.current, whole);
+      const next = fitView(shown.length || !home ? shown : home, w, bodyH, area.current);
       if (next !== area.current) {
         area.current = next;
         setShownArea(next);
@@ -800,9 +748,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const pickedNow = transitRoute ? points.find((p) => p.key === picked) : undefined;
       const trip = pickedNow?.payload.transit;
       const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
-      drawMap(ctx, points, area.current, w, bodyH, widgetColors(), hover?.key ?? null, picked, !showing, data.trails, Boolean(info?.flight), line);
+      drawMap(ctx, points, area.current, w, bodyH, widgetColors(), hover?.key ?? null, picked, !tiled, data.trails, Boolean(info?.flight), line);
     },
-    `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}-${transitRoute?.id}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}`,
     NO_POSITIONS,
   );
   const pointer = usePointer(origin);
@@ -862,36 +810,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           className="relative motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out"
           style={{ height: bodyH, transform: offset ? `translateY(${-offset}px)` : undefined }}
         >
-          {shownArea && (previous || (image && failed !== image.url)) && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 overflow-hidden rounded-md" style={{ height: bodyH }}>
-              {previous && (
-                <img
-                  src={previous.url}
-                  crossOrigin="anonymous"
-                  alt=""
-                  draggable={false}
-                  className="absolute max-w-none"
-                  style={imageBox(previous, shownArea, w, bodyH)}
-                />
-              )}
-              {image && failed !== image.url && (
-                <img
-                  key={image.url}
-                  src={image.url}
-                  crossOrigin="anonymous"
-                  alt=""
-                  draggable={false}
-                  className={`absolute max-w-none transition-opacity ${loaded === image.url ? "opacity-100" : "opacity-0"}`}
-                  style={imageBox(image, shownArea, w, bodyH)}
-                  onLoad={() => {
-                    setLoaded(image.url);
-                    setLast(image);
-                  }}
-                  onError={() => setFailed(image.url)}
-                />
-              )}
-            </div>
-          )}
+          {shownArea && <MapTiles view={shownArea} w={w} h={bodyH} onReady={setTiled} />}
           <canvas
             ref={canvas}
             aria-hidden="true"
@@ -908,6 +827,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           />
         </div>
       </div>
+      {/* At the bottom of the part that shows, above a summary below it; a docked summary leaves room for it (CREDIT_ROOM). */}
+      {tiled && <MapCredit bottom={bodyH - h} />}
       {(!feed?.keys.size || (searching && found === 0 && total > 0)) && (
         <div className="absolute inset-x-0 top-0" style={{ height: h }}>
           <Empty
@@ -946,7 +867,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           onClose={() => setPicked(null)}
         />
       )}
-      {/* At the top: Google's logo and terms are at the bottom of its map. */}
+      {/* At the top: the map's credit is at the bottom right. */}
       <div className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
         <p className="flex items-center gap-1.5 whitespace-nowrap">
           {searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped
