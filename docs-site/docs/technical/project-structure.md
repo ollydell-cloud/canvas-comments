@@ -258,6 +258,7 @@ sidebar_label: Project structure
 ├── .github/workflows/release.yml A GitHub release for each successful Railway production deploy
 ├── .github/workflows/backup.yml  A nightly encrypted copy of the production data, kept 30 days
 ├── .github/dependabot.yml     Weekly dependency update PRs (see Deployment)
+├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
