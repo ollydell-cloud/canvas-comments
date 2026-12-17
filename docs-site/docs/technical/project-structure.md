@@ -146,6 +146,8 @@ sidebar_label: Project structure
 │       ├── registration.ts    The country an aircraft's registration belongs to, from its nationality mark: registrationCountry()
 │       ├── registration.test.ts Tests for registration countries
 │       ├── aircraft.test.ts   Tests for the aircraft and airline tables
+│       ├── speedUnits.ts      Tables' speed units (km/h, mph, knots, Mach): formatSpeed(), speedOfSound(), useSpeedUnit()
+│       ├── speedUnits.test.ts Tests for the speed units
 │       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
 │       ├── airports.test.ts   Tests for the airport search
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once
