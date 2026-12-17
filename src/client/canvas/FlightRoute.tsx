@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { GeoPoint, RouteAirport } from "../../shared/protocol.js";
 import { type LatLon, greatCircle, minutesToArrival, routeNear, routeProgress, splitRoute } from "../../shared/geo.js";
 import { countryName } from "../airports.js";
-import { duration } from "../time.js";
+import { clock, duration } from "../time.js";
 import { Tooltip } from "../Tooltip.js";
 import { MARKERS, markerFor } from "./markers.js";
 import { type MapView, fitView, project } from "./widgetDraw.js";
@@ -19,7 +19,6 @@ export function routeLabel(route: readonly RouteAirport[]): string {
 }
 
 const km = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /**
  * A flight's route in its summary: where it left and where it's going, with any stops, a bar showing
@@ -101,7 +100,7 @@ export function RouteSummary({
         {minutes != null && (
           <Tooltip label="Estimated arrival" detail="From the distance left and its speed now, with time to land. Winds and holding can change it.">
             <span className="tabular-nums" tabIndex={0}>
-              Lands in about {duration(minutes)}, around {clock.format(now + minutes * 60_000)}
+              Lands in about {duration(minutes)}, around {clock(now + minutes * 60_000, { zone: true })}
             </span>
           </Tooltip>
         )}

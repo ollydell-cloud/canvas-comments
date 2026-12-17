@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useS
 import type { HistoryEntry } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
 import { PersonButton } from "./PersonPanel.js";
-import { timeAgo } from "./time.js";
+import { dateTime, timeAgo } from "./time.js";
 import { btnLink } from "./ui.js";
 import type { History } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
@@ -132,7 +132,7 @@ function HistoryList({
       markedSince = true;
       items.push(
         <li key="since" className="my-3 rounded-md bg-bg px-3 py-2 text-xs text-muted">
-          {since ? `Changes have been recorded since ${new Date(since).toLocaleString()}. ` : "Changes are recorded from now on. "}
+          {since ? `Changes have been recorded since ${dateTime(since)}. ` : "Changes are recorded from now on. "}
           Before that, this shows what the comments show: renames, locks, likes and deleted comments or threads from then aren't here.
         </li>,
       );
@@ -189,7 +189,7 @@ export function HistoryItem({
           {describe(entry, subject)}
           {where}
         </p>
-        <time className="text-xs text-muted" dateTime={entry.at} title={new Date(entry.at).toLocaleString()}>
+        <time className="text-xs text-muted" dateTime={entry.at} title={dateTime(entry.at)}>
           {timeAgo(entry.at)}
         </time>
       </div>

@@ -23,7 +23,7 @@ import { AirportButton } from "./AirportPicker.js";
 import { PointSummary, dockedCover } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
 import { minutesToArrival, routeNear, routeProgress } from "../../shared/geo.js";
-import { duration } from "../time.js";
+import { clock, clockSeconds, duration, zoneName } from "../time.js";
 import { airportCode, airportPlace, routeLabel } from "./FlightRoute.js";
 import { transitLine } from "./transitPath.js";
 import { useTransitRoute } from "../transit.js";
@@ -1284,7 +1284,7 @@ function ChartView({ widget, feeds, w, h, origin }: BodyProps) {
       {!data?.series.length && <div className="absolute inset-0">{<Empty text="Waiting for data…" />}</div>}
       {data && hoverT !== null && hoverX !== null && (
         <Tip x={hoverX} y={CHART_MARGIN.top} w={w}>
-          <div className="text-muted">{new Date(hoverT).toLocaleTimeString()}</div>
+          <div className="text-muted">{clockSeconds(hoverT, { zone: true })}</div>
           {data.series.map((s) => {
             const p = nearestPoint(s.points, hoverT);
             const raw = feed && p ? feed.keys.get(s.key)?.find((ev) => ev.ts === p[0]) : undefined;
@@ -1394,7 +1394,8 @@ const changeColor = (change: number) => (change > 0 ? "text-up" : change < 0 ? "
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const time = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/** The viewer's time zone after a column of times ("GMT"): the times in the column leave it out to save room. */
+const ZoneLabel = () => <span className="font-normal text-muted">{zoneName()}</span>;
 
 /** Rows drawn above and below those in view, so a quick scroll doesn't show blank ones. */
 const OVERSCAN = 10;
@@ -1503,13 +1504,19 @@ function DataTable({
                         <th className={`${th} w-[15%]`}>From</th>
                         <th className={`${th} w-[15%]`}>To</th>
                         <th className={`${th} w-20 text-right`}>Left</th>
-                        <th className={`${th} w-20 text-right`}>Lands</th>
+                        <th className={`${th} w-28 text-right`}>
+                          Lands <ZoneLabel />
+                        </th>
                       </>
                     )}
                     <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
                       <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
                     </th>
-                    {!aircraft && <th className={`${th} text-right`}>Updated</th>}
+                    {!aircraft && (
+                      <th className={`${th} text-right`}>
+                        Updated <ZoneLabel />
+                      </th>
+                    )}
                   </>
                 )}
                 {kind === "price_tick" && (
@@ -1529,7 +1536,9 @@ function DataTable({
                   <>
                     <th className={`${th} w-24`}>Level</th>
                     <th className={th}>Message</th>
-                    <th className={`${th} w-28 text-right`}>Time</th>
+                    <th className={`${th} w-32 text-right`}>
+                      Time <ZoneLabel />
+                    </th>
                   </>
                 )}
               </tr>
@@ -1671,8 +1680,6 @@ function AirlineName({ callsign }: { callsign: string | null }) {
   );
 }
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-
 /** An airport in a route column: its code, then its city, muted; its full name, and any stops, on hover. */
 function AirportCell({ airport, via, td }: { airport: RouteAirport; via?: readonly RouteAirport[]; td: string }) {
   const stops = via?.length ? ` · via ${via.map(airportCode).join(", ")}` : "";
@@ -1707,7 +1714,7 @@ function RouteCells({ point, at, td }: { point: GeoPoint; /** When it reported, 
       <AirportCell airport={route.at(-1)!} via={route.slice(1, -1)} td={td} />
       <td className={`${td} text-right`}>{Math.round(leftKm).toLocaleString("en")} km</td>
       <td className={`${td} text-right`} title={minutes === null ? undefined : `In about ${duration(minutes)}`}>
-        {minutes === null ? "–" : clock.format(at + minutes * 60_000)}
+        {minutes === null ? "–" : clock(at + minutes * 60_000)}
       </td>
     </>
   );
@@ -1776,7 +1783,7 @@ function Row({
                     "ground"
                   : formatSpeed(event.payload.speed, unit, event.payload.aircraft?.altitude ?? null)}
           </td>
-          {!aircraft && <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>}
+          {!aircraft && <td className={`${td} text-right text-muted`}>{clockSeconds(event.ts)}</td>}
         </>
       );
     case "price_tick": {
@@ -1817,7 +1824,7 @@ function Row({
           <td className={td} title={event.payload.text}>
             {event.payload.text}
           </td>
-          <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>
+          <td className={`${td} text-right text-muted`}>{clockSeconds(event.ts)}</td>
         </>
       );
     }

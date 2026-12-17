@@ -167,7 +167,7 @@ sidebar_label: Project structure
 │       ├── WidgetsIndex.tsx   The widgets page (/widgets): every feed by kind, aircraft near every airport, Find a widget
 │       ├── WidgetCard.tsx     A feed as a card linking to its page, on the dashboard and the widgets page
 │       ├── AirportMap.tsx     The widgets page's world map: a dot per city, each opening its airport's aircraft
-│       ├── time.ts            "5 minutes ago" and "1 h 20 min" formatting
+│       ├── time.ts            "5 minutes ago", "1 h 20 min", and 24-hour clock times with their time zone
 │       ├── time.test.ts       Tests for the durations
 │       ├── FlightSearch.tsx   The widgets page's flight search: useFlightSearch() (GET /api/flight) and FlightCard
 │       ├── transit.ts         useTransitRoute(): a transit route's details from GET /api/transit/route, kept for the page
