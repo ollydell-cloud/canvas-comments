@@ -459,6 +459,12 @@ export function project(view: MapView, w: number, h: number, p: { lat: number; l
   return { x: (worldX(p.lon) - worldX(view.lon)) * scale + w / 2, y: (worldY(p.lat) - worldY(view.lat)) * scale + h / 2 };
 }
 
+/** The position at `x`, `y` in a map of `w` × `h` pixels showing `view`: project()'s inverse. */
+export function unproject(view: MapView, w: number, h: number, x: number, y: number): { lat: number; lon: number } {
+  const scale = 2 ** view.zoom;
+  return { lat: latitudeOf(worldY(view.lat) + (y - h / 2) / scale), lon: view.lon + (((x - w / 2) / scale) * 360) / WORLD };
+}
+
 /** The largest image Google's Maps Static API makes, in either direction (before `scale=2`). */
 export const STATIC_MAP_MAX = 640;
 

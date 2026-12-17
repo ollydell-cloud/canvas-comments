@@ -180,7 +180,7 @@ export function PointSummary({
       // Reached with Tab, for ← and → (and Escape): it has no buttons of its own.
       tabIndex={0}
       aria-keyshortcuts="ArrowLeft ArrowRight Escape"
-      className={`absolute z-20 cursor-default touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent overflow-x-hidden overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
+      className={`absolute z-20 cursor-default touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent overflow-x-hidden overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md motion-safe:transition-[top] motion-safe:duration-200 motion-safe:ease-out" : "rounded-lg shadow-lg"}`}
       style={{ width, left, top, maxHeight, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => {
