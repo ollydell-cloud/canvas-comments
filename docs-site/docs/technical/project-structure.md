@@ -47,7 +47,7 @@ sidebar_label: Project structure
 │   │   │   ├── poll.ts        pollingSource(): polling a service (timeout, one at a time, RetryLater, logging once); ChangeFilter, boundedBody()
 │   │   │   ├── adsbLol.ts     Aircraft around a point (an airport), or one flight by callsign, from adsb.lol's open API
 │   │   │   ├── transitRoutes.ts  TransitRouteBook: a Boston route's name, shapes and stops from the MBTA V3 API (GET /api/transit/route)
-│   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve()
+│   │   │   ├── routes.ts      RouteBook: flights' routes, airports and airlines from the VRS standing data; the flight search's resolve(); its files kept in <DATA_DIR>/cache/routes/
 │   │   │   ├── ais.ts         aisShipKind(): the map marker for an AIS ship type code
 │   │   │   ├── digitraffic.ts Ships and trains in Finland from Fintraffic's open Digitraffic APIs
 │   │   │   ├── trainTimetables.ts  TrainTimetables: a Finnish train's journey with its timetable, as a route (GET /api/transit/route)

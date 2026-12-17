@@ -794,7 +794,8 @@ function presence(): Presence {
 }
 
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
-const routeBook = new RouteBook({ log: logFeed });
+// Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.
+const routeBook = new RouteBook({ log: logFeed, dir: path.join(DATA_ROOT, CACHE_DIR, "routes") });
 const trainTimetables = new TrainTimetables({ log: logFeed });
 const transitRoutes = new TransitRouteBook({ apiKey: process.env.MBTA_API_KEY?.trim() || null, log: logFeed });
 

@@ -1,3 +1,5 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import nodePath from "node:path";
 import { CALLSIGN, ROUTE_MAX_AIRPORTS, type RouteAirport } from "../../shared/protocol.js";
 import { routeFits } from "../../shared/geo.js";
 import { boundedBody } from "./poll.js";
@@ -7,6 +9,9 @@ import { boundedBody } from "./poll.js";
  * public domain, CC0): routes in one CSV file per airline, airports in files by the first two
  * letters of their code, and airlines with their IATA and ICAO codes. Files are fetched from GitHub
  * when first needed, a few at a time, and kept for a day; one that fails is tried again after a while.
+ * With `dir`, each file is also kept on disk with its ETag and when it was fetched, so a restart reads
+ * it back rather than fetching it again; after a day it's asked for with If-None-Match, and an
+ * unchanged file costs GitHub's empty 304. A disk copy also stands in when GitHub can't be reached.
  *
  * Feeds ask synchronously (routeNow()): what's known now, starting to fetch what isn't, so a route
  * appears with the aircraft's next update. The flight search asks asynchronously (resolve()).
@@ -87,12 +92,25 @@ interface Entry<T> {
   value: T | null;
   until: number;
   pending: Promise<void> | null;
+  /** GitHub's ETag for what's held, to ask whether it changed. */
+  etag?: string | null;
 }
+
+/** What's kept on disk beside each file: its ETag and when it was fetched or last found unchanged. */
+interface DiskMeta {
+  etag: string | null;
+  fetchedAt: number;
+}
+
+/** A standing-data path, safe to put under the cache folder: letters, digits, dashes, dots and slashes, no "..". */
+const SAFE_PATH = /^(?!.*\.\.)[A-Za-z0-9/_.-]+$/;
 
 export interface RouteBookOptions {
   fetch?: typeof globalThis.fetch;
   now?: () => number;
   log?: (message: string, error: unknown) => void;
+  /** A folder to keep the files in between restarts (DATA_DIR/cache/routes); none: memory only. */
+  dir?: string | null;
 }
 
 /** What the flight search found: the callsign to follow, its airline, and its route when known. */
@@ -106,11 +124,13 @@ export class RouteBook {
   private readonly fetch: typeof globalThis.fetch;
   private readonly now: () => number;
   private readonly log: (message: string, error: unknown) => void;
+  private readonly dir: string | null;
   private readonly files = new Map<string, Entry<unknown>>();
   private running = 0;
   private readonly queue: (() => void)[] = [];
 
-  constructor({ fetch = globalThis.fetch, now = Date.now, log = () => {} }: RouteBookOptions = {}) {
+  constructor({ fetch = globalThis.fetch, now = Date.now, log = () => {}, dir = null }: RouteBookOptions = {}) {
+    this.dir = dir;
     this.fetch = fetch;
     this.now = now;
     this.log = log;
@@ -204,22 +224,82 @@ export class RouteBook {
   }
 
   private async fetchFile<T>(path: string, parse: (text: string) => T, entry: Entry<T>): Promise<void> {
+    // A copy on disk from before a restart, fresh enough: no request at all.
+    const disk = entry.value === null ? await this.readDisk(path) : null;
+    if (disk && disk.meta.fetchedAt + KEEP_MS > this.now()) {
+      entry.value = parse(disk.text);
+      entry.etag = disk.meta.etag;
+      entry.until = disk.meta.fetchedAt + KEEP_MS;
+      entry.pending = null;
+      return;
+    }
     await this.turn();
     try {
-      const response = await this.fetch(`${STANDING_DATA}/${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-      // No file: an airline without routes, or a code without airports. Not an error.
-      if (response.status === 404) entry.value = parse("");
-      else if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      else entry.value = parse(new TextDecoder().decode(await boundedBody(response, MAX_BYTES)));
+      const etag = entry.etag ?? disk?.meta.etag ?? null;
+      const response = await this.fetch(`${STANDING_DATA}/${path}`, {
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: etag ? { "If-None-Match": etag } : {},
+      });
+      if (response.status === 304) {
+        // Unchanged: keep what's held (or on disk), for another day.
+        if (entry.value === null) {
+          const text = disk?.text ?? (await this.readDisk(path))?.text;
+          if (text === undefined) throw new Error("304 without a copy");
+          entry.value = parse(text);
+        }
+        await this.writeDisk(path, null, { etag, fetchedAt: this.now() });
+      } else {
+        let text: string;
+        // No file: an airline without routes, or a code without airports. Not an error.
+        if (response.status === 404) text = "";
+        else if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        else text = new TextDecoder().decode(await boundedBody(response, MAX_BYTES));
+        entry.value = parse(text);
+        entry.etag = response.status === 404 ? null : response.headers.get("etag");
+        await this.writeDisk(path, text, { etag: entry.etag, fetchedAt: this.now() });
+      }
       entry.until = this.now() + KEEP_MS;
     } catch (error) {
       this.log(`Routes: couldn't fetch ${path}`, error);
-      // Keep what was there before, if anything, and try again later.
+      // Keep what was there before, else an old copy on disk, and try again later.
+      if (entry.value === null && disk) entry.value = parse(disk.text);
       entry.until = this.now() + RETRY_MS;
     } finally {
       entry.pending = null;
       this.running--;
       this.queue.shift()?.();
+    }
+  }
+
+  /** The file kept on disk and its meta, or null when there's none (or no folder). */
+  private async readDisk(path: string): Promise<{ text: string; meta: DiskMeta } | null> {
+    if (!this.dir || !SAFE_PATH.test(path)) return null;
+    const file = nodePath.join(this.dir, path);
+    try {
+      const [text, meta] = await Promise.all([readFile(file, "utf8"), readFile(`${file}.meta.json`, "utf8")]);
+      const parsed = JSON.parse(meta) as Partial<DiskMeta>;
+      if (typeof parsed.fetchedAt !== "number") return null;
+      return { text, meta: { etag: typeof parsed.etag === "string" ? parsed.etag : null, fetchedAt: parsed.fetchedAt } };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Keeps the file (`text`; null: unchanged, only its meta) on disk, each written whole and then renamed. */
+  private async writeDisk(path: string, text: string | null, meta: DiskMeta): Promise<void> {
+    if (!this.dir || !SAFE_PATH.test(path)) return;
+    const file = nodePath.join(this.dir, path);
+    const write = async (to: string, data: string) => {
+      await writeFile(`${to}.tmp`, data);
+      await rename(`${to}.tmp`, to);
+    };
+    try {
+      await mkdir(nodePath.dirname(file), { recursive: true });
+      if (text !== null) await write(file, text);
+      await write(`${file}.meta.json`, JSON.stringify(meta));
+    } catch (error) {
+      // Memory still has it: only the next restart fetches it again.
+      this.log(`Routes: couldn't keep ${path} on disk`, error);
     }
   }
 
