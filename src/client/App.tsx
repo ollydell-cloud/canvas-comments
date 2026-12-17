@@ -32,6 +32,7 @@ import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, type DrawHandler, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
@@ -371,12 +372,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setMoving(threadId);
   }, []);
 
+  /** Where a new item's top left goes: on the nearest grid point when the canvas snaps to the grid. */
+  const snap = rt.canvas?.snap ?? false;
+  const place = useCallback((x: number, y: number) => (snap ? snapPoint(x, y, true) : { x: Math.round(x), y: Math.round(y) }), [snap]);
+
   /** Adds a note centred on a world point, then opens it for writing (its first text is part of the same undo step). */
   const { createNote, updateNote, deleteNote } = changes;
   const addNote = useCallback(
     (x: number, y: number) => {
       const session = `n${++sessions.current}`;
-      const created = createNote(x - NOTE_SIZE / 2, y - NOTE_SIZE / 2, noteColor, session);
+      const at = snap ? place(x - NOTE_SIZE / 2, y - NOTE_SIZE / 2) : { x: x - NOTE_SIZE / 2, y: y - NOTE_SIZE / 2 };
+      const created = createNote(at.x, at.y, noteColor, session);
       chooseTool("select");
       created?.then(
         (note) => {
@@ -386,7 +392,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         () => {},
       );
     },
-    [createNote, noteColor, chooseTool],
+    [createNote, noteColor, chooseTool, snap, place],
   );
 
   const editNote = useCallback(
@@ -529,7 +535,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const addDiagram = useCallback(
     (x: number, y: number, source: string, open: boolean) => {
       const { w, h } = DIAGRAM_DEFAULT_SIZE;
-      const created = createDiagram({ x: Math.round(x - w / 2), y: Math.round(y - h / 2), source });
+      const created = createDiagram({ ...place(x - w / 2, y - h / 2), source });
       chooseTool("select");
       created?.then(
         (diagram) => {
@@ -539,7 +545,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         () => {},
       );
     },
-    [createDiagram, chooseTool, selectDiagram],
+    [createDiagram, chooseTool, selectDiagram, place],
   );
   const editDiagram = useCallback(
     (id: string) => {
@@ -568,14 +574,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     (x: number, y: number, feedId: string) => {
       const view = viewFor(feedId, "map");
       const { w, h } = WIDGET_DEFAULT_SIZE[view];
-      const created = createWidget({ x: Math.round(x - w / 2), y: Math.round(y - h / 2), feedId, view });
+      const created = createWidget({ ...place(x - w / 2, y - h / 2), feedId, view });
       chooseTool("select");
       created?.then(
         (widget) => selectWidget(widget.id),
         () => {},
       );
     },
-    [createWidget, chooseTool, selectWidget],
+    [createWidget, chooseTool, selectWidget, place],
   );
   const moveWidget = useCallback((id: string, x: number, y: number) => updateWidget(id, { x, y }), [updateWidget]);
   const resizeWidget = useCallback((id: string, w: number, h: number) => updateWidget(id, { w, h }), [updateWidget]);
@@ -604,14 +610,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const addModel = useCallback(
     (x: number, y: number, assetId: string) => {
       const size = MODEL_DEFAULT_SIZE;
-      const created = createModel({ x: Math.round(x - size / 2), y: Math.round(y - size / 2), assetId });
+      const created = createModel({ ...place(x - size / 2, y - size / 2), assetId });
       chooseTool("select");
       created?.then(
         (model) => selectModel(model.id),
         () => {},
       );
     },
-    [createModel, chooseTool, selectModel],
+    [createModel, chooseTool, selectModel, place],
   );
   const moveModel = useCallback((id: string, x: number, y: number) => updateModel(id, { x, y }), [updateModel]);
   const resizeModel = useCallback((id: string, size: number) => updateModel(id, { w: size, h: size }), [updateModel]);
@@ -653,7 +659,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const addChecklist = useCallback(
     (x: number, y: number) => {
       const w = CHECKLIST_DEFAULT_WIDTH;
-      const created = createChecklist({ x: Math.round(x - w / 2), y: Math.round(y - 40) });
+      const created = createChecklist(place(x - w / 2, y - 40));
       chooseTool("select");
       created?.then(
         (checklist) => {
@@ -663,7 +669,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         () => {},
       );
     },
-    [createChecklist, chooseTool, selectChecklist],
+    [createChecklist, chooseTool, selectChecklist, place],
   );
   const stopEditingChecklist = useCallback((id: string) => setEditingChecklist((e) => (e?.checklistId === id ? null : e)), []);
   const moveChecklist = useCallback((id: string, x: number, y: number) => updateChecklist(id, { x, y }), [updateChecklist]);
@@ -1249,6 +1255,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   threadCount={rt.threads.length}
                   onRename={changes.renameCanvas}
                   onLock={changes.lockCanvas}
+                  onOptions={changes.setCanvasOptions}
                   onDelete={(id) => rt.deleteCanvas(id) && navigate(DASHBOARD)}
                   onCopy={(id) => openCopy(rt.copyCanvas(id))}
                 />
@@ -1340,6 +1347,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   <InfiniteCanvas
                     ref={canvas}
                     items={items}
+                    background={rt.canvas?.background}
+                    grid={rt.canvas?.grid}
+                    snap={snap}
                     noteItems={noteItems}
                     notes={
                       <>

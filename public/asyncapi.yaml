@@ -88,6 +88,7 @@ channels:
       canvasCopy: { $ref: "#/components/messages/canvasCopy" }
       canvasRename: { $ref: "#/components/messages/canvasRename" }
       canvasLock: { $ref: "#/components/messages/canvasLock" }
+      canvasOptions: { $ref: "#/components/messages/canvasOptions" }
       canvasDelete: { $ref: "#/components/messages/canvasDelete" }
       canvasThumbnail: { $ref: "#/components/messages/canvasThumbnail" }
       threadCreate: { $ref: "#/components/messages/threadCreate" }
@@ -220,6 +221,14 @@ operations:
     title: Lock or unlock a canvas (owner only)
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/canvasLock" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: *changeCanvasAnswers
+  receiveCanvasOptions:
+    action: receive
+    title: Change a canvas's background, grid or snapping
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasOptions" }]
     reply:
       channel: { $ref: "#/channels/socket" }
       messages: *changeCanvasAnswers
@@ -838,6 +847,21 @@ components:
           type: { const: canvas.lock }
           canvasId: { $ref: "#/components/schemas/Id" }
           locked: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    canvasOptions:
+      name: canvas.options
+      title: canvas.options
+      summary: Change a canvas's background colour, grid or snap to grid (any of them). Anyone, unless it's locked. Answered with canvas.upsert, or ok when nothing changed.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, canvasId]
+        properties:
+          type: { const: canvas.options }
+          canvasId: { $ref: "#/components/schemas/Id" }
+          background: { $ref: "#/components/schemas/CanvasBackground" }
+          grid: { $ref: "#/components/schemas/CanvasGrid" }
+          snap: { type: boolean }
           requestId: { $ref: "#/components/schemas/RequestId" }
     canvasDelete:
       name: canvas.delete
@@ -2319,7 +2343,7 @@ components:
       description: Served at `/thumbnails/<canvasId>?v=<at>`.
     Canvas:
       type: object
-      required: [id, name, template, createdAt, createdBy, locked, thumbnail, robots]
+      required: [id, name, template, createdAt, createdBy, locked, thumbnail, robots, background, grid, snap]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { $ref: "#/components/schemas/CanvasName" }
@@ -2329,6 +2353,16 @@ components:
         locked: { type: boolean, description: Read-only for everyone but the owner. }
         thumbnail: { oneOf: [{ $ref: "#/components/schemas/CanvasThumbnail" }, { type: "null" }] }
         robots: { type: integer, minimum: 0, maximum: 50 }
+        background: { $ref: "#/components/schemas/CanvasBackground" }
+        grid: { $ref: "#/components/schemas/CanvasGrid" }
+        snap: { type: boolean, description: Whether items moved or added snap to the 24-pixel grid. }
+    CanvasBackground:
+      type: string
+      description: The background colour; default follows the light or dark theme (CANVAS_BACKGROUNDS).
+      enum: [default, white, grey-1, grey-2, grey-3, grey-4, grey-5, black, cream, peach, pink, lavender, sky, mint]
+    CanvasGrid:
+      type: string
+      enum: [dots, lines, none]
     CanvasSummary:
       allOf:
         - $ref: "#/components/schemas/Canvas"
@@ -2376,6 +2410,9 @@ components:
         - canvas.renamed
         - canvas.locked
         - canvas.unlocked
+        - canvas.background
+        - canvas.grid
+        - canvas.snap
         - thread.created
         - thread.moved
         - thread.resolved
@@ -2442,8 +2479,8 @@ components:
         checklistId: { $ref: "#/components/schemas/Id" }
         strokeId: { $ref: "#/components/schemas/Id", description: "stroke.*: strokes one person draws in a row are one stroke.added entry, about the first." }
         subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, or the checklist's title, when it happened." }
-        from: { type: string, description: "canvas.renamed: the old name." }
-        to: { type: string, description: "canvas.renamed: the new name; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }
+        from: { type: string, description: "canvas.renamed: the old name. canvas.background and canvas.grid: the old one's name." }
+        to: { type: string, description: "canvas.renamed: the new name; canvas.background and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:

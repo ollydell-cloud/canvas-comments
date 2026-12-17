@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { CanvasSummary } from "../shared/protocol.js";
+import { type CanvasSummary, DEFAULT_CANVAS_OPTIONS } from "../shared/protocol.js";
 import { arrange, keepOrder, sameOrder } from "./dashboard.js";
 
 const canvas = (id: string, name: string, createdBy: string | null, createdAt: string, updatedAt: string): CanvasSummary => ({
   id,
   name,
   template: "blank",
+  ...DEFAULT_CANVAS_OPTIONS,
   createdAt,
   createdBy,
   locked: false,

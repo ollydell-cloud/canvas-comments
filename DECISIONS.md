@@ -1027,6 +1027,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to erase other things, or strokes become editable in place.
 
+### 101. A canvas's background, grid and snap to grid
+
+**Decision:** **Background and grid…** in the ⋯ menu on a canvas's page sets three things stored on the canvas: its background (the theme's default, white, five greys, black, or six light colours, fixed lists in `CANVAS_BACKGROUNDS`), its grid (dots, lines or none) and **Snap to grid**. One `canvas.options` message changes any of them, for anyone who can rename the canvas; each change is undoable and recorded in its history. Snapping puts an item's top left on the 24-pixel grid when it's dragged or added, done in the browser (`World.place()`); the server stores whatever position it's sent.
+
+**Why:** The owner asked for canvas-level options in the ⋯ menu. They belong to the canvas, not to each viewer, so everyone sees the same board, as in Miro and FigJam. A short list of colours keeps every choice readable, with a grid and captions that suit it, instead of any colour. Snapping in the browser keeps it a matter of where the item is dropped, like any move, so undo, history and other people's views need nothing new.
+
+**Cost:** A fixed colour is the same in light and dark themes, so a dark-theme viewer can get a white canvas. The server doesn't enforce snapping, so items placed before it was turned on stay where they were until moved. Comment pins, highlighter strokes and resizing don't snap.
+
+**Revisit when:** People want any colour, a per-person view (their own grid), snapping when resizing, or a finer or coarser grid.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

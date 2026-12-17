@@ -5,6 +5,7 @@ import {
   type Canvas,
   type Comment,
   DEFAULT_CANVAS_ID,
+  DEFAULT_CANVAS_OPTIONS,
   type Diagram,
   LIMITS,
   type Note,
@@ -207,6 +208,9 @@ export class CanvasStore extends JsonStore<Canvas> {
       canvas.locked ??= false;
       canvas.thumbnail ??= null;
       canvas.robots ??= 0;
+      canvas.background ??= DEFAULT_CANVAS_OPTIONS.background;
+      canvas.grid ??= DEFAULT_CANVAS_OPTIONS.grid;
+      canvas.snap ??= DEFAULT_CANVAS_OPTIONS.snap;
       this.items.set(canvas.id, canvas);
     }
     if (!this.items.has(DEFAULT_CANVAS_ID)) {
@@ -219,6 +223,7 @@ export class CanvasStore extends JsonStore<Canvas> {
         locked: false,
         thumbnail: null,
         robots: 0,
+        ...DEFAULT_CANVAS_OPTIONS,
       });
     }
   }

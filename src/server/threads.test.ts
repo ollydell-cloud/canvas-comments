@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, type Anchor, type Canvas, type Thread } from "../shared/protocol.js";
+import { DEFAULT_CANVAS_OPTIONS, LIMITS, type Anchor, type Canvas, type Thread } from "../shared/protocol.js";
 import {
   UserError,
   addComment,
@@ -30,6 +30,7 @@ const DEMO: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  ...DEFAULT_CANVAS_OPTIONS,
 };
 
 /** A thread by Ann, with comments added in order. Returns the thread and its comment ids, starter first. */

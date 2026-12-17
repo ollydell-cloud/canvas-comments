@@ -37,9 +37,13 @@ The canvas is three layers inside the viewport, each moved with one CSS transfor
 
 | Layer | Contents | Transform |
 |---|---|---|
-| Grid | The dot pattern, a screen-sized element (plus a margin) with a repeating background | `translate3d(…) scale(…)`, set from the camera |
+| Grid | The dot or line pattern, a screen-sized element (plus a margin) with a repeating background; hidden when the canvas's grid is `"none"` | `translate3d(…) scale(…)`, set from the camera |
 | World | All items, and an overlay holding the comment pins | `translate3d(x, y, 0) scale(zoom)` |
 | Overlay (inside the world) | Comment pins and the new comment box | None; it carries the CSS variable `--zoom` |
+
+The canvas's `background`, `grid` and `snap` (see [Data model](data-model.md#canvas)) are props of `InfiniteCanvas`. The background colour is set on the viewport (none for `"default"`, which keeps the theme's `bg-bg`), with `--on-canvas`, the colour of the captions drawn straight on the canvas (an item's label), dark on light colours and light on dark ones. `gridStyle()` draws the tile: a dot at its corner or a line along its top and left, grey from the theme on the default background, or faint black or white to suit a fixed colour. Changing them re-renders `InfiniteCanvas` once; moving still writes only transforms.
+
+**Snap to grid:** items dragged on the canvas place their top left with `World.place(x, y)` (`src/client/canvas/world.ts`), which puts it on the nearest multiple of `GRID_SIZE` (24 world pixels) when the canvas snaps, and otherwise rounds to a tenth of a pixel as before. It reads `snap` from a ref, so the world object stays the same and memoised items don't re-render. New items added from the toolbar snap the same way (`place()` in `App.tsx`). Comment pins and highlighter strokes don't snap.
 
 Each layer has `will-change: transform`, so the browser keeps it on the GPU as a separate layer, and moving it is compositing only, with no repaint.
 

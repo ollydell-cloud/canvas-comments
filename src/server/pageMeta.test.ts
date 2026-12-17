@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CanvasSummary } from "../shared/protocol.js";
+import { type CanvasSummary, DEFAULT_CANVAS_OPTIONS } from "../shared/protocol.js";
 import { canvasMeta, escapeHtml, originOf, withPageMeta } from "./pageMeta.js";
 
 const HTML = `<!doctype html>
@@ -19,6 +19,7 @@ const CANVAS: CanvasSummary = {
   locked: false,
   thumbnail: { key: "v1-x", at: "2026-02-01T10:00:00.000Z", type: "webp" },
   robots: 0,
+  ...DEFAULT_CANVAS_OPTIONS,
   threads: 12,
   open: 3,
   updatedAt: "2026-02-01T10:00:00.000Z",

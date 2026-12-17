@@ -40,6 +40,7 @@ Each canvas has a **⋯** button, on the dashboard and next to its name at the t
 
 - **Open in new tab** (dashboard only): opens the canvas in a new browser tab, keeping the dashboard open.
 - **Rename…**: changes the canvas's name for everyone. Not shown on someone else's locked canvas. See [Rename a canvas](#rename-a-canvas).
+- **Background and grid…** (on the canvas only): its background colour, its grid, and **Snap to grid**. Not shown on someone else's locked canvas. See [Background and grid](#background-and-grid).
 - **Share…**: its link and the code to embed it. See [Share a canvas](#share-a-canvas).
 - **Copy link** (dashboard only): copies the canvas's address, to send to someone.
 - **Copy this canvas**: makes your own copy. See [Copy a canvas](#copy-a-canvas).
@@ -86,6 +87,19 @@ On the dashboard, select **Rename…** in the canvas's **⋯** menu, type the ne
 
 Anyone can rename a canvas, unless it's locked. Everyone sees the new name straight away.
 
+## Background and grid
+
+1. On the canvas, select **⋯** next to its name at the top left, then **Background and grid…**.
+2. Choose:
+   - **Background**: **Default**, which is light or dark with the app's theme, or a fixed colour: **White**, four greys (**Light grey**, **Grey**, **Mid grey**, **Dark grey**), **Charcoal**, **Black**, or a light colour (**Cream**, **Peach**, **Pink**, **Lavender**, **Sky**, **Mint**). Point at a colour to see its name.
+   - **Grid**: **None**, **Lines** or **Dots**. New canvases have dots.
+   - **Snap to grid**: when it's on, sticky notes, diagrams, checklists, widgets and 3D models you move or add line up on the grid, with their top left corner on a grid point. It works even with **Grid** set to **None**. Comments and highlighter lines don't snap.
+3. Each choice shows straight away, for everyone on the canvas. Select **×**, press **Escape** or click outside to close it.
+
+![Background and grid open over a canvas with the Sky background and lines](img/background-and-grid.jpg)
+
+Anyone can change these, unless the canvas is locked. Each change appears in the canvas's **History**, and you can undo it like any other change. A copy of the canvas keeps the same background and grid.
+
 ## Copy a canvas
 
 Select **Copy this canvas** in a canvas's **⋯** menu, on the canvas or on the dashboard. The copy opens straight away. It's called **Copy of** and the original's name, and it's yours: you can rename, lock or delete it.
@@ -102,7 +116,7 @@ The app knows the owner by their name. If the owner signed in with Google or Git
 
 ### Lock a canvas
 
-Select **Lock** in the canvas's **⋯** menu. Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, or rename it. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
+Select **Lock** in the canvas's **⋯** menu. Everyone can still open the canvas, read every comment and play them back, but only you can change anything: add, reply, like, edit, delete or resolve comments, rename it, or change its background and grid. Others see **Locked** next to the name, and **This canvas is locked** in place of the comment box.
 
 Select **Unlock** to let everyone comment again.
 
@@ -119,7 +133,7 @@ Select **History** at the top of a canvas. A panel opens on the right with every
 
 ![The History panel beside the canvas, listing who started and replied to each thread](img/history.jpg)
 
-- the canvas being created, renamed, locked and unlocked;
+- the canvas being created, renamed, locked and unlocked, and its background, grid and snap to grid being changed;
 - threads being started, moved, resolved, reopened and deleted, including **Resolve all**;
 - replies, edits and deleted comments.
 

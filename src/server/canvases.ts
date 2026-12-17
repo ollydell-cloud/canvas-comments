@@ -1,5 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { CANVAS_TEMPLATES, type Canvas, type CanvasSummary, type CanvasTemplate, LIMITS, type Thread, type ThumbnailType } from "../shared/protocol.js";
+import {
+  CANVAS_BACKGROUND_IDS,
+  CANVAS_BACKGROUNDS,
+  CANVAS_GRID_NAMES,
+  CANVAS_GRIDS,
+  CANVAS_TEMPLATES,
+  type Canvas,
+  type CanvasBackground,
+  type CanvasGrid,
+  type CanvasOptions,
+  DEFAULT_CANVAS_OPTIONS,
+  type CanvasSummary,
+  type CanvasTemplate,
+  LIMITS,
+  type Thread,
+  type ThumbnailType,
+} from "../shared/protocol.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A canvas name: control characters removed, whitespace collapsed, 1 to LIMITS.canvasNameMax characters. */
@@ -25,8 +41,8 @@ export function cleanRobots(value: unknown): number {
   return value as number;
 }
 
-export function createCanvas(author: string, name: string, template: CanvasTemplate, robots = 0): Canvas {
-  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null, robots };
+export function createCanvas(author: string, name: string, template: CanvasTemplate, robots = 0, options: CanvasOptions = DEFAULT_CANVAS_OPTIONS): Canvas {
+  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null, robots, ...options };
 }
 
 /** "Copy of <name>", cut to fit LIMITS.canvasNameMax. */
@@ -35,11 +51,11 @@ export function copyName(name: string): string {
 }
 
 /**
- * A new canvas copying `from`: its type and robots, named "Copy of …", owned by `author`, unlocked
+ * A new canvas copying `from`: its type, robots, background, grid and snapping, named "Copy of …", owned by `author`, unlocked
  * and with no thumbnail yet. Anyone can copy any canvas, locked or not, since anyone can see it.
  */
 export function copyCanvas(from: Canvas, author: string): Canvas {
-  return createCanvas(author, copyName(from.name), from.template, from.robots);
+  return createCanvas(author, copyName(from.name), from.template, from.robots, { background: from.background, grid: from.grid, snap: from.snap });
 }
 
 /** Only the owner can lock or delete a canvas. The default canvas has no owner. */
@@ -68,6 +84,55 @@ export function renameCanvas(canvas: Canvas, author: string, name: string): bool
   if (canvas.name === name) return false;
   canvas.name = name;
   return true;
+}
+
+/** The options in a canvas.options message: each one given must be valid; the rest are left out. */
+export function cleanOptions(msg: { background?: unknown; grid?: unknown; snap?: unknown }): Partial<CanvasOptions> {
+  const options: Partial<CanvasOptions> = {};
+  if (msg.background !== undefined) {
+    if (!CANVAS_BACKGROUND_IDS.includes(msg.background as CanvasBackground)) throw new UserError("Choose one of the background colours.");
+    options.background = msg.background as CanvasBackground;
+  }
+  if (msg.grid !== undefined) {
+    if (!CANVAS_GRIDS.includes(msg.grid as CanvasGrid)) throw new UserError("Choose dots, lines or no grid.");
+    options.grid = msg.grid as CanvasGrid;
+  }
+  if (msg.snap !== undefined) {
+    if (typeof msg.snap !== "boolean") throw new UserError("Snap to grid is on or off.");
+    options.snap = msg.snap;
+  }
+  return options;
+}
+
+/** One option that changed, for its history entry: its HistoryType, and the old and new values by name. */
+export interface OptionChange {
+  type: "canvas.background" | "canvas.grid" | "canvas.snap";
+  from: string;
+  to: string;
+}
+
+const backgroundName = (id: CanvasBackground) => CANVAS_BACKGROUNDS.find((b) => b.id === id)?.name ?? id;
+
+/**
+ * Sets a canvas's background, grid or snapping. Anyone can, unless it's locked, as for renaming.
+ * Returns what changed, in order (empty when nothing did).
+ */
+export function setOptions(canvas: Canvas, author: string, options: Partial<CanvasOptions>): OptionChange[] {
+  requireUnlocked(canvas, author);
+  const changes: OptionChange[] = [];
+  if (options.background !== undefined && options.background !== canvas.background) {
+    changes.push({ type: "canvas.background", from: backgroundName(canvas.background), to: backgroundName(options.background) });
+    canvas.background = options.background;
+  }
+  if (options.grid !== undefined && options.grid !== canvas.grid) {
+    changes.push({ type: "canvas.grid", from: CANVAS_GRID_NAMES[canvas.grid], to: CANVAS_GRID_NAMES[options.grid] });
+    canvas.grid = options.grid;
+  }
+  if (options.snap !== undefined && options.snap !== canvas.snap) {
+    changes.push({ type: "canvas.snap", from: canvas.snap ? "on" : "off", to: options.snap ? "on" : "off" });
+    canvas.snap = options.snap;
+  }
+  return changes;
 }
 
 /**

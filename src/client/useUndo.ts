@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import {
+  type CanvasOptions,
   type Anchor,
   type CanvasModel,
   type Checklist,
@@ -44,6 +45,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "thread.move",
   "canvas.rename",
   "canvas.lock",
+  "canvas.options",
   "note.create",
   "note.update",
   "note.delete",
@@ -80,6 +82,8 @@ export interface Undo {
   moveThread: (threadId: string, anchor: Anchor) => Promise<Thread> | null;
   renameCanvas: (canvasId: string, name: string) => boolean;
   lockCanvas: (canvasId: string, locked: boolean) => boolean;
+  /** Background, grid or snapping (**Background and grid…** in the ⋯ menu). */
+  setCanvasOptions: (canvasId: string, options: Partial<CanvasOptions>) => boolean;
   /**
    * Adds a sticky note; resolves with it. `merge` makes the first text typed into it part of the
    * same step (see Entry.merge): undoing removes the note with its text.
@@ -251,6 +255,10 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const moveThread = useCallback((threadId: string, anchor: Anchor) => change({ type: "thread.move", threadId, anchor }) as Promise<Thread> | null, [change]);
   const renameCanvas = useCallback((canvasId: string, name: string) => change({ type: "canvas.rename", canvasId, name }) !== null, [change]);
   const lockCanvas = useCallback((canvasId: string, locked: boolean) => change({ type: "canvas.lock", canvasId, locked }) !== null, [change]);
+  const setCanvasOptions = useCallback(
+    (canvasId: string, options: Partial<CanvasOptions>) => change({ type: "canvas.options", canvasId, ...options }) !== null,
+    [change],
+  );
   const createNote = useCallback(
     (x: number, y: number, color: NoteColor, merge?: string, text?: string) =>
       change({ type: "note.create", x, y, color, ...(text ? { text } : {}) }, merge) as Promise<Note> | null,
@@ -353,6 +361,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     moveThread,
     renameCanvas,
     lockCanvas,
+    setCanvasOptions,
     createNote,
     updateNote,
     deleteNote,

@@ -45,6 +45,8 @@ import {
   requireOwner,
   requireUnlocked,
   setLocked,
+  setOptions,
+  cleanOptions,
 } from "./canvases.js";
 import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, StrokeStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
 import {
@@ -489,6 +491,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "canvas.copy": "canvases",
   "canvas.rename": "actions",
   "canvas.lock": "actions",
+  "canvas.options": "actions",
   "canvas.delete": "actions",
   "canvas.thumbnail": "actions", // sent once the items have stayed the same for a while, and only when they've changed
   cursor: "cursors", // over the limit, positions are dropped without an error
@@ -1209,6 +1212,16 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         await canvases.save(canvas);
         publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
         await record(canvas.id, "canvas.renamed", author, { from, to: canvas.name });
+      }
+      return;
+    }
+    case "canvas.options": {
+      const canvas = requireCanvas(msg.canvasId);
+      const changes = setOptions(canvas, author, cleanOptions(msg));
+      if (changes.length > 0) {
+        await canvases.save(canvas);
+        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
+        for (const { type, from, to } of changes) await record(canvas.id, type, author, type === "canvas.snap" ? { to } : { from, to });
       }
       return;
     }
