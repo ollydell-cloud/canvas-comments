@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
+import { type AircraftType, type Shape, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { flagUrl } from "../flags.js";
 import { registrationCountry } from "../registration.js";
 import { CloseButton } from "../CloseButton.js";
+import { WIDE, useMediaQuery } from "../media.js";
 import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { RouteSummary } from "./FlightRoute.js";
@@ -16,6 +17,9 @@ import { compassPoint, durationLabel } from "./widgetDraw.js";
 
 const WIDTH = 224;
 const AIRCRAFT_WIDTH = 288;
+/** The aircraft drawn beside the title on a phone: two fifths of the panel, at most 160 px wide, and as tall as three lines. */
+const SIDE_BESIDE_H = 44;
+const sideWidth = (panel: number) => Math.min(160, Math.round((panel - 24) * 0.4));
 const M_TO_FEET = 1 / 0.3048;
 /** Room a docked panel leaves at the bottom of the map, for Google's map credit, which must stay visible. */
 const CREDIT_ROOM = 22;
@@ -89,6 +93,10 @@ export function PointSummary({
   const facts = p.aircraft;
   const airline = facts ? airlineFor(p.label) : null;
   const type = facts ? aircraftType(facts.type) : null;
+  // A type the app doesn't know is drawn from its category, as a generic aircraft of that size.
+  const drawn = facts ? (type ?? shapeForCategory(facts.category)) : null;
+  // On a phone the drawing sits beside the name and airline, so the details take less of the height.
+  const besideTitle = !useMediaQuery(WIDE) && !!drawn;
   // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
   const group = groupFor(event.feedId, p.label);
   const docked = placement === "docked";
@@ -168,11 +176,24 @@ export function PointSummary({
               </div>
             )}
           </div>
+          {besideTitle && (
+            <div className="shrink-0 rounded-md bg-bg px-1 py-1">
+              <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} />
+            </div>
+          )}
         </div>
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
         {facts && (
-          <AircraftFacts type={type} freighter={airline?.cargo ?? false} code={facts.type} reg={facts.reg} category={facts.category} width={width - 24} />
+          <AircraftFacts
+            type={type}
+            freighter={airline?.cargo ?? false}
+            code={facts.type}
+            reg={facts.reg}
+            drawn={besideTitle ? null : drawn}
+            drawnBeside={besideTitle}
+            width={width - 24}
+          />
         )}
         <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
           <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
@@ -245,7 +266,8 @@ function AircraftFacts({
   freighter,
   code,
   reg,
-  category,
+  drawn,
+  drawnBeside,
   width,
 }: {
   type: AircraftType | null;
@@ -253,11 +275,12 @@ function AircraftFacts({
   freighter: boolean;
   code: string | null;
   reg: string | null;
-  category: string | null;
+  /** The aircraft to draw above the facts, or null when it's drawn beside the title instead. */
+  drawn: { shape: Shape; length: number } | null;
+  /** Drawn beside the title: still worth the note that it's a typical aircraft when the type isn't known. */
+  drawnBeside: boolean;
   width: number;
 }) {
-  // A type the app doesn't know is drawn from its category, as a generic aircraft of that size.
-  const drawn = type ?? shapeForCategory(category);
   const name = type ? `${type.maker} ${type.model}` : code ? `Type ${code}` : "Type unknown";
   const rows: [string, string][] = type
     ? [
@@ -288,7 +311,7 @@ function AircraftFacts({
           ))}
         </dl>
       )}
-      {!type && drawn && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
+      {!type && (drawn || drawnBeside) && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
     </div>
   );
 }
