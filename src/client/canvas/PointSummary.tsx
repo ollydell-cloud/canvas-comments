@@ -180,7 +180,8 @@ export function PointSummary({
       <div ref={content}>
         <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
         <div className="mt-1 flex items-start gap-2">
-          {airline && !besideTitle && <TailFin airline={airline} />}
+          {/* The drawing has the airline's fin: the small one only when there's no drawing. */}
+          {airline && !drawn && <TailFin airline={airline} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{title}</div>
             {!besideTitle && details}
