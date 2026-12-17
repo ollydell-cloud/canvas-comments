@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { type Finish, type ModelOrientation, type ModelShape, modelUrl } from "../../shared/modelLibrary.js";
+import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
 import { reshapePositions } from "./reshape.js";
 
 /** The largest side a model is drawn at, in device pixels; beyond it, it softens rather than using more memory. */
@@ -27,11 +27,49 @@ function materialFor(color: string, finish: Finish, doubleSided: boolean): THREE
   }
 }
 
+/** A part's material (oak, sage velvet, brass): leather, lacquer and polished wood or stone get a clear coat, which the library's .glb files leave out. */
+function partMaterial(m: ModelMaterial, doubleSided: boolean): THREE.MeshStandardMaterial {
+  // Deeper than the swatch, as in the library's .glb files and pictures (scripts/model-assets.mjs):
+  // under the canvas's bright lights a material's own colour would look washed out.
+  const color = new THREE.Color(m.color).convertSRGBToLinear();
+  const base = { color, roughness: m.roughness, metalness: m.metalness, side: doubleSided ? THREE.DoubleSide : THREE.FrontSide };
+  if (!m.clearcoat) return new THREE.MeshStandardMaterial(base);
+  return new THREE.MeshPhysicalMaterial({ ...base, clearcoat: m.clearcoat, clearcoatRoughness: 0.2 });
+}
+
 // ---------- Loading ----------
 
 interface Source {
+  /** Every part's triangles in one geometry, each part a group, in `parts`' order: reshaped together, so the parts stay joined. */
   geometry: THREE.BufferGeometry;
+  /** Each group's part id (its glTF material's name), for a model with parts; empty for one without. */
+  parts: string[];
   doubleSided: boolean;
+}
+
+/** A model's meshes (one per glTF primitive) as one geometry, a group for each, with each one's material name. */
+function joined(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometry; parts: string[] } {
+  if (meshes.length === 1) return { geometry: meshes[0]!.geometry, parts: [] };
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const indices: number[] = [];
+  const geometry = new THREE.BufferGeometry();
+  const parts: string[] = [];
+  for (const mesh of meshes) {
+    const g = mesh.geometry;
+    const offset = positions.length / 3;
+    const start = indices.length;
+    positions.push(...(g.getAttribute("position").array as Float32Array));
+    normals.push(...(g.getAttribute("normal").array as Float32Array));
+    for (const i of g.index!.array) indices.push(i + offset);
+    geometry.addGroup(start, indices.length - start, parts.length);
+    parts.push((mesh.material as THREE.Material).name);
+    g.dispose();
+  }
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setIndex(indices);
+  return { geometry, parts };
 }
 const sources = new Map<string, Promise<Source>>();
 let loader: GLTFLoader | null = null;
@@ -42,14 +80,13 @@ function load(assetId: string): Promise<Source> {
   if (!source) {
     loader ??= new GLTFLoader();
     source = loader.loadAsync(modelUrl(assetId)).then((gltf) => {
-      let mesh: THREE.Mesh | null = null;
+      const meshes: THREE.Mesh[] = [];
       gltf.scene.traverse((o) => {
-        if (!mesh && (o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh;
+        if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
       });
-      if (!mesh) throw new Error(`No mesh in ${assetId}`);
-      const found = mesh as THREE.Mesh;
-      const material = found.material as THREE.Material;
-      return { geometry: found.geometry, doubleSided: material.side === THREE.DoubleSide };
+      if (meshes.length === 0) throw new Error(`No mesh in ${assetId}`);
+      const doubleSided = (meshes[0]!.material as THREE.Material).side === THREE.DoubleSide;
+      return { ...joined(meshes), doubleSided };
     });
     // A failed load can be tried again later.
     source.catch(() => sources.delete(assetId));
@@ -66,6 +103,7 @@ function shaped(geometry: THREE.BufferGeometry, shape: ModelShape): THREE.Buffer
   const copy = new THREE.BufferGeometry();
   copy.setAttribute("position", new THREE.BufferAttribute(moved, 3));
   if (geometry.index) copy.setIndex(geometry.index);
+  for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
   copy.computeVertexNormals();
   return copy;
 }
@@ -97,6 +135,8 @@ export interface ModelLook {
   assetId: string;
   color: string;
   finish: Finish;
+  /** Each part's material, for a model with parts: then colour and finish aren't used. */
+  materials: Readonly<Record<string, string>>;
   shape: ModelShape;
   orientation: ModelOrientation;
 }
@@ -106,7 +146,7 @@ const sameShape = (a: ModelShape, b: ModelShape) => JSON.stringify(a) === JSON.s
 
 /**
  * One model drawn into a 2D canvas, standing still: redrawn only when its look, orientation or
- * size changes. A new orientation alone only turns the mesh; a new colour, finish or shape rebuilds it.
+ * size changes. A new orientation alone only turns the mesh; a new colour, finish, material or shape rebuilds it.
  */
 export class ModelView {
   private mesh: THREE.Mesh | null = null;
@@ -137,7 +177,14 @@ export class ModelView {
       return;
     }
     if (!this.source) return;
-    if (this.mesh && was && was.color === look.color && was.finish === look.finish && sameShape(was.shape, look.shape)) {
+    if (
+      this.mesh &&
+      was &&
+      was.color === look.color &&
+      was.finish === look.finish &&
+      sameMaterials(was.materials, look.materials) &&
+      sameShape(was.shape, look.shape)
+    ) {
       this.orient();
       this.draw();
     } else this.build();
@@ -163,7 +210,14 @@ export class ModelView {
     const { source, look } = this;
     if (!source || !look) return;
     const geometry = shaped(source.geometry, look.shape);
-    const material = materialFor(look.color, look.finish, source.doubleSided);
+    // A model with parts: a material for each group; a part without a known material is drawn in its colour and finish.
+    const material =
+      source.parts.length > 0
+        ? source.parts.map((part) => {
+            const m = modelMaterial(look.materials[part] ?? "");
+            return m ? partMaterial(m, source.doubleSided) : materialFor(look.color, look.finish, source.doubleSided);
+          })
+        : materialFor(look.color, look.finish, source.doubleSided);
     this.release();
     this.mesh = new THREE.Mesh(geometry, material);
     this.orient();
@@ -192,14 +246,19 @@ export class ModelView {
   private release(): void {
     if (!this.mesh) return;
     if (this.mesh.geometry !== this.source?.geometry) this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    disposeMaterial(this.mesh);
     this.mesh = null;
   }
 
   dispose(): void {
     this.disposed = true;
     if (this.mesh && this.mesh.geometry !== this.source?.geometry) this.mesh.geometry.dispose();
-    if (this.mesh) (this.mesh.material as THREE.Material).dispose();
+    if (this.mesh) disposeMaterial(this.mesh);
     this.mesh = null;
   }
+}
+
+/** A mesh's material, or each of its parts' materials. */
+function disposeMaterial(mesh: THREE.Mesh): void {
+  for (const m of [mesh.material].flat()) m.dispose();
 }

@@ -5,6 +5,10 @@ import {
   FINISHES,
   FINISH_NAMES,
   type Finish,
+  MATERIAL_GROUPS,
+  MODEL_MATERIALS,
+  type ModelMaterial,
+  type ModelPart,
   type ModelOrientation,
   type ModelShape,
   ORIENTATION_LIMITS,
@@ -12,10 +16,12 @@ import {
   isDefaultOrientation,
   isDefaultShape,
   modelAsset,
+  modelMaterial,
 } from "../shared/modelLibrary.js";
 import type { CanvasModel } from "../shared/protocol.js";
 import { CloseButton } from "./CloseButton.js";
 import type { ModelPreview } from "./canvas/Models.js";
+import { Tooltip } from "./Tooltip.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { axesOf, dragged, wrapDegrees } from "./canvas/orientation.js";
 
@@ -48,7 +54,7 @@ const SLIDERS: { key: keyof ModelShape; label: string; step: number; format: (v:
   { key: "twist", label: "Twist", step: 5, format: (v) => `${Math.round(v)}°` },
 ];
 
-type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "shape" | "orientation">>;
+type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "shape" | "orientation">>;
 
 /** Each axis's colour, as in most 3D apps: x red, y green, z blue. */
 const AXIS_COLORS = { x: "#e03131", y: "#2b8a3e", z: "#1c7ed6" } as const;
@@ -69,7 +75,7 @@ interface Props {
 let sessions = 0;
 
 /**
- * The selected model's colour, finish, orientation and shape: stretched along each axis, pinched, bulged and
+ * The selected model's colour and finish (or, for furniture, each part's material), orientation and shape: stretched along each axis, pinched, bulged and
  * twisted. Changes show at once and are sent when they rest; a run of changes to the same thing
  * is one undo step.
  */
@@ -80,6 +86,7 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   const [merge] = useState(() => `model-edit-${++sessions}`);
   const color = draft.color ?? model.color;
   const finish = draft.finish ?? model.finish;
+  const materials = draft.materials ?? model.materials;
   const shape = draft.shape ?? model.shape;
   const orientation = draft.orientation ?? model.orientation;
 
@@ -113,7 +120,8 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   useEffect(() => () => flush(), []);
 
   const setShape = (key: keyof ModelShape, value: number) => change({ shape: { ...shape, [key]: value } });
-  const name = modelAsset(model.assetId)?.name ?? "Model";
+  const asset = modelAsset(model.assetId);
+  const name = asset?.name ?? "Model";
   const label = "text-xs font-semibold tracking-wide text-muted uppercase";
 
   return (
@@ -136,6 +144,58 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
         <CloseButton label="Close the model editor" onClick={onClose} className="-mr-1" />
       </div>
 
+      {asset?.parts ? (
+        <PartMaterials
+          parts={asset.parts}
+          materials={materials}
+          labelClass={label}
+          // The whole set, so undo brings back every part as it was.
+          onChange={(part, material) => change({ materials: { ...materials, [part]: material } })}
+        />
+      ) : (
+        <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
+      )}
+
+      <div className="mt-3 flex items-baseline justify-between">
+        <h3 className={label}>Orientation</h3>
+        <button className={`${btnLink} text-xs`} disabled={isDefaultOrientation(orientation)} onClick={() => change({ orientation: DEFAULT_ORIENTATION })}>
+          Reset
+        </button>
+      </div>
+      <OrientationControl value={orientation} onChange={(o) => change({ orientation: o })} />
+
+      <h3 className={`${label} mt-3`}>Shape</h3>
+      <div className="mt-1 grid grid-cols-[4rem_1fr_2.75rem] items-center gap-x-2 gap-y-0.5">
+        {SLIDERS.map(({ key, label, step, format }) => (
+          <SliderRow key={key} label={label} value={shape[key]} step={step} format={format} limits={SHAPE_LIMITS[key]} onChange={(v) => setShape(key, v)} />
+        ))}
+      </div>
+      <div className="mt-3 flex justify-between gap-2">
+        <button className={`${btnSecondary} h-8 py-0 text-xs`} onClick={onChangeModel}>
+          Change model…
+        </button>
+        <button className={`${btnSecondary} h-8 py-0 text-xs`} disabled={isDefaultShape(shape)} onClick={() => change({ shape: DEFAULT_SHAPE })}>
+          Reset shape
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** A model's colour and finish: for library models without parts. */
+function ColourAndFinish({
+  color,
+  finish,
+  labelClass: label,
+  onChange: change,
+}: {
+  color: string;
+  finish: Finish;
+  labelClass: string;
+  onChange: (fields: Fields) => void;
+}) {
+  return (
+    <>
       <h3 className={`${label} mt-2`}>Colour</h3>
       <div role="radiogroup" aria-label="Colour" className="mt-1.5 flex flex-wrap items-center gap-1">
         {MODEL_COLORS.map((c) => (
@@ -178,30 +238,90 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
           </button>
         ))}
       </div>
+    </>
+  );
+}
 
-      <div className="mt-3 flex items-baseline justify-between">
-        <h3 className={label}>Orientation</h3>
-        <button className={`${btnLink} text-xs`} disabled={isDefaultOrientation(orientation)} onClick={() => change({ orientation: DEFAULT_ORIENTATION })}>
-          Reset
-        </button>
-      </div>
-      <OrientationControl value={orientation} onChange={(o) => change({ orientation: o })} />
+/** A material's swatch: its colour, with a highlight as it takes the light (bright on metal, faint on fabric). */
+function swatchStyle(m: ModelMaterial): React.CSSProperties {
+  const shine = m.metalness > 0.5 ? 0.75 : m.roughness < 0.4 || (m.clearcoat ?? 0) > 0.5 ? 0.45 : 0.15;
+  const spread = m.metalness > 0.5 ? 45 : 65;
+  return {
+    backgroundColor: m.color,
+    backgroundImage: `radial-gradient(circle at 32% 28%, rgb(255 255 255 / ${shine}), transparent ${spread}%)`,
+  };
+}
 
-      <h3 className={`${label} mt-3`}>Shape</h3>
-      <div className="mt-1 grid grid-cols-[4rem_1fr_2.75rem] items-center gap-x-2 gap-y-0.5">
-        {SLIDERS.map(({ key, label, step, format }) => (
-          <SliderRow key={key} label={label} value={shape[key]} step={step} format={format} limits={SHAPE_LIMITS[key]} onChange={(v) => setShape(key, v)} />
-        ))}
-      </div>
-      <div className="mt-3 flex justify-between gap-2">
-        <button className={`${btnSecondary} h-8 py-0 text-xs`} onClick={onChangeModel}>
-          Change model…
-        </button>
-        <button className={`${btnSecondary} h-8 py-0 text-xs`} disabled={isDefaultShape(shape)} onClick={() => change({ shape: DEFAULT_SHAPE })}>
-          Reset shape
-        </button>
-      </div>
-    </section>
+/**
+ * What each part of a piece of furniture is made of: a row for each part, with its material; a row
+ * opens a choice of every material, by group (wood, metal, fabric…). One part is open at a time.
+ */
+function PartMaterials({
+  parts,
+  materials,
+  labelClass: label,
+  onChange,
+}: {
+  parts: readonly ModelPart[];
+  materials: Readonly<Record<string, string>>;
+  labelClass: string;
+  onChange: (part: string, material: string) => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const id = useId();
+  return (
+    <>
+      <h3 className={`${label} mt-2`}>Materials</h3>
+      <ul className="mt-1.5 flex flex-col gap-1">
+        {parts.map((part) => {
+          const current = modelMaterial(materials[part.id] ?? part.material) ?? modelMaterial(part.material)!;
+          const expanded = open === part.id;
+          const panel = `${id}-${part.id}`;
+          return (
+            <li key={part.id} className="rounded-lg border border-line">
+              <button
+                aria-expanded={expanded}
+                aria-controls={panel}
+                onClick={() => setOpen(expanded ? null : part.id)}
+                className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left hover:bg-bg"
+              >
+                <span className="size-5 shrink-0 rounded-full border border-black/15" style={swatchStyle(current)} aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-medium">{part.name}</span>
+                  <span className="text-muted"> · {current.name}</span>
+                </span>
+                <svg viewBox="0 0 16 16" className={`size-3.5 shrink-0 text-muted transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true">
+                  <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {expanded && (
+                <div id={panel} role="radiogroup" aria-label={`${part.name} material`} className="flex flex-col gap-1.5 px-2 pt-1 pb-2">
+                  {MATERIAL_GROUPS.map((group) => (
+                    <div key={group} className="flex items-center gap-2">
+                      <span className="w-[4.25rem] shrink-0 text-[11px] leading-tight text-muted">{group}</span>
+                      <div className="flex flex-wrap gap-1">
+                        {MODEL_MATERIALS.filter((m) => m.group === group).map((m) => (
+                          <Tooltip key={m.id} label={m.name}>
+                            <button
+                              role="radio"
+                              aria-checked={current.id === m.id}
+                              aria-label={m.name}
+                              onClick={() => onChange(part.id, m.id)}
+                              className={`size-6 cursor-pointer rounded-full border border-black/15 ${current.id === m.id ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""}`}
+                              style={swatchStyle(m)}
+                            />
+                          </Tooltip>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 

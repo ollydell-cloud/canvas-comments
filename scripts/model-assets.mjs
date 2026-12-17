@@ -1,14 +1,16 @@
 // Writes the 3D model library, public/models/<id>.glb: one glTF 2.0 binary file for each model in
 // MODEL_ASSETS (src/shared/modelLibrary.ts), built with three.js's geometries. Each file holds one
 // mesh (positions, normals and indices) and one material in the model's colour and finish, centred
-// and scaled to fit a sphere of radius 1.5, upright (y up). Run with `npm run model-assets` after
+// and scaled to fit a sphere of radius 1.5, upright (y up). A model with parts (furniture) has one
+// primitive per part instead, each with a material named by the part's id, in its default material. Run with `npm run model-assets` after
 // adding or changing a model; the files are committed. `--check` only says whether they're current.
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { MODEL_ASSETS } from "../src/shared/modelLibrary.ts";
+import { MODEL_ASSETS, modelMaterial } from "../src/shared/modelLibrary.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "public", "models");
@@ -117,6 +119,163 @@ function lumpy(geometry, waves) {
   geometry.computeVertexNormals();
   return geometry;
 }
+
+// ---------- Furniture: each part a list of pieces. Front faces +z; sizes roughly in metres. ----------
+
+/** A box with rounded edges, centred at (x, y, z). */
+const rbox = (w, h, d, r, x = 0, y = 0, z = 0) =>
+  new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001)).translate(x, y, z);
+
+/** A round rod from one point to another, `r1` thick at the start and `r2` at the end. */
+function rod(from, to, r1, r2 = r1, segments = 20) {
+  const a = new THREE.Vector3(...from);
+  const b = new THREE.Vector3(...to);
+  const g = new THREE.CylinderGeometry(r2, r1, a.distanceTo(b), segments, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+}
+
+/** A turned shape from a profile of [radius, height] points, straight between them (no smoothing). */
+const lathe = (profile, segments = 64) =>
+  new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(r, y)),
+    segments,
+  );
+
+/** Four legs, one under each corner, `inset` in from a w × d footprint, tapering towards the floor. */
+const fourLegs = (w, d, height, top, bottom, inset = 0.08) =>
+  [-1, 1].flatMap((sx) =>
+    [-1, 1].map((sz) => rod([sx * (w / 2 - inset), 0, sz * (d / 2 - inset)], [sx * (w / 2 - inset), height, sz * (d / 2 - inset)], bottom, top)),
+  );
+
+/** An upholstered seat, `width` wide, with arms, a back and `seats` cushions in a row: an armchair or a sofa. */
+function upholstered(width, seats, legs) {
+  const depth = 1.5;
+  const arm = 0.26;
+  const inner = width - arm * 2;
+  const each = inner / seats;
+  const base = 0.24;
+  return {
+    frame: [
+      rbox(inner, 0.34, depth - 0.28, 0.05, 0, base + 0.17, 0.14),
+      rbox(arm, 0.82, depth, 0.1, -(width - arm) / 2, base + 0.41, 0),
+      rbox(arm, 0.82, depth, 0.1, (width - arm) / 2, base + 0.41, 0),
+      rbox(width, 1.26, 0.28, 0.1, 0, base + 0.63, -(depth - 0.28) / 2),
+    ],
+    cushions: Array.from({ length: seats }, (_, i) => {
+      const x = -inner / 2 + each * (i + 0.5);
+      return [rbox(each - 0.02, 0.24, depth - 0.34, 0.09, x, base + 0.46, 0.15), rbox(each - 0.04, 0.72, 0.24, 0.1, x, base + 0.95, -0.42)];
+    }).flat(),
+    legs: legs(width, depth, base),
+  };
+}
+
+const FURNITURE = {
+  armchair: () => upholstered(1.6, 1, (w, d, h) => fourLegs(w, d, h, 0.05, 0.032, 0.12)),
+  sofa: () =>
+    upholstered(3, 3, (w, d, h) => [
+      ...fourLegs(w, d, h, 0.03, 0.03, 0.14),
+      rod([0, 0, d / 2 - 0.14], [0, h, d / 2 - 0.14], 0.03),
+      rod([0, 0, -d / 2 + 0.14], [0, h, -d / 2 + 0.14], 0.03),
+    ]),
+  "dining-chair": () => {
+    const s = 0.74;
+    const post = (x) => rod([x, 0.74, -s / 2 + 0.04], [x, 1.62, -s / 2 - 0.06], 0.032, 0.028);
+    return {
+      legs: fourLegs(s, s, 0.7, 0.032, 0.024, 0.04),
+      frame: [
+        rbox(s, 0.08, s, 0.015, 0, 0.68, 0),
+        post(-s / 2 + 0.04),
+        post(s / 2 - 0.04),
+        rbox(s - 0.02, 0.2, 0.05, 0.02, 0, 1.46, -s / 2 - 0.045),
+        rbox(s - 0.06, 0.05, 0.035, 0.015, 0, 1.06, -s / 2 - 0.01),
+      ],
+      seat: [rbox(s - 0.02, 0.09, s - 0.04, 0.04, 0, 0.765, 0.01)],
+    };
+  },
+  "bar-stool": () => {
+    const top = 0.2;
+    const foot = 0.38;
+    const height = 1.42;
+    const legs = [0, 1, 2, 3].map((i) => {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      return rod([Math.cos(a) * foot, 0, Math.sin(a) * foot], [Math.cos(a) * top, height, Math.sin(a) * top], 0.025, 0.025);
+    });
+    const ring = foot - ((foot - top) * 0.5) / height;
+    return {
+      seat: [
+        lathe([
+          [0, height],
+          [0.38, height],
+          [0.43, height + 0.03],
+          [0.45, height + 0.08],
+          [0.43, height + 0.13],
+          [0.36, height + 0.155],
+          [0, height + 0.16],
+        ]),
+      ],
+      legs: [...legs, rod([0, height - 0.04, 0], [0, height, 0], 0.22, 0.22, 48)],
+      footrest: [new THREE.TorusGeometry(ring, 0.022, 12, 64).rotateX(Math.PI / 2).translate(0, 0.5, 0)],
+    };
+  },
+  "dining-table": () => ({
+    top: [rbox(2.4, 0.06, 1.05, 0.02, 0, 0.75, 0), rbox(2.2, 0.08, 0.85, 0.01, 0, 0.68, 0)],
+    legs: fourLegs(2.4, 1.05, 0.72, 0.04, 0.04, 0.17),
+  }),
+  "coffee-table": () => ({
+    top: [
+      lathe([
+        [0, 0.43],
+        [0.66, 0.43],
+        [0.7, 0.45],
+        [0.7, 0.47],
+        [0.66, 0.49],
+        [0, 0.49],
+      ]),
+    ],
+    base: [
+      lathe([
+        [0, 0],
+        [0.34, 0],
+        [0.36, 0.02],
+        [0.3, 0.05],
+        [0.1, 0.1],
+        [0.07, 0.2],
+        [0.07, 0.34],
+        [0.2, 0.42],
+        [0.2, 0.43],
+        [0, 0.43],
+      ]),
+    ],
+  }),
+  "floor-lamp": () => ({
+    base: [
+      lathe([
+        [0, 0],
+        [0.3, 0],
+        [0.32, 0.02],
+        [0.32, 0.05],
+        [0.29, 0.07],
+        [0, 0.07],
+      ]),
+    ],
+    stand: [rod([0, 0.07, 0], [0, 2.7, 0], 0.022), rod([0, 2.64, 0], [0, 2.82, 0], 0.045, 0.04)],
+    shade: [new THREE.CylinderGeometry(0.3, 0.46, 0.55, 64, 1, true).translate(0, 2.88, 0)],
+  }),
+  bed: () => {
+    const w = 1.7;
+    const l = 2.15;
+    return {
+      frame: [rbox(w, 0.24, l, 0.03, 0, 0.27, 0.02), rbox(w + 0.1, 1.15, 0.1, 0.04, 0, 0.575, -l / 2 - 0.02), ...fourLegs(w, l, 0.15, 0.04, 0.035, 0.1)],
+      bedding: [rbox(w - 0.08, 0.26, l - 0.06, 0.08, 0, 0.52, 0.04), rbox(w - 0.02, 0.1, l * 0.66, 0.05, 0, 0.66, l * 0.17 + 0.05)],
+      pillows: [-1, 1].map((sx) =>
+        rbox(0.68, 0.16, 0.42, 0.08)
+          .rotateX(0.35)
+          .translate(sx * 0.39, 0.74, -l / 2 + 0.3),
+      ),
+    };
+  },
+};
 
 const BUILDERS = {
   cube: () => new THREE.BoxGeometry(1.5, 1.5, 1.5),
@@ -456,8 +615,8 @@ const BUILDERS = {
 
 /** Faceted models show their faces: each face gets its own corners, so its normal is flat. */
 const FLAT = new Set(MODEL_ASSETS.filter((a) => a.finish === "faceted").map((a) => a.id));
-/** Open surfaces (a Möbius strip, a bowl) are seen from both sides. */
-const DOUBLE_SIDED = new Set(["mobius", "bowl", "klein-bottle", "ripple", "seashell", "ringed-planet", "hemisphere"]);
+/** Open surfaces (a Möbius strip, a bowl, a lamp's shade) are seen from both sides. */
+const DOUBLE_SIDED = new Set(["mobius", "bowl", "klein-bottle", "ripple", "seashell", "ringed-planet", "hemisphere", "floor-lamp"]);
 
 const FINISH_PBR = {
   glossy: { roughness: 0.25, metallic: 0.2 },
@@ -467,8 +626,8 @@ const FINISH_PBR = {
   glow: { roughness: 1, metallic: 0 },
 };
 
-/** The geometry ready to write: indexed (or flat), with normals, centred and scaled to fit RADIUS. */
-function prepare(id, geometry) {
+/** A geometry ready to write: indexed (or flat), with normals. */
+function finished(id, geometry) {
   let g = geometry;
   if (FLAT.has(id)) {
     g = g.index ? g.toNonIndexed() : g;
@@ -482,37 +641,89 @@ function prepare(id, geometry) {
       g = mergeVertices(g);
     }
   }
-  g.computeBoundingBox();
-  const center = g.boundingBox.getCenter(new THREE.Vector3());
-  g.translate(-center.x, -center.y, -center.z);
-  g.computeBoundingSphere();
-  const s = RADIUS / g.boundingSphere.radius;
-  g.scale(s, s, s);
   return g;
+}
+
+/** Geometries (a model's, or its parts') centred together and scaled together to fit RADIUS. */
+function fit(geometries) {
+  const box = new THREE.Box3();
+  for (const g of geometries) {
+    g.computeBoundingBox();
+    box.union(g.boundingBox);
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  let radius = 0;
+  for (const g of geometries) {
+    g.translate(-center.x, -center.y, -center.z);
+    g.computeBoundingSphere();
+    radius = Math.max(radius, g.boundingSphere.center.length() + g.boundingSphere.radius);
+  }
+  // One geometry: its own bounding sphere, as tight as three.js makes it.
+  if (geometries.length === 1) radius = geometries[0].boundingSphere.radius;
+  const s = RADIUS / radius;
+  for (const g of geometries) g.scale(s, s, s);
+  return geometries;
 }
 
 const srgbToLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
-/** A glTF 2.0 binary (.glb) of one mesh with positions, normals and indices, and one material. */
-export function toGlb(name, geometry, color, finish, doubleSided) {
-  const position = geometry.getAttribute("position").array;
-  const normal = geometry.getAttribute("normal").array;
-  const count = position.length / 3;
-  const index = geometry.index ? Array.from(geometry.index.array) : Array.from({ length: count }, (_, i) => i);
-  const indices = count > 65535 ? new Uint32Array(index) : new Uint16Array(index);
-  const pad4 = (n) => Math.ceil(n / 4) * 4;
+const linear = (hex) => {
+  const rgb = new THREE.Color(hex);
+  return [srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b), 1].map((c) => Math.round(c * 10000) / 10000);
+};
 
-  const positions = Float32Array.from(position);
-  const normals = Float32Array.from(normal);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < count; i++) {
-    for (let k = 0; k < 3; k++) {
-      min[k] = Math.min(min[k], positions[i * 3 + k]);
-      max[k] = Math.max(max[k], positions[i * 3 + k]);
+/** A glTF material for a finish, in a colour. */
+function finishMaterial(color, finish, doubleSided) {
+  const rgb = new THREE.Color(color);
+  const pbr = FINISH_PBR[finish];
+  return {
+    name: finish,
+    pbrMetallicRoughness: { baseColorFactor: linear(color), metallicFactor: pbr.metallic, roughnessFactor: pbr.roughness },
+    ...(finish === "glow" ? { emissiveFactor: [rgb.r, rgb.g, rgb.b].map((c) => Math.round(c * 10000) / 10000) } : {}),
+    ...(doubleSided ? { doubleSided: true } : {}),
+  };
+}
+
+/** A glTF material for a part, named by its id, in its default material. */
+function partMaterial(part, doubleSided) {
+  const m = modelMaterial(part.material);
+  if (!m) throw new Error(`No material ${part.material} for part ${part.id}`);
+  return {
+    name: part.id,
+    pbrMetallicRoughness: { baseColorFactor: linear(m.color), metallicFactor: m.metalness, roughnessFactor: m.roughness },
+    ...(doubleSided ? { doubleSided: true } : {}),
+  };
+}
+
+/** A glTF 2.0 binary (.glb) of one mesh: a primitive (positions, normals and indices) for each material. */
+export function toGlb(name, primitives) {
+  const pad4 = (n) => Math.ceil(n / 4) * 4;
+  const views = [];
+  const accessors = [];
+  for (const { geometry } of primitives) {
+    const position = geometry.getAttribute("position").array;
+    const normal = geometry.getAttribute("normal").array;
+    const count = position.length / 3;
+    const index = geometry.index ? Array.from(geometry.index.array) : Array.from({ length: count }, (_, i) => i);
+    const indices = count > 65535 ? new Uint32Array(index) : new Uint16Array(index);
+    const positions = Float32Array.from(position);
+    const normals = Float32Array.from(normal);
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], positions[i * 3 + k]);
+        max[k] = Math.max(max[k], positions[i * 3 + k]);
+      }
     }
+    const at = views.length;
+    views.push(positions, normals, indices);
+    accessors.push(
+      { bufferView: at, componentType: 5126, count, type: "VEC3", min, max },
+      { bufferView: at + 1, componentType: 5126, count, type: "VEC3" },
+      { bufferView: at + 2, componentType: indices instanceof Uint32Array ? 5125 : 5123, count: indices.length, type: "SCALAR" },
+    );
   }
-  const views = [positions, normals, indices];
   const offsets = [];
   let length = 0;
   for (const view of views) {
@@ -522,32 +733,22 @@ export function toGlb(name, geometry, color, finish, doubleSided) {
   const bin = Buffer.alloc(length);
   views.forEach((view, i) => Buffer.from(view.buffer, view.byteOffset, view.byteLength).copy(bin, offsets[i]));
 
-  const rgb = new THREE.Color(color);
-  const pbr = FINISH_PBR[finish];
   const gltf = {
     asset: { version: "2.0", generator: "Canvas Comments model library (scripts/model-assets.mjs)" },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0, name }],
-    meshes: [{ name, primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0, mode: 4 }] }],
-    materials: [
-      {
-        name: finish,
-        pbrMetallicRoughness: {
-          baseColorFactor: [srgbToLinear(rgb.r), srgbToLinear(rgb.g), srgbToLinear(rgb.b), 1].map((c) => Math.round(c * 10000) / 10000),
-          metallicFactor: pbr.metallic,
-          roughnessFactor: pbr.roughness,
-        },
-        ...(finish === "glow" ? { emissiveFactor: [rgb.r, rgb.g, rgb.b].map((c) => Math.round(c * 10000) / 10000) } : {}),
-        ...(doubleSided ? { doubleSided: true } : {}),
-      },
+    meshes: [
+      { name, primitives: primitives.map((_, i) => ({ attributes: { POSITION: i * 3, NORMAL: i * 3 + 1 }, indices: i * 3 + 2, material: i, mode: 4 })) },
     ],
-    accessors: [
-      { bufferView: 0, componentType: 5126, count, type: "VEC3", min, max },
-      { bufferView: 1, componentType: 5126, count, type: "VEC3" },
-      { bufferView: 2, componentType: indices instanceof Uint32Array ? 5125 : 5123, count: indices.length, type: "SCALAR" },
-    ],
-    bufferViews: views.map((view, i) => ({ buffer: 0, byteOffset: offsets[i], byteLength: view.byteLength, target: i < 2 ? 34962 : 34963 })),
+    materials: primitives.map((p) => p.material),
+    accessors,
+    bufferViews: views.map((view, i) => ({
+      buffer: 0,
+      byteOffset: offsets[i],
+      byteLength: view.byteLength,
+      target: view instanceof Float32Array ? 34962 : 34963,
+    })),
     buffers: [{ byteLength: length }],
   };
   let json = Buffer.from(JSON.stringify(gltf));
@@ -565,16 +766,32 @@ export function toGlb(name, geometry, color, finish, doubleSided) {
   return Buffer.concat([header, chunk(0x4e4f534a, json), chunk(0x004e4942, bin)]);
 }
 
+/** A model's glTF file: one primitive in its colour and finish, or one per part in the part's material. */
+function build(asset) {
+  const doubleSided = DOUBLE_SIDED.has(asset.id);
+  if (!asset.parts) {
+    const [geometry] = fit([finished(asset.id, BUILDERS[asset.id]())]);
+    return toGlb(asset.name, [{ geometry, material: finishMaterial(asset.color, asset.finish, doubleSided) }]);
+  }
+  const pieces = FURNITURE[asset.id]();
+  const missing = asset.parts.filter((p) => !pieces[p.id]?.length).map((p) => p.id);
+  if (missing.length) throw new Error(`${asset.id} has no pieces for ${missing.join(", ")}`);
+  const geometries = fit(asset.parts.map((p) => finished(asset.id, merged(pieces[p.id]))));
+  return toGlb(
+    asset.name,
+    asset.parts.map((p, i) => ({ geometry: geometries[i], material: partMaterial(p, doubleSided) })),
+  );
+}
+
 async function main() {
   const check = process.argv.includes("--check");
-  const missing = MODEL_ASSETS.filter((a) => !BUILDERS[a.id]).map((a) => a.id);
+  const missing = MODEL_ASSETS.filter((a) => !(a.parts ? FURNITURE : BUILDERS)[a.id]).map((a) => a.id);
   if (missing.length) throw new Error(`No builder for ${missing.join(", ")}`);
   await mkdir(OUT, { recursive: true });
   const stale = [];
   let bytes = 0;
   for (const a of MODEL_ASSETS) {
-    const geometry = prepare(a.id, BUILDERS[a.id]());
-    const glb = toGlb(a.name, geometry, a.color, a.finish, DOUBLE_SIDED.has(a.id));
+    const glb = build(a);
     bytes += glb.length;
     const file = path.join(OUT, `${a.id}.glb`);
     const old = await readFile(file).catch(() => null);

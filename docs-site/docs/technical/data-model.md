@@ -144,6 +144,7 @@ interface CanvasModel {
   assetId: string;         // a model in MODEL_ASSETS (src/shared/modelLibrary.ts): "cube", "torus-knot", "seashell"…
   color: string;           // "#rrggbb", lower case; new ones the library's colour for that model
   finish: Finish;          // "glossy" | "matte" | "faceted" | "metal" | "glow"
+  materials: Record<string, string>; // furniture: each part's id to a material's id ({ frame: "oak", legs: "oak", seat: "mustard" }), every part; {} for other models, which use color and finish
   shape: ModelShape;       // { stretchX, stretchY, stretchZ, pinch, twist, bulge }; DEFAULT_SHAPE (1, 1, 1, 0, 0, 0) is the library's own
   orientation: ModelOrientation; // { x, y, z }: whole degrees about each axis, -180 to 180, three.js "XYZ" order; new ones DEFAULT_ORIENTATION (25, -30, 0). Models don't turn by themselves
   z: number;               // layer order, shared with notes, diagrams and widgets (see Sticky note)
@@ -154,16 +155,17 @@ interface CanvasModel {
 }
 ```
 
-The library itself isn't stored: `MODEL_ASSETS` lists each model's id, name, category, description, search words, and the colour and finish new ones get. Each model is a glTF 2.0 binary file, `public/models/<id>.glb`, with a picture, `public/models/<id>.webp` (see [Canvas](canvas.md#3d-models)).
+The library itself isn't stored: `MODEL_ASSETS` lists each model's id, name, category, description, search words, the colour and finish new ones get and, for furniture, its parts and each part's material for new ones. `MODEL_MATERIALS` lists the materials (id, name, group, colour, roughness, metalness, clear coat); their ids are stored, so they're never renamed or removed. Each model is a glTF 2.0 binary file, `public/models/<id>.glb`, with a picture, `public/models/<id>.webp` (see [Canvas](canvas.md#3d-models)).
 
 Rules, in `src/server/models.ts`, the same as widgets where they overlap:
 
 - **Anyone** who can comment can add, change, move, resize or delete any model; on a locked canvas, only the owner.
-- **Cleaning:** `cleanModelFields()`: `assetId` must be in the library; `color` like `#3366ff` (stored in lower case); `finish` one of `FINISHES`; `shape` given whole, every number within `SHAPE_LIMITS` (stretch 0.25–4, pinch and bulge −1–1, twist −360–360 degrees), rounded to 1/1000 and twist to whole degrees; `orientation` given whole (`cleanOrientation()`), each angle within −180–180 degrees (`ORIENTATION_LIMITS`), rounded to whole degrees; coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 60–2,000.
-- **Changes:** `updateModel()` says what changed: `look` (library model, colour or finish), `shape`, `orientation`, `position`, `size`, `order`. Nothing changed means nothing saved and `ok`; shapes and orientations are compared by value. Comments pinned to a model move with it.
+- **Cleaning:** `cleanModelFields()`: `assetId` must be in the library; `color` like `#3366ff` (stored in lower case); `finish` one of `FINISHES`; `shape` given whole, every number within `SHAPE_LIMITS` (stretch 0.25–4, pinch and bulge −1–1, twist −360–360 degrees), rounded to 1/1000 and twist to whole degrees; `orientation` given whole (`cleanOrientation()`), each angle within −180–180 degrees (`ORIENTATION_LIMITS`), rounded to whole degrees; `materials` an object of part ids to ids in `MODEL_MATERIALS` (`cleanMaterials()`), and only parts the model has (else refused); coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 60–2,000.
+- **Materials:** `materialsFor()` makes them whole: every part of the library model, with the material given or else the part's default. A new model starts from the library's; `materials` in an update may name some parts, the others keeping theirs, or taking the new model's defaults when `assetId` changes.
+- **Changes:** `updateModel()` says what changed: `look` (library model, colour, finish or materials), `shape`, `orientation`, `position`, `size`, `order`. Nothing changed means nothing saved and `ok`; shapes and orientations are compared by value. Comments pinned to a model move with it.
 - **Deleting** keeps the model for a day for `model.restore`, like notes, diagrams and widgets.
 - **Limit:** 100 models a canvas (`LIMITS.modelsMax`), not counting deleted ones.
-- **Upgrading:** `upgradeModel()` fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
+- **Upgrading:** `upgradeModel()` fills in missing `materials` (`{}`, or each part's default) and drops parts the model doesn't have, fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
 
 ## Checklist
 
@@ -424,7 +426,7 @@ interface HistoryEntry {
                        // note.deleted, note.restored, diagram.added, diagram.edited, diagram.moved,
                        // diagram.deleted, diagram.restored, widget.added, widget.edited (feed, view or key),
                        // widget.moved, widget.resized, widget.deleted, widget.restored, model.added,
-                       // model.edited (library model, colour or finish), model.reshaped, model.turned, model.moved,
+                       // model.edited (library model, colour, finish or materials), model.reshaped, model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
                        // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased

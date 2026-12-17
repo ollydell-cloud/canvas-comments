@@ -426,7 +426,7 @@ operations:
         - $ref: "#/channels/socket/messages/error"
   receiveModelUpdate:
     action: receive
-    title: Change a 3D model's library shape, colour, finish, reshaping, position, size or layer (anyone)
+    title: Change a 3D model's library shape, colour, finish, materials, reshaping, position, size or layer (anyone)
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelUpdate" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
@@ -1202,7 +1202,7 @@ components:
       title: model.create
       summary: >-
         Add a 3D model from the model library (ModelAssetId) with its top left corner at a world
-        point. color and finish default to the library's for that model, shape to the library's own
+        point. color, finish and each part's material (materials, for furniture) default to the library's for that model, shape to the library's own
         (no reshaping), orientation to x 25, y -30, z 0, w and h to 280. At most 100 models a canvas. Answered with model.upsert.
       payload:
         type: object
@@ -1216,6 +1216,7 @@ components:
           assetId: { $ref: "#/components/schemas/ModelAssetId" }
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
+          materials: { $ref: "#/components/schemas/ModelMaterials" }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           w: { $ref: "#/components/schemas/ModelSize" }
@@ -1225,7 +1226,8 @@ components:
       name: model.update
       title: model.update
       summary: >-
-        Change any of a 3D model's library shape, colour, finish, reshaping (shape, given whole),
+        Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
+        named; the others keep theirs, or take the library's when assetId changes), reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
         it (threads.upsert). A change that changes nothing is answered with ok.
       payload:
@@ -1239,6 +1241,7 @@ components:
           assetId: { $ref: "#/components/schemas/ModelAssetId" }
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
+          materials: { $ref: "#/components/schemas/ModelMaterials" }
           shape: { $ref: "#/components/schemas/ModelShape" }
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           x: { $ref: "#/components/schemas/Coordinate" }
@@ -2101,12 +2104,23 @@ components:
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
     ModelAssetId:
       type: string
-      enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, ringed-planet, seashell, mushroom, ripple, blob, egg]
+      enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, armchair, sofa, dining-chair, bar-stool, dining-table, coffee-table, floor-lamp, bed, ringed-planet, seashell, mushroom, ripple, blob, egg]
       description: >-
         A model in the 3D model library (MODEL_ASSETS in src/shared/modelLibrary.ts). Each is a glTF 2.0
         binary file at /models/<id>.glb, with a picture at /models/<id>.webp.
     ModelColor: { type: string, pattern: "^#[0-9a-fA-F]{6}$", description: "#rrggbb; stored in lower case." }
     ModelFinish: { type: string, enum: [glossy, matte, faceted, metal, glow] }
+    ModelMaterials:
+      type: object
+      description: >-
+        What each part of a model with parts (furniture) is made of: part id (the library's parts for
+        that model, such as frame, legs, cushions, seat, top, base or shade) to material id. A model
+        without parts has none, and is drawn in its color and finish instead.
+      additionalProperties: { $ref: "#/components/schemas/ModelMaterialId" }
+    ModelMaterialId:
+      type: string
+      enum: [oak, ash, walnut, cherry, ebony, black-steel, steel, chrome, brass, copper, linen, charcoal, navy, sage, mustard, terracotta, blush, tan-leather, cognac-leather, black-leather, white-lacquer, black-lacquer, marble, terrazzo]
+      description: A material in MODEL_MATERIALS (src/shared/modelLibrary.ts).
     ModelShape:
       type: object
       additionalProperties: false
@@ -2138,7 +2152,7 @@ components:
     CanvasModel:
       type: object
       description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, color, finish, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -2149,6 +2163,7 @@ components:
         assetId: { $ref: "#/components/schemas/ModelAssetId" }
         color: { $ref: "#/components/schemas/ModelColor" }
         finish: { $ref: "#/components/schemas/ModelFinish" }
+        materials: { $ref: "#/components/schemas/ModelMaterials" }
         shape: { $ref: "#/components/schemas/ModelShape" }
         orientation: { $ref: "#/components/schemas/ModelOrientation" }
         z: { $ref: "#/components/schemas/LayerOrder" }

@@ -1,5 +1,6 @@
 import type { Anchor, Canvas, CanvasModel, CanvasOptions, Checklist, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
+import { sameMaterials } from "../shared/modelLibrary.js";
 
 /**
  * Undo and redo, after Figma's multiplayer undo: each person undoes only their own changes, and a
@@ -54,7 +55,7 @@ export type ChecklistFields = Partial<Pick<Checklist, "title" | "tasks" | "x" | 
 /** The parts of a highlighter stroke a step can set: its points are fixed once drawn. */
 export type StrokeFields = Partial<Pick<Stroke, "color" | "x" | "y" | "z">>;
 /** The parts of a 3D model a step can set. */
-export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">>;
+export type ModelFields = Partial<Pick<CanvasModel, "assetId" | "color" | "finish" | "materials" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">>;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
 export interface Entry {
@@ -104,11 +105,15 @@ const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
     : fields;
 const widgetPairs = (widget: Widget, fields: WidgetFields) => withWholeSetup(widget, withBothSizes(widget, withBothCoordinates(widget, fields)));
 const modelPairs = (model: CanvasModel, fields: ModelFields) => withBothSizes(model, withBothCoordinates(model, fields));
-/** A model's fields that differ from `fields`: its shape and orientation are objects, compared by their values. */
+/** A model's fields that differ from `fields`: its materials, shape and orientation are objects, compared by their values. */
 const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields =>
   Object.fromEntries(
     Object.entries(fields).filter(([key, value]) =>
-      key === "shape" || key === "orientation" ? JSON.stringify(model[key]) !== JSON.stringify(value) : model[key as keyof CanvasModel] !== value,
+      key === "materials"
+        ? !sameMaterials(model.materials, value as Record<string, string>)
+        : key === "shape" || key === "orientation"
+          ? JSON.stringify(model[key]) !== JSON.stringify(value)
+          : model[key as keyof CanvasModel] !== value,
     ),
   ) as ModelFields;
 /** A checklist's fields that differ from `fields`: its tasks are compared by their ids and text (ticks are their own steps). */
@@ -442,15 +447,17 @@ export function undoFor(msg: Change, state: State): Entry | null {
             ? "model colour"
             : "finish" in fields
               ? "model finish"
-              : "shape" in fields
-                ? "reshape model"
-                : "orientation" in fields
-                  ? "turn model"
-                  : "x" in fields
-                    ? "move model"
-                    : "z" in fields
-                      ? "layer order"
-                      : "resize model";
+              : "materials" in fields
+                ? "model materials"
+                : "shape" in fields
+                  ? "reshape model"
+                  : "orientation" in fields
+                    ? "turn model"
+                    : "x" in fields
+                      ? "move model"
+                      : "z" in fields
+                        ? "layer order"
+                        : "resize model";
       return step && { step, label };
     }
     case "model.delete":

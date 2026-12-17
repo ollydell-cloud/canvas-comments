@@ -1196,6 +1196,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
           ...model,
           shape: { ...model.shape },
           orientation: { ...model.orientation },
+          materials: { ...model.materials },
           id: randomUUID(),
           canvasId: canvas.id,
           deletedAt: null,

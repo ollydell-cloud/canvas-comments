@@ -61,6 +61,7 @@ import {
   strokeItems as strokesAsItems,
 } from "./canvas/Strokes.js";
 import { eraseStroke } from "../shared/stroke.js";
+import { materialsFor } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
@@ -633,7 +634,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     const place = browsing?.place ?? null;
     setBrowsing(null);
     if (selectedModel && !place) {
-      if (selectedModel.assetId !== assetId) void updateModel(selectedModel.id, { assetId });
+      // Parts the new model shares (a chair's legs and a sofa's) keep their material; with it, undo brings back the old ones.
+      if (selectedModel.assetId !== assetId) void updateModel(selectedModel.id, { assetId, materials: materialsFor(assetId, selectedModel.materials) });
       return;
     }
     setModelAssetId(assetId);
@@ -1042,6 +1044,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   assetId: selectedModel.assetId,
                   color: selectedModel.color,
                   finish: selectedModel.finish,
+                  materials: selectedModel.materials,
                   shape: selectedModel.shape,
                   orientation: selectedModel.orientation,
                   label: modelLabel(selectedModel),
@@ -1057,8 +1060,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
     if (item.kind === "model") {
-      const { x, y, size, assetId, color, finish, shape, orientation } = item;
-      createModel({ x, y, w: size, h: size, assetId, color, finish, shape, orientation })?.then(
+      const { x, y, size, assetId, color, finish, materials, shape, orientation } = item;
+      createModel({ x, y, w: size, h: size, assetId, color, finish, materials, shape, orientation })?.then(
         (model) => selectModel(model.id),
         () => {},
       );

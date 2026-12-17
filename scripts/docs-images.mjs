@@ -401,6 +401,49 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Furniture: the 3D models swapped for four pieces, the armchair's editor open on its legs' materials.
+{
+  const { Maya: maya } = people;
+  for (const e of (await maya.ask({ type: "history.get" })).entries.filter((e) => e.type === "model.added")) {
+    await maya.ask({ type: "model.delete", modelId: e.modelId }).catch(() => {});
+  }
+  const piece = (x, y, assetId, materials, orientation = { x: 20, y: -35, z: 0 }) =>
+    maya.ask({ type: "model.create", x, y, assetId, materials, orientation, w: 300, h: 300 });
+  const chair = await piece(1100, 20, "armchair", { frame: "cognac-leather", cushions: "cognac-leather", legs: "brass" });
+  await piece(760, -320, "sofa", { frame: "sage", cushions: "sage", legs: "walnut" });
+  await piece(1100, -320, "floor-lamp", { shade: "linen", stand: "black-steel", base: "marble" });
+  await piece(760, 20, "dining-chair", { frame: "walnut", legs: "walnut", seat: "mustard" });
+  const page = await onCanvas();
+  await page.keyboard.press("+");
+  await wait(600);
+  const view = await page.locator('[role="region"][aria-label="Canvas"]').boundingBox();
+  const boxes = await Promise.all((await page.locator("[data-model]").all()).map((m) => m.boundingBox()));
+  const middle = (a, b) => (Math.min(...a) + Math.max(...b)) / 2;
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.wheel(
+    middle(
+      boxes.map((b) => b.x),
+      boxes.map((b) => b.x + b.width),
+    ) -
+      (view.x + view.width / 2) -
+      120,
+    middle(
+      boxes.map((b) => b.y),
+      boxes.map((b) => b.y + b.height),
+    ) -
+      (view.y + view.height / 2),
+  );
+  await wait(1500);
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await page.locator(`[data-model="${chair.model.id}"]`).dblclick();
+  const editor = page.getByRole("dialog", { name: /Edit armchair/ });
+  await editor.getByRole("button", { name: /^Legs/ }).click();
+  await page.mouse.move(view.x + 5, view.y + view.height - 5);
+  await wait(1500);
+  await save("3d-furniture", page);
+  await done(page);
+}
+
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });

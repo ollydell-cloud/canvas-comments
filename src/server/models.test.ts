@@ -4,6 +4,7 @@ import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
   cleanAssetId,
   cleanFinish,
+  cleanMaterials,
   cleanModelColor,
   cleanModelFields,
   cleanModelSize,
@@ -113,13 +114,44 @@ describe("createModel and updateModel", () => {
     expect(m.orientation).not.toBe(turned);
   });
 
+  it("starts furniture with each part in the library's material, and other models with none", () => {
+    expect(make().materials).toEqual({});
+    const chair = createModel("c1", "Ann", { x: 0, y: 0, assetId: "dining-chair", materials: { seat: "navy" } });
+    expect(chair.materials).toEqual({ frame: "oak", legs: "oak", seat: "navy" });
+    expect(() => createModel("c1", "Ann", { x: 0, y: 0, assetId: "cube", materials: { seat: "navy" } })).toThrow(/no part called "seat"/);
+  });
+
+  it("accepts only known materials", () => {
+    expect(cleanMaterials({ legs: "brass" })).toEqual({ legs: "brass" });
+    expect(() => cleanMaterials({ legs: "gold" })).toThrow(/material/);
+    expect(() => cleanMaterials(["brass"])).toThrow(/materials/);
+    expect(() => cleanMaterials(null)).toThrow(/materials/);
+    expect(cleanModelFields({ materials: { seat: "sage" } })).toEqual({ materials: { seat: "sage" } });
+  });
+
+  it("changes some parts' materials, keeping the others, and gives a swapped model its own", () => {
+    const chair = createModel("c1", "Ann", { x: 0, y: 0, assetId: "dining-chair" });
+    expect(updateModel(chair, { materials: { legs: "black-steel" } }, "Bob")).toEqual(["look"]);
+    expect(chair.materials).toEqual({ frame: "oak", legs: "black-steel", seat: "mustard" });
+    expect(updateModel(chair, { materials: { legs: "black-steel" } }, "Bob")).toEqual([]);
+    expect(() => updateModel(chair, { materials: { shade: "linen" } }, "Bob")).toThrow(/no part/);
+    expect(updateModel(chair, { assetId: "floor-lamp", materials: { shade: "navy" } }, "Bob")).toEqual(["look"]);
+    expect(chair.materials).toEqual({ shade: "navy", stand: "brass", base: "marble" });
+    expect(updateModel(chair, { assetId: "cube" }, "Bob")).toEqual(["look"]);
+    expect(chair.materials).toEqual({});
+  });
+
   it("gives an older saved model the fields it lacks", () => {
     const old = { ...make(), shape: { stretchX: 2 }, finish: "plastic" } as unknown as StoredModel;
     expect(upgradeModel(old)).toBe(true);
     expect(old.shape).toEqual({ ...DEFAULT_SHAPE, stretchX: 2 });
     expect(old.finish).toBe("glossy");
     expect(old.orientation).toEqual(DEFAULT_ORIENTATION);
+    expect(old.materials).toEqual({});
     expect(upgradeModel(old)).toBe(false);
+    const sofa = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "sofa" }), materials: { legs: "brass", arms: "oak" } } as StoredModel;
+    expect(upgradeModel(sofa)).toBe(true);
+    expect(sofa.materials).toEqual({ frame: "charcoal", cushions: "charcoal", legs: "brass" });
   });
 
   it("names it by its library model, and leaves the deleted fields out of what clients see", () => {
