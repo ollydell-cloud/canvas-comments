@@ -10,7 +10,6 @@ import {
   TOP_SPEED,
   type Widget,
   type WidgetView,
-  airportFeedId,
   feedInfo,
   AIRCRAFT_FEED,
 } from "../../shared/protocol.js";
@@ -414,7 +413,7 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
               ))}
             </div>
           )}
-          {info?.airport && <AirportButton code={info.airport} onPick={(code) => onSetup(widget.id, { feedId: airportFeedId(code) })} />}
+          {(info?.airport || info?.centre) && <AirportButton feedId={widget.feedId} onPick={(feedId) => onSetup(widget.id, { feedId })} />}
           {keys.length > 1 && (
             <select aria-label="Which one" className={control} value={shownKey ?? ""} onChange={(e) => onSetup(widget.id, { key: e.target.value || null })}>
               {widget.view === "chart" && <option value="">All</option>}

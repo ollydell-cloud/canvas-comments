@@ -915,6 +915,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want the exact track drawn, or times in their own time zone.
 
+### 91. Aircraft around the person: the device's location, else their network's, stored exactly
+
+**Decision:** "Use my location" centres an aircraft widget on the person: a feed per point, `aircraft.at.<lat>,<lon>`, polling adsb.lol like an airport's. The browser's location comes first; if it's refused or unavailable, the server looks up the visitor's IP address with ipapi.co (`GET /api/locate`). The point is kept to 4 decimal places (about 11 m) and shared like any feed: on a canvas everyone sees it in the widget's name. It's set once, not followed. At most 25 point feeds run at once.
+
+**Why:** People want the aircraft overhead, wherever they are, not only near the hundred-odd airports. The device's own location is the most accurate and involves no third party; many desktops can't give one, so the network's location, usually right to the town, is the fallback. ipapi.co needs no key or account for its free tier and answers over HTTPS; asking from the server keeps the browser talking only to this app, lets answers be kept for a day, and lets a key be added without changing the client. The owner chose exact positions over rounding them, for the best centre, accepting that the location is visible to everyone on the canvas. Following the device as it moves would change a shared widget for everyone, so it's set once.
+
+**Cost:** Anyone on a canvas sees roughly where whoever set it was; the guide says so. Each distinct point is its own feed, so people near each other don't share polls, and every running point spends the same adsb.lol quota as the airports; the cap of 25 bounds that, at the price of a 26th point waiting. The visitor's IP address goes to ipapi.co (not stored here or logged). ipapi.co's free tier is about 1,000 lookups a day for the server's address and refuses shared cloud addresses sooner, so the fallback may fail on Railway until `IPAPI_KEY` is set; it couldn't be tried from the development sandbox, which ipapi.co also refused.
+
+**Revisit when:** The fallback is refused often (set `IPAPI_KEY`, or use an offline IP database), people ask for the map to follow them (on widget pages only), or many people use nearby points (round them to share feeds).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

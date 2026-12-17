@@ -73,6 +73,8 @@ sidebar_label: Project structure
 │   │   ├── robotLines.ts      What robot users say when they reply, for each kind of canvas
 │   │   ├── history.test.ts    Tests for the history
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
+│   │   ├── locate.ts          IpLocator: roughly where a visitor's network is, from ipapi.co, for GET /api/locate
+│   │   ├── locate.test.ts     Tests for it: private addresses, answers, keeping them
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
@@ -159,6 +161,7 @@ sidebar_label: Project structure
 │       ├── FlightSearch.tsx   The widgets page's flight search: useFlightSearch() (GET /api/flight) and FlightCard
 │       ├── transit.ts         useTransitRoute(): a transit route's details from GET /api/transit/route, kept for the page
 │       ├── flightNumber.ts    looksLikeFlight(): whether what's typed could be a flight number
+│       ├── locate.ts          findMe(): where the person is, from the device, else GET /api/locate
 │       ├── flightNumber.test.ts  Tests for it
 │       ├── styles.css         Tailwind import, the app's own styles and animations
 │       ├── tokens.css         Colour tokens, light and dark palettes; shared with the website

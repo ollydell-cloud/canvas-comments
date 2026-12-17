@@ -6,7 +6,8 @@ import { countryName, fold, searchAirports } from "./airports.js";
 import { Avatar, AvatarContext } from "./avatar.js";
 import { type User, ChangeName, HelpLink } from "./CanvasIndex.js";
 import { useFeeds } from "./config.js";
-import { DASHBOARD, Link, WIDGETS, widgetPath } from "./route.js";
+import { DASHBOARD, Link, WIDGETS, navigate, widgetPath } from "./route.js";
+import { UseMyLocation } from "./canvas/AirportPicker.js";
 import { ThemeButton } from "./theme.js";
 import { Tooltip } from "./Tooltip.js";
 import { field, hint } from "./ui.js";
@@ -141,6 +142,13 @@ export function WidgetsIndex({ author, color, onChange, signedIn }: User) {
             about={`Aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles of each airport, on a map, from adsb.lol's open ADS-B data, every 15 seconds`}
             count={shownAirports.length}
           >
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+              <UseMyLocation
+                className="flex h-8 cursor-pointer items-center gap-2 rounded-md border border-line bg-card px-3 text-sm text-fg hover:border-accent disabled:cursor-wait disabled:text-muted"
+                onFound={(feedId) => navigate(widgetPath(feedId))}
+              />
+              <p className={`${hint} leading-8`}>Aircraft around you, wherever you are, instead of around an airport.</p>
+            </div>
             <AirportMap airports={shownAirports} />
             <AirportList airports={shownAirports} />
           </FeedSection>

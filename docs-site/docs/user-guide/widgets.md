@@ -13,7 +13,7 @@ Each widget shows one **feed**, a stream of live data. These are real:
 - **Ships off Finland (Digitraffic)**: ships in Finnish waters and the northern Baltic, from Fintraffic, Finland's traffic agency: cargo ships, tankers, ferries, icebreakers, tugs and smaller boats, each with its name.
 - **Trains in Finland (Digitraffic)**: every train running in Finland, also from Fintraffic: intercity trains (**IC 27**), Pendolinos (**S 47**), Helsinki's commuter trains by line (**A train**), night trains and freight trains.
 - **Trains in Sweden (Oxyfi)**: regional trains in Värmland, Bergslagen, Norrland, Blekinge and Kalmar, each updated every second, from the routers on board, through Trafiklab. SJ's intercity trains aren't included. This feed is listed only where the app has been given a Trafiklab key.
-- **Aircraft near London (LHR)**: aircraft within about 110 km (60 nautical miles) of an airport, from adsb.lol, which shares data from volunteers' receivers. It starts at London Heathrow; [choose another airport](#choose-the-airport) from a list of over a hundred of the world's busiest.
+- **Aircraft near London (LHR)**: aircraft within about 110 km (60 nautical miles) of an airport, from adsb.lol, which shares data from volunteers' receivers. It starts at London Heathrow; [choose another airport](#choose-the-airport) from a list of over a hundred of the world's busiest, or [use your location](#aircraft-around-you).
 - **Crypto prices (Coinbase)**: Bitcoin, Ether, Solana and Dogecoin in US dollars, with every trade on Coinbase.
 
 One shows this app itself:
@@ -30,7 +30,7 @@ You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-
 
 You don't need a canvas to watch a feed. The dashboard lists the feeds under **Live data widgets**: select one to open it on its own page, as large as your window. On a phone, the page leaves out its line describing the feed, to give the widget more room.
 
-To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**: a map of the world with a dot on each airport, then a list of every airport with its code, city and country.
+To see every widget, select **All widgets** next to that heading. The **Widgets** page sorts them by what they show: **Maps**, **Prices**, **Alerts** and **Counts**. Last comes **Aircraft near airports**: **Use my location** (see [Aircraft around you](#aircraft-around-you)), a map of the world with a dot on each airport, then a list of every airport with its code, city and country.
 
 - **On the map,** point at a dot to see its airport. Select it to open that airport's aircraft.
 - **A city with several airports,** such as London or Tokyo, has one dot. So do airports too close together to tell apart on a small map, such as many of Europe's on a phone. Selecting the dot lists its airports: choose one. Press **Esc** or click elsewhere to close the list.
@@ -148,9 +148,21 @@ An aircraft widget shows the aircraft around one airport. To change it, select t
 - **Pick one from the list**, or
 - **Search:** type a city (**Tokyo**), part of an airport's name (**Heathrow**), its three-letter code (**JFK**) or a country (**Japan**). Accents don't matter: **sao paulo** finds São Paulo. On a phone or tablet, tap the search box first. Use **↑** and **↓** to move through the results and **Enter** to choose, or click or tap one.
 
+Or select **Use my location** at the top of the list, to see the aircraft around you instead (see [Aircraft around you](#aircraft-around-you)).
+
 The airport shown now has a tick. Press **Esc**, or click outside the list, to close it without changing anything.
 
 The widget then shows aircraft near the new airport; its name says which, such as **Aircraft near Tokyo (HND)**. Some cities have more than one airport (London, New York, Tokyo, Paris…): each is in the list, and their areas overlap. On a canvas, the airport you choose is also used for the next aircraft widget you add. Only the airports in the list can be chosen.
+
+### Aircraft around you
+
+Instead of an airport, an aircraft widget can show the aircraft within about 110 km of where you are. Select **Use my location**: at the top of the airport list (select the button with the airport's code), or on the **Widgets** page under **Aircraft near airports**.
+
+- **Your browser asks** whether to share your location. If you allow it, the widget is centred on where your device is.
+- **If you don't, or your device can't tell** (many desktop computers can't), the app works out roughly where your internet connection is, usually to the nearest town. To do that it sends your connection's address (your IP address) to a location service, ipapi.co. The app doesn't keep it. If that doesn't work either, the list says so: choose an airport instead.
+- **The widget's name** says where it's centred, such as **Aircraft near Stockholm (59.650°N 17.924°E)**, naming the nearest city with an airport when there's one within 100 km. Its button shows **Near** and that airport's code, such as **Near ARN**, with a crosshair instead of a pin.
+- **It stays where it was set.** The widget doesn't follow you as you move: select **Use my location** again to move it.
+- **On a canvas, everyone sees the location.** It's saved exactly, and it's in the widget's name, so anyone on the canvas can see roughly where you were. On a widget's own page, it's in the page's address, so it's in any link you share.
 
 Anyone who can comment on a canvas can add, change or delete widgets. Everyone sees the change at once. History shows who did what, and you can [undo](conversations.md#undo-and-redo) your own changes, including bringing back a widget you deleted.
 
