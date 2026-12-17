@@ -9,11 +9,19 @@ import type { Shape } from "../aircraft.js";
 /** One part of a side view: how it's filled. "line" parts are stroked only. */
 export interface SidePart {
   d: string;
-  kind: "body" | "engine" | "window" | "line" | "far";
+  kind: "body" | "engine" | "window" | "line" | "far" | "fin";
+}
+
+/** The fin, for painting an airline's colours on it: its leading edge (root, then tip) and its mean width, metres. */
+export interface FinShape {
+  lead: [[number, number], [number, number]];
+  chord: number;
 }
 
 export interface SideView {
   parts: SidePart[];
+  /** Its "fin" part's leading edge and width; null for a type drawn without one. */
+  fin: FinShape | null;
   /** Its extent, metres: an SVG viewBox. */
   box: { x: number; y: number; w: number; h: number };
 }
@@ -44,13 +52,21 @@ function windows(x0: number, x1: number, y: number, r: number, pitch: number): s
 export function sideView(shape: Shape, length: number, pxPerM: number): SideView {
   const parts: SidePart[] = [];
   const add = (kind: SidePart["kind"], d: string) => d && parts.push({ d, kind });
+  let finShape: FinShape | null = null;
+  // A fin's outline: root front, tip front, tip back, then back to the root. Its width is the mean of the tip's and the root's.
+  const fin = (points: [number, number][]) => {
+    add("fin", poly(points));
+    const [a, b, c] = points as [[number, number], [number, number], [number, number]];
+    const rootBack = points[points.length - 1]![0];
+    finShape = { lead: [a, b], chord: (c[0] - b[0] + (rootBack - a[0])) / 2 };
+  };
   const L = length;
   const D = shape.body;
   const px = 1 / Math.max(pxPerM, 0.01); // a pixel, in metres
 
-  if (shape.engines === "rotor") helicopter(L, D, add);
-  else if (shape.engines === "nose") lightAircraft(shape, L, D, px, add);
-  else airliner(shape, L, D, px, add);
+  if (shape.engines === "rotor") helicopter(L, D, add, fin);
+  else if (shape.engines === "nose") lightAircraft(shape, L, D, px, add, fin);
+  else airliner(shape, L, D, px, add, fin);
 
   // The extent of everything, from the paths' points (an arc's radii added, so circles count whole).
   let x0 = Infinity;
@@ -74,11 +90,14 @@ export function sideView(shape: Shape, length: number, pxPerM: number): SideView
     }
   }
   const pad = 3 * px;
-  return { parts, box: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 } };
+  return { parts, fin: finShape, box: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 } };
 }
 
+type Add = (kind: SidePart["kind"], d: string) => void;
+type Fin = (points: [number, number][]) => void;
+
 /** Jets and twin turboprops: a long fuselage, a fin, wings, and engines on the wings or the tail. */
-function airliner(shape: Shape, L: number, D: number, px: number, add: (kind: SidePart["kind"], d: string) => void) {
+function airliner(shape: Shape, L: number, D: number, px: number, add: Add, fin: Fin) {
   const jet = shape.power === "jet";
   const nl = Math.min(1.9 * D, 0.2 * L); // nose
   const tl = Math.min(2.6 * D, 0.3 * L); // tail cone
@@ -110,17 +129,14 @@ function airliner(shape: Shape, L: number, D: number, px: number, add: (kind: Si
   // With an engine in it (DC-10, MD-11), the fin stands on the engine.
   const finEngine = shape.engines === "wingTail";
   const finRootFront = finEngine ? L - tl + 0.55 * D : L - tl - 0.35 * D;
-  add(
-    "body",
-    poly([
-      [finRootFront, finEngine ? top - 0.5 * D : top + 0.05 * D],
-      [L - 1.15 * D, top - finH],
-      [L - 0.15 * D, top - finH],
-      [L - 0.02 * D, -0.3 * D],
-      // Under the engine, a fairing down to the fuselage.
-      ...(finEngine ? ([[L - tl + 0.95 * D, top + 0.05 * D]] as [number, number][]) : []),
-    ]),
-  );
+  fin([
+    [finRootFront, finEngine ? top - 0.5 * D : top + 0.05 * D],
+    [L - 1.15 * D, top - finH],
+    [L - 0.15 * D, top - finH],
+    [L - 0.02 * D, -0.3 * D],
+    // Under the engine, a fairing down to the fuselage.
+    ...(finEngine ? ([[L - tl + 0.95 * D, top + 0.05 * D]] as [number, number][]) : []),
+  ]);
   // An engine in the fin (DC-10, MD-11), or a third on top at the back (Falcon 7X).
   if (finEngine) nacelle(L - tl - 0.45 * D, top - 0.56 * D, 1.5 * D, 0.58 * D);
   if (shape.engines === "tail3") nacelle(L - tl - 0.7 * D, top - 0.35 * D, 1.0 * D, 0.38 * D);
@@ -235,21 +251,18 @@ function airliner(shape: Shape, L: number, D: number, px: number, add: (kind: Si
 }
 
 /** Single-engined aircraft with a propeller at the nose: a cabin, a tapering tail, a fin. */
-function lightAircraft(shape: Shape, L: number, D: number, px: number, add: (kind: SidePart["kind"], d: string) => void) {
+function lightAircraft(shape: Shape, L: number, D: number, px: number, add: Add, fin: Fin) {
   const top = -D / 2;
   const bottom = D / 2;
   const finH = D * 1.05;
   const tTail = shape.tail === "t";
   // Fin first, under the fuselage's outline.
-  add(
-    "body",
-    poly([
-      [0.74 * L, -0.28 * D],
-      [0.88 * L, top - finH * 0.75],
-      [0.97 * L, top - finH * 0.75],
-      [L, -0.22 * D],
-    ]),
-  );
+  fin([
+    [0.74 * L, -0.28 * D],
+    [0.88 * L, top - finH * 0.75],
+    [0.97 * L, top - finH * 0.75],
+    [L, -0.22 * D],
+  ]);
   add(
     "body",
     poly([
@@ -343,7 +356,7 @@ function gear(L: number, D: number, mainX: number, add: (kind: SidePart["kind"],
 }
 
 /** A helicopter: cabin, tail boom, fin, tail rotor, rotor and skids. */
-function helicopter(L: number, D: number, add: (kind: SidePart["kind"], d: string) => void) {
+function helicopter(L: number, D: number, add: Add, fin: Fin) {
   const top = -D / 2;
   // Tail boom and fin, behind the cabin.
   add(
@@ -355,15 +368,12 @@ function helicopter(L: number, D: number, add: (kind: SidePart["kind"], d: strin
       [0.42 * L, 0.18 * D],
     ]),
   );
-  add(
-    "body",
-    poly([
-      [0.86 * L, -0.08 * D],
-      [0.94 * L, -0.95 * D],
-      [L, -0.95 * D],
-      [0.98 * L, 0.05 * D],
-    ]),
-  );
+  fin([
+    [0.86 * L, -0.08 * D],
+    [0.94 * L, -0.95 * D],
+    [L, -0.95 * D],
+    [0.98 * L, 0.05 * D],
+  ]);
   add("engine", ellipse(0.93 * L, -0.5 * D, 0.3 * D, 0.3 * D));
   // Cabin.
   add(

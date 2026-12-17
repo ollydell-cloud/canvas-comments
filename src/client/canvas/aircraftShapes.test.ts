@@ -16,6 +16,22 @@ describe("sideView", () => {
       expect(box.h, code).toBeLessThan(t.length);
     }
   });
+
+  it("draws one fin for every known type, its leading edge rising backwards, for an airline's colours", () => {
+    for (const code of knownTypes()) {
+      const t = aircraftType(code)!;
+      const { parts, fin } = sideView(t.shape, t.length, 5);
+      expect(
+        parts.filter((p) => p.kind === "fin"),
+        code,
+      ).toHaveLength(1);
+      const [[ax, ay], [bx, by]] = fin!.lead;
+      expect(bx, code).toBeGreaterThan(ax);
+      expect(by, code).toBeLessThan(ay);
+      expect(fin!.chord, code).toBeGreaterThan(0);
+      expect(fin!.chord, code).toBeLessThan(t.length / 3);
+    }
+  });
 });
 
 describe("markers", () => {
