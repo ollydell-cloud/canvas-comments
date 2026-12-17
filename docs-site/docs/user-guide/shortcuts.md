@@ -62,6 +62,8 @@ With a widget selected:
 | **Delete** | Delete the selected widget |
 | **Escape** | Deselect the widget |
 
+On a widget's own page, scroll or pinch over a map to [zoom it](widgets.md#zoom-in-on-a-map), double-click to zoom in, or **Shift** + double-click to zoom out. On a canvas, the wheel zooms the canvas, so use the map's **+** and **−**.
+
 In a vehicle's or aircraft's [summary](widgets.md#a-vehicles-or-aircrafts-summary) on a map, once you've reached it with **Tab** or clicked in it (or, any time, use **‹** and **›** at its top, swipe it sideways with two fingers on a trackpad, or drag it sideways with the mouse):
 
 | Key | Action |

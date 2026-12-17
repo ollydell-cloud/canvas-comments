@@ -4,6 +4,10 @@ import { FeedStore } from "../feeds.js";
 import {
   CHART_SERIES_MAX,
   shiftedLeft,
+  panView,
+  centreOn,
+  zoomView,
+  MIN_USER_ZOOM,
   CHART_WINDOW_MS,
   agoLabel,
   CHART_MARGIN,
@@ -305,5 +309,62 @@ describe("shiftedLeft", () => {
     expect((worldX(view.lon) - worldX(moved.lon)) * 2 ** 3).toBeCloseTo(-100);
     expect(moved.lat).toBe(50);
     expect(moved.zoom).toBe(3);
+  });
+});
+
+describe("panView and zoomView", () => {
+  const view = { lat: 52, lon: 5, zoom: 10 };
+  const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    expect(a.x).toBeCloseTo(b.x, 6);
+    expect(a.y).toBeCloseTo(b.y, 6);
+  };
+
+  it("pans so the place under the pointer follows it", () => {
+    const place = { lat: 52.01, lon: 5.02 };
+    const before = project(view, 400, 300, place);
+    close(project(panView(view, 30, -20), 400, 300, place), { x: before.x + 30, y: before.y - 20 });
+  });
+
+  it("wraps round the world, and stops at the poles", () => {
+    const east = panView({ lat: 0, lon: 179, zoom: 2 }, -(2 * 1024) / 360, 0);
+    expect(east.lon).toBeCloseTo(-179, 6);
+    expect(panView({ lat: 80, lon: 0, zoom: 2 }, 0, 1e6).lat).toBeCloseTo(85.0511, 3);
+  });
+
+  it("zooms about a point, which stays where it is", () => {
+    const place = { lat: 52.03, lon: 4.97 };
+    const at = project(view, 400, 300, place);
+    const zoomed = zoomView(view, 1, 400, 300, at.x, at.y);
+    expect(zoomed.zoom).toBe(11);
+    close(project(zoomed, 400, 300, place), at);
+  });
+
+  it("zooms about the middle by default, within the limits", () => {
+    const zoomed = zoomView(view, -2, 400, 300);
+    expect(zoomed).toEqual({ ...view, zoom: 8, lat: expect.closeTo(52, 9), lon: expect.closeTo(5, 9) });
+    expect(zoomView(view, 30, 400, 300).zoom).toBe(MAX_MAP_ZOOM);
+    expect(zoomView(view, -30, 400, 300).zoom).toBe(MIN_USER_ZOOM);
+    const top = { ...view, zoom: MAX_MAP_ZOOM };
+    expect(zoomView(top, 1, 400, 300)).toBe(top);
+  });
+});
+
+describe("centreOn", () => {
+  const view = { lat: 52, lon: 5, zoom: 10 };
+
+  it("keeps the view while the point is in sight", () => {
+    expect(centreOn(view, { lat: 52.01, lon: 5.01 }, 400, 300)).toBe(view);
+  });
+
+  it("centres on a point out of sight, at the same zoom", () => {
+    expect(centreOn(view, { lat: 48, lon: 2 }, 400, 300)).toEqual({ lat: 48, lon: 2, zoom: 10 });
+  });
+
+  it("counts a point under a docked panel as out of sight, and centres it in the part left", () => {
+    const right = { lat: 52, lon: 5 + ((150 / 2 ** 10) * 360) / 256 };
+    expect(centreOn(view, right, 400, 300)).toBe(view);
+    const moved = centreOn(view, right, 400, 300, 200);
+    expect(moved).not.toBe(view);
+    expect(project(moved, 400, 300, right).x).toBeCloseTo(100, 6);
   });
 });

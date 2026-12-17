@@ -965,6 +965,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Update:** Maps now use CARTO's vector basemaps (the same Positron and Dark Matter styles) drawn with MapLibre GL JS, as CARTO recommends: fewer requests than raster tiles (one 512-pixel vector tile covers four raster ones, and the style, sprites and fonts are shared), and labels drawn at their designed size at every zoom instead of scaled between whole ones. Because a canvas can hold many maps and a browser allows only about 16 WebGL contexts, one MapLibre map off screen draws every map in turn and copies each picture into the map's own canvas, as the 3D models do (`vectorMap.ts`). MapLibre and its worker, about 450 KB compressed, load only when a map is shown. The maps stay pictures, not maps people can pan themselves; that's now a smaller step. Cost: maps draw one after another, so a canvas full of maps fills in over a second or two, and a browser without WebGL shows the grid.
 
+### 95. Maps zoom and pan, and going to a vehicle fits it and its route
+
+**Decision:** Every map widget has **−**, **+** and **Fit** buttons. On a widget's own page the wheel, a pinch and a double-click zoom it too, and a drag pans it. On a canvas the wheel and an unzoomed drag keep moving the canvas and the widget, and a map pans by dragging only once it's been zoomed. Going to a vehicle (on the map, in its summary or from the table) fits the map to it and its route, an aircraft's airports or a transit vehicle's line; one without a route keeps the zoom and is only brought into view. A person's zoom is their own: not saved or shared.
+
+**Why:** The owner asked for zoom, then for going to a vehicle to show where it is and where it's going. A map's automatic fit shows everything but can't show a street, and a busy map (hundreds of MBTA vehicles) hides a single route in the crowd. The vector basemap (decision 94) draws any zoom crisply, which made zooming worth having. Keeping the canvas's own gestures on a canvas means nothing people already do there changes until they zoom a map.
+
+**Cost:** On a canvas a zoomed map's drag pans it, so the widget then moves only by its top row. A vehicle without a route is never zoomed into, so going to one at a whole-region zoom shows it small. The zoom isn't saved, so a reload or switching to the table and back starts from the fit again.
+
+**Revisit when:** People want to keep a map's view (save it with the widget), or want the wheel to zoom a map on a canvas.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
