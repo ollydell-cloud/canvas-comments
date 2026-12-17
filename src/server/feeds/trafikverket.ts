@@ -22,7 +22,7 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 export function stationsQuery(apiKey: string): string {
   return (
     `<REQUEST><LOGIN authenticationkey="${xml(apiKey)}"/>` +
-    `<QUERY objecttype="TrainStation" schemaversion="1.5">` +
+    `<QUERY objecttype="TrainStation" schemaversion="1.4">` +
     `<INCLUDE>LocationSignature</INCLUDE><INCLUDE>AdvertisedLocationName</INCLUDE><INCLUDE>Geometry.WGS84</INCLUDE>` +
     `</QUERY></REQUEST>`
   );
