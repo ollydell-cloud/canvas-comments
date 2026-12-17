@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FeedEvent } from "../../shared/protocol.js";
+import { type FeedEvent, feedInfo } from "../../shared/protocol.js";
 import { FeedStore } from "../feeds.js";
 import {
   CHART_SERIES_MAX,
@@ -9,6 +9,7 @@ import {
   chartData,
   chartRight,
   compassPoint,
+  homeArea,
   MAX_MAP_ZOOM,
   fitView,
   formatPercent,
@@ -301,5 +302,21 @@ describe("mapHeight", () => {
   it("gets shorter to fit the summary below, down to 60% of a square", () => {
     expect(mapHeight(330, 600, 300)).toBe(600 - BELOW_GAP - 300);
     expect(mapHeight(330, 600, 500)).toBe(198);
+  });
+});
+
+describe("homeArea", () => {
+  it("frames an aircraft feed's circle around its point or airport, before any aircraft", () => {
+    const at = homeArea(feedInfo("aircraft.at.39.5103,2.5373"))!;
+    expect(at).toHaveLength(4);
+    // 60 nautical miles is about a degree of latitude each way.
+    expect(at[0]!.lat - 39.5103).toBeCloseTo(1, 0);
+    expect(at[1]!.lat).toBeLessThan(39.5103);
+    expect(at[3]!.lon - at[2]!.lon).toBeGreaterThan(2);
+    const view = fitView(at, 400, 300, null, true)!;
+    expect(view.lat).toBeCloseTo(39.51, 1);
+    expect(view.lon).toBeCloseTo(2.54, 1);
+    expect(homeArea(feedInfo("aircraft.LHR"))).toHaveLength(4);
+    expect(homeArea(feedInfo("sim.vehicles"))).toBeNull();
   });
 });

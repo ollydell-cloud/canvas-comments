@@ -58,6 +58,7 @@ import {
   mapHeight,
   valueOf,
   widgetColors,
+  homeArea,
 } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
 
@@ -507,14 +508,31 @@ function WidgetBody(props: BodyProps) {
   }
 }
 
-const Empty = ({ text }: { text: string }) => <div className="grid size-full place-items-center text-sm text-muted">{text}</div>;
+/** `overMap`: on a card's colour, so it reads over the map behind it. */
+const Empty = ({ text, overMap = false }: { text: string; overMap?: boolean }) => (
+  <div className="grid size-full place-items-center p-4 text-center text-sm text-muted">
+    {overMap ? <span className="max-w-72 rounded-md bg-card/90 px-3 py-2 shadow-sm">{text}</span> : text}
+  </div>
+);
 
 /**
  * A canvas for a drawn view: sized to the body at resolution(), redrawn on the next animation
  * frame after the feed, the theme, the size or `extra` change (not on every message), and
  * registered for the canvas's thumbnail.
  */
-function useDrawing(feeds: FeedStore, feedId: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D, feed: FeedData) => void, extra: unknown) {
+/** A position feed before its first data, for a map that draws its area anyway. */
+const NO_POSITIONS: FeedData = { kind: "geo_point", keys: new Map(), receivedAt: null, version: 0, trails: new Map() };
+
+/** `empty`: drawn with this before the feed has any data, rather than left blank. */
+function useDrawing(
+  feeds: FeedStore,
+  feedId: string,
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D, feed: FeedData) => void,
+  extra: unknown,
+  empty: FeedData | null = null,
+) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const theme = useTheme();
   /** `width` and `height` from the effect that scheduled it; `_cause` names the other things that call for a redraw. */
@@ -529,7 +547,8 @@ function useDrawing(feeds: FeedStore, feedId: string, w: number, h: number, draw
       el.height = Math.round(height * scale);
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    if (feed) draw(ctx, feed);
+    const data = feed ?? empty;
+    if (data) draw(ctx, data);
     else ctx.clearRect(0, 0, width, height);
   });
   useEffect(() => {
@@ -642,6 +661,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const docked = wide && !touch && w >= DOCK_MIN_WIDTH;
   const feed = useFeed(feeds, widget.feedId);
   const info = feedInfo(widget.feedId);
+  const home = homeArea(info);
   const words = info?.words ?? GEO_WORDS;
   // The points in the table's order, as they are now: the summary's previous and next go through them.
   // Only while one is open: sorting them on every message isn't needed otherwise.
@@ -673,13 +693,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       // Google's images come in whole zoom levels; without one, any zoom fits better.
       const whole = googleMapsKey !== null;
       // A flight's own map shows its whole route too: where it left and where it's going.
-      const next = fitView(
-        info?.flight ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)]) : points.map((p) => p.payload),
-        w,
-        h,
-        area.current,
-        whole,
-      );
+      // With nothing to show yet (or nothing near), the feed's own area: its point or airport, out to its radius.
+      const shown = info?.flight ? points.flatMap((p) => [p.payload, ...routeNear(p.payload.aircraft?.route ?? [], p.payload)]) : points.map((p) => p.payload);
+      const next = fitView(shown.length || !home ? shown : home, w, h, area.current, whole);
       if (next !== area.current) {
         area.current = next;
         setShownArea(next);
@@ -690,6 +706,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       drawMap(ctx, points, area.current, w, h, widgetColors(), hover?.key ?? null, picked, !showing, data.trails, Boolean(info?.flight), line);
     },
     `${hover?.key}-${picked}-${showing}-${googleMapsKey}-${search}-${transitRoute?.id}`,
+    NO_POSITIONS,
   );
   const pointer = usePointer(origin);
   // How near a point the pointer must be, in the body's pixels: farther for a finger, and the same on screen at any zoom.
@@ -767,7 +784,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       />
       {(!feed?.keys.size || (searching && found === 0 && total > 0)) && (
         <div className="absolute inset-x-0 top-0" style={{ height: h }}>
-          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : (info?.waiting ?? "Waiting for positions…")} />
+          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : (info?.waiting ?? "Waiting for positions…")} overMap />
         </div>
       )}
       {hovered?.kind === "geo_point" && hover && (

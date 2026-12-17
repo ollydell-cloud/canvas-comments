@@ -1,4 +1,4 @@
-import type { FeedEvent, GeoPoint, RouteAirport } from "../../shared/protocol.js";
+import { AIRCRAFT_RADIUS_NM, type FeedEvent, type FeedInfo, type GeoPoint, type RouteAirport, airportByCode } from "../../shared/protocol.js";
 import { type LatLon, greatCircle, routeNear, splitRoute } from "../../shared/geo.js";
 import { type FeedData, latestEvents, orderedKeys, sortedKeys } from "../feeds.js";
 import type { TrailPoint } from "../../shared/feeds.js";
@@ -397,6 +397,23 @@ export function mapHeight(w: number, bodyH: number, needed: number): number {
 /** Positions in the feed: each key's latest. */
 export function mapPoints(feed: FeedData): FeedEvent<"geo_point">[] {
   return latestEvents(feed, "geo_point").filter((e) => e.kind === "geo_point");
+}
+
+/**
+ * The area an aircraft feed watches, for its map before any aircraft are in it: the edges of its
+ * circle, AIRCRAFT_RADIUS_NM around its point or airport. Null for other feeds and flights.
+ */
+export function homeArea(info: FeedInfo | undefined): { lat: number; lon: number }[] | null {
+  const centre = info?.centre ?? (info?.airport ? airportByCode(info.airport) : undefined);
+  if (!centre) return null;
+  const dLat = (AIRCRAFT_RADIUS_NM * 1.852) / 111.2;
+  const dLon = dLat / Math.max(0.05, Math.cos((centre.lat * Math.PI) / 180));
+  return [
+    { lat: centre.lat + dLat, lon: centre.lon },
+    { lat: centre.lat - dLat, lon: centre.lon },
+    { lat: centre.lat, lon: centre.lon - dLon },
+    { lat: centre.lat, lon: centre.lon + dLon },
+  ];
 }
 
 /**
