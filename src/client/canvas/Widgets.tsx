@@ -508,12 +508,39 @@ function WidgetBody(props: BodyProps) {
   }
 }
 
-/** `overMap`: on a card's colour, so it reads over the map behind it. */
-const Empty = ({ text, overMap = false }: { text: string; overMap?: boolean }) => (
+/** `overMap`: on a card's colour, so it reads over the map behind it; `listening`: with a radio mast sending out waves. */
+const Empty = ({ text, overMap = false, listening = false }: { text: string; overMap?: boolean; listening?: boolean }) => (
   <div className="grid size-full place-items-center p-4 text-center text-sm text-muted">
-    {overMap ? <span className="max-w-72 rounded-md bg-card/90 px-3 py-2 shadow-sm">{text}</span> : text}
+    {overMap ? (
+      <span className={`flex max-w-80 items-center gap-3 rounded-md bg-card/90 px-3 py-2 shadow-sm ${listening ? "text-left" : ""}`}>
+        {listening && <RadioMast />}
+        <span>{text}</span>
+      </span>
+    ) : (
+      text
+    )}
   </div>
 );
+
+/** A radio mast with waves going out from its top, one after another (still for people who'd rather have less motion). */
+function RadioMast() {
+  const wave = "fill-none stroke-accent motion-safe:animate-[mast-wave_1.8s_ease-in-out_infinite]";
+  return (
+    <svg className="size-8 shrink-0" viewBox="0 0 32 32" aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M16 12 L11 29 M16 12 L21 29 M12.5 24 H19.5 M14 18.5 H18" className="fill-none stroke-fg/70" strokeWidth={1.5} />
+      <circle cx={16} cy={10} r={1.8} className="fill-accent" />
+      {[0, 1, 2].map((i) => {
+        const r = 4.5 + i * 3.5;
+        return (
+          <g key={i} className={wave} strokeWidth={1.5} style={{ animationDelay: `${i * 0.3}s` }}>
+            <path d={`M${16 - r * 0.7} ${10 - r * 0.7} A${r} ${r} 0 0 0 ${16 - r * 0.7} ${10 + r * 0.7}`} />
+            <path d={`M${16 + r * 0.7} ${10 - r * 0.7} A${r} ${r} 0 0 1 ${16 + r * 0.7} ${10 + r * 0.7}`} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 /**
  * A canvas for a drawn view: sized to the body at resolution(), redrawn on the next animation
@@ -784,7 +811,11 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       />
       {(!feed?.keys.size || (searching && found === 0 && total > 0)) && (
         <div className="absolute inset-x-0 top-0" style={{ height: h }}>
-          <Empty text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : (info?.waiting ?? "Waiting for positions…")} overMap />
+          <Empty
+            text={feed?.keys.size ? `Nothing matches “${search.trim()}”` : (info?.waiting ?? "Waiting for positions…")}
+            overMap
+            listening={!feed?.keys.size && home !== null}
+          />
         </div>
       )}
       {hovered?.kind === "geo_point" && hover && (

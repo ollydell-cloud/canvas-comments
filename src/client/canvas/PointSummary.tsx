@@ -98,6 +98,8 @@ export function PointSummary({
   // On a phone the drawing sits beside the name, so the details take less of the height.
   const wide = useMediaQuery(WIDE);
   const besideTitle = !wide && !!drawn;
+  // On a phone: the type's seats, crew, engines and length, shown with a tap on the drawing.
+  const [specsOpen, setSpecsOpen] = useState(false);
   // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
   const group = groupFor(event.feedId, p.label);
   // The airline, whom it flies as and its group, beside the tail fin or the drawing.
@@ -181,27 +183,50 @@ export function PointSummary({
             <div className="truncate text-sm font-medium">{title}</div>
             {details}
           </div>
-          {besideTitle && (
-            <div className="shrink-0 py-1">
-              <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} tail={airline?.tail ?? null} />
-            </div>
-          )}
+          {besideTitle &&
+            (type ? (
+              // On a phone the type's figures are kept for a tap on the drawing.
+              <button
+                type="button"
+                className="relative shrink-0 cursor-pointer rounded-md py-1 hover:bg-bg"
+                aria-expanded={specsOpen}
+                aria-label={specsOpen ? "Hide the aircraft's details" : "Show the aircraft's details: seats, crew, engines and length"}
+                onClick={() => setSpecsOpen(!specsOpen)}
+              >
+                <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} tail={airline?.tail ?? null} />
+                <svg
+                  className={`absolute right-0 -bottom-1.5 size-3.5 text-muted transition-transform ${specsOpen ? "rotate-180" : ""}`}
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            ) : (
+              <div className="shrink-0 py-1">
+                <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} tail={airline?.tail ?? null} />
+              </div>
+            ))}
         </div>
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
-        {/* What it is first, its route next, then (on a wide screen) its drawing and the type's typical figures. */}
+        {/* What it is first, then the gauges, then its route (which can arrive later, so last: nothing above it moves),
+            then on a wide screen its drawing and the type's figures; on a phone the figures open under its name. */}
         {facts && <AircraftFacts type={type} code={facts.type} reg={facts.reg} drawn={!!drawn} />}
-        {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
+        {type && !wide && specsOpen && <AircraftSpecs type={type} freighter={airline?.cargo ?? false} />}
+        <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
+          <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
+          <HeadingDial heading={p.heading} point={p} />
+          {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
+        </div>
+        {facts?.route && (
+          <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} collapsible={!wide} />
+        )}
         {drawn && !besideTitle && (
           <div className="mt-2 py-1.5">
             <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 24} h={64} tail={airline?.tail ?? null} />
           </div>
         )}
         {type && wide && <AircraftSpecs type={type} freighter={airline?.cargo ?? false} />}
-        <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
-          <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
-          <HeadingDial heading={p.heading} point={p} />
-          {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
-        </div>
       </div>
     </div>
   );
@@ -371,7 +396,7 @@ function AltitudeGauge({ altitude, ground }: { altitude: number | null; ground: 
       : `Altitude ${number(feet)} feet, ${number(altitude)} metres`;
   return (
     <figure className="m-0 flex flex-col items-center">
-      <svg width={72} height={ALT_H} viewBox={`0 0 72 ${ALT_H}`} role="img" aria-label={label}>
+      <svg width={80} height={ALT_H} viewBox={`0 0 80 ${ALT_H}`} role="img" aria-label={label}>
         <clipPath id={clip}>
           <rect x={6} y={top} width={8} height={bottom - top} rx={4} />
         </clipPath>
@@ -381,10 +406,10 @@ function AltitudeGauge({ altitude, ground }: { altitude: number | null; ground: 
           const y = bottom - ((bottom - top) * ft) / ALT_TOP_FT;
           return <line key={ft} x1={16} y1={y} x2={19} y2={y} strokeWidth={1} className="stroke-muted" />;
         })}
-        <text x={24} y={ALT_H / 2 - 2} className="fill-fg text-[15px] font-semibold tabular-nums">
+        <text x={23} y={ALT_H / 2 - 2} className="fill-fg text-[14px] font-semibold tabular-nums">
           {ground ? "0" : feet === null ? "–" : number(feet)}
         </text>
-        <text x={24} y={ALT_H / 2 + 10} className="fill-muted text-[9px]">
+        <text x={23} y={ALT_H / 2 + 10} className="fill-muted text-[9px]">
           ft
         </text>
         {altitude !== null && !ground && <title>{`${number(altitude)} m`}</title>}
