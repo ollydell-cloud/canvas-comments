@@ -1,15 +1,14 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useSwipe } from "./swipe.js";
-import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
+import { CALLSIGN, type FeedEvent, type GeoPoint } from "../../shared/protocol.js";
 import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, flyingFor, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { flagUrl } from "../flags.js";
 import { registrationCountry } from "../registration.js";
-import { CloseButton } from "../CloseButton.js";
 import { WIDE, useMediaQuery } from "../media.js";
 import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
-import { RouteSummary } from "./FlightRoute.js";
+import { RoutePlaceholder, RouteSummary } from "./FlightRoute.js";
 import { TransitSummary } from "./TransitSummary.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { groupColor, groupFor } from "./markerGroups.js";
@@ -37,6 +36,12 @@ function useNow(): number {
   return now;
 }
 
+/**
+ * How long after a summary opens on an aircraft its route may still come, ms: the server fetches an
+ * airline's routes when first needed, and they arrive with the aircraft's next update (every 15 s).
+ */
+const ROUTE_WAIT_MS = 20_000;
+
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const number = (n: number) => Math.round(n).toLocaleString("en");
 
@@ -47,8 +52,9 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
  * engines and length, and an altitude gauge. Beside the point, on the side with room, and
  * following it as it moves; or `docked` as a panel at the map's right; or `below` the map, the
  * widget's width (the map is made shorter to leave room). Scrolls if the widget is too short.
- * Previous and next (`onStep`, or ← and → while it has focus, or swiping it left or right)
- * open the point before or after it in the table's order.
+ * Previous and next (`onStep`: swiping it left or right, or ← and → while it has focus) open the
+ * point before or after it in the table's order, shown by its dots. It has no buttons: a tap on the
+ * map away from the points closes it, as does Escape.
  */
 export function PointSummary({
   event,
@@ -89,6 +95,9 @@ export function PointSummary({
   onClose: () => void;
 }) {
   const now = useNow();
+  // When the summary began showing this point: its route may come a little later.
+  const [since, setSince] = useState(() => ({ key: event.key, at: Date.now() }));
+  if (since.key !== event.key) setSince({ key: event.key, at: now });
   const p = event.payload;
   const title = p.label ?? event.key;
   const facts = p.aircraft;
@@ -168,7 +177,10 @@ export function PointSummary({
       data-no-pan
       role="dialog"
       aria-label={`${title}: details`}
-      className={`absolute z-20 cursor-default touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
+      // Reached with Tab, for ← and → (and Escape): it has no buttons of its own.
+      tabIndex={0}
+      aria-keyshortcuts="ArrowLeft ArrowRight Escape"
+      className={`absolute z-20 cursor-default touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent overflow-x-hidden overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
       style={{ width, left, top, maxHeight, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
       onPointerDown={(e) => {
@@ -187,7 +199,7 @@ export function PointSummary({
       }}
     >
       <div ref={content}>
-        <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
+        <PageDots index={position.index} count={position.count} />
         <div className="mt-1 flex items-start gap-2">
           {/* The drawing has the airline's fin: the small one only when there's no drawing. */}
           {airline && !drawn && <TailFin airline={airline} />}
@@ -230,8 +242,12 @@ export function PointSummary({
           <HeadingDial heading={p.heading} point={p} />
           {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
         </div>
-        {facts?.route && (
+        {facts?.route ? (
           <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} collapsible={!wide} />
+        ) : (
+          // An airline's flight may have a route: its place is kept, so nothing moves when it comes or as you go
+          // from one flight to the next. Registrations and other callsigns never have one.
+          facts && p.label && CALLSIGN.test(p.label) && <RoutePlaceholder width={width - 24} collapsible={!wide} waiting={now - since.at < ROUTE_WAIT_MS} />
         )}
         {drawn && !besideTitle && (
           <div className="mt-2 py-1.5">
@@ -244,50 +260,34 @@ export function PointSummary({
   );
 }
 
-const STEP_BUTTON =
-  "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-bg hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted";
-
-/** A chevron pointing left (previous) or right (next), drawn like the close button's ×. */
-const Chevron = ({ d }: { d: string }) => (
-  <svg className="size-4" viewBox="0 0 24 24" aria-hidden="true">
-    <path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
+/** At most this many dots: with more points, the dots slide along, those at the ends smaller. */
+const DOTS = 7;
 
 /**
- * The summary's top bar: previous, which point of how many ("3 of 41"), next, and close. The same
- * size whatever is shown, so the buttons stay put as points come and go.
+ * Where the point is among the others, as a slider's dots: the current one filled. With more points
+ * than `DOTS`, a window of them centred on it, the end dots smaller when there are more beyond. The
+ * same height with one point or many, so nothing moves. Screen readers hear "3 of 41".
  */
-function StepBar({
-  one,
-  title,
-  position,
-  onStep,
-  onClose,
-}: {
-  one: string;
-  title: string;
-  position: { index: number; count: number };
-  onStep: (by: 1 | -1) => void;
-  onClose: () => void;
-}) {
-  const alone = position.count < 2;
+function PageDots({ index, count }: { index: number; count: number }) {
+  const shown = Math.min(count, DOTS);
+  const first = Math.max(0, Math.min(index - Math.floor(DOTS / 2), count - shown));
   return (
-    <div className="-mt-1.5 -mr-1.5 -ml-1.5 flex items-center gap-0.5">
-      <Tooltip label={`Previous ${one}`} keys={["←"]} detail="In the table's order">
-        <button type="button" aria-label={`Previous ${one}`} className={STEP_BUTTON} disabled={alone} onClick={() => onStep(-1)}>
-          <Chevron d="M15 5l-7 7 7 7" />
-        </button>
-      </Tooltip>
-      <span className="min-w-[4.5rem] text-center text-muted tabular-nums">
-        {position.index + 1} of {position.count}
+    <div className="flex h-2 items-center justify-center gap-1.5">
+      <span className="sr-only">
+        {index + 1} of {count}
       </span>
-      <Tooltip label={`Next ${one}`} keys={["→"]} detail="In the table's order">
-        <button type="button" aria-label={`Next ${one}`} className={STEP_BUTTON} disabled={alone} onClick={() => onStep(1)}>
-          <Chevron d="M9 5l7 7-7 7" />
-        </button>
-      </Tooltip>
-      <CloseButton label={`Close ${title}'s details`} onClick={onClose} className="ml-auto" />
+      {count > 1 &&
+        Array.from({ length: shown }, (_, i) => {
+          const at = first + i;
+          const edge = (i === 0 && first > 0) || (i === shown - 1 && first + shown < count);
+          return (
+            <span
+              key={at}
+              aria-hidden="true"
+              className={`rounded-full transition-colors ${at === index ? "bg-accent" : "bg-line"} ${edge ? "size-1" : "size-1.5"}`}
+            />
+          );
+        })}
     </div>
   );
 }
