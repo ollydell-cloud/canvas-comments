@@ -93,7 +93,7 @@ Anyone can rename a canvas, unless it's locked. Everyone sees the new name strai
 2. Choose:
    - **Background**: **Default**, which is light or dark with the app's theme, or a fixed colour: **White**, four greys (**Light grey**, **Grey**, **Mid grey**, **Dark grey**), **Charcoal**, **Black**, or a light colour (**Cream**, **Peach**, **Pink**, **Lavender**, **Sky**, **Mint**). Point at a colour to see its name.
    - **Grid**: **None**, **Lines** or **Dots**. New canvases have dots.
-   - **Snap to grid**: when it's on, sticky notes, diagrams, checklists, widgets and 3D models you move or add line up on the grid, with their top left corner on a grid point. It works even with **Grid** set to **None**. Comments and highlighter lines don't snap.
+   - **Snap to grid**: when it's on, sticky notes, diagrams, checklists, widgets and 3D models you move or add line up on the grid, with their top left corner on a grid point. Widgets and 3D models you resize snap too: their size is a whole number of grid squares, so their bottom right corner lands on the grid as well. It works even with **Grid** set to **None**. Comments and highlighter lines don't snap.
 3. Each choice shows straight away, for everyone on the canvas. Select **×**, press **Escape** or click outside to close it.
 
 ![Background and grid open over a canvas with the Sky background and lines](img/background-and-grid.jpg)
