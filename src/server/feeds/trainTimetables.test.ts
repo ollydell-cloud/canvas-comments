@@ -110,7 +110,7 @@ describe("TrainTimetables", () => {
     const book = new TrainTimetables({ now: () => now, log: (m) => logs.push(m), fetch: (async () => json({}, 500)) as unknown as typeof fetch });
     await expect(book.get("2026-12-16_27")).rejects.toBeInstanceOf(TimetableLookupFailed);
     await expect(book.get("2026-12-16_27")).rejects.toBeInstanceOf(TimetableLookupFailed);
-    expect(logs).toEqual(["Train timetables: couldn't fetch 2026-12-16_27"]);
+    expect(logs).toEqual(["Train timetables: couldn't fetch 2026-12-16_27 from Digitraffic"]);
     now += 31_000;
     await expect(book.get("2026-12-16_27")).rejects.toBeInstanceOf(TimetableLookupFailed);
     expect(logs).toHaveLength(2);

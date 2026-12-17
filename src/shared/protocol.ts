@@ -456,9 +456,9 @@ export interface TransitTrip {
 export const TRANSIT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,47}$/;
 
 /** Feeds whose routes' details the server can look up, `GET /api/transit/route?feed=…&id=…`. */
-export const TRANSIT_ROUTE_FEEDS: readonly string[] = ["mbta.vehicles", "digitraffic.trains"];
+export const TRANSIT_ROUTE_FEEDS: readonly string[] = ["mbta.vehicles", "digitraffic.trains", "oxyfi.trains"];
 
-/** A Finnish train's journey, as its `transit.route`: its departure date and number, "2026-12-16_27". */
+/** A Finnish or Swedish train's journey, as its `transit.route`: its departure date and number, "2026-12-16_27". */
 export const TRAIN_JOURNEY = /^\d{4}-\d{2}-\d{2}_\d{1,6}$/;
 
 /**
@@ -486,7 +486,7 @@ export interface TransitRoute {
   patterns: { direction: 0 | 1; name: string; typicality: number; shape: string; stops: string[] }[];
   stops: Record<string, TransitStop>;
   /**
-   * For one journey with a timetable (a Finnish train): the stop it's at (`at`) or going to next,
+   * For one journey with a timetable (a Finnish or Swedish train): the stop it's at (`at`) or going to next,
    * by id, worked out from the timetable (null once it has arrived); the time zone its times are
    * read in; and how often to ask again, ms, for fresh estimates.
    */

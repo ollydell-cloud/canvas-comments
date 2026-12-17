@@ -43,7 +43,7 @@ export function feedSources(
     "mbta.vehicles": gtfsVehicles({ url: MBTA_VEHICLES_URL, everyMs: 15_000, kind: mbtaVehicleKind, log }),
     "digitraffic.ships": digitrafficShips({ everyMs: 30_000, log }),
     "digitraffic.trains": digitrafficTrains({ everyMs: 15_000, log }),
-    ...(oxyfiKey ? { "oxyfi.trains": oxyfiTrains({ apiKey: oxyfiKey, log }) } : {}),
+    ...(oxyfiKey ? { "oxyfi.trains": oxyfiTrains({ apiKey: oxyfiKey, journeys: Boolean(keyIn(env, "TRAFIKVERKET_API_KEY")), log }) } : {}),
     "coinbase.crypto": coinbasePrices({ log }),
   };
   const adsbLol = {

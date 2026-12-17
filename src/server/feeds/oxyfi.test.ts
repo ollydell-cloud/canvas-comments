@@ -31,6 +31,17 @@ describe("oxyfiEvent", () => {
     expect(normalize("oxyfi.trains", "geo_point", event, Date.UTC(2012, 11, 10, 14, 30))).not.toBeNull();
   });
 
+  it("carries the train's journey, for its timetable, only when asked to", () => {
+    expect(oxyfiEvent(SAMPLE)!.payload).not.toHaveProperty("transit");
+    const event = oxyfiEvent(SAMPLE, true)!;
+    expect(event.payload).toMatchObject({ transit: { route: "2012-12-10_8955", direction: null, stop: null, at: false } });
+    expect(normalize("oxyfi.trains", "geo_point", event, Date.UTC(2012, 11, 10, 14, 30))?.payload).toMatchObject({ transit: { route: "2012-12-10_8955" } });
+    // No date, no journey.
+    expect(
+      oxyfiEvent(SAMPLE.replace("8955.public.trains.se@2012-12-10;", "8955.public.trains.se;").replace(";8957.public.trains.se@2012-12-10", ""), true)!.payload,
+    ).not.toHaveProperty("transit");
+  });
+
   it("uses the public train number, and none when there's only an internal one", () => {
     const internalFirst = SAMPLE.replace("8955.public.trains.se@2012-12-10;8957.public", "8845.internal.trains.se;8957.public");
     expect(oxyfiEvent(internalFirst)!.payload).toMatchObject({ label: "Train 8957" });
