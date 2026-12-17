@@ -89,7 +89,7 @@ A feed that is still starting gives an empty snapshot; its first batch follows.
 
 `sources.ts` gives every feed's source (`feedSources()`, a function from a feed id to its `FeedSource`, which the hub calls when a feed starts); a test checks it has one for every id in `FEEDS` and every airport, and none for anything else. Only Oxyfi's needs a key.
 
-**Feeds that need a key** name its environment variable in `needsKey` (`FeedInfo`). `feedSources()` gives such a feed a source only when the variable is set (read from its `env` argument), and `keyedFeeds()` lists those that have one for `GET /api/config` (`ClientConfig.keyedFeeds`; never the key itself). The client lists only those with `useFeeds()` (`src/client/config.ts`), in the dashboard's widgets and the toolbar's feed menu; a widget already on a canvas keeps its feed in the menu, and shows **Waiting**.
+**Feeds that need a key** name its environment variable in `needsKey` (`FeedInfo`). `feedSources()` gives such a feed a source only when the variable is set (read from its `env` argument), and `keyedFeeds()` lists those that have one for `GET /api/config` (`ClientConfig.keyedFeeds`; never the key itself). The client lists only those with `useFeeds()` (`src/client/config.ts`), in the dashboard's widgets and the toolbar's feed menu; a widget already on a canvas keeps its feed in the menu, and shows **Waiting**. The settings are fetched once they arrive (`loadConfig()`); a failed request, such as one made while the server restarts for a deploy, isn't kept but asked again 15 seconds later, and every `useConfig()` is told when they arrive, so a page opened then doesn't hide keyed feeds (or the map key) until it's reloaded.
 
 | Feed | Source | How |
 |---|---|---|
