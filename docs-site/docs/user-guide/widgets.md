@@ -78,7 +78,7 @@ Each feed can be shown in the ways that suit its data:
 
 ### Colours on the map
 
-On some maps, the colour of each vehicle says which service it is, on top of its shape saying what kind of vehicle it is. A key at the top left of the map lists the colours on it, one per line, and how many of each. On a small widget, where the list wouldn't fit, select **Colours** at the top of the map to open or close it:
+On some maps, the colour of each vehicle says which service it is, on top of its shape saying what kind of vehicle it is. A key at the top left of the map lists the colours on it, one per line, and how many of each. When the list would cover too much of the map, on a small widget or a phone, it's folded away: select **Colours** at the top of the map to open or close it:
 
 | Widget | Colours |
 |---|---|
