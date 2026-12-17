@@ -12,6 +12,8 @@ import {
   type WidgetView,
   feedInfo,
   AIRCRAFT_FEED,
+  FLIGHT_FEED,
+  airportFeedId,
   type GeoPoint,
   type RouteAirport,
 } from "../../shared/protocol.js";
@@ -64,7 +66,9 @@ import {
   widgetColors,
   homeArea,
 } from "./widgetDraw.js";
-import { MAX_MAP_ZOOM, MIN_USER_ZOOM, centreOn, panView, zoomView } from "./widgetDraw.js";
+import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, panView, zoomView } from "./widgetDraw.js";
+import { AIRPORTS } from "../../shared/airports.js";
+import { navigate, widgetPath } from "../route.js";
 import { WorldContext } from "./world.js";
 
 /** Each view's name, in menus and labels. */
@@ -772,6 +776,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+  // The airport pointed at, on an aircraft map, when no aircraft is nearer: its tooltip, and on its own page a click opens it.
+  const [hoverAirport, setHoverAirport] = useState<{ code: string; x: number; y: number } | null>(null);
   // The point whose summary is open, by its key: tapped or clicked.
   const [picked, setPicked] = useState<string | null>(pick);
   // A new search closes a summary whose point it no longer keeps, so clearing it later doesn't
@@ -836,6 +842,8 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const feed = useFeed(feeds, widget.feedId);
   const info = feedInfo(widget.feedId);
   const home = homeArea(info);
+  // An aircraft or flight map marks the airports the app watches (AIRPORTS), each with its own aircraft widget.
+  const airports = widget.feedId.startsWith(AIRCRAFT_FEED) || widget.feedId.startsWith(FLIGHT_FEED) ? AIRPORTS : null;
   const words = info?.words ?? GEO_WORDS;
   // The points in the table's order, as they are now: the summary's previous and next go through them.
   // Only while one is open: sorting them on every message isn't needed otherwise.
@@ -924,9 +932,24 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         area.current = next;
         setShownArea(next);
       }
-      drawMap(ctx, points, area.current, w, bodyH, widgetColors(), hover?.key ?? null, picked, !tiled, data.trails, Boolean(info?.flight), line);
+      drawMap(
+        ctx,
+        points,
+        area.current,
+        w,
+        bodyH,
+        widgetColors(),
+        hover?.key ?? null,
+        picked,
+        !tiled,
+        data.trails,
+        Boolean(info?.flight),
+        line,
+        airports,
+        hoverAirport?.code ?? null,
+      );
     },
-    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}-${below ? h : 0}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}-${below ? h : 0}-${hoverAirport?.code}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
     NO_POSITIONS,
   );
   const pointer = usePointer(origin);
@@ -935,6 +958,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   // `at` is in the window's pixels: the map's own are `offset` further down.
   const nearest = (at: { x: number; y: number }) =>
     feed ? pointNear(searchRows(mapPoints(feed), search), area.current, w, bodyH, at.x, at.y + offset, reach()) : null;
+  const nearAirport = (at: { x: number; y: number }) => (airports ? airportNear(airports, area.current, w, bodyH, at.x, at.y + offset, reach()) : null);
+  // Selecting an airport on a widget's own page opens its aircraft (not this map's own airport); on a canvas it stays put.
+  const opensAirport = (code: string) => alone && airportFeedId(code) !== widget.feedId;
   // A drag pans the map on its own page, or on a canvas once it's been zoomed or panned (before
   // that a drag moves the widget, as before); two fingers pinch it on its own page. A tap or click
   // (not a drag) opens the point's summary, or closes it.
@@ -986,7 +1012,12 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     const up = (u: PointerEvent) => {
       g.fingers.delete(u.pointerId);
       // With the comment tool a click comments (the frame does that), so it doesn't open a summary.
-      if (u.pointerId === pointerId && u.type === "pointerup" && !g.dragged && !commenting) setPicked(nearest(at)?.key ?? null);
+      if (u.pointerId === pointerId && u.type === "pointerup" && !g.dragged && !commenting) {
+        const point = nearest(at);
+        const airport = point ? null : nearAirport(at);
+        if (airport && opensAirport(airport.code)) navigate(widgetPath(airportFeedId(airport.code), "map"));
+        else setPicked(point?.key ?? null);
+      }
       if (g.fingers.size > 0) return;
       gesture.current = null;
       window.removeEventListener("pointermove", move, true);
@@ -1019,6 +1050,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     return (key && feed && mapPoints(feed).find((e) => e.key === key)) || null;
   };
   const hovered = hover && hover.key !== picked && feed ? feed.keys.get(hover.key)?.at(-1) : undefined;
+  const pointedAirport = hoverAirport && airports ? (airports.find((a) => a.code === hoverAirport.code) ?? null) : null;
   // While searching: how many of the points the search keeps, which are all the map shows.
   const searching = search.trim() !== "";
   const allPoints = feed ? mapPoints(feed) : [];
@@ -1052,15 +1084,19 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           <canvas
             ref={canvas}
             aria-hidden="true"
-            className={`relative block rounded-md ${alone ? "touch-none" : ""} ${pans ? "cursor-grab active:cursor-grabbing" : ""}`}
+            className={`relative block rounded-md ${alone ? "touch-none" : ""} ${pointedAirport && opensAirport(pointedAirport.code) ? "cursor-pointer" : pans ? "cursor-grab active:cursor-grabbing" : ""}`}
             style={{ width: w, height: bodyH }}
             onPointerMove={(e) => {
-              if (!feed) return;
               const at = pointer(e);
-              const near = nearest(at);
+              const near = feed ? nearest(at) : null;
               setHover(near ? { key: near.key, ...at } : null);
+              const airport = near ? null : nearAirport(at);
+              setHoverAirport((was) => (airport ? (was?.code === airport.code ? was : { code: airport.code, ...at }) : null));
             }}
-            onPointerLeave={() => setHover(null)}
+            onPointerLeave={() => {
+              setHover(null);
+              setHoverAirport(null);
+            }}
             onPointerDown={onPointerDown}
             // On its own page: a double-click zooms in there (with Shift, out).
             data-pans={pans || undefined}
@@ -1085,6 +1121,15 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
             listening={!feed?.keys.size && home !== null}
           />
         </div>
+      )}
+      {pointedAirport && hoverAirport && (
+        <Tip x={hoverAirport.x} y={hoverAirport.y} w={w}>
+          <div className="font-medium">
+            {pointedAirport.name} ({pointedAirport.code})
+          </div>
+          <div className="text-muted">{pointedAirport.city}</div>
+          {opensAirport(pointedAirport.code) && <div className="text-muted">Click to see its aircraft</div>}
+        </Tip>
       )}
       {hovered?.kind === "geo_point" && hover && (
         <Tip x={hover.x} y={hover.y} w={w}>
