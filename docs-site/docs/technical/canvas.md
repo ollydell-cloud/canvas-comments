@@ -83,7 +83,7 @@ When the anchor changes, a layout effect:
 
 1. Chooses a side: right of the pin, or left if `ANCHORED_WIDTH` (340) doesn't fit on the right and does on the left. It's stored as `data-side` on the layer, which the content styles with `group-data-[side=left]/anchored:`. The side is fixed while the card stays open.
 2. Measures the content and works out where it will be when the camera arrives: the target of a running animation (for example `focus()` from the list), or the current camera.
-3. Pans just enough to keep it inside the viewport, with margins (`REVEAL_MARGIN`; the top one clears the rolled-up comments panel, the bottom one the zoom controls and playback bar). If an animation is running, its target is adjusted instead, so there's one movement.
+3. Pans just enough to keep it inside the viewport, with margins (`REVEAL_MARGIN`; the top one clears the rolled-up comments panel, the bottom one the zoom controls and playback bar, the left one the tools). If an animation is running, its target is adjusted instead, so there's one movement.
 
 The app uses this for [pinned threads](../user-guide/thread-views.md) (`ThreadPopover`).
 
@@ -197,7 +197,7 @@ There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and mod
 
 ### Editing
 
-- **Adding:** the **3D model** tool (`O`) adds the model shown beside the tools (`modelAssetId` in `Board`, chosen in `ModelBrowser`) where the canvas is clicked, or where the tool is dropped; `O` again adds one in the centre.
+- **Adding:** the **3D model** tool (`O`) adds the model shown in the tool options (`ContextToolbar`; `modelAssetId` in `Board`, chosen in `ModelBrowser`) where the canvas is clicked, or where the tool is dropped; `O` again adds one in the centre.
 - **The library** (`ModelBrowser.tsx`) is a modal `<dialog>` with a search (`searchModels()`: every word must be in the name, category, description or tags) and category radios. Picking adds a model, sets the one new models are, or swaps the selected model's `assetId`.
 - **The editor** (`ModelEditor.tsx`) opens with **Edit model**, Enter or a double-click. It keeps a draft of colour, finish, orientation and shape, shown at once through `Board`'s `modelPreview` (passed to `ModelsLayer`), and sends it after 300 ms without changes (`SEND_AFTER_MS`), so a slider sends once when it stops, and on closing. Each send carries a merge key of the editor's session and the fields sent, so a run of changes to the same thing is one undo step; the draft stays shown until the server has answered. **Orientation** is `OrientationControl`: a turning pad (`role="application"`, dragging with pointer capture from the angles at the press, arrow keys 15°) with an SVG of the three axes sorted by depth (those pointing away dashed), and an X, Y and Z range input each, in the axes' colours (`AXIS_COLORS`).
 - **Moving and resizing** are as widgets', but the corner keeps it square.

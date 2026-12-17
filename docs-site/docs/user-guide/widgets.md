@@ -58,7 +58,7 @@ Type a flight number in **Find a widget**, such as **AT270** or **BA 256**, as i
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu beside the tools: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft near London (LHR)**, **Crypto prices (Coinbase)** or **People online (this app)**.
+2. Choose its feed in the menu in the bar that opens: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft near London (LHR)**, **Crypto prices (Coinbase)** or **People online (this app)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
@@ -160,7 +160,7 @@ Select it with the **Select** tool (press **V**), then:
 
 - **Show it another way:** choose **Map**, **Chart**, **Number** or **Table** at the top of the widget.
 - **Show one price or number:** choose it in the menu at the top of the widget. On a chart, **All** shows every line.
-- **Show another feed:** choose it in the feed menu in the toolbar. The widget keeps its way of showing data if the new feed can be shown that way.
+- **Show another feed:** select the widget, then choose the feed in the menu in the bar that opens. The widget keeps its way of showing data if the new feed can be shown that way.
 - **Show aircraft near another airport:** select the button with the airport's code at the top of the widget (see [Choose the airport](#choose-the-airport)).
 - **Move it:** drag it. Comments pinned to the widget move with it.
 - **Resize it:** drag the square at its bottom right corner.

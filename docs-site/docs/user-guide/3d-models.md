@@ -12,7 +12,7 @@ Add 3D shapes to a canvas from the **model library**: simple shapes such as a cu
 ## Add a model
 
 1. Select **3D model** in the toolbar, or press **O**.
-2. Choose which model in the button beside the tools: it shows the one you'll add, **Cube** to start with. The **model library** opens.
+2. Choose which model in the button in the bar that opens: it shows the one you'll add, **Cube** to start with. The **model library** opens.
 3. Pick a model, then click where it should go.
 
 Or drag **3D model** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **O** twice.
@@ -35,7 +35,7 @@ The models are standard glTF files, the open format most 3D apps use, so you can
 
 Select it with the **Select** tool (press **V**), then:
 
-- **Change its colour, finish, orientation or shape:** select **Edit model** in the toolbar (the sliders), press **Enter**, or double-click the model. Its editor opens at the top left of the canvas (at the bottom on a phone):
+- **Change its colour, finish, orientation or shape:** select **Edit model** in the toolbar (the sliders), press **Enter**, or double-click the model. Its editor opens at the top left of the canvas, beside the toolbar (at the bottom on a phone):
   - **Colour:** pick one of the colours, or **+** for any colour.
   - **Finish:** **Glossy**, **Matte**, **Faceted** (flat faces, like a cut stone), **Metal** or **Glow** (lit from within).
   - **Orientation:** which way the model faces. Drag in the square **turning pad** to turn it like a ball under your finger: left and right turn it around its upright axis, up and down tip it towards or away from you. With the pad selected, the arrow keys turn it 15° at a time. The lines in the pad show where its **X** (red), **Y** (green) and **Z** (blue) axes point; a dashed line points away from you. For exact angles, the **X**, **Y** and **Z** sliders turn it around each axis, from −180° to 180°. **Reset** puts back the way models face when they're added.

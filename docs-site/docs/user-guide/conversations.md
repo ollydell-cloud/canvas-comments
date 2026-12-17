@@ -58,7 +58,7 @@ Changed your mind? Use [undo](#undo-and-redo) to bring the comment back, while y
 
 You can undo and redo your own changes on a canvas: new comments and replies, edits, likes, deletes, resolving and reopening (including **Resolve all**), moving a thread, renaming or locking the canvas, and adding, writing on, colouring, moving or deleting [sticky notes](sticky-notes.md).
 
-- **Undo:** select the curved arrow at the top left of the canvas, or press **⌘ + Z** on a Mac or **Ctrl + Z** on Windows. Hover over the button to see what it will undo.
+- **Undo:** select the curved arrow under the toolbar at the left of the canvas, or press **⌘ + Z** on a Mac or **Ctrl + Z** on Windows. Hover over the button to see what it will undo.
 - **Redo:** select the arrow beside it, or press **Shift + ⌘ + Z** on a Mac, or **Ctrl + Y** on Windows.
 - In a comment box, those keys undo and redo your typing instead.
 
