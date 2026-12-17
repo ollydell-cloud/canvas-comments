@@ -14,7 +14,7 @@ import {
   type Widget,
   type WidgetView,
 } from "../shared/protocol.js";
-import type { Answer, Realtime } from "./useRealtime.js";
+import type { Answer, Realtime, StrokesChange } from "./useRealtime.js";
 import {
   type Change,
   type ChecklistFields,
@@ -63,6 +63,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "stroke.create",
   "stroke.update",
   "stroke.delete",
+  "stroke.erase",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -115,6 +116,8 @@ export interface Undo {
   /** Recolours, moves or restacks a stroke. Resolves once the server has answered. */
   updateStroke: (strokeId: string, fields: StrokeFields) => Promise<Answer> | null;
   deleteStroke: (strokeId: string) => boolean;
+  /** Rubs the eraser along `path` (world coordinates, flat), `radius` either side. Resolves with what changed, or null if it touched nothing. */
+  eraseStrokes: (path: number[], radius: number) => Promise<Answer> | null;
   undo: () => void;
   redo: () => void;
   /** What the next undo and redo would take back or do again ("reply", "resolve"), or null when there's none. */
@@ -153,6 +156,7 @@ const isWidget = (answer: Answer): answer is Widget => answer !== null && !Array
 const isModel = (answer: Answer): answer is CanvasModel => answer !== null && !Array.isArray(answer) && "assetId" in answer;
 const isChecklist = (answer: Answer): answer is Checklist => answer !== null && !Array.isArray(answer) && "tasks" in answer;
 const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
+const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -206,6 +210,10 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
           } else if (msg.type === "stroke.create") {
             if (isStroke(answer)) record({ step: { kind: "strokeDelete", strokeId: answer.id }, label: "highlight" });
+          } else if (msg.type === "stroke.erase") {
+            // Undo brings back the whole strokes and takes away the pieces left of them.
+            if (isStrokesChange(answer) && answer.removed.length > 0)
+              record({ step: { kind: "strokeSwap", restore: answer.removed, remove: answer.strokes.map((s) => s.id) }, label: "erase" });
           } else if (
             (msg.type === "note.update" ||
               msg.type === "diagram.update" ||
@@ -284,6 +292,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateStroke = useCallback((strokeId: string, fields: StrokeFields) => change({ type: "stroke.update", strokeId, ...fields }), [change]);
   const deleteStroke = useCallback((strokeId: string) => change({ type: "stroke.delete", strokeId }) !== null, [change]);
+  const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
       // One request per LIMITS.batchMax threads, each its own step.
@@ -363,6 +372,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createStroke,
     updateStroke,
     deleteStroke,
+    eraseStrokes,
     undo,
     redo,
     undoLabel: labels.undo,

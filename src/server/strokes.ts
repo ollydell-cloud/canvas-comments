@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HIGHLIGHTER_COLORS, type HighlighterColor, LIMITS, type Stroke } from "../shared/protocol.js";
+import { eraseStroke } from "../shared/stroke.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { UserError } from "./threads.js";
 
@@ -119,4 +120,45 @@ export function updateStroke(stroke: StoredStroke, fields: StrokeFields, author:
 /** A stroke as clients see it: without the deleted fields. */
 export function publicStroke({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...stroke }: StoredStroke): Stroke {
   return stroke;
+}
+
+/** Absolute points of a stored stroke: its relative points moved to its box. */
+export const absolutePoints = (stroke: Stroke) => stroke.points.map((n, i) => n + (i % 2 === 0 ? stroke.x : stroke.y));
+
+/**
+ * Rubs the eraser along `path` (cleaned, world coordinates) over `live` strokes: each one it
+ * touches is marked deleted by `author`, and what's left of it becomes new strokes with its colour,
+ * thickness, layer, maker and time made (so they stack as it did). Returns both; nothing if it touched none.
+ */
+export function eraseStrokes(
+  live: readonly StoredStroke[],
+  path: number[],
+  radius: number,
+  author: string,
+  now = new Date(),
+): { removed: StoredStroke[]; added: StoredStroke[] } {
+  const removed: StoredStroke[] = [];
+  const added: StoredStroke[] = [];
+  const at = now.toISOString();
+  for (const stroke of live) {
+    if (stroke.deletedAt !== null) continue;
+    const pieces = eraseStroke(absolutePoints(stroke), stroke.width, path, radius);
+    if (pieces === null) continue;
+    stroke.deletedAt = at;
+    stroke.deletedBy = author;
+    removed.push(stroke);
+    for (const piece of pieces) {
+      const left = createStroke(stroke.canvasId, stroke.createdBy, piece, stroke.color, stroke.width, now);
+      added.push({ ...left, z: stroke.z, createdAt: stroke.createdAt, updatedBy: author, updatedAt: at });
+    }
+  }
+  return { removed, added };
+}
+
+/** A strokes.swap's ids: a list of up to LIMITS.batchMax strings, without repeats. */
+export function cleanStrokeIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > LIMITS.batchMax || !value.every((id) => typeof id === "string" && id.length <= 64)) {
+    throw new UserError("Invalid list of strokes.");
+  }
+  return [...new Set(value as string[])];
 }

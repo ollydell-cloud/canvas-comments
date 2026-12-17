@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "../shared/protocol.js";
-import { cleanStrokeColor, cleanStrokeFields, cleanStrokePoints, cleanStrokeWidth, createStroke, publicStroke, updateStroke } from "./strokes.js";
+import {
+  cleanStrokeColor,
+  cleanStrokeFields,
+  cleanStrokeIds,
+  cleanStrokePoints,
+  cleanStrokeWidth,
+  createStroke,
+  eraseStrokes,
+  publicStroke,
+  updateStroke,
+} from "./strokes.js";
 import { UserError } from "./threads.js";
 
 const NOW = new Date("2026-12-17T12:00:00.000Z");
@@ -62,5 +72,35 @@ describe("strokes", () => {
     const stroke = createStroke("c1", "Ann", [0, 0], "green", 2, NOW);
     expect(publicStroke(stroke)).not.toHaveProperty("deletedAt");
     expect(publicStroke(stroke)).not.toHaveProperty("deletedBy");
+  });
+});
+
+describe("erasing", () => {
+  it("deletes the strokes it cuts and adds what's left of them, keeping their look, place in the stack and author", () => {
+    const cut = { ...createStroke("c1", "Ann", [0, 0, 100, 0], "pink", 2, NOW), z: 7 };
+    const apart = createStroke("c1", "Ann", [0, 50, 100, 50], "blue", 2, NOW);
+    const later = new Date(NOW.getTime() + 1000);
+    const { removed, added } = eraseStrokes([cut, apart], [50, -10, 50, 10], 5, "Bob", later);
+    expect(removed).toEqual([cut]);
+    expect(cut).toMatchObject({ deletedAt: later.toISOString(), deletedBy: "Bob" });
+    expect(apart.deletedAt).toBeNull();
+    expect(added).toHaveLength(2);
+    for (const piece of added) {
+      expect(piece).toMatchObject({ canvasId: "c1", color: "pink", width: 2, z: 7, createdBy: "Ann", createdAt: NOW.toISOString(), updatedBy: "Bob" });
+      expect(piece.id).not.toBe(cut.id);
+    }
+  });
+
+  it("touches nothing it doesn't reach, or that's deleted", () => {
+    const gone = { ...createStroke("c1", "Ann", [0, 0, 100, 0], "pink", 2, NOW), deletedAt: NOW.toISOString() };
+    expect(eraseStrokes([gone], [50, 0], 5, "Bob")).toEqual({ removed: [], added: [] });
+    expect(eraseStrokes([createStroke("c1", "Ann", [0, 0, 100, 0], "pink", 2, NOW)], [50, 40], 5, "Bob")).toEqual({ removed: [], added: [] });
+  });
+
+  it("takes a list of stroke ids without repeats", () => {
+    expect(cleanStrokeIds(["a", "b", "a"])).toEqual(["a", "b"]);
+    expect(() => cleanStrokeIds("a")).toThrow(UserError);
+    expect(() => cleanStrokeIds([1])).toThrow(UserError);
+    expect(() => cleanStrokeIds(Array(LIMITS.batchMax + 1).fill("a"))).toThrow(UserError);
   });
 });

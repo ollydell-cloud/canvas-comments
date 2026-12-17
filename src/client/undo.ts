@@ -38,7 +38,9 @@ export type Step =
   | { kind: "checklistRestore"; checklistId: string }
   | { kind: "stroke"; strokeId: string; fields: StrokeFields }
   | { kind: "strokeDelete"; strokeId: string }
-  | { kind: "strokeRestore"; strokeId: string };
+  | { kind: "strokeRestore"; strokeId: string }
+  /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
+  | { kind: "strokeSwap"; restore: string[]; remove: string[] };
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
@@ -249,6 +251,12 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "strokeRestore":
       if (state.strokes.has(step.strokeId)) return "unchanged";
       return { type: "stroke.restore", strokeId: step.strokeId };
+    case "strokeSwap": {
+      const restore = step.restore.filter((id) => !state.strokes.has(id));
+      const remove = step.remove.filter((id) => state.strokes.has(id));
+      if (restore.length === 0 && remove.length === 0) return "unchanged";
+      return { type: "strokes.swap", restore, remove };
+    }
   }
 }
 
@@ -335,6 +343,8 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "strokeRestore", strokeId: step.strokeId };
     case "strokeRestore":
       return { kind: "strokeDelete", strokeId: step.strokeId };
+    case "strokeSwap":
+      return { kind: "strokeSwap", restore: step.remove, remove: step.restore };
   }
 }
 

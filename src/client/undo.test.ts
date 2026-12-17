@@ -514,4 +514,18 @@ describe("highlighter strokes", () => {
     expect(messageFor({ kind: "strokeDelete", strokeId: "s1" }, on(line()))).toEqual({ type: "stroke.delete", strokeId: "s1" });
     expect(inverse({ kind: "strokeDelete", strokeId: "s1" }, on(line()))).toEqual({ kind: "strokeRestore", strokeId: "s1" });
   });
+
+  it("undoes an erase by swapping the pieces back for the whole stroke, and redoes it the other way", () => {
+    const step = { kind: "strokeSwap" as const, restore: ["s1"], remove: ["p1", "p2"] };
+    const pieces = state([], CANVAS, "Ann", [], [], [], [], [], [line({ id: "p1" }), line({ id: "p2" })]);
+    expect(messageFor(step, pieces)).toEqual({ type: "strokes.swap", restore: ["s1"], remove: ["p1", "p2"] });
+    // Someone deleted a piece since: only the other goes.
+    expect(messageFor(step, state([], CANVAS, "Ann", [], [], [], [], [], [line({ id: "p2" })]))).toEqual({
+      type: "strokes.swap",
+      restore: ["s1"],
+      remove: ["p2"],
+    });
+    expect(messageFor(step, on(line()))).toBe("unchanged");
+    expect(inverse(step, pieces)).toEqual({ kind: "strokeSwap", restore: ["p1", "p2"], remove: ["s1"] });
+  });
 });

@@ -20,6 +20,8 @@ sidebar_label: Project structure
 │   │   ├── feeds.ts           Live data rules shared by server and client: history per key, keys per feed, which kinds merge, when positions expire, when a feed is Paused
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
+│   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
+│   │   ├── stroke.test.ts     Tests for the line maths
 │   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
@@ -32,7 +34,7 @@ sidebar_label: Project structure
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists
 │   │   ├── checklists.test.ts Tests for the checklist rules
-│   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, change
+│   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
@@ -190,7 +192,7 @@ sidebar_label: Project structure
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them
-│           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, simplifying a line
+│           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, the pieces left while the eraser rubs, the eraser's pointer
 │           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures

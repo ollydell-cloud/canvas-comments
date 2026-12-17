@@ -21,6 +21,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["O"], "3D model tool: click where a model goes (press again to add one in the centre)"],
       [["L"], "Checklist tool: click where a checklist goes (press again to add one in the centre)"],
       [["H"], "Highlighter tool: press and drag to draw see-through lines, over anything"],
+      [["E"], "Eraser tool: press and drag over a highlighter line to rub out that part of it"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
       [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],
@@ -93,6 +94,14 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["[", "]"], "Thinner or thicker: fine, medium, thick, extra thick"],
       [["Delete"], "Delete the selected highlight"],
       [["Esc"], "Deselect the highlight, then back to the Select tool"],
+    ],
+  },
+  {
+    title: "Eraser",
+    note: "With the Eraser tool chosen.",
+    keys: [
+      [["[", "]"], "Smaller or larger: small, medium, large"],
+      [["Esc"], "Back to the Select tool"],
     ],
   },
   {

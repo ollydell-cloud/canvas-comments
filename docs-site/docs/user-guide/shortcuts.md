@@ -28,6 +28,7 @@ These work when you're not typing in a comment box.
 | **O** | Choose the **3D model** tool; press again to add a [3D model](3d-models.md) in the centre of the view |
 | **L** | Choose the **Checklist** tool; press again to add a [checklist](checklists.md) in the centre of the view |
 | **H** | Choose the **Highlighter** tool: press and drag to [draw](highlighter.md) |
+| **E** | Choose the **Eraser** tool: press and drag over a highlighter line to [rub out part of it](highlighter.md#rub-out-part-of-a-line) |
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget, 3D model or checklist you copied, a step down and to the right of it. With Mermaid text copied from elsewhere, add it as a [diagram](diagrams.md) in the centre of the view |
 | **⌘ + Z** (Mac) or **Ctrl + Z** | [Undo](conversations.md#undo-and-redo) your last change. In a text box, it undoes typing instead |
 | **Shift + ⌘ + Z** (Mac), or **Ctrl + Y** or **Ctrl + Shift + Z** | Redo |
@@ -75,6 +76,13 @@ With the **Highlighter** tool chosen, or a highlighter line selected:
 | **[** / **]** | Thinner or thicker: fine, medium, thick, extra thick |
 | **Delete** | Delete the selected line |
 | **Escape** | Deselect the line, then go back to the **Select** tool |
+
+With the **Eraser** tool chosen:
+
+| Key | Action |
+|---|---|
+| **[** / **]** | Smaller or larger: small, medium, large |
+| **Escape** | Go back to the **Select** tool |
 
 With a widget selected:
 

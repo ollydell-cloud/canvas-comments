@@ -227,6 +227,7 @@ Rules, in `src/server/strokes.ts`:
 - **Changes:** `stroke.update` changes only the colour, the position (`x` with `y`, rounded to 0.1) or the layer order; the points can't change. `updateStroke()` says what changed (`color`, `position`, `order`); nothing changed means nothing saved.
 - **Not for comments:** comments aren't pinned to strokes (`itemAt()` skips them), so a circle drawn around something doesn't take its comments.
 - **Deleting** keeps the stroke for a day for `stroke.restore`, like notes.
+- **Erasing:** `stroke.erase` sends the eraser's path (cleaned like a line's points) and its radius in world units (cleaned like a thickness). `eraseStrokes()` cuts every live stroke on the canvas the path reaches, with `eraseStroke()` in `src/shared/stroke.ts` (the browser previews with the same code): each one cut is deleted (kept a day, like any) and the pieces left of it become new strokes, with new ids and its colour, thickness, `z`, `createdBy` and `createdAt`, `updatedBy` the person erasing. All of it is saved and sent at once (`strokes.change`), or nothing is, if the pieces would take the canvas over its limit. Strokes aren't changed in place, so undo is a swap: `strokes.swap` brings back the strokes cut (if deleted within the day) and deletes the pieces, and redo the other way round (`strokeSwap` in `src/client/undo.ts`).
 - **Limit:** 2,000 strokes a canvas (`LIMITS.strokesMax`), not counting deleted ones.
 
 ## Thread
@@ -422,7 +423,7 @@ interface HistoryEntry {
                        // model.edited (library model, colour or finish), model.reshaped, model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
-                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored
+                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)

@@ -5,6 +5,7 @@ import {
   type CanvasModel,
   type Checklist,
   type Diagram,
+  ERASER_SIZES,
   feedInfo,
   HIGHLIGHTER_SIZES,
   type HighlighterColor,
@@ -17,7 +18,7 @@ import {
 import { modelAsset } from "../shared/modelLibrary.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
-import { HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
+import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
 import { useFeeds } from "./config.js";
@@ -56,6 +57,9 @@ interface ContextProps {
   /** The highlighter's size: an index into HIGHLIGHTER_SIZES. */
   highlighterSize: number;
   onHighlighterSize: (size: number) => void;
+  /** The eraser's size: an index into ERASER_SIZES. */
+  eraserSize: number;
+  onEraserSize: (size: number) => void;
   /** Opens the selected checklist for writing in. */
   onEditChecklist: (id: string) => void;
   /** The library model new 3D models are, shown when no model is selected. */
@@ -82,7 +86,7 @@ interface ContextProps {
 
 /** Tools that can be dragged onto the canvas. */
 export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "comment";
-const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter";
+const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
 
@@ -182,6 +186,19 @@ const TOOLS: {
     ),
   },
   {
+    tool: "eraser",
+    label: "Eraser",
+    key: "E",
+    title: "Rub out part of a highlighter line: press and drag over it. Choose its size below",
+    icon: (
+      <>
+        <path d="M9 20l-5-5L14.5 4.5l5 5L9 20z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M9 10l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M9 20h11" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
     tool: "comment",
     label: "Comment",
     key: "C",
@@ -195,7 +212,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, highlighter and comment. Each tool but Select and Highlighter can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -320,6 +337,8 @@ export function ContextToolbar({
   onHighlighterColor,
   highlighterSize,
   onHighlighterSize,
+  eraserSize,
+  onEraserSize,
   onEditChecklist,
   modelAssetId,
   onBrowseModels,
@@ -362,7 +381,8 @@ export function ContextToolbar({
   const forNote = selectedNote || (tool === "note" && !anySelected);
   const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
-  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !forHighlighter) return null;
+  const forEraser = tool === "eraser" && !anySelected;
+  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !forHighlighter && !forEraser) return null;
 
   return (
     <div
@@ -370,7 +390,29 @@ export function ContextToolbar({
       aria-label={anySelected ? "Selected item" : "Tool options"}
       className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
     >
-      {forHighlighter ? (
+      {forEraser ? (
+        <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
+          {ERASER_SIZES.map((px, i) => (
+            <Tooltip
+              key={px}
+              label={ERASER_SIZE_NAMES[i]!}
+              keys={i === 0 ? ["["] : i === ERASER_SIZES.length - 1 ? ["]"] : undefined}
+              detail="Eraser size: [ and ] for smaller and larger"
+            >
+              <button
+                role="radio"
+                aria-checked={eraserSize === i}
+                aria-label={ERASER_SIZE_NAMES[i]}
+                disabled={disabled}
+                onClick={() => onEraserSize(i)}
+                className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-bg aria-checked:bg-accent/15 disabled:cursor-default disabled:opacity-40"
+              >
+                <span className="rounded-full border-[1.5px] border-fg" style={{ width: 6 + i * 6, height: 6 + i * 6 }} />
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      ) : forHighlighter ? (
         <>
           <div
             role="radiogroup"

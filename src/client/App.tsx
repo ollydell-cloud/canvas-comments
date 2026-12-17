@@ -7,6 +7,7 @@ import {
   DIAGRAM_DEFAULT_SIZE,
   FEEDS,
   HIGHLIGHTER_COLORS,
+  ERASER_SIZES,
   HIGHLIGHTER_SIZES,
   type HighlighterColor,
   LIMITS,
@@ -49,7 +50,16 @@ import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./Can
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
-import { simplifyStroke, StrokePreview, type StrokePreviewHandle, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
+import {
+  absolutePoints,
+  eraserCursor,
+  simplifyStroke,
+  StrokePreview,
+  type StrokePreviewHandle,
+  StrokesLayer,
+  strokeItems as strokesAsItems,
+} from "./canvas/Strokes.js";
+import { eraseStroke } from "../shared/stroke.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
@@ -222,6 +232,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectedStroke = rt.strokes.find((s) => s.id === selectedStrokeId) ?? null;
   const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>("yellow");
   const [highlighterSize, setHighlighterSize] = useState(1);
+  /** The eraser's size: an index into ERASER_SIZES. */
+  const [eraserSize, setEraserSize] = useState(1);
   const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
@@ -708,6 +720,79 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else setHighlighterColor(color);
   };
   const pickHighlighterSize = (size: number) => setHighlighterSize(Math.min(HIGHLIGHTER_SIZES.length - 1, Math.max(0, size)));
+
+  // ---------- Eraser ----------
+  const { eraseStrokes } = changes;
+  /** What's left of each stroke the eraser has touched, shown while it rubs and until the server answers. */
+  const [erasing, setErasing] = useState<ReadonlyMap<string, number[][]> | null>(null);
+  /** The rub under way: the eraser's path (world, flat), its radius, the zoom, and the strokes it has touched. */
+  const rub = useRef<{ path: number[]; radius: number; zoom: number; touched: Set<string>; checked: number; frame: number } | null>(null);
+  /** The canvas's strokes and the eraser's size, for the erase handler, which stays the same object. */
+  const eraserState = useRef({ strokes: rt.strokes, size: eraserSize, deselect: () => {} });
+  useEffect(() => {
+    eraserState.current = { strokes: rt.strokes, size: eraserSize, deselect: deselectAll };
+  });
+  const erase = useMemo<DrawHandler>(() => {
+    // Once a frame: finds the strokes near the path's new part, then cuts every stroke touched with the whole path.
+    const update = () => {
+      const r = rub.current;
+      if (!r) return;
+      r.frame = 0;
+      const { path, radius } = r;
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      for (let i = Math.max(0, r.checked - 2); i < path.length; i += 2) {
+        minX = Math.min(minX, path[i]!);
+        maxX = Math.max(maxX, path[i]!);
+        minY = Math.min(minY, path[i + 1]!);
+        maxY = Math.max(maxY, path[i + 1]!);
+      }
+      r.checked = path.length;
+      const strokes = eraserState.current.strokes;
+      for (const s of strokes) {
+        const reach = radius + s.width / 2;
+        if (s.x - reach <= maxX && s.x + s.w + reach >= minX && s.y - reach <= maxY && s.y + s.h + reach >= minY) r.touched.add(s.id);
+      }
+      const next = new Map<string, number[][]>();
+      for (const s of strokes) {
+        if (!r.touched.has(s.id)) continue;
+        const pieces = eraseStroke(absolutePoints(s), s.width, path, radius);
+        if (pieces) next.set(s.id, pieces);
+      }
+      setErasing((before) => (next.size === 0 && !before?.size ? before : next));
+    };
+    return {
+      start(at, zoom) {
+        eraserState.current.deselect();
+        const radius = Math.min(LIMITS.strokeWidthMax, Math.max(LIMITS.strokeWidthMin, ERASER_SIZES[eraserState.current.size]! / 2 / zoom));
+        rub.current = { path: [at.x, at.y], radius, zoom, touched: new Set(), checked: 0, frame: requestAnimationFrame(update) };
+      },
+      move(at) {
+        const r = rub.current;
+        if (!r) return;
+        r.path.push(at.x, at.y);
+        r.frame ||= requestAnimationFrame(update);
+      },
+      end(cancel) {
+        const r = rub.current;
+        if (!r) return;
+        cancelAnimationFrame(r.frame);
+        update();
+        rub.current = null;
+        if (cancel || r.touched.size === 0) return setErasing(null);
+        const sent = eraseStrokes(simplifyStroke(r.path, 0.5 / r.zoom), Math.round(r.radius * 1000) / 1000);
+        if (!sent) return setErasing(null);
+        // Shown until the server's pieces replace the strokes (or it couldn't erase them).
+        const clear = () => setErasing(null);
+        void sent.then(clear, clear);
+      },
+    };
+  }, [eraseStrokes]);
+  // The same handler, with a pointer the eraser's size.
+  const eraser = useMemo<DrawHandler>(() => ({ ...erase, cursor: eraserCursor(ERASER_SIZES[eraserSize]!) }), [erase, eraserSize]);
+  const pickEraserSize = (size: number) => setEraserSize(Math.min(ERASER_SIZES.length - 1, Math.max(0, size)));
   const removeStroke = (id: string) => {
     deleteStroke(id);
     setSelectedStrokeId(null);
@@ -854,6 +939,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "h") {
       chooseTool("highlighter");
       deselectAll();
+    } else if (key === "e") {
+      chooseTool("eraser");
+      deselectAll();
     } else if (key === "c") {
       chooseTool("comment");
       return; // the canvas then adds a comment in the centre
@@ -861,6 +949,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       pickHighlighterColor(HIGHLIGHTER_COLORS[Number(key) - 1]!);
     } else if ((key === "[" || key === "]") && toolRef.current === "highlighter") {
       pickHighlighterSize(highlighterSize + (key === "]" ? 1 : -1));
+    } else if ((key === "[" || key === "]") && toolRef.current === "eraser") {
+      pickEraserSize(eraserSize + (key === "]" ? 1 : -1));
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
     } else if (
@@ -1324,6 +1414,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           tool={tool}
                           selectedId={selectedStrokeId}
                           layers={layers}
+                          erasing={erasing ?? undefined}
                           readOnly={notesReadOnly}
                           onSelect={selectStroke}
                           onMove={moveStroke}
@@ -1332,7 +1423,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         <StrokePreview ref={strokePreview} />
                       </>
                     }
-                    draw={tool === "highlighter" && !notesReadOnly && !playback && !moving ? draw : null}
+                    draw={notesReadOnly || playback || moving ? null : tool === "highlighter" ? draw : tool === "eraser" ? eraser : null}
                     crosshair={!readOnly && (tool !== "select" || moving !== null)}
                     canComment={!readOnly}
                     onCanvasClick={onCanvasClick}
@@ -1400,7 +1491,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         tool={tool}
                         onTool={(t) => {
                           chooseTool(t);
-                          if (t === "highlighter") deselectAll();
+                          if (t === "highlighter" || t === "eraser") deselectAll();
                         }}
                         color={noteColor}
                         modelAssetId={modelAssetId}
@@ -1472,6 +1563,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onHighlighterColor={pickHighlighterColor}
                         highlighterSize={highlighterSize}
                         onHighlighterSize={pickHighlighterSize}
+                        eraserSize={eraserSize}
+                        onEraserSize={pickEraserSize}
                         onEditChecklist={editChecklist}
                         modelAssetId={modelAssetId}
                         onBrowseModels={() => setBrowsing({ place: null })}

@@ -1013,9 +1013,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** The owner asked for a highlighter like Miro's, with sizes and colours. A stroke as its own item gets everything items have for free: realtime, layer order, undo, history, delete, the map and thumbnails. Sending the finished line, not every point as it's drawn, keeps messages and saves few and the rate limit untouched; the drawer sees their line at once (`StrokePreview`). Keeping the thickness as it looked on screen is what people expect from a pen.
 
-**Cost:** Others see a line only once it's finished, not as it's drawn. There's no eraser that rubs out part of a line: a line is selected and deleted whole, or undone. A line's shape can't be edited. Many short strokes are many items (up to 2,000 a canvas), each its own SVG.
+**Cost:** Others see a line only once it's finished, not as it's drawn. A line's shape can't be edited (decision 100 added an eraser that cuts it into new lines). Many short strokes are many items (up to 2,000 a canvas), each its own SVG.
 
 **Revisit when:** People want to watch each other draw (send points as they go, as cursors do), a partial eraser, a pen that isn't see-through, or shapes; or canvases near the limit get slow to draw (draw all strokes into one `<canvas>`).
+
+### 100. An eraser that cuts strokes into new ones
+
+**Decision:** The **Eraser** tool (**E**), in three sizes, rubs out the parts of highlighter lines it passes over. The browser shows the cut as it rubs, but sends only the eraser's path and radius once (`stroke.erase`); the server cuts the strokes with the same code (`eraseStroke()` in `src/shared/stroke.ts`), deletes each stroke cut and adds the pieces left as new strokes, all in one `strokes.change`. Undo swaps them back (`strokes.swap`).
+
+**Why:** The owner asked for an eraser that rubs out part of a line. Sending the path, not the pieces, keeps the server the source of truth: it cuts what's on the canvas when the rub arrives, so a line someone else moved meanwhile is cut where it is now. New strokes for the pieces, rather than strokes whose points change, keep a stroke's shape fixed, so everything built on that (the box, moving, undo of moves) stays as it was, and undo is bringing back deleted strokes, which the server already keeps for a day.
+
+**Cost:** Each erase replaces whole strokes, so a rub across a long line sends the whole line's pieces again, and every cut adds strokes towards the 2,000 limit. Undoing an erase after someone else moved one of its pieces brings back the original line where it was. The eraser rubs out only highlighter lines.
+
+**Revisit when:** People want to erase other things, or strokes become editable in place.
 
 ## Not done yet
 

@@ -149,8 +149,14 @@ export interface Person {
   entries: PersonEntry[];
 }
 
+/** What erasing, or undoing or redoing it, changed: the strokes added or back, and the ids removed. */
+export interface StrokesChange {
+  strokes: Stroke[];
+  removed: string[];
+}
+
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | Stroke | History | Person | null;
+export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | Stroke | StrokesChange | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -460,6 +466,15 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setStrokes(latest.current.strokes);
             if (msg.requestId) settle(msg.requestId, msg.stroke);
             break;
+          case "strokes.change": {
+            const next = new Map(latest.current.strokes);
+            for (const id of msg.removed) next.delete(id);
+            for (const s of msg.strokes) next.set(s.id, s);
+            latest.current.strokes = next;
+            setStrokes(next);
+            if (msg.requestId) settle(msg.requestId, { strokes: msg.strokes, removed: msg.removed });
+            break;
+          }
           case "stroke.remove": {
             const next = new Map(latest.current.strokes);
             next.delete(msg.strokeId);

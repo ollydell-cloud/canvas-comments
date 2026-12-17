@@ -128,6 +128,8 @@ export interface DrawHandler {
   move(at: Point): void;
   /** The press ended; `cancel` when it was cut short, or a second finger made it a pinch. */
   end(cancel: boolean): void;
+  /** The pointer over the canvas, as CSS `cursor` (the Eraser's circle); a crosshair if none. */
+  cursor?: string;
 }
 
 interface Props {
@@ -826,6 +828,7 @@ export function InfiniteCanvas({
       <div
         ref={viewportRef}
         className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${(onCanvasClick && crosshair) || draw ? "cursor-crosshair" : "cursor-grab"}`}
+        style={draw?.cursor ? { cursor: draw.cursor } : undefined}
         data-drawing={draw ? "" : undefined}
         onPointerDownCapture={onPointerDownCapture}
         onPointerDown={onPointerDown}

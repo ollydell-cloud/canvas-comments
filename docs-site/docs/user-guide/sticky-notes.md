@@ -20,6 +20,7 @@ The toolbar down the left of the canvas chooses what a click on the canvas does.
 | **3D model** | **O** | Adds a 3D model there (see [3D models](3d-models.md)) |
 | **Checklist** | **L** | Adds a checklist there (see [Checklists](checklists.md)) |
 | **Highlighter** | **H** | Nothing: press and drag to draw a see-through line (see [Highlighter](highlighter.md)) |
+| **Eraser** | **E** | Nothing: press and drag over a highlighter line to rub out that part of it (see [Rub out part of a line](highlighter.md#rub-out-part-of-a-line)) |
 | **Comment** | **C** | Adds a comment there (the tool you start with) |
 
 A second bar shows what you can change about the tool you chose or the thing you selected. It's at the bottom of the canvas, or at the top on a narrower window, and it's hidden when there's nothing to change:
@@ -30,6 +31,7 @@ A second bar shows what you can change about the tool you chose or the thing you
 - A diagram selected: **Edit diagram** and **Download .mmd**.
 - A checklist selected: **Edit checklist**.
 - **Highlighter** tool: its six colours and four sizes. A highlighter line selected: its colour.
+- **Eraser** tool: its three sizes.
 - Anything selected: also **Arrange** (see [Which is on top](#which-is-on-top)) and **Delete**.
 
 ![Two sticky notes beside 3D vases, one selected, the toolbar down the left with Select chosen, and a bar with the six colours, Arrange and Delete note](img/sticky-notes.jpg)

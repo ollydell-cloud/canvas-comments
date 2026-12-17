@@ -124,6 +124,8 @@ channels:
       strokeUpdate: { $ref: "#/components/messages/strokeUpdate" }
       strokeDelete: { $ref: "#/components/messages/strokeDelete" }
       strokeRestore: { $ref: "#/components/messages/strokeRestore" }
+      strokeErase: { $ref: "#/components/messages/strokeErase" }
+      strokesSwap: { $ref: "#/components/messages/strokesSwap" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -151,6 +153,7 @@ channels:
       checklistRemove: { $ref: "#/components/messages/checklistRemove" }
       strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
       strokeRemove: { $ref: "#/components/messages/strokeRemove" }
+      strokesChange: { $ref: "#/components/messages/strokesChange" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -509,6 +512,23 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokeRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *strokeAnswers }
+  receiveStrokeErase:
+    action: receive
+    title: Rub out part of the highlighter strokes along a path (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokeErase" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &strokesChangeAnswers
+        - $ref: "#/channels/socket/messages/strokesChange"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveStrokesSwap:
+    action: receive
+    title: Bring back erased strokes and remove their pieces, or the other way round (undo and redo an erase)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokesSwap" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *strokesChangeAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -662,6 +682,11 @@ operations:
     title: A highlighter stroke was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokeRemove" }]
+  sendStrokesChange:
+    action: send
+    title: Highlighter strokes were erased in part, or an erase was undone or redone
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/strokesChange" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -1380,6 +1405,39 @@ components:
           type: { const: stroke.restore }
           strokeId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    strokeErase:
+      name: stroke.erase
+      title: stroke.erase
+      summary: >-
+        Rub the eraser along path (world coordinates x0, y0, x1, y1, …; 1 to 1000 points), radius
+        world units either side. Every stroke it reaches is cut: the stroke is deleted (kept a day,
+        for strokes.swap) and the pieces left are new strokes with its colour, thickness, layer and
+        author. Answered with strokes.change, or ok if it reached none.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, path, radius]
+        properties:
+          type: { const: stroke.erase }
+          path: { type: array, minItems: 2, maxItems: 2000, items: { $ref: "#/components/schemas/Coordinate" }, description: Pairs of x and y. }
+          radius: { type: number, minimum: 0.01, maximum: 4000, description: "World units: half the eraser's size on screen (16, 32 or 64 pixels) divided by the zoom." }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokesSwap:
+      name: strokes.swap
+      title: strokes.swap
+      summary: >-
+        Bring back the strokes restore (deleted within the last day) and delete the strokes remove,
+        together: undoing an erase, and redoing it. Ids already so are skipped. Answered with
+        strokes.change, or ok if there was nothing to do.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, restore, remove]
+        properties:
+          type: { const: strokes.swap }
+          restore: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Id" } }
+          remove: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Id" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     feedWatch:
       name: feed.watch
       title: feed.watch
@@ -1692,6 +1750,19 @@ components:
         properties:
           type: { const: stroke.remove }
           strokeId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    strokesChange:
+      name: strokes.change
+      title: strokes.change
+      summary: Highlighter strokes were erased in part (or an erase undone or redone) by. The strokes removed go; the strokes given are added or back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, strokes, removed, by]
+        properties:
+          type: { const: strokes.change }
+          strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
+          removed: { type: array, items: { $ref: "#/components/schemas/Id" } }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     feedSnapshot:
@@ -2354,6 +2425,7 @@ components:
         - stroke.moved
         - stroke.deleted
         - stroke.restored
+        - stroke.erased
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
