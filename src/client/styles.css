@@ -30,6 +30,17 @@
   }
 }
 
+/* A radio mast's waves going out, one after another, over an empty aircraft map (RadioMast in Widgets.tsx). */
+@keyframes mast-wave {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 @layer base {
   body {
     @apply bg-bg font-sans text-fg;

@@ -26,19 +26,35 @@ const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-d
  * A flight's route in its summary: a small map of the whole route with the aircraft on it (RouteMap),
  * where it left and where it's going, with any stops, a bar showing how far along it is, and the
  * distance left, and roughly when it lands (minutesToArrival: at its speed now, in the viewer's time).
- * Each airport's full name and country on hover.
+ * Each airport's full name and country on hover. `collapsible` (on a phone): the map is hidden until
+ * the route's details are tapped, and opens under them, so nothing above them moves.
  */
-export function RouteSummary({ route, at, now, width, color }: { route: readonly RouteAirport[]; at: GeoPoint; now: number; width: number; color: string }) {
+export function RouteSummary({
+  route,
+  at,
+  now,
+  width,
+  color,
+  collapsible = false,
+}: {
+  route: readonly RouteAirport[];
+  at: GeoPoint;
+  now: number;
+  width: number;
+  color: string;
+  collapsible?: boolean;
+}) {
   const from = route[0]!;
   const to = route.at(-1)!;
   const stops = route.slice(1, -1);
   const { leftKm, flown } = routeProgress(route, at);
   const minutes = minutesToArrival(leftKm, at.speed, at.aircraft?.ground);
-  return (
-    <section aria-label="Route" className="mt-2 border-t border-line pt-2">
-      {/* Keyed by the route, so another aircraft's starts with its own view. */}
-      <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />
-      <div className="mt-1.5 flex items-start justify-between gap-2">
+  const [open, setOpen] = useState(false);
+  // Keyed by the route, so another aircraft's starts with its own view.
+  const map = <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />;
+  const details = (
+    <>
+      <div className={`${collapsible ? "" : "mt-1.5 "}flex items-start justify-between gap-2`}>
         <Airport airport={from} />
         <Airport airport={to} end />
       </div>
@@ -70,6 +86,40 @@ export function RouteSummary({ route, at, now, width, color }: { route: readonly
           </Tooltip>
         )}
       </div>
+    </>
+  );
+  if (!collapsible)
+    return (
+      <section aria-label="Route" className="mt-2 border-t border-line pt-2">
+        {map}
+        {details}
+      </section>
+    );
+  return (
+    <section aria-label="Route" className="mt-2 border-t border-line pt-2">
+      {/* A div with a button's role: the airports inside have their own tooltips. */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        aria-label={open ? "Hide the route's map" : "Show the route's map"}
+        className="-mx-1 cursor-pointer rounded-md px-1 py-0.5 hover:bg-bg"
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setOpen(!open);
+          }
+        }}
+      >
+        {details}
+        <div className="flex justify-center text-muted" aria-hidden="true">
+          <svg className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} viewBox="0 0 24 24">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </div>
+      </div>
+      {open && map}
     </section>
   );
 }
