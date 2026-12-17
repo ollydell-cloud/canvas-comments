@@ -2054,7 +2054,7 @@ components:
     FeedId:
       oneOf:
         - type: string
-          enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, mbta.vehicles, digitraffic.ships, digitraffic.trains, oxyfi.trains, app.online, coinbase.crypto]
+          enum: [sim.vehicles, sim.prices, sim.alerts, sim.riders, sim.aircraft, mbta.vehicles, digitraffic.ships, digitraffic.trains, oxyfi.trains, app.online, coinbase.crypto]
         - type: string
           pattern: "^aircraft\\.[A-Z]{3}$"
           examples: [aircraft.LHR, aircraft.JFK]

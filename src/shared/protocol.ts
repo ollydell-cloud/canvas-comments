@@ -177,6 +177,13 @@ export const AIRCRAFT_RADIUS_NM = 60;
 
 export const airportByCode = (code: string): Airport | undefined => AIRPORTS.find((a) => a.code === code);
 export const airportFeedId = (code: string) => `${AIRCRAFT_FEED}${code}`;
+/** The simulated aircraft (src/server/feeds/simulated.ts): shown as aircraft, like `aircraft.<code>`, without adsb.lol. */
+export const SIM_AIRCRAFT_FEED = "sim.aircraft";
+/**
+ * Whether a feed is aircraft in an area: an airport's, a point's or the simulated ones. Its map and
+ * table show airlines (by colour and in an Airline column) and the airports; a flight's feed is not one.
+ */
+export const isAircraftFeed = (feedId: string): boolean => feedId.startsWith(AIRCRAFT_FEED) || feedId === SIM_AIRCRAFT_FEED;
 
 /** What an aircraft area's map says while it has none: the map shows the area anyway. */
 const AIRCRAFT_WAITING = `No aircraft within ${AIRCRAFT_RADIUS_NM} nautical miles yet. They appear as soon as a receiver hears one.`;
@@ -218,6 +225,15 @@ export const FEEDS: readonly FeedInfo[] = [
   { id: "sim.prices", name: "Prices (simulated)", kind: "price_tick", about: "Four made-up share prices, several times a second", everyMs: 250 },
   { id: "sim.alerts", name: "Service alerts (simulated)", kind: "status_event", about: "Made-up service messages, every few seconds", everyMs: 8000 },
   { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service", everyMs: 1000 },
+  {
+    id: "sim.aircraft",
+    name: "Aircraft (simulated)",
+    kind: "geo_point",
+    about: "Made-up flights between European airports, with their routes, taking off, cruising and landing, every second",
+    everyMs: 1000,
+    words: { one: "aircraft", many: "aircraft", label: "Flight" },
+    topSpeed: AIRCRAFT_TOP_SPEED,
+  },
   {
     id: "mbta.vehicles",
     name: "Boston buses and trains (MBTA)",

@@ -6,7 +6,7 @@
  *
  * A feed without groups here draws every point in the first series colour, as before.
  *
- * Aircraft around an airport are grouped by airline (from the callsign, airlineFor()). An airport
+ * Aircraft around an airport (and the simulated ones, isAircraftFeed()) are grouped by airline (from the callsign, airlineFor()). An airport
  * sees dozens of airlines and there are eight colours, so the eight with the most aircraft on the
  * map get one (rankGroups()) and the rest are Other. An airline keeps its colour while it stays in
  * the eight, so colours don't swap when the counts change. The colour is the airline's own, from
@@ -14,7 +14,7 @@
  * white, black or grey; else the series colour of its slot.
  */
 
-import { AIRCRAFT_FEED } from "../../shared/protocol.js";
+import { isAircraftFeed } from "../../shared/protocol.js";
 import { airlineFor } from "../aircraft.js";
 
 export interface MarkerGroup {
@@ -99,8 +99,6 @@ const airlineSlots = new Map<string, Map<string, number>>();
 /** One group per airline and slot, so groups compare by identity. */
 const airlineGroups = new Map<string, MarkerGroup>();
 
-const isAircraft = (feedId: string) => feedId.startsWith(AIRCRAFT_FEED);
-
 /**
  * Chooses which airlines have colours, from all the feed's aircraft (not only those a search
  * keeps, so searching doesn't recolour the map): the eight with the most; on a tie, those with
@@ -109,7 +107,7 @@ const isAircraft = (feedId: string) => feedId.startsWith(AIRCRAFT_FEED);
  * Call it with every update of the feed, before groupFor(). Nothing to do for other feeds.
  */
 export function rankGroups(feedId: string, labels: readonly (string | null)[]): void {
-  if (!isAircraft(feedId)) return;
+  if (!isAircraftFeed(feedId)) return;
   const counts = new Map<string, number>();
   const tailed = new Set<string>();
   for (const label of labels) {
@@ -144,7 +142,7 @@ function airlineGroup(feedId: string, label: string | null): MarkerGroup {
 
 /** The group a point is in, by its feed and label; null when the feed has no groups. */
 export function groupFor(feedId: string, label: string | null): MarkerGroup | null {
-  if (isAircraft(feedId)) return airlineGroup(feedId, label);
+  if (isAircraftFeed(feedId)) return airlineGroup(feedId, label);
   const groups = MARKER_GROUPS[feedId];
   if (!groups) return null;
   return groups.find((g) => g.match.test(label ?? "")) ?? OTHER;
@@ -156,7 +154,7 @@ export function groupFor(feedId: string, label: string | null): MarkerGroup | nu
  */
 export function groupCounts(feedId: string, labels: readonly (string | null)[]): { group: MarkerGroup; count: number }[] {
   const groups = MARKER_GROUPS[feedId];
-  if (!groups && !isAircraft(feedId)) return [];
+  if (!groups && !isAircraftFeed(feedId)) return [];
   const counts = new Map<MarkerGroup, number>();
   for (const label of labels) {
     const group = groupFor(feedId, label)!;

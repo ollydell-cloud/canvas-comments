@@ -34,6 +34,22 @@ function bearing(a: LatLon, b: LatLon): number {
   return Math.atan2(y, x);
 }
 
+/** The initial bearing from `a` towards `b`, degrees clockwise from north, 0 to 360. */
+export const headingDeg = (a: LatLon, b: LatLon): number => (deg(bearing(a, b)) + 360) % 360;
+
+/** The point a fraction `f` (0 to 1) of the way from `a` to `b` along the great circle. */
+export function pointAlong(a: LatLon, b: LatLon, f: number): LatLon {
+  const d = angle(a, b);
+  if (d === 0) return { lat: a.lat, lon: a.lon };
+  const [lat1, lon1, lat2, lon2] = [rad(a.lat), rad(a.lon), rad(b.lat), rad(b.lon)];
+  const k1 = Math.sin((1 - f) * d) / Math.sin(d);
+  const k2 = Math.sin(f * d) / Math.sin(d);
+  const x = k1 * Math.cos(lat1) * Math.cos(lon1) + k2 * Math.cos(lat2) * Math.cos(lon2);
+  const y = k1 * Math.cos(lat1) * Math.sin(lon1) + k2 * Math.cos(lat2) * Math.sin(lon2);
+  const z = k1 * Math.sin(lat1) + k2 * Math.sin(lat2);
+  return { lat: deg(Math.atan2(z, Math.hypot(x, y))), lon: deg(Math.atan2(y, x)) };
+}
+
 /**
  * How far `p` is from the great-circle path between `a` and `b`, km: from the path itself when it's
  * alongside, else from the nearer end.

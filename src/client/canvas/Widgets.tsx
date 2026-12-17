@@ -11,7 +11,7 @@ import {
   type Widget,
   type WidgetView,
   feedInfo,
-  AIRCRAFT_FEED,
+  isAircraftFeed,
   FLIGHT_FEED,
   airportFeedId,
   type GeoPoint,
@@ -845,7 +845,7 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const info = feedInfo(widget.feedId);
   const home = homeArea(info);
   // An aircraft or flight map marks the airports the app watches (AIRPORTS), each with its own aircraft widget.
-  const airports = widget.feedId.startsWith(AIRCRAFT_FEED) || widget.feedId.startsWith(FLIGHT_FEED) ? AIRPORTS : null;
+  const airports = isAircraftFeed(widget.feedId) || widget.feedId.startsWith(FLIGHT_FEED) ? AIRPORTS : null;
   const words = info?.words ?? GEO_WORDS;
   // The points in the table's order, as they are now: the summary's previous and next go through them.
   // Only while one is open: sorting them on every message isn't needed otherwise.
@@ -1468,7 +1468,7 @@ function DataTable({
   const first = (key: string) => feed.keys.get(key)?.[0];
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   // Aircraft around an airport: an Airline column too. Feeds of several kinds of vehicle: a Type column.
-  const aircraft = widget.feedId.startsWith(AIRCRAFT_FEED);
+  const aircraft = isAircraftFeed(widget.feedId);
   const typed = TYPED_FEEDS.has(widget.feedId);
   const route = aircraft && routeColumns;
   const searching = query.trim() !== "";

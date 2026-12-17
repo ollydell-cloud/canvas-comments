@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { APPROACH_MIN, distanceKm, distanceToLegKm, greatCircle, minutesToArrival, routeFits, routeKm, routeNear, routeProgress, splitRoute } from "./geo.js";
+import {
+  APPROACH_MIN,
+  distanceKm,
+  distanceToLegKm,
+  greatCircle,
+  headingDeg,
+  minutesToArrival,
+  pointAlong,
+  routeFits,
+  routeKm,
+  routeNear,
+  routeProgress,
+  splitRoute,
+} from "./geo.js";
 
 const CASABLANCA = { lat: 33.3675, lon: -7.58997 };
 const CAIRO = { lat: 30.1219, lon: 31.4056 };
@@ -106,5 +119,23 @@ describe("minutesToArrival", () => {
     expect(minutesToArrival(800, 800, true)).toBeNull();
     expect(minutesToArrival(800, 120)).toBeNull();
     expect(minutesToArrival(800, null)).toBeNull();
+  });
+});
+
+describe("pointAlong and headingDeg", () => {
+  it("finds points along the great circle, and the heading to another", () => {
+    const start = pointAlong(LONDON, TOKYO, 0);
+    expect(start.lat).toBeCloseTo(LONDON.lat, 6);
+    expect(start.lon).toBeCloseTo(LONDON.lon, 6);
+    const end = pointAlong(LONDON, TOKYO, 1);
+    expect(end.lat).toBeCloseTo(TOKYO.lat, 6);
+    expect(end.lon).toBeCloseTo(TOKYO.lon, 6);
+    const half = pointAlong(LONDON, TOKYO, 0.5);
+    expect(distanceKm(LONDON, half)).toBeCloseTo(distanceKm(half, TOKYO), 3);
+    // The great circle from London to Tokyo goes far north, over Siberia.
+    expect(half.lat).toBeGreaterThan(60);
+    expect(headingDeg(LONDON, { lat: 60, lon: LONDON.lon })).toBeCloseTo(0, 6);
+    expect(headingDeg(LONDON, { lat: 40, lon: LONDON.lon })).toBeCloseTo(180, 6);
+    expect(headingDeg({ lat: 0, lon: 0 }, { lat: 0, lon: -10 })).toBeCloseTo(270, 6);
   });
 });
