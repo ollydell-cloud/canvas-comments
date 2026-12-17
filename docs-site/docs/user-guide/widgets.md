@@ -20,7 +20,7 @@ One shows this app itself:
 
 - **People online (this app)**: how many people are online now on each canvas, on the dashboard, and in all, robot users included, so you can see which canvases are busiest.
 
-The others are **simulated**, made-up buses, prices, service alerts and rider numbers, so you can try every kind of widget.
+The others are **simulated**, made-up buses, prices, service alerts, rider numbers and aircraft, so you can try every kind of widget. **Aircraft (simulated)** shows made-up flights between European airports, with their routes, taking off, flying and landing: everything an aircraft map can show, whatever the time of day.
 
 You can put a widget on a canvas, or [watch it on its own page](#watch-a-widget-on-its-own-page) from the dashboard.
 
@@ -58,7 +58,7 @@ Type a flight number in **Find a widget**, such as **AT270** or **BA 256**, as i
 ## Add a widget
 
 1. Select **Widget** in the toolbar, or press **W**.
-2. Choose its feed in the menu in the bar that opens: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft near London (LHR)**, **Crypto prices (Coinbase)** or **People online (this app)**.
+2. Choose its feed in the menu in the bar that opens: **Buses (simulated)**, **Prices (simulated)**, **Service alerts (simulated)**, **Riders (simulated)**, **Aircraft (simulated)**, **Boston buses and trains (MBTA)**, **Aircraft near London (LHR)**, **Crypto prices (Coinbase)** or **People online (this app)**.
 3. Click where the widget should go.
 
 Or drag **Widget** from the toolbar and drop it where it should go. To add one in the centre of the view without the mouse, press **W** twice.
@@ -88,7 +88,7 @@ On some maps, the colour of each vehicle says which service it is, on top of its
 | **Trains in Finland** | **InterCity** (IC trains), **Pendolino** (S trains), **Night train**, **Commuter** (the lettered Helsinki-area lines, such as the A train), **Regional**, **Freight**, and grey for **Other** (trains whose type isn't known) |
 | **Boston buses and trains** | **Red Line**, **Orange Line**, **Blue Line**, **Green Line**, **Commuter Rail**, **Ferry** and **Bus**, close to the lines' own colours, and grey for **Other** |
 | **Buses (simulated)** | One colour per route, **Route 1** to **Route 5** |
-| **Aircraft** around an airport | One colour per airline, for the eight airlines with the most aircraft on the map (the key lists them, most first), and grey for **Other**: the rest, and aircraft whose airline the app doesn't know |
+| **Aircraft** around an airport, and **Aircraft (simulated)** | One colour per airline, for the eight airlines with the most aircraft on the map (the key lists them, most first), and grey for **Other**: the rest, and aircraft whose airline the app doesn't know |
 
 An airline's colour is its own, from its tail fin (Wizz Air's magenta, British Airways' red), when that colour shows up on the map's background; otherwise it's one of the app's colours. White, black and grey fins don't count, since they don't tell airlines apart. Two airlines can have similar colours (Lufthansa and Aegean are both dark blue), so check the key or the summary. An airline keeps its colour while it stays among the eight, even as the numbers change.
 

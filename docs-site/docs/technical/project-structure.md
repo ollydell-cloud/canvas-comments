@@ -47,7 +47,8 @@ sidebar_label: Project structure
 │   │   │   ├── hub.ts         FeedHub: runs feeds while watched, batches every 250 ms, keeps snapshots, idle stop
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
 │   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
-│   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders
+│   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders, and aircraft from simulatedAircraft.ts
+│   │   │   ├── simulatedAircraft.ts  Simulated aircraft (sim.aircraft): made-up flights on routes between European airports, for testing
 │   │   │   ├── sources.ts     Every feed's source, by feed id: the simulated ones, the MBTA's, adsb.lol's, Coinbase's and people online
 │   │   │   ├── presence.ts    People online (app.online): who's on each canvas, the dashboard and in all, every 2 s
 │   │   │   ├── presence.test.ts  Tests for counting, keys and labels, and the source's timing

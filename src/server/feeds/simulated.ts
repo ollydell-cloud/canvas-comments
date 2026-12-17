@@ -1,12 +1,14 @@
 import type { FeedSource, Clock } from "./hub.js";
 import { realClock } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
+import { simulatedAircraft } from "./simulatedAircraft.js";
 
 /**
- * Made-up feeds, one per kind of data, so widgets can be tried and tested without an outside
+ * Made-up feeds, at least one per kind of data, so widgets can be tried and tested without an outside
  * service or a key. They behave like real ones: each sends its current state when it starts, then
  * updates at its own rate, with its own shape of data that normalize() turns into FeedEvents.
- * The place, routes, symbols and messages are invented.
+ * The place, routes, symbols and messages are invented. The aircraft, in simulatedAircraft.ts, fly
+ * between real airports.
  */
 
 /** Where the made-up buses run: an invented town, at an arbitrary spot on the map. */
@@ -212,5 +214,6 @@ export function simulatedSources(options: SimOptions = {}): Record<string, FeedS
     "sim.prices": simulatedPrices(options),
     "sim.alerts": simulatedAlerts(options),
     "sim.riders": simulatedRiders(options),
+    "sim.aircraft": simulatedAircraft(options),
   };
 }

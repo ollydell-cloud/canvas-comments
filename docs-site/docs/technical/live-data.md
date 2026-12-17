@@ -174,7 +174,7 @@ Digitraffic's road data has no feed: its maintenance vehicles (snowploughs, grit
 
 ## Simulated feeds
 
-`simulated.ts` has four made-up feeds, one of each kind, so widgets work without any outside service or key. Each takes a clock and a random function, so tests can run them step by step.
+`simulated.ts` has five made-up feeds, at least one of each kind, so widgets work without any outside service or key. Each takes a clock and a random function, so tests can run them step by step.
 
 | Feed | What it does |
 |---|---|
@@ -182,6 +182,21 @@ Digitraffic's road data has no feed: its maintenance vehicles (snowploughs, grit
 | `sim.prices` | Four made-up symbols (`NORD`, `KITE`, `OPAL`, `VEGA`) on a random walk, every 200 ms |
 | `sim.alerts` | A made-up service alert every 3 to 8 seconds, three at the start |
 | `sim.riders` | Riders today (rising) and buses in service (27 to 30) |
+| `sim.aircraft` | 15 made-up flights between real European airports, each with its route, and a helicopter going round London, every second (`simulatedAircraft.ts`) |
+
+**Simulated aircraft** (`simulatedAircraft()` in `simulatedAircraft.ts`) are for trying and testing everything aircraft maps and tables do without adsb.lol, which is metered at 500 requests a day and needs the network, and without the VRS standing data: markers drawn by type, airline colours and tail fins, the summary with its altitude gauge, the route and its map, the time to landing, the table's Airline, From, To, Left and Lands columns, and searching by city or airport code. `isAircraftFeed()` in `protocol.ts` makes the client treat `sim.aircraft` as aircraft, like `aircraft.<code>`. Its flights are `SIM_FLIGHTS`: real airlines' ICAO codes (so `airlineFor()` and `TAILS` know them) with made-up flight numbers, real types and made-up registrations with "SIM" in each (G-SIMA, PH-SIM), and routes between airports in `AIRPORTS`, turned into `RouteAirport`s by `simRoute()` (IATA code as `code`). Each flight starts the same way every time (`start`: a fraction of its first leg, 0 at its gate), so a test or a screenshot sees the same picture; between them they're at the gate, climbing, cruising and descending. Each flies its legs along the great circle (`pointAlong()` and `headingDeg()` in `src/shared/geo.ts`) at real speeds (`legProfile()`: 290 km/h at take-off up to its cruise over 120 km, down to 260 km/h over the last 160 km; climbing over 180 km and descending over 230 km), so a summary's distance left and time to landing add up; it waits 90 seconds at each airport (`TURNAROUND_S`), then flies the next leg, or the route back from the last one. The cases to check:
+
+| Flight | Route | For checking |
+|---|---|---|
+| `SAS1502`, `KLC1365` | CPH → ARN, AMS → HAM | At the gate (hollow marker, **ground**), then taking off after 90 seconds |
+| `BAW432` | LHR → AMS | Cruising, then landing at Amsterdam about 23 minutes after the feed starts, and flying back 90 seconds later |
+| `SWR318` | ZRH → LHR | Descending into Heathrow, landing about 10 minutes after the feed starts |
+| `THY1A` | IST → VIE → AMS | A route with a stop ("via"), landing at Vienna after about 43 minutes; a wide-body (A5) |
+| `WZZ1QA` | BUD → WAW, not sent | An airline's flight whose route isn't known: **Route not known for this flight** |
+| `BEL7FX` | BRU → MAN | A turboprop (DH8D), slower and lower |
+| `G-SIMH` | None | A helicopter (A7) with no callsign, labelled by its registration, no airline |
+
+Its other flights fill the map around London, Paris and Amsterdam, with more than eight airlines so the colours have an **Other**.
 
 ## On the client
 
