@@ -2,14 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { GeoPoint, StopTime, TransitStop, TransitTrip } from "../../shared/protocol.js";
 import { useTransitRoute } from "../transit.js";
 import { type TransitLine, transitLine } from "./transitPath.js";
+import { clock, zoneName } from "../time.js";
 
-const clocks = new Map<string, Intl.DateTimeFormat>();
-/** "17:29": a time as the clock on the platform shows it, in the route's time zone. */
-function clockTime(isoTime: string, timeZone: string): string {
-  let format = clocks.get(timeZone);
-  if (!format) clocks.set(timeZone, (format = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone })));
-  return format.format(new Date(isoTime));
-}
+/** "17:29": a time as the clock on the platform shows it, in the route's time zone (24-hour). */
+const clockTime = (isoTime: string, timeZone: string) => clock(isoTime, { timeZone });
 
 /** "3 min late", "on time", "2 min early"; null when not known. */
 export function lateness(late: number | null): string | null {
@@ -42,7 +38,7 @@ function Timing({ stop, at, timeZone }: { stop: TransitStop; at: boolean; timeZo
   const late = lateness(time.late);
   return (
     <>
-      {verb} <span className="text-fg tabular-nums">{clockTime(expectedTime(time), timeZone)}</span>
+      {verb} <span className="text-fg tabular-nums">{clock(expectedTime(time), { timeZone, zone: true })}</span>
       {late && (
         <>
           , <span className={time.late !== null && time.late >= LATE_MIN ? "font-medium text-danger" : ""}>{late}</span>
@@ -171,6 +167,7 @@ function StopList({ id, line, at, color, timeZone }: { id: string; line: Transit
           <path d="M6 1.5v8M2.5 6.5 6 10l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         In order of travel{line.towards ? `, to ${line.towards}` : ""}
+        {timeZone && <span className="ml-auto pl-2">Times in {zoneName(timeZone)}</span>}
       </p>
       <ol id={id} aria-label={`Stops, in order of travel${line.towards ? ` to ${line.towards}` : ""}`} className="mt-1">
         {stops.map((s, i) => {

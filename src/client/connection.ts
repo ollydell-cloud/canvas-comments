@@ -4,6 +4,8 @@
  * with a `ping` now and then, and at once when the tab or the network comes back.
  */
 
+import { clock } from "./time.js";
+
 /** How often an open connection is checked. */
 export const PING_EVERY_MS = 25_000;
 /** How long a ping may go unanswered before the connection counts as dead. */
@@ -73,9 +75,9 @@ export class Liveness {
   }
 }
 
-/** "14:05", or "12 Dec, 14:05" if it wasn't today. */
+/** "14:05 GMT", or "12 Dec, 14:05 GMT" if it wasn't today: 24-hour, with the time zone. */
 export function sinceLabel(at: number, now = Date.now()): string {
   const then = new Date(at);
-  const time = then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = clock(then, { zone: true });
   return then.toDateString() === new Date(now).toDateString() ? time : `${then.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
 }

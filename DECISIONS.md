@@ -1077,6 +1077,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to pick an exploded model by its pieces, or want Fit to include them.
 
+### 106. Times on the 24-hour clock, with their time zone
+
+**Decision:** Every clock time the app shows is on the 24-hour clock ("14:05", never "2:05 PM"), whatever the browser's language, and names its time zone: after the time where it stands alone ("around 18:40 GMT", tooltips such as "10 Dec 2026, 14:05:09 GMT"), and once in the heading where a column or list repeats it (**Lands GMT**, **Times in EET**). Times are in the viewer's own zone, except a transit trip's, which are in the route's, as on the station clocks. All of it goes through `clock()`, `clockSeconds()`, `dateTime()` and `zoneName()` in `src/client/time.ts` (`hourCycle: "h23"`, `timeZoneName: "short"`).
+
+**Why:** The owner asked for it. A canvas is shared across time zones, and some times aren't in the viewer's zone at all (a Finnish train's), so a bare "14:05" can be read wrongly. The 24-hour clock is shorter and unambiguous.
+
+**Cost:** Zone names come from the browser and its language, so they vary: "EST" in American English, "GMT-5" in British English, and "GMT+5:30" where there's no common abbreviation. Relative times ("5 minutes ago") are unchanged.
+
+**Revisit when:** People want to choose 12-hour times, or a zone other than their own.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

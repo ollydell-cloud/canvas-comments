@@ -4,7 +4,7 @@ import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
 import { PersonButton } from "./PersonPanel.js";
-import { timeAgo } from "./time.js";
+import { dateTime, timeAgo } from "./time.js";
 import { timeline } from "./timeline.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
 import { btnLink, btnLinkDanger, hint } from "./ui.js";
@@ -90,7 +90,7 @@ function EventView({ event }: { event: ThreadEvent }) {
       </span>
       <span>
         <span className="font-semibold text-fg">{event.by}</span> {look.verb} this thread{" "}
-        <time className="text-xs" dateTime={event.at} title={new Date(event.at).toLocaleString()}>
+        <time className="text-xs" dateTime={event.at} title={dateTime(event.at)}>
           · {timeAgo(event.at)}
         </time>
       </span>
@@ -132,11 +132,11 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
             <div className="flex items-center gap-2 text-[13px]">
               <Avatar name={comment.author} size="xs" />
               <PersonButton name={comment.author} className="font-semibold" />
-              <time className="text-xs text-muted" dateTime={comment.createdAt} title={new Date(comment.createdAt).toLocaleString()}>
+              <time className="text-xs text-muted" dateTime={comment.createdAt} title={dateTime(comment.createdAt)}>
                 {timeAgo(comment.createdAt)}
               </time>
               {comment.editedAt && (
-                <span className="text-xs text-muted" title={`Edited ${new Date(comment.editedAt).toLocaleString()}`}>
+                <span className="text-xs text-muted" title={`Edited ${dateTime(comment.editedAt)}`}>
                   (edited)
                 </span>
               )}

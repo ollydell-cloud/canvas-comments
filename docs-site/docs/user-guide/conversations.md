@@ -5,7 +5,9 @@ sidebar_label: Replying, editing and deleting
 
 # Replying, editing and deleting
 
-Click a pin, or a thread in the comments panel, to open the thread. Every comment shows the writer's avatar and name, and when it was written, for example "5 minutes ago". Hover over the time to see the exact date and time.
+Click a pin, or a thread in the comments panel, to open the thread. Every comment shows the writer's avatar and name, and when it was written, for example "5 minutes ago". Hover over the time to see the exact date and time, on the 24-hour clock and with your time zone (such as **10 Dec 2026, 14:05:09 GMT**).
+
+Everywhere in the app, times are on the 24-hour clock and say which time zone they're in. They're in your own time zone (your computer's or phone's), except a train's or bus's timetable, which is in the local time where it runs.
 
 ## Reply
 
