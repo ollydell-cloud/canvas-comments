@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
-import { type AircraftType, type Shape, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
+import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
 import { flagUrl } from "../flags.js";
 import { registrationCountry } from "../registration.js";
@@ -194,19 +194,14 @@ export function PointSummary({
         </div>
         {besideTitle && <div className="mt-1">{details}</div>}
         {p.transit && <TransitSummary feedId={event.feedId} trip={p.transit} at={p} color={group ? groupColor(group) : "var(--accent)"} />}
-        {/* What it is first, its route next, then the type's typical figures (not on a phone). */}
-        {facts && (
-          <AircraftFacts
-            type={type}
-            code={facts.type}
-            reg={facts.reg}
-            drawn={besideTitle ? null : drawn}
-            drawnBeside={besideTitle}
-            tail={airline?.tail ?? null}
-            width={width - 24}
-          />
-        )}
+        {/* What it is first, its route next, then (on a wide screen) its drawing and the type's typical figures. */}
+        {facts && <AircraftFacts type={type} code={facts.type} reg={facts.reg} drawn={!!drawn} />}
         {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
+        {drawn && !besideTitle && (
+          <div className="mt-2 rounded-md bg-bg px-1 py-1.5">
+            <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 32} h={64} tail={airline?.tail ?? null} />
+          </div>
+        )}
         {type && wide && <AircraftSpecs type={type} freighter={airline?.cargo ?? false} />}
         <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
           <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
@@ -273,40 +268,27 @@ function StepBar({
   );
 }
 
-/** An aircraft's type: drawn from the side, named, and its registration with the flag of its country. */
+/** An aircraft's type, named, and its registration with the flag of its country. */
 function AircraftFacts({
   type,
   code,
   reg,
   drawn,
-  drawnBeside,
-  tail,
-  width,
 }: {
   type: AircraftType | null;
   code: string | null;
   reg: string | null;
-  /** The aircraft to draw above its name, or null when it's drawn beside the title instead. */
-  drawn: { shape: Shape; length: number } | null;
-  /** Drawn beside the title: still worth the note that it's a typical aircraft when the type isn't known. */
-  drawnBeside: boolean;
-  /** Its airline's colours, for the drawing's fin; null paints it blank. */
-  tail: string[] | null;
-  width: number;
+  /** Drawn, beside the title or after the route: worth the note that it's a typical aircraft when the type isn't known. */
+  drawn: boolean;
 }) {
   const name = type ? `${type.maker} ${type.model}` : code ? `Type ${code}` : "Type unknown";
   return (
     <div className="mt-2">
-      {drawn && (
-        <div className="mb-1.5 rounded-md bg-bg px-1 py-1.5">
-          <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 8} h={64} tail={tail} />
-        </div>
-      )}
       <div className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate font-medium">{name}</span>
         {reg && <Registration reg={reg} />}
       </div>
-      {!type && (drawn || drawnBeside) && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
+      {!type && drawn && <p className="mt-1 text-muted">Drawn as a typical aircraft of its size.</p>}
     </div>
   );
 }
