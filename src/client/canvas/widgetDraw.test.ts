@@ -17,7 +17,6 @@ import {
   niceTicks,
   project,
   spreadLabels,
-  staticMap,
   unproject,
   stepKey,
   BELOW_GAP,
@@ -120,8 +119,8 @@ describe("map views", () => {
     { lat: 52.1, lon: 5.2, heading: null, speed: null, label: null },
   ];
 
-  it("uses Google's world coordinates (Web Mercator, 256 across at zoom 0)", () => {
-    // Google's example: Chicago is at world coordinates (65.67, 95.17).
+  it("uses web maps' world coordinates (Web Mercator, 256 across at zoom 0)", () => {
+    // Google's documented example: Chicago is at world coordinates (65.67, 95.17).
     expect(worldX(-87.65)).toBeCloseTo(65.67111, 4);
     expect(worldY(41.85)).toBeCloseTo(95.17493, 4);
     expect(worldY(0)).toBeCloseTo(128, 9);
@@ -191,46 +190,6 @@ describe("compassPoint", () => {
     expect(compassPoint(359)).toBe("N");
     expect(compassPoint(360)).toBe("N");
     expect(compassPoint(-90)).toBe("W");
-  });
-});
-
-describe("staticMap", () => {
-  const view = { lat: 42.36, lon: -71.06, zoom: 11 };
-
-  it("asks for the widget's size at scale 2, centred on the view", () => {
-    const map = staticMap(view, 400, 300, "KEY", false)!;
-    const url = new URL(map.url);
-    expect(url.origin + url.pathname).toBe("https://maps.googleapis.com/maps/api/staticmap");
-    expect(Object.fromEntries([...url.searchParams].filter(([k]) => k !== "style"))).toEqual({
-      center: "42.360000,-71.060000",
-      zoom: "11",
-      size: "400x300",
-      scale: "2",
-      key: "KEY",
-    });
-    expect([map.width, map.height]).toEqual([400, 300]);
-  });
-
-  it("over 640 pixels, asks for half the size one zoom out, showing the same area", () => {
-    const map = staticMap(view, 1001, 500, "KEY", false)!;
-    const url = new URL(map.url);
-    expect(url.searchParams.get("zoom")).toBe("10");
-    expect(url.searchParams.get("size")).toBe("501x250");
-    expect([map.width, map.height]).toEqual([1002, 500]);
-    expect(new URL(staticMap(view, 2000, 400, "KEY", false)!.url).searchParams.get("size")).toBe("500x100");
-  });
-
-  it("styles each theme, and draws nothing for a zoom it can't ask for", () => {
-    const styles = (dark: boolean) => new URL(staticMap(view, 400, 300, "KEY", dark)!.url).searchParams.getAll("style");
-    expect(styles(true)).toContain("feature:water|element:geometry|color:0x10151c");
-    expect(styles(false)).toContain("feature:water|element:geometry|color:0xd5dce3");
-    // Road shields go; towns' names, which need their icons when zoomed out, stay.
-    for (const dark of [false, true]) {
-      expect(styles(dark)).toContain("feature:road|element:labels.icon|visibility:off");
-      expect(styles(dark).filter((s) => s.includes("labels.icon") && !s.startsWith("feature:road|"))).toEqual([]);
-    }
-    expect(staticMap({ ...view, zoom: 10.5 }, 400, 300, "KEY", false)).toBeNull();
-    expect(staticMap({ ...view, zoom: 0 }, 1000, 300, "KEY", false)).toBeNull();
   });
 });
 

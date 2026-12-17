@@ -765,6 +765,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 ### 75. Google maps under map widgets, as Static API images
 
+**Update:** Superseded by decision 94: maps use OpenStreetMap tiles.
+
 **Decision:** When the server has `GOOGLE_MAPS_API_KEY`, a map widget shows an image from Google's Maps Static API under its positions, which are now placed in Web Mercator to line up with it. The key reaches the browser through `GET /api/config`. Without a key, or if an image fails, the grid stays.
 
 **Why:** Dots on a grid showed where vehicles were relative to each other, not where they were. An image per view, rather than the Maps JavaScript API's live map, keeps everything the widgets already do: the positions are still drawn on one `<canvas>` per frame, a map inside a zoomed canvas doesn't fight its panning and zooming, the image scales with the canvas like everything else, thumbnails can include it, and nothing heavy loads with the page. The view only changes when a vehicle leaves it, so a widget fetches few images. The browser asks Google directly, as Google's terms expect, rather than the server fetching and keeping copies.
@@ -840,6 +842,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Why:** The dashboard lists only the feeds in `FEEDS`, which has aircraft for one airport; the other 129 airports could be reached only by changing airport inside a widget. Listing them on the dashboard would bury the canvases, so they get a page of their own, where they come last so the other kinds stay in view. The search uses the airport search the aircraft widgets already have, so a city, code or country finds the same airports in both places. The page opens no connection, as nothing on it changes.
 
 ### 83. The airport map is a static image with links, not Google's interactive map
+
+**Update:** Its image is now OpenStreetMap tiles (decision 94); the dots and links are unchanged.
 
 **Decision:** The widgets page's world map is one Maps Static API image, the same kind the map widgets use, with the airports as links placed over it. It isn't Google's Maps JavaScript API. Cities with several airports, and airports too close together at the map's size, share a dot that lists them.
 
@@ -946,6 +950,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** Each open summary renders three points' details instead of one. The bar takes 16 px more height than the dots.
 
 **Revisit when:** Summaries get heavy enough that rendering the neighbours shows in `npm run profile:renders`, or a feed has thousands of points and the rail is too coarse to pick one (add search to the summary).
+
+### 94. Map tiles from OpenStreetMap, served by CARTO, instead of Google's images
+
+**Decision:** Every map (map widgets, the route map in a vehicle's summary, the widgets page's world map) is drawn from CARTO's basemap tiles of OpenStreetMap data, Positron in the light theme and Dark Matter in the dark, as 256-pixel tiles at double resolution, under the positions the canvas draws. No key is needed, so `GOOGLE_MAPS_API_KEY` and `googleMapsKey` in `GET /api/config` are gone. Each map credits "© OpenStreetMap contributors © CARTO" at its bottom right. This replaces decisions 75 and 83's Google Maps Static API images.
+
+**Why:** The owner asked for an open map instead of Google's. Tiles need no key, account or billing, so maps show for everyone, locally too, rather than a grid without a key. Tiles come at every whole zoom and are scaled between them, so a map fits its positions exactly instead of zooming out to a whole level, and panning or resizing fetches only the tiles that are new, which the browser caches. CARTO's styles are muted like the Google styles were, and have a dark version; OpenStreetMap's own tile servers have neither a dark style nor room for an app's traffic under their usage policy.
+
+**Cost:** Tiles come from a third party, which sees visitors' addresses and the areas they look at, as Google did. CARTO's basemaps are free under fair use without an account; heavy use would need their paid plan or another tile host (any `{z}/{x}/{y}` URL in `tileUrl()` works). Between whole zooms tiles are scaled, so labels are slightly larger or smaller than designed. The credit must stay visible, which takes a corner of every map.
+
+**Revisit when:** Traffic grows past fair use, CARTO changes its terms, or people want maps they can pan and zoom themselves (a tile library such as MapLibre).
 
 ## Not done yet
 

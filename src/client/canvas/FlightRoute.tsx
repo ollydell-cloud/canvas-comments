@@ -2,12 +2,11 @@ import { useState } from "react";
 import type { GeoPoint, RouteAirport } from "../../shared/protocol.js";
 import { type LatLon, greatCircle, minutesToArrival, routeNear, routeProgress, splitRoute } from "../../shared/geo.js";
 import { countryName } from "../airports.js";
-import { useConfig } from "../config.js";
-import { useTheme } from "../theme.js";
 import { duration } from "../time.js";
 import { Tooltip } from "../Tooltip.js";
 import { MARKERS, markerFor } from "./markers.js";
-import { type MapView, fitView, project, staticMap } from "./widgetDraw.js";
+import { type MapView, fitView, project } from "./widgetDraw.js";
+import { MapCredit, MapTiles } from "./MapTiles.js";
 
 /** The code people know an airport by: IATA (CMN), else ICAO (GMMN). */
 export const airportCode = (a: RouteAirport) => a.iata ?? a.code;
@@ -198,38 +197,26 @@ function pathData(stops: readonly LatLon[], view: MapView, w: number, h: number)
 /**
  * A small map of a flight's whole route, as on a flight's own map: a faint line from where it left
  * to the aircraft, a dashed one on to where it's going, the airports as rings with their codes, and
- * the aircraft turned to its heading. Over Google's map when the server has a key, else on the
- * page's background. The view fits the airports and the aircraft, and is kept while they stay in it,
- * so the map image isn't fetched again at every update.
+ * the aircraft turned to its heading, over OpenStreetMap's tiles (MapTiles). The view fits the
+ * airports and the aircraft, and is kept while they stay in it, so the tiles aren't fetched again
+ * at every update.
  */
 function RouteMap({ route, at, w, h, color }: { route: readonly RouteAirport[]; at: GeoPoint; w: number; h: number; color: string }) {
-  const { googleMapsKey } = useConfig();
-  const dark = useTheme() === "dark";
   const [view, setView] = useState<MapView | null>(null);
   // Refitted while rendering when the aircraft leaves the view (React's way to adjust state to props).
   // Longitudes running on from the aircraft, so a route across ±180° fits the way it flies (routeNear()).
   const near = routeNear(route, at);
-  const next = fitView([...near, at], w, h, view, googleMapsKey !== null);
+  const next = fitView([...near, at], w, h, view);
   if (next !== view) setView(next);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [tiled, setTiled] = useState(false);
   if (!next) return null;
-  const image = googleMapsKey ? staticMap(next, w, h, googleMapsKey, dark) : null;
   const { behind, ahead } = splitRoute(near, at);
   const plane = project(next, w, h, at);
   const marker = markerFor(at);
   return (
-    <div className="relative overflow-hidden rounded-md bg-bg" style={{ width: w, height: h }} aria-hidden="true">
-      {image && failed !== image.url && (
-        <img
-          src={image.url}
-          alt=""
-          draggable={false}
-          onError={() => setFailed(image.url)}
-          className="absolute max-w-none"
-          style={{ left: (w - image.width) / 2, top: (h - image.height) / 2, width: image.width, height: image.height }}
-        />
-      )}
-      <svg className="absolute inset-0" width={w} height={h}>
+    <div className="relative overflow-hidden rounded-md bg-bg" style={{ width: w, height: h }}>
+      <MapTiles view={next} w={w} h={h} onReady={setTiled} />
+      <svg className="absolute inset-0" width={w} height={h} aria-hidden="true">
         <g fill="none" style={{ stroke: color }} strokeWidth={1.5}>
           <path d={pathData(behind, next, w, h)} opacity={0.4} />
           <path d={pathData(ahead, next, w, h)} strokeDasharray="5 4" opacity={0.9} />
@@ -260,6 +247,7 @@ function RouteMap({ route, at, w, h, color }: { route: readonly RouteAirport[]; 
           <circle cx={plane.x} cy={plane.y} r={4} style={{ fill: color }} className="stroke-card" strokeWidth={2} />
         )}
       </svg>
+      {tiled && <MapCredit />}
     </div>
   );
 }

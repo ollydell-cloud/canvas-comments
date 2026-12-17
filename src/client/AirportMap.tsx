@@ -2,19 +2,15 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Airport } from "../shared/airports.js";
 import { airportFeedId } from "../shared/protocol.js";
 import { type City, citiesOf, countryName, groupNear } from "./airports.js";
-import { useConfig } from "./config.js";
 import { Link, widgetPath } from "./route.js";
-import { useTheme } from "./theme.js";
-import { staticMap, worldX, worldY } from "./canvas/widgetDraw.js";
+import { worldX, worldY } from "./canvas/widgetDraw.js";
+import { MapCredit, MapTiles } from "./canvas/MapTiles.js";
 
 /** The latitudes shown: from north of Anchorage and Reykjavik to south of Auckland and Santiago, not the poles. */
 const NORTH = 72;
 const SOUTH = -52;
 /** The world's width at zoom 0, in Web Mercator's units (worldX()). */
 const WORLD = 256;
-/** The most zoomed-in world asked for: zoom 2, 1024 pixels wide, enough for a wide page (shown a little larger). */
-const MAX_ZOOM = 2;
-
 const TOP = worldY(NORTH);
 const SPAN = worldY(SOUTH) - TOP;
 /** The map's height as a share of its width. */
@@ -42,20 +38,15 @@ interface Dot {
  * too close together at the map's width to tell apart (groupNear(), DOT_ROOM), share a button that
  * opens a list of their airports to choose from (Escape or a click elsewhere closes it).
  *
- * The map is a Google Maps Static API image of the world when the server has a Maps key (one image,
- * for the page's width and theme), else a plain background. The image is the whole world from east
- * to west, asked for at the smallest whole zoom at least as wide as the map (up to MAX_ZOOM) and
- * stretched to fit; the dots are placed in percentages, so they follow.
+ * The map is OpenStreetMap's tiles (MapTiles), the whole world from east to west at the zoom that
+ * fits the map's width, with their credit under it; the dots are placed in percentages, so they
+ * follow its size.
  */
 export function AirportMap({ airports }: { airports: Airport[] }) {
-  const { googleMapsKey } = useConfig();
-  const theme = useTheme();
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     const el = box.current;
@@ -79,15 +70,9 @@ export function AirportMap({ airports }: { airports: Airport[] }) {
     };
   }, [opened]);
 
-  // The zoom changes only past a power of two, so resizing seldom asks for another image.
-  const zoom = width > 0 ? Math.min(MAX_ZOOM, Math.max(0, Math.ceil(Math.log2(width / WORLD)))) : null;
-  const image =
-    googleMapsKey && zoom !== null
-      ? staticMap({ lat: latitudeAt(TOP + SPAN / 2), lon: 0, zoom }, WORLD * 2 ** zoom, Math.round(SPAN * 2 ** zoom), googleMapsKey, theme === "dark")
-      : null;
-  const showing = image !== null && loaded === image.url && failed !== image.url;
-
   const height = width * ASPECT;
+  // The whole world across the map's width: a zoom between whole ones, which the tiles are scaled to.
+  const view = width > 0 ? { lat: latitudeAt(TOP + SPAN / 2), lon: 0, zoom: Math.log2(width / WORLD) } : null;
   const inPixels = citiesOf(airports).map((c) => {
     const p = placed(c);
     return { city: p, x: (p.x / 100) * width, y: (p.y / 100) * height };
@@ -105,15 +90,11 @@ export function AirportMap({ airports }: { airports: Airport[] }) {
       style={{ aspectRatio: `${1 / ASPECT}` }}
       onPointerLeave={() => setHovered(null)}
     >
-      {image && failed !== image.url && (
-        <img
-          src={image.url}
-          alt=""
-          className={`absolute inset-0 size-full rounded-[10px] transition-opacity ${showing ? "opacity-100" : "opacity-0"}`}
-          onLoad={() => setLoaded(image.url)}
-          onError={() => setFailed(image.url)}
-          draggable={false}
-        />
+      {view && (
+        <div className="absolute inset-0 overflow-hidden rounded-[10px]">
+          <MapTiles view={view} w={width} h={height} />
+          <MapCredit />
+        </div>
       )}
       <ul aria-label="Airports on the map">
         {dots.map((d) => {

@@ -11,7 +11,7 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
-│   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the Google Maps key)
+│   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── polyline.ts        Google's encoded polylines: encodePolyline(), decodePolyline() (route shapes)
 │   │   ├── geo.ts             Great-circle maths for routes: distances, routeFits(), greatCircle(), routeNear() (the Pacific crossing), splitRoute(), routeProgress(), minutesToArrival()
@@ -201,8 +201,11 @@ sidebar_label: Project structure
 │           ├── markerGroups.test.ts Tests for the groups, their colours and counts
 │           ├── AirportPicker.tsx   An aircraft widget's airport button and its searchable list of airports
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
-│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, Google map images, scales, ticks, labels, colours, hit testing, the table's order (tableOrder, stepKey), a map's height above a summary (mapHeight)
+│           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, scales, ticks, labels, colours, hit testing, the table's order (tableOrder, stepKey), a map's height above a summary (mapHeight)
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
+│           ├── MapTiles.tsx        A map's OpenStreetMap tiles (MapTiles), kept until the next set loads, and their credit (MapCredit)
+│           ├── tiles.ts            Which tiles cover a view (tilesFor), their addresses (tileUrl) and credit (MAP_CREDIT)
+│           ├── tiles.test.ts       Tests that the tiles cover a view exactly, wrap round the world and stop at the poles
 │           ├── tableSearch.ts      A table's search: what each row is searched by, and the rows a query keeps
 │           ├── tableSearch.test.ts Tests for the table's search
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
