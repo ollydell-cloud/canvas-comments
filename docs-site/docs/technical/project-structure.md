@@ -186,7 +186,7 @@ sidebar_label: Project structure
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
-│           ├── swipe.ts            Swiping a panel sideways (touch, mouse drag, trackpad) to step through it: useSwipe(), swipeDirection()
+│           ├── slider.ts           A panel as a slider of slides (touch, mouse drag, trackpad, buttons): useSlider(), slideOutcome()
 │           ├── swipe.test.ts       Tests for reading a swipe
 │           ├── TransitSummary.tsx  A transit vehicle's trip in its summary: route, where it's going, next stop, stops left
 │           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; tested in transitPath.test.ts
