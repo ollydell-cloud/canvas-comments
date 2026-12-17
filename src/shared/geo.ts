@@ -56,17 +56,30 @@ export function routeKm(route: readonly LatLon[]): number {
   return km;
 }
 
+/** Within this many km of a leg's airports an aircraft's heading says little (departure turns, approaches, holding), so routeFits() doesn't check it. */
+export const NEAR_AIRPORT_KM = 100;
+/** The most an aircraft's heading can differ from the way to the end of its leg, degrees, for the leg to fit. */
+const HEADING_SLACK_DEG = 90;
+
 /**
  * Whether an aircraft at `p` could be flying `route`: near one of its legs, allowing for the detours
  * real flights make (around closed airspace, weather), a quarter of the leg's length or 150 km,
- * whichever is more. Routes come from crowd-sourced data, and a callsign is sometimes reused for
- * another flight, so a route that doesn't fit is left out rather than shown wrong.
+ * whichever is more; and, given its `heading` (degrees, its track; null on the ground or when not
+ * known), going that leg's way: within HEADING_SLACK_DEG of the way to the leg's end, except near
+ * either of its airports (NEAR_AIRPORT_KM). Routes come from crowd-sourced data, and a callsign is
+ * often reused for another flight (charter airlines change theirs day to day), so a route that
+ * doesn't fit is left out rather than shown wrong: TOM16V from Vienna to Manchester passes within
+ * 360 km of its database route, Exeter to Paphos, but flies the other way.
  */
-export function routeFits(route: readonly LatLon[], p: LatLon): boolean {
+export function routeFits(route: readonly LatLon[], p: LatLon, heading: number | null = null): boolean {
   for (let i = 1; i < route.length; i++) {
     const a = route[i - 1]!;
     const b = route[i]!;
-    if (distanceToLegKm(p, a, b) <= Math.max(150, distanceKm(a, b) / 4)) return true;
+    if (distanceToLegKm(p, a, b) > Math.max(150, distanceKm(a, b) / 4)) continue;
+    if (heading === null || distanceKm(p, a) <= NEAR_AIRPORT_KM || distanceKm(p, b) <= NEAR_AIRPORT_KM) return true;
+    const towards = (deg(bearing(p, b)) + 360) % 360;
+    const off = Math.abs(((heading - towards + 540) % 360) - 180);
+    if (off <= HEADING_SLACK_DEG) return true;
   }
   return false;
 }

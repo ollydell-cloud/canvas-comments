@@ -42,7 +42,7 @@ describe("aircraftToEvents", () => {
     expect(ground).toMatchObject({ aircraft: { type: null, reg: "G-EUPT", category: null, altitude: null, ground: true } });
   });
 
-  it("adds the route its lookup knows, asking by callsign and position", () => {
+  it("adds the route its lookup knows, asking by callsign, position and track (none on the ground)", () => {
     const asked: unknown[] = [];
     const cmn = { code: "GMMN", iata: "CMN", name: "Mohammed V International Airport", city: "Casablanca", country: "MA", lat: 33.3675, lon: -7.59 };
     const cai = { code: "HECA", iata: "CAI", name: "Cairo International Airport", city: "Cairo", country: "EG", lat: 30.12, lon: 31.41 };
@@ -51,8 +51,8 @@ describe("aircraftToEvents", () => {
       return callsign === "GCLGA" ? [cmn, cai] : undefined;
     });
     expect(asked).toEqual([
-      ["GCLGA", { lat: 52.036743, lon: -1.503677 }],
-      [null, { lat: 51.47, lon: -0.45 }],
+      ["GCLGA", { lat: 52.036743, lon: -1.503677, heading: 152.33 }],
+      [null, { lat: 51.47, lon: -0.45, heading: null }],
     ]);
     expect(normalize("aircraft.LHR", "geo_point", events[0]!, NOW)!.payload).toMatchObject({ aircraft: { route: [cmn, cai] } });
     expect(events[1]!.payload).not.toHaveProperty("aircraft.route");

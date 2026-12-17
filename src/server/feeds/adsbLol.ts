@@ -22,7 +22,7 @@ const FEET_TO_M = 0.3048;
 const RESEND_MS = 2 * 60_000;
 
 /** A flight's route by its callsign and where it is (RouteBook.routeNow()): undefined or null when not known. */
-export type RouteLookup = (callsign: string | null, at: { lat: number; lon: number }) => RouteAirport[] | null | undefined;
+export type RouteLookup = (callsign: string | null, at: { lat: number; lon: number; heading?: number | null }) => RouteAirport[] | null | undefined;
 
 export interface AdsbLolOptions {
   area: Area;
@@ -64,7 +64,8 @@ export function aircraftToEvents(body: unknown, routes?: RouteLookup): RawEvent[
     const seen = num(a.seen_pos);
     const feet = num(a.alt_baro);
     const callsign = text(a.flight) || null;
-    const route = routes?.(callsign, { lat, lon });
+    // Its track, so a route it's flying the other way is left out (routeFits()); none on the ground, where it says little.
+    const route = routes?.(callsign, { lat, lon, heading: onGround ? null : num(a.track) });
     events.push({
       key,
       ts: at === null ? undefined : at - (seen ?? 0) * 1000,

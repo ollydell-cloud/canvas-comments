@@ -141,11 +141,11 @@ export class RouteBook {
    * or null when there's none or it doesn't fit where the aircraft is (routeFits()). Undefined while
    * a file it needs is still being fetched, which this starts.
    */
-  routeNow(callsign: string | null, at: { lat: number; lon: number }): RouteAirport[] | null | undefined {
+  routeNow(callsign: string | null, at: { lat: number; lon: number; heading?: number | null }): RouteAirport[] | null | undefined {
     if (!callsign || !CALLSIGN.test(callsign)) return null;
     const route = this.routeOf(callsign);
     if (!route) return route;
-    return routeFits(route, at) ? route : null;
+    return routeFits(route, at, at.heading ?? null) ? route : null;
   }
 
   /**
