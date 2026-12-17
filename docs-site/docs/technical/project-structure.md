@@ -160,7 +160,7 @@ sidebar_label: Project structure
 │       ├── speedUnits.test.ts Tests for the speed units
 │       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
 │       ├── airports.test.ts   Tests for the airport search
-│       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once
+│       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once they arrive (a failure asked again)
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button
 │       ├── ui.ts              Shared Tailwind class strings (buttons, fields)
 │       ├── media.ts           useMediaQuery(), and the WIDE and TOUCH queries (phones, touch screens)
