@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, flyingFor, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
@@ -13,7 +13,7 @@ import { TransitSummary } from "./TransitSummary.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { groupColor, groupFor } from "./markerGroups.js";
 import { TailFin } from "./TailFin.js";
-import { compassPoint, durationLabel } from "./widgetDraw.js";
+import { compassPoint } from "./widgetDraw.js";
 
 const WIDTH = 224;
 const AIRCRAFT_WIDTH = 288;
@@ -26,7 +26,7 @@ const CREDIT_ROOM = 22;
 /** The card's padding and border, around what it shows: p-3 and a 1 px border, top and bottom. */
 const FRAME = 2 * 12 + 2;
 
-/** The time now, every second, for "Updated 10 s ago". */
+/** The time now, every second, for the estimated arrival. */
 function useNow(): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -41,9 +41,9 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
 
 /**
  * A map point's summary, opened by tapping or clicking it: what it is, a speed gauge up to the
- * feed's top speed, a compass with its heading, where it is and when it last reported. An aircraft's
- * also has its airline (from its callsign) with its tail fin in its colours, its type drawn from the side, and the type's typical
- * seats, crew, engines and length, and its altitude. Beside the point, on the side with room, and
+ * feed's top speed and a compass with its heading. An aircraft's also has its airline (from its callsign),
+ * its type drawn from the side with its tail fin in the airline's colours, the type's typical seats, crew,
+ * engines and length, and an altitude gauge. Beside the point, on the side with room, and
  * following it as it moves; or `docked` as a panel at the map's right; or `below` the map, the
  * widget's width (the map is made shorter to leave room). Scrolls if the widget is too short.
  * Previous and next (`onStep`, or ← and → while it has focus) open the point before or after it in
@@ -156,19 +156,6 @@ export function PointSummary({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const rows: [string, string][] = [];
-  if (facts)
-    rows.push([
-      "Altitude",
-      facts.ground
-        ? "On the ground"
-        : facts.altitude === null
-          ? "Unknown"
-          : `${number(facts.altitude)} m · ${number(Math.round((facts.altitude * M_TO_FEET) / 10) * 10)} ft`,
-    ]);
-  rows.push(["Position", `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`]);
-  rows.push(["Updated", `${durationLabel(Math.max(0, now - event.ts))} ago`]);
-
   return (
     <div
       data-no-pan
@@ -195,7 +182,7 @@ export function PointSummary({
             {details}
           </div>
           {besideTitle && (
-            <div className="shrink-0 rounded-md bg-bg px-1 py-1">
+            <div className="shrink-0 py-1">
               <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} tail={airline?.tail ?? null} />
             </div>
           )}
@@ -205,23 +192,16 @@ export function PointSummary({
         {facts && <AircraftFacts type={type} code={facts.type} reg={facts.reg} drawn={!!drawn} />}
         {facts?.route && <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} />}
         {drawn && !besideTitle && (
-          <div className="mt-2 rounded-md bg-bg px-1 py-1.5">
-            <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 32} h={64} tail={airline?.tail ?? null} />
+          <div className="mt-2 py-1.5">
+            <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 24} h={64} tail={airline?.tail ?? null} />
           </div>
         )}
         {type && wide && <AircraftSpecs type={type} freighter={airline?.cargo ?? false} />}
         <div className="mt-2 flex items-start justify-around gap-2 border-t border-line pt-2">
           <SpeedGauge speed={p.speed} top={topSpeed} cruise={type?.cruise ?? null} />
           <HeadingDial heading={p.heading} point={p} />
+          {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
         </div>
-        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2">
-          {rows.map(([name, value]) => (
-            <div key={name} className="contents">
-              <dt className="text-muted">{name}</dt>
-              <dd className="tabular-nums">{value}</dd>
-            </div>
-          ))}
-        </dl>
       </div>
     </div>
   );
@@ -365,6 +345,51 @@ function SpeedGauge({ speed, top, cruise }: { speed: number | null; top: number;
         <span className="text-xs text-fg">{speed === 0 ? "Stopped" : "Speed"}</span>
         <span>{number(top)}</span>
       </figcaption>
+    </figure>
+  );
+}
+
+/** The altitude gauge's height and top: 45,000 ft, above most airliners' ceilings. */
+const ALT_H = 60;
+const ALT_TOP_FT = 45_000;
+
+/**
+ * Altitude as a column filling from the ground up to ALT_TOP_FT, with ticks every 10,000 ft, and
+ * the altitude in feet beside it (metres on hover and for screen readers). Beside the speed gauge and the compass.
+ */
+function AltitudeGauge({ altitude, ground }: { altitude: number | null; ground: boolean }) {
+  const clip = useId();
+  const feet = ground ? 0 : altitude === null ? null : Math.round((altitude * M_TO_FEET) / 10) * 10;
+  const share = feet === null ? 0 : Math.min(1, Math.max(0, feet / ALT_TOP_FT));
+  const top = 4;
+  const bottom = ALT_H - 4;
+  const fill = (bottom - top) * share;
+  const label = ground
+    ? "On the ground"
+    : altitude === null || feet === null
+      ? "Altitude unknown"
+      : `Altitude ${number(feet)} feet, ${number(altitude)} metres`;
+  return (
+    <figure className="m-0 flex flex-col items-center">
+      <svg width={72} height={ALT_H} viewBox={`0 0 72 ${ALT_H}`} role="img" aria-label={label}>
+        <clipPath id={clip}>
+          <rect x={6} y={top} width={8} height={bottom - top} rx={4} />
+        </clipPath>
+        <rect x={6} y={top} width={8} height={bottom - top} rx={4} className="fill-line" />
+        {fill > 0 && <rect x={6} y={bottom - fill} width={8} height={fill} clipPath={`url(#${clip})`} className="fill-accent" />}
+        {[10_000, 20_000, 30_000, 40_000].map((ft) => {
+          const y = bottom - ((bottom - top) * ft) / ALT_TOP_FT;
+          return <line key={ft} x1={16} y1={y} x2={19} y2={y} strokeWidth={1} className="stroke-muted" />;
+        })}
+        <text x={24} y={ALT_H / 2 - 2} className="fill-fg text-[15px] font-semibold tabular-nums">
+          {ground ? "0" : feet === null ? "–" : number(feet)}
+        </text>
+        <text x={24} y={ALT_H / 2 + 10} className="fill-muted text-[9px]">
+          ft
+        </text>
+        {altitude !== null && !ground && <title>{`${number(altitude)} m`}</title>}
+      </svg>
+      <figcaption className="text-xs text-fg">{ground ? "On the ground" : "Altitude"}</figcaption>
     </figure>
   );
 }
