@@ -729,8 +729,10 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
     widget.feedId,
     shownPoints.map((e) => e.payload.label),
   );
-  // One line a colour: on a map too short for them all, they fold behind a button (the wheel zooms a canvas, so it can't scroll them).
-  const keyFolds = key.length * KEY_LINE + KEY_CAPTION > h;
+  // One line a colour. They fold behind a button when they'd cover too much of the map (more of a
+  // narrow one, such as on a phone), and always when they don't fit: the wheel zooms a canvas, so it can't scroll them.
+  const keyHeight = key.length * KEY_LINE + KEY_CAPTION;
+  const keyFolds = keyHeight > h || (key.length > KEY_ALWAYS_SHOWN && keyHeight > h * (w < KEY_NARROW ? KEY_SHARE_NARROW : KEY_SHARE));
   const keyShown = key.length > 0 && (!keyFolds || keyOpen);
   return (
     <>
@@ -862,6 +864,12 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
 // The map's key: the height of one colour's line, and of the caption above them with the card's margins.
 const KEY_LINE = 18;
 const KEY_CAPTION = 40;
+// It folds when taller than this share of the map's height (a smaller share on a map narrower than
+// KEY_NARROW, where it also covers more of the width), unless it has only a line or two.
+const KEY_SHARE = 0.4;
+const KEY_SHARE_NARROW = 0.2;
+const KEY_NARROW = 520;
+const KEY_ALWAYS_SHOWN = 2;
 
 // ---------- Chart ----------
 
