@@ -1,6 +1,6 @@
 // "Use my location": where the person is, for aircraft around them. The device says first (the
 // browser asks permission); if it can't or won't, the server guesses from the network's address
-// (GET /api/locate, ipapi.co), which is usually right to the town.
+// (GET /api/locate, DB-IP's database on the server), which is usually right to the town.
 
 /** A found place and how: the device's own location, or a guess from the network. */
 export type Found = { lat: number; lon: number; by: "device" | "network"; city: string | null } | { error: string };

@@ -32,7 +32,7 @@ describe("exportAuthorized", () => {
 });
 
 describe("exportData and restoreData", () => {
-  it("round-trips text and binary files, and skips temporary ones", async () => {
+  it("round-trips text and binary files, and skips temporary ones and the cache", async () => {
     const from = await temp();
     await mkdir(path.join(from, "threads"));
     await mkdir(path.join(from, "thumbnails"));
@@ -40,6 +40,9 @@ describe("exportData and restoreData", () => {
     await writeFile(path.join(from, "threads", "b.json.tmp"), "half");
     await writeFile(path.join(from, "history.jsonl"), "{}\n{}\n");
     await writeFile(path.join(from, "thumbnails", "c.webp"), Buffer.from([0, 255, 1, 128]));
+    // The cache folder (the IP location database) is downloaded again, so it isn't backed up.
+    await mkdir(path.join(from, "cache"));
+    await writeFile(path.join(from, "cache", "dbip-city-lite-2026-12.mmdb"), Buffer.from([1, 2, 3]));
 
     const backup = await exportData(from, new Date("2026-12-12T00:00:00Z"));
     expect(backup.exportedAt).toBe("2026-12-12T00:00:00.000Z");

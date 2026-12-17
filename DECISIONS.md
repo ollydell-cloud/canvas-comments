@@ -925,6 +925,18 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** The fallback is refused often (set `IPAPI_KEY`, or use an offline IP database), people ask for the map to follow them (on widget pages only), or many people use nearby points (round them to share feeds).
 
+**Update:** Deployed, the fallback answered 404 on production, most likely ipapi.co refusing Railway's address as it had the sandbox's. Superseded by decision 92.
+
+### 92. Network locations from DB-IP's free database, kept on the server
+
+**Decision:** When the device can't give its location, `GET /api/locate` looks the visitor's address up in DB-IP's free "IP to City Lite" database instead of asking ipapi.co. The server downloads it (about 130 MB) into `<DATA_DIR>/cache/` and replaces it monthly, holds it in memory, and credits "IP Geolocation by DB-IP" under every **Use my location** button, as its CC BY 4.0 licence asks. The cache folder isn't backed up.
+
+**Why:** ipapi.co's free tier didn't answer from Railway (decision 91), so the fallback failed for everyone. ipinfo.io Lite, the other free service considered, gives only an address's country, too coarse to centre a map. A paid service would work but costs money and still sends every visitor's address to a third party. A database on the server answers in microseconds, has no quota, needs no key or account, and no address leaves the server. DB-IP's Lite file has city coordinates, is free for commercial use with credit, and is downloadable without an account; MaxMind's GeoLite2 needs an account and a licence key.
+
+**Cost:** About 130 MB of memory and of the volume, a monthly 60 MB download, and a new dependency (`mmdb-lib`). Places are a city's coordinates, so less precise than a paid service's. The first deploy to an empty volume answers 404 until the download finishes. The credit takes a line under the button.
+
+**Revisit when:** Memory gets tight (read the file from disk instead of loading it), DB-IP changes its terms, or people find the city-level guesses too rough.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

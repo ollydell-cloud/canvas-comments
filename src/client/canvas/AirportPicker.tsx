@@ -55,6 +55,13 @@ export function UseMyLocation({ onFound, className }: { onFound: (feedId: string
       <p role="status" className="min-h-0 text-xs text-muted empty:hidden">
         {error}
       </p>
+      {/* DB-IP's free database (CC BY 4.0) places networks: its licence asks for this credit. */}
+      <p className="text-xs text-muted">
+        Network locations:{" "}
+        <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="text-accent hover:underline">
+          IP Geolocation by DB-IP
+        </a>
+      </p>
     </div>
   );
 }

@@ -5,7 +5,8 @@ import path from "node:path";
 /**
  * Backups of the whole data folder: `GET /api/export` sends every file as one gzipped JSON bundle,
  * and `scripts/restore-backup.mjs` writes a bundle back into a data folder. Text files (JSON, JSON
- * lines) are kept as text, anything else (thumbnails) as base64.
+ * lines) are kept as text, anything else (thumbnails) as base64. The `cache` folder holds files
+ * the server downloads again by itself (the IP location database), so it isn't backed up.
  */
 export interface BackupFile {
   path: string; // relative, with "/" separators
@@ -31,8 +32,10 @@ export function exportAuthorized(header: string | undefined, token: string | und
 }
 
 const TEXT = new Set([".json", ".jsonl"]);
+/** A folder under the data folder for files that can be downloaded again: left out of backups. */
+export const CACHE_DIR = "cache";
 
-/** Every file under `root`, except half-written temporary ones. */
+/** Every file under `root`, except half-written temporary ones and the cache folder. */
 export async function exportData(root: string, now = new Date()): Promise<Backup> {
   const files: BackupFile[] = [];
   async function walk(dir: string): Promise<void> {
@@ -45,8 +48,9 @@ export async function exportData(root: string, now = new Date()): Promise<Backup
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(full);
-      else if (entry.isFile() && !entry.name.endsWith(".tmp")) {
+      if (entry.isDirectory()) {
+        if (dir !== root || entry.name !== CACHE_DIR) await walk(full);
+      } else if (entry.isFile() && !entry.name.endsWith(".tmp")) {
         const text = TEXT.has(path.extname(entry.name));
         const bytes = await readFile(full);
         files.push({
