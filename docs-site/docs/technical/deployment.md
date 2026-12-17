@@ -108,14 +108,14 @@ How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state 
 
 ## Maps
 
-Maps are OpenStreetMap tiles from CARTO's basemaps, fetched by each browser with a CARTO basemaps key (see [Live data](live-data.md#map-tiles)). Since 25 September 2026 CARTO serves raster tiles only with a key; without `CARTO_API_KEY` the maps show the app's own faint grid instead.
+Maps are CARTO's vector basemaps of OpenStreetMap data, drawn in each browser with MapLibre GL JS and fetched with a CARTO basemaps key (see [Live data](live-data.md#basemap)). Without `CARTO_API_KEY` the maps show the app's own faint grid instead.
 
 1. **Get two keys** at [carto.com/basemaps/apikey](https://www.carto.com/basemaps/apikey/), one for production and one for your own computer: a key restricted to `localhost` can't also list public sites.
-2. **Restrict each key** in CARTO's dashboard (**Website restrictions**): production's to the app's host, `canvas-comments-production.up.railway.app` (and any custom domain, each listed exactly: `www.` is separate); the local one to `localhost` and `127.0.0.1`. Hosts are written without `https://`, path or port. Tiles for any other site are refused.
+2. **Restrict each key** in CARTO's dashboard (**Website restrictions**): production's to the app's host, `canvas-comments-production.up.railway.app` (and any custom domain, each listed exactly: `www.` is separate); the local one to `localhost` and `127.0.0.1`. Hosts are written without `https://`, path or port. Requests from any other site are refused.
 3. **Set it:** add `CARTO_API_KEY` to the service's **Variables** in Railway, then deploy; locally, put the local key in `.env`.
-4. **Check it:** a map widget shows streets, not a grid. `GET /api/config` returns the key as `mapKey`: it's in every tile's address, so it's public by nature, and the website restriction is what protects it.
+4. **Check it:** a map widget shows streets, not a grid. `GET /api/config` returns the key as `mapKey`: it's in every request's address, so it's public by nature, and the website restriction is what protects it.
 
-The key is free up to CARTO's monthly limits (1 million requests a month for commercial use, 5 million otherwise, counted across all your keys). If the app outgrows them, take their paid plan or change `tileUrl()` in `src/client/canvas/tiles.ts` to another tile host, and `MAP_CREDIT` to its credit.
+The key is free up to CARTO's monthly limits (1 million requests a month for commercial use, 5 million otherwise, counted across all your keys). If the app outgrows them, take their paid plan or change `styleUrl()` in `src/client/canvas/basemap.ts` to another MapLibre style, and `MAP_CREDIT` to its credit.
 
 ## Trains in Sweden (Oxyfi)
 

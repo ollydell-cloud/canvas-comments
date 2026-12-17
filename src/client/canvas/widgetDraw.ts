@@ -321,7 +321,7 @@ export function nearestPoint(points: readonly [number, number][], t: number): [n
 /**
  * What a map shows: its centre and zoom in Web Mercator, as web maps use: at zoom z the world
  * is 256 × 2^z pixels across. Positions are placed with the same maths, so they line up with the
- * map's tiles (tiles.ts).
+ * basemap (basemap.ts, which converts the zoom for MapLibre).
  */
 export interface MapView {
   lat: number;

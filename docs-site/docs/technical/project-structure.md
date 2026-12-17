@@ -203,8 +203,9 @@ sidebar_label: Project structure
 │           ├── Widgets.tsx         Live data widgets: frame, header (view, key, Live), map, chart, table and number views
 │           ├── widgetDraw.ts       Drawing maps and charts on a <canvas>: Web Mercator views, scales, ticks, labels, colours, hit testing, the table's order (tableOrder, stepKey), a map's height above a summary (mapHeight)
 │           ├── widgetDraw.test.ts  Tests for the drawing maths
-│           ├── MapTiles.tsx        A map's OpenStreetMap tiles (MapTiles), kept until the next set loads, and their credit (MapCredit)
-│           ├── tiles.ts            Which tiles cover a view (tilesFor), their addresses (tileUrl) and credit (MAP_CREDIT)
+│           ├── MapTiles.tsx        A map's basemap in its own canvas (MapTiles), kept until the next picture is drawn, and its credit (MapCredit)
+│           ├── basemap.ts          CARTO's vector styles (styleUrl), the key on their requests (withKey), the zoom and credit (MAP_CREDIT)
+│           ├── vectorMap.ts        One off-screen MapLibre GL JS map that draws every map in turn (renderMap)
 │           ├── tiles.test.ts       Tests that the tiles cover a view exactly, wrap round the world and stop at the poles
 │           ├── tableSearch.ts      A table's search: what each row is searched by, and the rows a query keeps
 │           ├── tableSearch.test.ts Tests for the table's search

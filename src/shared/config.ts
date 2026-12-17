@@ -9,9 +9,9 @@ export interface ClientConfig {
    */
   keyedFeeds: string[];
   /**
-   * CARTO's basemaps key (`CARTO_API_KEY`), for the map tiles: public by nature, since it's in every
-   * tile's address, and limited to the app's own hosts in CARTO's dashboard. None: no tiles, since
-   * CARTO no longer serves them without a key; maps draw their own grid.
+   * CARTO's basemaps key (`CARTO_API_KEY`), for the vector basemaps: public by nature, since it's in
+   * every request's address, and limited to the app's own hosts in CARTO's dashboard. None: no
+   * basemap; maps draw their own grid.
    */
   mapKey: string | null;
 }
