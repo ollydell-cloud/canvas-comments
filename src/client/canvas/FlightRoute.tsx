@@ -22,9 +22,9 @@ const km = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /**
- * A flight's route in its summary: a small map of the whole route with the aircraft on it (RouteMap),
- * where it left and where it's going, with any stops, a bar showing how far along it is, and the
- * distance left, and roughly when it lands (minutesToArrival: at its speed now, in the viewer's time).
+ * A flight's route in its summary: where it left and where it's going, with any stops, a bar showing
+ * how far along it is, the distance left, and roughly when it lands (minutesToArrival: at its speed
+ * now, in the viewer's time); then a small map of the whole route with the aircraft on it (RouteMap).
  * Each airport's full name and country on hover. `collapsible` (on a phone): the map is hidden until
  * the route's details are tapped, and opens under them, so nothing above them moves.
  */
@@ -53,7 +53,7 @@ export function RouteSummary({
   const map = <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />;
   const details = (
     <>
-      <div className={`${collapsible ? "" : "mt-1.5 "}flex items-start justify-between gap-2`}>
+      <div className="flex items-start justify-between gap-2">
         <Airport airport={from} />
         <Airport airport={to} end />
       </div>
@@ -89,9 +89,10 @@ export function RouteSummary({
   );
   if (!collapsible)
     return (
+      // Its details first, then its map, as on a phone once opened.
       <section aria-label="Route" className="mt-2 border-t border-line pt-2">
-        {map}
         {details}
+        <div className="mt-2">{map}</div>
       </section>
     );
   return (
@@ -136,8 +137,7 @@ export function RoutePlaceholder({ width, collapsible = false, waiting }: { widt
     <section aria-label="Route" aria-busy={waiting} className="relative mt-2 border-t border-line pt-2">
       {/* Once there's no route, the rows keep their room but don't show: a quiet box with the words instead. */}
       <div aria-hidden="true" className={`${collapsible ? "-mx-1 px-1 py-0.5 " : ""}${waiting ? "" : "invisible"}`}>
-        {!collapsible && <div className={bar} style={{ width, height: ROUTE_MAP_HEIGHT }} />}
-        <div className={`${collapsible ? "" : "mt-1.5 "}flex items-start justify-between gap-2`}>
+        <div className="flex items-start justify-between gap-2">
           {[false, true].map((end) => (
             <div key={String(end)} className={`flex flex-col ${end ? "items-end" : ""}`}>
               <span className={`text-sm font-semibold ${bar}`}>XXX</span>
@@ -151,6 +151,7 @@ export function RoutePlaceholder({ width, collapsible = false, waiting }: { widt
         </div>
         <div className="min-h-4" />
         {collapsible && <div className="h-4" />}
+        {!collapsible && <div className={`mt-2 ${bar}`} style={{ width, height: ROUTE_MAP_HEIGHT }} />}
       </div>
       {waiting ? (
         <p className="sr-only">Looking for the route</p>
