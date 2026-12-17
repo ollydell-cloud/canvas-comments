@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useSwipe } from "./swipe.js";
 import type { FeedEvent, GeoPoint } from "../../shared/protocol.js";
 import { type AircraftType, aircraftType, airlineFor, crewLabel, enginesLabel, flyingFor, seatsLabel, shapeForCategory } from "../aircraft.js";
 import { countryName } from "../airports.js";
@@ -46,8 +47,8 @@ const number = (n: number) => Math.round(n).toLocaleString("en");
  * engines and length, and an altitude gauge. Beside the point, on the side with room, and
  * following it as it moves; or `docked` as a panel at the map's right; or `below` the map, the
  * widget's width (the map is made shorter to leave room). Scrolls if the widget is too short.
- * Previous and next (`onStep`, or ← and → while it has focus) open the point before or after it in
- * the table's order.
+ * Previous and next (`onStep`, or ← and → while it has focus, or a finger swiping left or right)
+ * open the point before or after it in the table's order.
  */
 export function PointSummary({
   event,
@@ -158,15 +159,25 @@ export function PointSummary({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // A finger swipes to the previous or next, as ‹ and › do.
+  const swipe = useSwipe(onStep, position.count > 1);
+
   return (
     <div
       data-no-pan
       role="dialog"
       aria-label={`${title}: details`}
-      className={`absolute z-20 cursor-default overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
+      className={`absolute z-20 cursor-default touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain border border-line bg-card p-3 text-xs ${below ? "rounded-md" : "rounded-lg shadow-lg"}`}
       style={{ width, left, top, maxHeight, height: docked ? panelHeight : undefined, visibility: height ? "visible" : "hidden" }}
       // Not a press on the widget: it doesn't select, move or comment on it.
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        swipe.onPointerDown(e);
+      }}
+      onPointerMove={swipe.onPointerMove}
+      onPointerUp={swipe.onPointerUp}
+      onPointerCancel={swipe.onPointerCancel}
+      onClickCapture={swipe.onClickCapture}
       // ← and → step through the points while it has focus: not on window, where they step through playback.
       onKeyDown={(e) => {
         if (position.count < 2 || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
