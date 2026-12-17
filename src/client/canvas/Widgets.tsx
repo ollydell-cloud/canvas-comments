@@ -12,14 +12,17 @@ import {
   type WidgetView,
   feedInfo,
   AIRCRAFT_FEED,
+  type GeoPoint,
+  type RouteAirport,
 } from "../../shared/protocol.js";
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
 import { AirportButton } from "./AirportPicker.js";
 import { PointSummary } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
-import { routeNear } from "../../shared/geo.js";
-import { routeLabel } from "./FlightRoute.js";
+import { minutesToArrival, routeNear, routeProgress } from "../../shared/geo.js";
+import { duration } from "../time.js";
+import { airportCode, airportPlace, routeLabel } from "./FlightRoute.js";
 import { transitLine } from "./transitPath.js";
 import { useTransitRoute } from "../transit.js";
 import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js";
@@ -1084,6 +1087,8 @@ function VisuallyHiddenTable({ widget, feed, query = "" }: { widget: Widget; fee
 // ---------- Table ----------
 
 const ROW = 26;
+/** How wide an aircraft table must be, px, on a wide screen, for its route's columns. */
+export const ROUTE_COLUMNS_MIN = 640;
 
 /**
  * The widget's search box, in its header: the same search for its table and its map (searchRows()),
@@ -1126,11 +1131,22 @@ function SearchBox({
   );
 }
 
-function TableView({ widget, feeds, h, onShowOnMap, search = "" }: BodyProps) {
+function TableView({ widget, feeds, w, h, onShowOnMap, search = "" }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
+  // On a wide screen, an aircraft table with room shows each flight's route in columns of its own.
+  const wide = useMediaQuery(WIDE);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
   const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
-  return <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} query={search} />;
+  return (
+    <DataTable
+      widget={widget}
+      feed={feed}
+      rows={rows}
+      onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined}
+      query={search}
+      routeColumns={wide && w >= ROUTE_COLUMNS_MIN}
+    />
+  );
 }
 
 const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", critical: "⛔" };
@@ -1156,6 +1172,7 @@ function DataTable({
   rows,
   onShowOnMap,
   query = "",
+  routeColumns = false,
 }: {
   widget: Widget;
   feed: FeedData;
@@ -1163,6 +1180,8 @@ function DataTable({
   onShowOnMap?: (key: string) => void;
   /** The widget's search, in its header: only the rows searchRows() keeps. */
   query?: string;
+  /** An aircraft table with room: From, To, Left and Lands columns from each flight's route. */
+  routeColumns?: boolean;
 }) {
   const kind: FeedKind = feed.kind;
   const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
@@ -1180,6 +1199,7 @@ function DataTable({
   // Aircraft around an airport: an Airline column too. Feeds of several kinds of vehicle: a Type column.
   const aircraft = widget.feedId.startsWith(AIRCRAFT_FEED);
   const typed = TYPED_FEEDS.has(widget.feedId);
+  const route = aircraft && routeColumns;
   const searching = query.trim() !== "";
   const [chosenUnit, setUnit] = useSpeedUnit();
   const unit = shownUnit(chosenUnit, aircraft);
@@ -1193,9 +1213,17 @@ function DataTable({
               <>
                 {/* An aircraft's id (its ICAO address) and when it last reported say little: its flight names it. */}
                 {!aircraft && <th className={th}>{capitalise(words.one)}</th>}
-                <th className={aircraft ? `${th} w-[34%]` : th}>{words.label}</th>
+                <th className={aircraft ? `${th} ${route ? "w-[16%]" : "w-[34%]"}` : th}>{words.label}</th>
                 {typed && <th className={th}>Type</th>}
                 {aircraft && <th className={th}>Airline</th>}
+                {route && (
+                  <>
+                    <th className={`${th} w-[15%]`}>From</th>
+                    <th className={`${th} w-[15%]`}>To</th>
+                    <th className={`${th} w-20 text-right`}>Left</th>
+                    <th className={`${th} w-20 text-right`}>Lands</th>
+                  </>
+                )}
                 <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
                   <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
                 </th>
@@ -1234,7 +1262,17 @@ function DataTable({
               data-show-on-map={onShowOnMap ? "" : undefined}
               onClick={onShowOnMap && (() => onShowOnMap(e.key))}
             >
-              <Row event={e} first={first(e.key)} slot={slotOf(feed, e.key)} td={td} aircraft={aircraft} typed={typed} unit={unit} onShowOnMap={onShowOnMap} />
+              <Row
+                event={e}
+                first={first(e.key)}
+                slot={slotOf(feed, e.key)}
+                td={td}
+                aircraft={aircraft}
+                typed={typed}
+                route={route}
+                unit={unit}
+                onShowOnMap={onShowOnMap}
+              />
             </tr>
           ))}
         </tbody>
@@ -1350,6 +1388,48 @@ function AirlineName({ callsign }: { callsign: string | null }) {
   );
 }
 
+const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+
+/** An airport in a route column: its code, then its city, muted; its full name, and any stops, on hover. */
+function AirportCell({ airport, via, td }: { airport: RouteAirport; via?: readonly RouteAirport[]; td: string }) {
+  const stops = via?.length ? ` · via ${via.map(airportCode).join(", ")}` : "";
+  return (
+    <td className={td} title={`${airport.name}${stops}`}>
+      <span className="font-medium">{airportCode(airport)}</span> <span className="text-muted">{airportPlace(airport)}</span>
+    </td>
+  );
+}
+
+/**
+ * An aircraft's route in the table, as its summary shows it: where it left, where it's going, the
+ * distance left and roughly when it lands (routeProgress() and minutesToArrival(), as in RouteSummary).
+ * "–" in each without a route, or without an estimate.
+ */
+function RouteCells({ point, at, td }: { point: GeoPoint; /** When it reported, ms: the estimate is from then. */ at: number; td: string }) {
+  const route = point.aircraft?.route;
+  if (!route || route.length < 2)
+    return (
+      <>
+        <td className={`${td} text-muted`}>–</td>
+        <td className={`${td} text-muted`}>–</td>
+        <td className={`${td} text-right text-muted`}>–</td>
+        <td className={`${td} text-right text-muted`}>–</td>
+      </>
+    );
+  const { leftKm } = routeProgress(route, point);
+  const minutes = minutesToArrival(leftKm, point.speed, point.aircraft?.ground);
+  return (
+    <>
+      <AirportCell airport={route[0]!} td={td} />
+      <AirportCell airport={route.at(-1)!} via={route.slice(1, -1)} td={td} />
+      <td className={`${td} text-right`}>{Math.round(leftKm).toLocaleString("en")} km</td>
+      <td className={`${td} text-right`} title={minutes === null ? undefined : `In about ${duration(minutes)}`}>
+        {minutes === null ? "–" : clock.format(at + minutes * 60_000)}
+      </td>
+    </>
+  );
+}
+
 function Row({
   event,
   first,
@@ -1357,6 +1437,7 @@ function Row({
   td,
   aircraft = false,
   typed = false,
+  route = false,
   unit = "kmh",
   onShowOnMap,
 }: {
@@ -1368,6 +1449,8 @@ function Row({
   aircraft?: boolean;
   /** A Type cell after the label: the kind of vehicle (VEHICLE_NAMES). */
   typed?: boolean;
+  /** From, To, Left and Lands cells after the airline (RouteCells). */
+  route?: boolean;
   /** The Speed column's unit, named in its header. */
   unit?: SpeedUnit;
   onShowOnMap?: (key: string) => void;
@@ -1399,6 +1482,7 @@ function Row({
               <AirlineName callsign={event.payload.label} />
             </td>
           )}
+          {route && <RouteCells point={event.payload} at={event.ts} td={td} />}
           <td className={`${td} text-right`}>
             {event.payload.speed === null
               ? "–"
