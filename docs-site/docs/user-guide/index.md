@@ -81,7 +81,7 @@ On the name screen, **Home page** at the bottom also takes you to the home page 
 
 ## When the app is updated
 
-If the app is updated while you have it open, a message at the bottom of the screen says **A new version of Canvas Comments is available.**
+If the app is updated while you have it open, a small bar near the bottom of the screen says **New version ready**.
 
 - **Reload** loads the new version. Anything you've typed but not sent is lost, so send or copy it first.
 - **×** hides the message until you next reload the page. You can keep working, but new features and fixes only arrive when you reload.
