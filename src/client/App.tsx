@@ -194,8 +194,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Tools and sticky notes ----------
   /** What a click on the canvas does. Kept in a ref too, so a key can change it and click at once (C). */
-  const [tool, setToolState] = useState<Tool>("comment");
-  const toolRef = useRef<Tool>("comment");
+  // Select to start with, so a first click on a canvas looks rather than adds; C or the toolbar's Comment adds comments.
+  const [tool, setToolState] = useState<Tool>("select");
+  const toolRef = useRef<Tool>("select");
   const chooseTool = useCallback((next: Tool) => {
     toolRef.current = next;
     setToolState(next);
@@ -676,8 +677,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editNote(selectedNote.id);
     } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel)) {
       deselectAll();
-    } else if (key === "Escape" && toolRef.current !== "comment") {
-      chooseTool("comment");
+    } else if (key === "Escape" && toolRef.current !== "select") {
+      chooseTool("select");
     } else {
       return;
     }

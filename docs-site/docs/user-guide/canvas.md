@@ -17,7 +17,7 @@ When a canvas opens, it zooms to fit all its items in view. A blank canvas opens
 | Trackpad | Scroll with two fingers. |
 | Touch screen | Drag with one finger. |
 
-You can also drag on top of most items. A short click without dragging adds a comment instead (see [Adding comments](adding-comments.md)).
+You can also drag on top of most items. With the **Comment** tool, a short click without dragging adds a comment instead (see [Adding comments](adding-comments.md)).
 
 ## Zoom
 

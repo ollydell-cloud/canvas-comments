@@ -977,6 +977,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want to keep a map's view (save it with the widget), or want the wheel to zoom a map on a canvas.
 
+### 96. A canvas opens with the Select tool, not Comment
+
+**Decision:** A canvas page starts with **Select** chosen. Comments are added by choosing **Comment** in the toolbar (or **C**), which stays chosen until **Escape** or another tool; **Escape** goes back to **Select**. The comments panel's hint says so.
+
+**Why:** The owner asked for it. With canvases full of widgets, maps and models, the first click is usually to look at or move something, and with **Comment** chosen it opened a comment box instead, and clicking a map with **Comment** chosen added a comment rather than opening a vehicle.
+
+**Cost:** Adding a comment takes one more step the first time on each canvas. New people may not find **Comment** straight away: the hint and the welcome note point to it.
+
+**Revisit when:** Canvases are mostly for reviewing, where commenting is the main thing people do (remember each person's last tool, or choose per canvas type).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

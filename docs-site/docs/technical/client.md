@@ -67,7 +67,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 - **Header:** the `compact` variant (`@custom-variant` in `styles.css`: narrower than 640 px, or 500 px high or less, which is a phone in landscape) leaves out **Shortcuts**, the "n online" text (screen readers still get it), the person's own avatar and the theme's label, so the header is two rows in portrait and one in landscape.
 - **Map:** shown by default only at least 640 px wide and 501 px high.
 - **Page zoom:** `fixPageZoom()` adds `maximum-scale=1` to the viewport `<meta>` while a canvas page is open, and puts it back on leaving. The canvas zooms itself; without this, iOS Safari zooms the page into a focused text box under 16 px (a sticky note, the diagram editor), leaving the canvas's controls off screen. The dashboard can still be zoomed.
-- **Wording:** "Click anywhere on the canvas" reads "Tap" on touch screens (CSS on the same media query, no re-render).
+- **Wording:** the comments panel's hint, "Choose **Comment** (C) in the toolbar, then click where it goes", reads "tap" and leaves out "(C)" on touch screens (CSS on the same media query, no re-render).
 - **Input:** one finger pans, two pinch (see [Canvas internals](canvas.md#input)); tooltips and pin previews don't open on touch.
 
 ## Main interactions

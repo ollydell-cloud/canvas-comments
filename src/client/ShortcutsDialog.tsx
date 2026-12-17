@@ -14,7 +14,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
-      [["V"], "Select tool: select and move sticky notes, diagrams, widgets and 3D models"],
+      [["V"], "Select tool, the one a canvas opens with: select and move sticky notes, diagrams, widgets and 3D models"],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
       [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
       [["W"], "Widget tool: click where a live data widget goes (press again to add one in the centre)"],
@@ -34,7 +34,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected note"],
       [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
       [["Delete"], "Delete the selected note"],
-      [["Esc"], "Stop writing, deselect the note, then go back to the comment tool"],
+      [["Esc"], "Stop writing, deselect the note, then go back to the select tool"],
     ],
   },
   {
