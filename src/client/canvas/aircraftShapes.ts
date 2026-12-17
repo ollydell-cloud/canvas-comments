@@ -93,6 +93,67 @@ export function sideView(shape: Shape, length: number, pxPerM: number): SideView
   return { parts, fin: finShape, box: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 } };
 }
 
+type Point = [number, number];
+type Bezier = [Point, Point, Point, Point];
+
+const bezier = ([a, b, c, d]: Bezier, t: number): Point => {
+  const u = 1 - t;
+  return [
+    u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0],
+    u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1],
+  ];
+};
+
+/** The point on a curve that rises from left to right where it's at height y (up is negative), found by halving. */
+function bezierAtY(curve: Bezier, y: number): number {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (bezier(curve, mid)[1] > y) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Cockpit windows under a nose's curve: `inset` below it, down to the sill at `sill`, back to `end`.
+ * The windscreen's front edge follows the curve; then two side windows, the sill rising a little aft.
+ */
+function cockpit(curve: Bezier, sill: number, inset: number, end: number, D: number): string {
+  const t0 = bezierAtY(curve, sill - inset);
+  const x0 = bezier(curve, t0)[0];
+  const gap = 0.05 * D;
+  const width = end - x0;
+  // The windscreen takes half, the side windows a quarter each.
+  const edges = [x0, x0 + width * 0.5, x0 + width * 0.75, end];
+  // The curve's height (inset) at x, or its top past its end.
+  const yAt = (x: number) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (bezier(curve, mid)[0] < x) lo = mid;
+      else hi = mid;
+    }
+    return x >= curve[3][0] ? curve[3][1] + inset : bezier(curve, lo)[1] + inset;
+  };
+  let d = "";
+  for (let i = 0; i < 3; i++) {
+    const a = edges[i]! + (i ? gap / 2 : 0);
+    const b = edges[i + 1]! - gap / 2;
+    const sillA = sill - 0.02 * D * i;
+    const sillB = sill - 0.02 * D * (i + 0.8);
+    const top: Point[] = [];
+    for (let k = 0; k <= 6; k++) {
+      const x = a + ((b - a) * k) / 6;
+      top.push([x, yAt(x)]);
+    }
+    d += poly(i === 0 ? [...top, [b, sillB], [a + 0.01 * D, sillA]] : [[a, sillA], ...top, [b, sillB]]);
+  }
+  return d;
+}
+
 type Add = (kind: SidePart["kind"], d: string) => void;
 type Fin = (points: [number, number][]) => void;
 
@@ -158,17 +219,23 @@ function airliner(shape: Shape, L: number, D: number, px: number, add: Add, fin:
     );
     add("window", windows(nl * 1.45, end - 0.5, top - 0.14 * D, Math.max(0.1 * D * 0.4, px * 0.9), Math.max(1.0, px * 4)));
   }
-  // Cockpit windows.
-  add(
-    "window",
-    poly([
-      [nl * 0.45, -0.24 * D],
-      [nl * 0.78, -0.36 * D],
-      [nl * 0.95, -0.36 * D],
-      [nl * 0.95, -0.2 * D],
-      [nl * 0.5, -0.14 * D],
-    ]),
-  );
+  // Cockpit windows, under the nose's upper curve (on a 747, the hump's), as on an airliner seen from the side: a raked
+  // windscreen whose front edge follows the curve down to the sill, then two side windows, each a little shorter.
+  const hump = shape.upper && shape.upper < 1;
+  const curve: Bezier = hump
+    ? [
+        [nl * 0.55, top + 0.12 * D],
+        [nl * 0.75, top - 0.3 * D],
+        [nl * 1.1, top - 0.3 * D],
+        [nl * 1.45, top - 0.3 * D],
+      ]
+    : [
+        [0, 0.08 * D],
+        [0, -0.22 * D],
+        [nl * 0.4, top],
+        [nl, top],
+      ];
+  add("window", cockpit(curve, hump ? top - 0.06 * D : -0.17 * D, 0.08 * D, hump ? nl * 1.12 : nl * 0.86, D));
   // Cabin windows: one row, two for a full upper deck.
   const winR = Math.max(0.045 * D, px * 0.9);
   const pitch = Math.max(D < 3 ? 1.0 : 0.53, px * 4);
