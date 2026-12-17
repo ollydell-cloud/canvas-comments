@@ -251,7 +251,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
       // Keyboard: Tab selects a widget (Delete then deletes it).
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(widget.id)}
     >
-      <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={setup} />
+      <WidgetHeader widget={widget} feeds={feeds} editable={selected && !readOnly} onSetup={setup} search={search} onSearch={setSearch} />
       <div className="relative" style={{ width: bodyW, height: bodyH }}>
         {bodyW > 0 && bodyH > 0 && (
           <WidgetBody
@@ -354,7 +354,7 @@ export function StandaloneWidget({
       className="flex size-full flex-col rounded-xl border border-line bg-card shadow-sm"
       style={{ padding: PAD }}
     >
-      <WidgetHeader widget={widget} feeds={feeds} editable onSetup={setup} />
+      <WidgetHeader widget={widget} feeds={feeds} editable onSetup={setup} search={search} onSearch={setSearch} />
       <div ref={body} className="relative min-h-0 flex-1">
         <WorldContext value={world}>
           {size && size.w > 0 && size.h > 0 && (
@@ -376,8 +376,27 @@ export function StandaloneWidget({
   );
 }
 
-/** The widget's name and whether data is arriving; when selected, its view and key. */
-function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; feeds: FeedStore; editable: boolean; onSetup: WidgetHandlers["onSetup"] }) {
+/**
+ * The widget's controls, on one row: its name, its search box (for a table or map), and whether data
+ * is arriving; when selected, its view and key. On a phone, with a search box, the name is left out
+ * to make room (the page or the canvas names it).
+ */
+function WidgetHeader({
+  widget,
+  feeds,
+  editable,
+  onSetup,
+  search = "",
+  onSearch,
+}: {
+  widget: Widget;
+  feeds: FeedStore;
+  editable: boolean;
+  onSetup: WidgetHandlers["onSetup"];
+  search?: string;
+  onSearch?: (query: string) => void;
+}) {
+  const wide = useMediaQuery(WIDE);
   const feed = useFeed(feeds, widget.feedId);
   const info = feedInfo(widget.feedId);
   const kind = info?.kind ?? "status_event";
@@ -394,10 +413,17 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
     feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? orderedKeys(feed, info?.ranked) : [];
   const shownKey = widget.view === "kpi" ? (widget.key ?? keys[0] ?? null) : widget.key;
   const control = "h-6 cursor-pointer rounded-md border border-line bg-card px-1.5 text-xs text-fg hover:border-accent";
+  // Tables and maps can be searched; charts and numbers show too little to need it.
+  const searchable = !!onSearch && (widget.view === "table" || widget.view === "map");
+  // The table counts the rows the search keeps (the map's own label counts its points).
+  const matches = searchable && widget.view === "table" && feed && search.trim() !== "" ? searchRows(tableOrder(feed, info?.ranked), search).length : null;
 
   return (
-    <div className="flex items-center gap-2 overflow-hidden" style={{ height: HEADER - 8, marginBottom: 8 }}>
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{info?.name ?? "Unknown feed"}</span>
+    <div className={`flex items-center overflow-hidden ${wide ? "gap-2" : "gap-1.5"}`} style={{ height: HEADER - 8, marginBottom: 8 }}>
+      {(wide || !searchable) && <span className="min-w-0 flex-1 truncate text-sm font-medium">{info?.name ?? "Unknown feed"}</span>}
+      {searchable && (
+        <SearchBox widget={widget} query={search} onQuery={onSearch} matches={matches} total={matches === null ? 0 : feed!.keys.size} short={!wide} />
+      )}
       {editable ? (
         <>
           {views.length > 1 && (
@@ -438,14 +464,15 @@ function WidgetHeader({ widget, feeds, editable, onSetup }: { widget: Widget; fe
             ) : (
               <span className="size-3 rounded-full border border-muted" aria-hidden="true" />
             )}
-            {live ? "Live" : feed ? "Paused" : "Waiting"}
+            {/* On a phone, the timer alone: the word is for screen readers, to keep the controls on one row. */}
+            <span className={wide ? "" : "sr-only"}>{live ? "Live" : feed ? "Paused" : "Waiting"}</span>
             <span className="sr-only">, updates every {Math.round(info.everyMs / 1000)} seconds</span>
           </span>
         </Tooltip>
       ) : (
         <span className={`flex shrink-0 items-center gap-1 text-xs ${live ? "text-fg" : "text-muted"}`} role="status">
           <span className={`size-2 rounded-full ${live ? "bg-accent" : "border border-muted"}`} aria-hidden="true" />
-          {live ? "Live" : feed ? "Paused" : "Waiting"}
+          <span className={wide ? "" : "sr-only"}>{live ? "Live" : feed ? "Paused" : "Waiting"}</span>
         </span>
       )}
     </div>
@@ -653,16 +680,7 @@ const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }) => a
  * only the points the search keeps (MapArea).
  */
 function MapView(props: BodyProps) {
-  const { widget, h, origin, search = "", onSearch } = props;
-  if (!onSearch) return <MapArea {...props} />;
-  return (
-    <div className="flex size-full flex-col">
-      <SearchBox widget={widget} query={search} onQuery={onSearch} />
-      <div className="relative min-h-0 flex-1">
-        <MapArea {...props} h={h - SEARCH} origin={{ x: origin.x, y: origin.y + SEARCH }} />
-      </div>
-    </div>
-  );
+  return <MapArea {...props} />;
 }
 
 function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, search = "", onSearch }: BodyProps) {
@@ -995,39 +1013,52 @@ function VisuallyHiddenTable({ widget, feed, query = "" }: { widget: Widget; fee
 
 const ROW = 26;
 
-/** The search box's row above a table or map, with its margin. */
-const SEARCH = 34;
-
 /**
- * The widget's search box, above its table or map: the same search in both (searchRows()), kept by
- * the frame. `children` go beside it (the table's count).
+ * The widget's search box, in its header: the same search for its table and its map (searchRows()),
+ * kept by the frame. It takes the room the other controls leave. While the table is searched, how
+ * many rows match (`matches` of `total`) shows at its end.
  */
-function SearchBox({ widget, query, onQuery, children }: { widget: Widget; query: string; onQuery: (query: string) => void; children?: React.ReactNode }) {
+function SearchBox({
+  widget,
+  query,
+  onQuery,
+  matches,
+  total,
+  short,
+}: {
+  widget: Widget;
+  query: string;
+  onQuery: (query: string) => void;
+  matches: number | null;
+  total: number;
+  /** On a phone: the count as "6/30", and no wider than it needs. */
+  short: boolean;
+}) {
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   return (
-    <div className="flex shrink-0 items-center gap-2" style={{ height: SEARCH - 6, marginBottom: 6 }}>
+    <div className={`relative h-6 flex-1 sm:max-w-72 ${short ? "min-w-20" : "min-w-24"}`}>
       <input
         type="search"
         aria-label={`Search ${widgetLabel(widget)}`}
-        className="h-full min-w-0 flex-1 rounded-md border border-line bg-card px-2 text-sm focus:outline-2 focus:-outline-offset-1 focus:outline-accent"
+        className={`size-full rounded-md border border-line bg-card px-2 text-xs focus:outline-2 focus:-outline-offset-1 focus:outline-accent ${matches === null ? "" : short ? "pr-10" : "pr-14"}`}
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         placeholder={feedInfo(widget.feedId)?.kind === "geo_point" ? `Search ${words.many}` : "Search"}
         autoComplete="off"
         spellCheck={false}
       />
-      {children}
+      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-muted tabular-nums" role="status">
+        {matches !== null && (short ? `${matches}/${total}` : `${matches} of ${total}`)}
+      </span>
     </div>
   );
 }
 
-function TableView({ widget, feeds, h, onShowOnMap, search = "", onSearch }: BodyProps) {
+function TableView({ widget, feeds, h, onShowOnMap, search = "" }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
-  const rows = Math.max(1, Math.floor((h - (onSearch ? SEARCH : 0) - ROW - 18) / ROW));
-  return (
-    <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} query={search} onQuery={onSearch} />
-  );
+  const rows = Math.max(1, Math.floor((h - ROW - 18) / ROW));
+  return <DataTable widget={widget} feed={feed} rows={rows} onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined} query={search} />;
 }
 
 const STATUS_ICON: Record<StatusLevel, string> = { info: "ℹ", warning: "⚠", critical: "⛔" };
@@ -1053,16 +1084,13 @@ function DataTable({
   rows,
   onShowOnMap,
   query = "",
-  onQuery,
 }: {
   widget: Widget;
   feed: FeedData;
   rows: number;
   onShowOnMap?: (key: string) => void;
-  /** The widget's search: only the rows searchRows() keeps. */
+  /** The widget's search, in its header: only the rows searchRows() keeps. */
   query?: string;
-  /** Shows the search box above it, to change `query`. */
-  onQuery?: (query: string) => void;
 }) {
   const kind: FeedKind = feed.kind;
   const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
@@ -1085,14 +1113,6 @@ function DataTable({
   const unit = shownUnit(chosenUnit, aircraft);
   return (
     <div className="flex size-full flex-col overflow-hidden text-sm">
-      {onQuery && (
-        <SearchBox widget={widget} query={query} onQuery={onQuery}>
-          {/* Always there and the same width, so the box doesn't change size as the count does. */}
-          <span className="w-20 shrink-0 text-right text-xs text-muted tabular-nums" role="status">
-            {searching ? `${ordered.length} of ${all.length}` : `${all.length}`}
-          </span>
-        </SearchBox>
-      )}
       <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">{widgetLabel(widget)}</caption>
         <thead>
