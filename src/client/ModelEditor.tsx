@@ -54,7 +54,7 @@ const SLIDERS: { key: keyof ModelShape; label: string; step: number; format: (v:
   { key: "twist", label: "Twist", step: 5, format: (v) => `${Math.round(v)}°` },
 ];
 
-type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "shape" | "orientation">>;
+type Fields = Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "wireframe" | "shape" | "orientation">>;
 
 /** Each axis's colour, as in most 3D apps: x red, y green, z blue. */
 const AXIS_COLORS = { x: "#e03131", y: "#2b8a3e", z: "#1c7ed6" } as const;
@@ -75,7 +75,7 @@ interface Props {
 let sessions = 0;
 
 /**
- * The selected model's colour and finish (or, for furniture, each part's material), orientation and shape: stretched along each axis, pinched, bulged and
+ * The selected model's colour and finish (or, for furniture, each part's material), wireframe, orientation and shape: stretched along each axis, pinched, bulged and
  * twisted. Changes show at once and are sent when they rest; a run of changes to the same thing
  * is one undo step.
  */
@@ -87,6 +87,7 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   const color = draft.color ?? model.color;
   const finish = draft.finish ?? model.finish;
   const materials = draft.materials ?? model.materials;
+  const wireframe = draft.wireframe ?? model.wireframe;
   const shape = draft.shape ?? model.shape;
   const orientation = draft.orientation ?? model.orientation;
 
@@ -155,6 +156,28 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
       ) : (
         <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
       )}
+
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <div>
+          <label htmlFor={`${titleId}-wireframe`} className={label}>
+            Wireframe
+          </label>
+          <p className="text-xs text-muted">Show only the edges of its triangles.</p>
+        </div>
+        <button
+          id={`${titleId}-wireframe`}
+          type="button"
+          role="switch"
+          aria-checked={wireframe}
+          onClick={() => change({ wireframe: !wireframe })}
+          className={`relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors ${wireframe ? "bg-accent" : "bg-fg/20"}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform ${wireframe ? "translate-x-4" : ""}`}
+          />
+        </button>
+      </div>
 
       <div className="mt-3 flex items-baseline justify-between">
         <h3 className={label}>Orientation</h3>

@@ -36,7 +36,7 @@ export function modelColor(model: Pick<CanvasModel, "assetId" | "color" | "mater
 }
 
 /** A change being tried out in the model editor, shown before it's sent. */
-export type ModelPreview = { id: string } & Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "shape" | "orientation">>;
+export type ModelPreview = { id: string } & Partial<Pick<CanvasModel, "color" | "finish" | "materials" | "wireframe" | "shape" | "orientation">>;
 
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
@@ -197,6 +197,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
           color={preview?.color ?? model.color}
           finish={preview?.finish ?? model.finish}
           materials={preview?.materials ?? model.materials}
+          wireframe={preview?.wireframe ?? model.wireframe}
           shape={preview?.shape ?? model.shape}
           orientation={preview?.orientation ?? model.orientation}
           size={size}

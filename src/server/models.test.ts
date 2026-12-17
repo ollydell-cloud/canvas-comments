@@ -141,13 +141,26 @@ describe("createModel and updateModel", () => {
     expect(chair.materials).toEqual({});
   });
 
+  it("starts solid, and turns to a wireframe and back", () => {
+    const m = make();
+    expect(m.wireframe).toBe(false);
+    expect(createModel("c1", "Ann", { x: 0, y: 0, assetId: "cube", wireframe: true }).wireframe).toBe(true);
+    expect(updateModel(m, { wireframe: true }, "Bob")).toEqual(["look"]);
+    expect(m.wireframe).toBe(true);
+    expect(updateModel(m, { wireframe: true }, "Bob")).toEqual([]);
+    expect(updateModel(m, { wireframe: false }, "Bob")).toEqual(["look"]);
+    expect(cleanModelFields({ wireframe: true })).toEqual({ wireframe: true });
+    expect(() => cleanModelFields({ wireframe: "yes" })).toThrow(/wireframe/);
+  });
+
   it("gives an older saved model the fields it lacks", () => {
-    const old = { ...make(), shape: { stretchX: 2 }, finish: "plastic" } as unknown as StoredModel;
+    const old = { ...make(), shape: { stretchX: 2 }, finish: "plastic", wireframe: undefined } as unknown as StoredModel;
     expect(upgradeModel(old)).toBe(true);
     expect(old.shape).toEqual({ ...DEFAULT_SHAPE, stretchX: 2 });
     expect(old.finish).toBe("glossy");
     expect(old.orientation).toEqual(DEFAULT_ORIENTATION);
     expect(old.materials).toEqual({});
+    expect(old.wireframe).toBe(false);
     expect(upgradeModel(old)).toBe(false);
     const sofa = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "sofa" }), materials: { legs: "brass", arms: "oak" } } as StoredModel;
     expect(upgradeModel(sofa)).toBe(true);
