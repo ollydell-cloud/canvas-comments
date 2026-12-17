@@ -17,6 +17,8 @@ import { compassPoint } from "./widgetDraw.js";
 
 const WIDTH = 224;
 const AIRCRAFT_WIDTH = 288;
+/** How much of a map `w` wide a docked summary covers, from its right edge, with a little room. */
+export const dockedCover = (aircraft: boolean, w: number) => Math.min(aircraft ? AIRCRAFT_WIDTH : WIDTH, w - 8) + 12;
 /** The aircraft drawn beside the title: two fifths of the panel, at most 160 px wide, and as tall as three lines. */
 const SIDE_BESIDE_H = 44;
 const sideWidth = (panel: number) => Math.min(160, Math.round((panel - 24) * 0.4));
@@ -76,6 +78,8 @@ export function PointSummary({
   onStep,
   onGo,
   onClose,
+  routeShown = false,
+  onShowRoute,
 }: {
   event: FeedEvent<"geo_point">;
   /** The point, in the body's pixels; `below`, `y` is the summary's top and `x` isn't used. */
@@ -104,6 +108,9 @@ export function PointSummary({
   /** Opens the point at this index in the table's order, from the slider's rail. */
   onGo: (index: number) => void;
   onClose: () => void;
+  /** The main map is fitted to this point's route (a click on its route's map toggles it). */
+  routeShown?: boolean;
+  onShowRoute?: () => void;
 }) {
   const now = useNow();
   // When the summary began showing this point: its route may come a little later.
@@ -157,6 +164,8 @@ export function PointSummary({
       waiting={e.key === since.key && now - since.at < ROUTE_WAIT_MS}
       specsOpen={specsOpen}
       onSpecs={setSpecsOpen}
+      routeShown={routeShown}
+      onShowRoute={onShowRoute}
     />
   );
   // Either side of the one shown, a slide's width away and no taller: out of view until dragged in.
@@ -223,6 +232,8 @@ function SummaryBody({
   waiting,
   specsOpen,
   onSpecs,
+  routeShown,
+  onShowRoute,
 }: {
   event: FeedEvent<"geo_point">;
   one: string;
@@ -235,6 +246,8 @@ function SummaryBody({
   /** The type's figures are open (on every slide, so they stay open from one aircraft to the next). */
   specsOpen: boolean;
   onSpecs: (open: boolean) => void;
+  routeShown: boolean;
+  onShowRoute?: () => void;
 }) {
   const p = event.payload;
   const title = p.label ?? event.key;
@@ -301,7 +314,16 @@ function SummaryBody({
         {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
       </div>
       {facts?.route ? (
-        <RouteSummary route={facts.route} at={p} now={now} width={width - 24} color={group ? groupColor(group) : "var(--accent)"} collapsible={!wide} />
+        <RouteSummary
+          route={facts.route}
+          at={p}
+          now={now}
+          width={width - 24}
+          color={group ? groupColor(group) : "var(--accent)"}
+          collapsible={!wide}
+          onShowRoute={onShowRoute}
+          routeShown={routeShown}
+        />
       ) : (
         // An airline's flight may have a route: its place is kept, so nothing moves when it comes or as you go
         // from one flight to the next. Registrations and other callsigns never have one.

@@ -3,6 +3,7 @@ import { type FeedEvent, feedInfo } from "../../shared/protocol.js";
 import { FeedStore } from "../feeds.js";
 import {
   CHART_SERIES_MAX,
+  shiftedLeft,
   CHART_WINDOW_MS,
   agoLabel,
   CHART_MARGIN,
@@ -292,5 +293,17 @@ describe("homeArea", () => {
     expect(view.lon).toBeCloseTo(2.54, 1);
     expect(homeArea(feedInfo("aircraft.LHR"))).toHaveLength(4);
     expect(homeArea(feedInfo("sim.vehicles"))).toBeNull();
+  });
+});
+
+describe("shiftedLeft", () => {
+  it("moves the centre so what's shown sits left of a covered strip", () => {
+    const view = { lat: 50, lon: 0, zoom: 3 };
+    expect(shiftedLeft(view, 0)).toBe(view);
+    const moved = shiftedLeft(view, 200);
+    // The old centre is now 100 px left of the map's middle.
+    expect((worldX(view.lon) - worldX(moved.lon)) * 2 ** 3).toBeCloseTo(-100);
+    expect(moved.lat).toBe(50);
+    expect(moved.zoom).toBe(3);
   });
 });
