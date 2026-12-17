@@ -96,7 +96,8 @@ export function PointSummary({
   // A type the app doesn't know is drawn from its category, as a generic aircraft of that size.
   const drawn = facts ? (type ?? shapeForCategory(facts.category)) : null;
   // On a phone the drawing sits beside the name, so the details take less of the height.
-  const besideTitle = !useMediaQuery(WIDE) && !!drawn;
+  const wide = useMediaQuery(WIDE);
+  const besideTitle = !wide && !!drawn;
   // Its colour group on the map (a train's type, a line), named here so the colour isn't the only cue.
   const group = groupFor(event.feedId, p.label);
   // The airline, whom it flies as and its group. On a phone they go under the row of the name and the drawing, full width and
@@ -201,6 +202,7 @@ export function PointSummary({
             reg={facts.reg}
             drawn={besideTitle ? null : drawn}
             drawnBeside={besideTitle}
+            brief={!wide}
             width={width - 24}
           />
         )}
@@ -277,6 +279,7 @@ function AircraftFacts({
   reg,
   drawn,
   drawnBeside,
+  brief,
   width,
 }: {
   type: AircraftType | null;
@@ -288,17 +291,20 @@ function AircraftFacts({
   drawn: { shape: Shape; length: number } | null;
   /** Drawn beside the title: still worth the note that it's a typical aircraft when the type isn't known. */
   drawnBeside: boolean;
+  /** On a phone: the type and registration only, without seats, crew, engines and length. */
+  brief: boolean;
   width: number;
 }) {
   const name = type ? `${type.maker} ${type.model}` : code ? `Type ${code}` : "Type unknown";
-  const rows: [string, string][] = type
-    ? [
-        ["Seats", freighter ? "None: a freighter" : type.seats ? `${seatsLabel(type.seats)} typically` : "Freight or military"],
-        ["Crew", crewLabel(type, freighter)],
-        ["Engines", enginesLabel(type)],
-        ["Length", `${type.length.toLocaleString("en")} m`],
-      ]
-    : [];
+  const rows: [string, string][] =
+    type && !brief
+      ? [
+          ["Seats", freighter ? "None: a freighter" : type.seats ? `${seatsLabel(type.seats)} typically` : "Freight or military"],
+          ["Crew", crewLabel(type, freighter)],
+          ["Engines", enginesLabel(type)],
+          ["Length", `${type.length.toLocaleString("en")} m`],
+        ]
+      : [];
   return (
     <div className="mt-2">
       {drawn && (
