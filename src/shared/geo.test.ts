@@ -34,6 +34,23 @@ describe("geo", () => {
     expect(routeFits([LONDON, CASABLANCA, CAIRO], { lat: 32, lon: 10 })).toBe(true);
   });
 
+  it("leaves out a route the aircraft flies the other way, away from its airports", () => {
+    const EXETER = { lat: 50.7344, lon: -3.4139 };
+    const PAPHOS = { lat: 34.718, lon: 32.4857 };
+    // TOM16V over Germany, from Vienna to Manchester (north-west), near enough Exeter to Paphos.
+    const overGermany = { lat: 50.4, lon: 10 };
+    expect(routeFits([EXETER, PAPHOS], overGermany)).toBe(true);
+    expect(routeFits([EXETER, PAPHOS], overGermany, 295)).toBe(false);
+    // Flying it, south-east, or a detour within 90° of the way to Paphos.
+    expect(routeFits([EXETER, PAPHOS], overGermany, 135)).toBe(true);
+    expect(routeFits([EXETER, PAPHOS], overGermany, 200)).toBe(true);
+    // Near an airport any heading: turning after take-off or in a hold.
+    expect(routeFits([EXETER, PAPHOS], { lat: 50.9, lon: -3.0 }, 300)).toBe(true);
+    expect(routeFits([EXETER, PAPHOS], { lat: 34.9, lon: 32.0 }, 300)).toBe(true);
+    // Across north (359°) and 0°.
+    expect(routeFits([CAIRO, LONDON], { lat: 45, lon: 8 }, 330)).toBe(true);
+  });
+
   it("draws a great circle that doesn't wrap round at 180°", () => {
     const path = greatCircle(TOKYO, LOS_ANGELES, 500);
     expect(path[0]).toEqual({ lat: expect.closeTo(TOKYO.lat, 6), lon: expect.closeTo(TOKYO.lon, 6) });

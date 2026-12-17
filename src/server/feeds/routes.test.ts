@@ -96,6 +96,9 @@ describe("RouteBook", () => {
     });
     // Over Delhi, RAM270 isn't flying Casablanca to Cairo.
     expect(book.routeNow("RAM270", { lat: 28.5, lon: 77 })).toBeNull();
+    // Nor over the Balearics heading west, back towards Casablanca; heading east it is.
+    expect(book.routeNow("RAM270", { ...OVER_BALEARICS, heading: 270 })).toBeNull();
+    expect(book.routeNow("RAM270", { ...OVER_BALEARICS, heading: 95 })).not.toBeNull();
     // Unknown callsigns, an airport the data doesn't have, registrations: none.
     expect(book.routeNow("RAM271", OVER_BALEARICS)).toBeNull();
     book.routeNow("RAM9", OVER_BALEARICS); // fetches its airports' files: XXXX isn't in them

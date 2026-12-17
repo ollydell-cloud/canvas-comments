@@ -899,6 +899,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** People want scheduled and actual times or delays (add a schedule API with its own key, cached per flight per day), or the standing data stops being updated.
 
+**Update:** Distance alone let wrong routes through on long legs, whose allowance is a quarter of their length: TOM16V, a TUI charter callsign the data lists as Exeter to Paphos, was shown with that route while flying Vienna to Manchester, never more than 360 km from it. `routeFits()` now also needs the aircraft's track within 90° of the way to its leg's end, away from the airports (100 km), where it turns. A route flown the other way, or a reused callsign going elsewhere, is left out. The search's **Flight** card still shows the listed route, since it has no position to check until the aircraft is found.
+
 ### 89. Boston routes from the MBTA's API, looked up when a vehicle is opened
 
 **Decision:** A Boston vehicle's position carries its trip from the GTFS-Realtime feed (route, direction, the stop it's at or going to). Its route's details (name, colour, destinations, the usual patterns' shapes and stops) come from the MBTA V3 API's route patterns, one request per route, only when someone opens a vehicle on that route (`GET /api/transit/route`), kept a day on the server and for the page's life in the browser. The client picks the pattern the vehicle is on and draws it under the markers.
