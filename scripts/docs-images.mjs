@@ -350,14 +350,14 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
-// 3D models: four from the library in place of the widgets, one twisted and stretched, its editor open.
+// 3D models: four from the library in place of the widgets, one exploded by its faces, one twisted and stretched, its editor open.
 {
   const { Maya: maya } = people;
   for (const e of (await maya.ask({ type: "history.get" })).entries.filter((e) => e.type === "widget.added")) {
     await maya.ask({ type: "widget.delete", widgetId: e.widgetId }).catch(() => {});
   }
   await maya.ask({ type: "model.create", x: 760, y: -320, assetId: "seashell", w: 300, h: 300 });
-  await maya.ask({ type: "model.create", x: 1100, y: -320, assetId: "gear", w: 300, h: 300 });
+  await maya.ask({ type: "model.create", x: 1100, y: -320, assetId: "dodecahedron", explode: 0.4, w: 300, h: 300 }); // exploded by its faces
   await maya.ask({ type: "model.create", x: 760, y: 20, assetId: "mushroom", w: 300, h: 300 });
   const knot = await maya.ask({
     type: "model.create",

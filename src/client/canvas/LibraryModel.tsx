@@ -45,7 +45,7 @@ export default function LibraryModel({ assetId, color, finish, materials, wirefr
 
   return (
     <>
-      <canvas ref={canvasRef} className="block size-full" />
+      <canvas ref={canvasRef} className="pointer-events-none block size-full" />
       {state !== "ready" && (
         <div data-loading={state === "loading" ? "" : undefined} className="absolute inset-0 grid place-items-center text-sm text-muted">
           {state === "loading" ? "Loading 3D…" : "Couldn't load this model"}

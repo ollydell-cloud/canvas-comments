@@ -187,7 +187,11 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
 
       <div className="mt-3 flex items-baseline justify-between">
         <h3 className={label}>Explode</h3>
-        {pieces !== null && pieces > 1 && <span className="text-xs text-muted">{pieces} pieces</span>}
+        {pieces !== null && pieces.count > 1 && (
+          <span className="text-xs text-muted">
+            {pieces.count} {pieces.faces ? "faces" : "pieces"}
+          </span>
+        )}
       </div>
       <div className="mt-1 grid grid-cols-[4rem_1fr_2.75rem] items-center gap-x-2 gap-y-0.5">
         <SliderRow
@@ -196,12 +200,16 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
           step={0.01}
           format={formatExplode}
           limits={EXPLODE_LIMITS}
-          disabled={pieces === 1}
+          disabled={pieces?.count === 1}
           onChange={(v) => change({ explode: v })}
         />
       </div>
       <p className="text-xs text-muted">
-        {pieces === 1 ? "It's made in one piece, so there's nothing to pull apart." : "Pull its parts and pieces apart from the centre."}
+        {pieces?.count === 1
+          ? "It's one flat face, so there's nothing to pull apart."
+          : pieces?.faces
+            ? "It's made in one piece: pull its faces apart from the centre."
+            : "Pull its parts and pieces apart from the centre."}
       </p>
 
       <div className="mt-3 flex items-baseline justify-between">
@@ -373,23 +381,23 @@ function PartMaterials({
   );
 }
 
-/** How many pieces a library model comes apart into, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
-function usePieceCount(assetId: string): number | null {
-  const [found, setFound] = useState<{ assetId: string; count: number } | null>(null);
+/** How many pieces a library model comes apart into, and whether they're its faces, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
+function usePieceCount(assetId: string): { count: number; faces: boolean } | null {
+  const [found, setFound] = useState<{ assetId: string; pieces: { count: number; faces: boolean } } | null>(null);
   useEffect(() => {
     let live = true;
     // Loaded lazily, as the canvas's models are: three.js stays out of the main bundle.
     import("./canvas/modelScene.js")
       .then((scene) => scene.pieceCount(assetId))
       .then(
-        (count) => live && setFound({ assetId, count }),
+        (pieces) => live && setFound({ assetId, pieces }),
         () => {},
       );
     return () => {
       live = false;
     };
   }, [assetId]);
-  return found?.assetId === assetId ? found.count : null;
+  return found?.assetId === assetId ? found.pieces : null;
 }
 
 function SliderRow({
