@@ -1065,12 +1065,13 @@ function DataTable({
           <tr className="border-b border-line" style={{ height: ROW }}>
             {kind === "geo_point" && (
               <>
-                <th className={th}>{capitalise(words.one)}</th>
-                <th className={th}>{words.label}</th>
+                {/* An aircraft's id (its ICAO address) and when it last reported say little: its flight names it. */}
+                {!aircraft && <th className={th}>{capitalise(words.one)}</th>}
+                <th className={aircraft ? `${th} w-[34%]` : th}>{words.label}</th>
                 {typed && <th className={th}>Type</th>}
                 {aircraft && <th className={th}>Airline</th>}
-                <th className={`${th} text-right`}>Speed</th>
-                <th className={`${th} text-right`}>Updated</th>
+                <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>Speed</th>
+                {!aircraft && <th className={`${th} text-right`}>Updated</th>}
               </>
             )}
             {kind === "price_tick" && (
@@ -1137,8 +1138,9 @@ function MarkerIcon({ kind, color }: { kind: MarkerKind; color: string }) {
  * colour for a point drawn as a dot. The group's name is in its tooltip and for screen readers, so
  * the colour isn't the only cue. Plain for a point with neither.
  */
-function PointLabel({ event }: { event: FeedEvent<"geo_point"> }) {
-  const label = event.payload.label ?? "–";
+/** `fallback`: shown muted when it has no label, in place of "–". */
+function PointLabel({ event, fallback }: { event: FeedEvent<"geo_point">; fallback?: string }) {
+  const label = event.payload.label ?? (fallback ? <span className="text-muted">{fallback}</span> : "–");
   const group = groupFor(event.feedId, event.payload.label);
   const marker = markerFor(event.payload);
   if (!group && !marker) return label;
@@ -1152,6 +1154,34 @@ function PointLabel({ event }: { event: FeedEvent<"geo_point"> }) {
       {group && <span className="sr-only">{group.name}: </span>}
       {label}
     </span>
+  );
+}
+
+/** A cell's text as the button that shows its point on the map, for the keyboard and screen readers (the row's click does it too). */
+function ShowOnMap({
+  pointKey,
+  name,
+  onShowOnMap,
+  children,
+}: {
+  pointKey: string;
+  name: string;
+  onShowOnMap?: (key: string) => void;
+  children: React.ReactNode;
+}) {
+  if (!onShowOnMap) return children;
+  return (
+    <button
+      type="button"
+      aria-label={`Show ${name} on the map`}
+      className="max-w-full cursor-pointer truncate text-left text-accent hover:underline"
+      onClick={(e) => {
+        e.stopPropagation();
+        onShowOnMap(pointKey);
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -1190,26 +1220,22 @@ function Row({
     case "geo_point":
       return (
         <>
-          <td className={td}>
-            {onShowOnMap ? (
-              // The row's click does it; the button is for the keyboard and screen readers.
-              <button
-                type="button"
-                aria-label={`Show ${event.key} on the map`}
-                className="max-w-full cursor-pointer truncate text-left text-accent hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onShowOnMap(event.key);
-                }}
-              >
+          {!aircraft && (
+            <td className={td}>
+              <ShowOnMap pointKey={event.key} name={event.key} onShowOnMap={onShowOnMap}>
                 {event.key}
-              </button>
-            ) : (
-              event.key
-            )}
-          </td>
+              </ShowOnMap>
+            </td>
+          )}
           <td className={td}>
-            <PointLabel event={event} />
+            {aircraft ? (
+              // An aircraft's flight is its name, and the button that shows it; without one, its id, muted.
+              <ShowOnMap pointKey={event.key} name={event.payload.label ?? event.key} onShowOnMap={onShowOnMap}>
+                <PointLabel event={event} fallback={event.key} />
+              </ShowOnMap>
+            ) : (
+              <PointLabel event={event} />
+            )}
           </td>
           {typed && <td className={td}>{event.payload.vehicle ? capitalise(VEHICLE_NAMES[event.payload.vehicle]) : "–"}</td>}
           {aircraft && (
@@ -1220,7 +1246,7 @@ function Row({
           <td className={`${td} text-right`}>
             {event.payload.speed === null ? "–" : event.payload.speed === 0 ? "stopped" : `${Math.round(event.payload.speed)} km/h`}
           </td>
-          <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>
+          {!aircraft && <td className={`${td} text-right text-muted`}>{time(event.ts)}</td>}
         </>
       );
     case "price_tick": {
