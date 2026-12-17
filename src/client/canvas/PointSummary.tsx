@@ -180,14 +180,15 @@ export function PointSummary({
       <div ref={content}>
         <StepBar one={one} title={title} position={position} onStep={onStep} onClose={onClose} />
         <div className="mt-1 flex items-start gap-2">
-          {airline && <TailFin airline={airline} />}
+          {/* The drawing has the airline's fin: the small one only when there's no drawing. */}
+          {airline && !drawn && <TailFin airline={airline} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{title}</div>
             {!besideTitle && details}
           </div>
           {besideTitle && (
             <div className="shrink-0 rounded-md bg-bg px-1 py-1">
-              <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} />
+              <AircraftSide shape={drawn.shape} length={drawn.length} w={sideWidth(width)} h={SIDE_BESIDE_H} tail={airline?.tail ?? null} />
             </div>
           )}
         </div>
@@ -202,6 +203,7 @@ export function PointSummary({
             reg={facts.reg}
             drawn={besideTitle ? null : drawn}
             drawnBeside={besideTitle}
+            tail={airline?.tail ?? null}
             brief={!wide}
             width={width - 24}
           />
@@ -279,6 +281,7 @@ function AircraftFacts({
   reg,
   drawn,
   drawnBeside,
+  tail,
   brief,
   width,
 }: {
@@ -291,6 +294,8 @@ function AircraftFacts({
   drawn: { shape: Shape; length: number } | null;
   /** Drawn beside the title: still worth the note that it's a typical aircraft when the type isn't known. */
   drawnBeside: boolean;
+  /** Its airline's colours, for the drawing's fin; null paints it blank. */
+  tail: string[] | null;
   /** On a phone: the type and registration only, without seats, crew, engines and length. */
   brief: boolean;
   width: number;
@@ -309,7 +314,7 @@ function AircraftFacts({
     <div className="mt-2">
       {drawn && (
         <div className="rounded-md bg-bg px-1 py-1.5">
-          <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 8} h={64} />
+          <AircraftSide shape={drawn.shape} length={drawn.length} w={width - 8} h={64} tail={tail} />
         </div>
       )}
       <div className="mt-1.5 flex items-baseline justify-between gap-2">
