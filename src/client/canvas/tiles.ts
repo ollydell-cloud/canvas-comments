@@ -2,8 +2,9 @@ import { type MapView, worldX, worldY } from "./widgetDraw.js";
 
 /**
  * Map tiles: CARTO's basemaps, drawn from OpenStreetMap's data, in their light (Positron) and dark
- * (Dark Matter) styles to match the app's theme. No key: free under CARTO's fair use, with the credit
- * (MAP_CREDIT) shown on every map. See DECISIONS.md, 94.
+ * (Dark Matter) styles to match the app's theme, with the credit (MAP_CREDIT) shown on every map.
+ * Since 25 September 2026 CARTO serves raster tiles only with a key (`CARTO_API_KEY`, ClientConfig's
+ * `mapKey`); without one it sends an "API key required" tile, so none are asked for. See DECISIONS.md, 94.
  */
 
 /** A tile's size at its own zoom, in the world's pixels (Web Mercator, 256 across at zoom 0). */
@@ -24,10 +25,13 @@ export interface Tile {
   size: number;
 }
 
-/** A tile's address: one of CARTO's four hosts by position (so a browser fetches from them at once), sharp on high-density screens. */
-export function tileUrl(z: number, x: number, y: number, dark: boolean): string {
+/**
+ * A tile's address: one of CARTO's four hosts by position (so a browser fetches from them at once),
+ * sharp on high-density screens, with the basemaps `key` as CARTO asks (`?key=`).
+ */
+export function tileUrl(z: number, x: number, y: number, dark: boolean, key: string): string {
   const host = "abcd"[(x + y) % 4];
-  return `https://${host}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/${z}/${x}/${y}@2x.png`;
+  return `https://${host}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/${z}/${x}/${y}@2x.png?key=${encodeURIComponent(key)}`;
 }
 
 /** The tiles' zoom for a view's: the nearest whole one, so a tile is drawn at 71% to 141% of its size. */
@@ -40,7 +44,7 @@ export function tileZoom(zoom: number): number {
  * default), scaled to the view's zoom, which needn't be whole. Columns wrap round the world, so a
  * view across ±180° is covered; rows stop at the poles.
  */
-export function tilesFor(view: MapView, w: number, h: number, dark: boolean, z = tileZoom(view.zoom)): Tile[] {
+export function tilesFor(view: MapView, w: number, h: number, dark: boolean, key: string, z = tileZoom(view.zoom)): Tile[] {
   if (w <= 0 || h <= 0) return [];
   const n = 2 ** z;
   // The map's pixels for one of the tiles' (the tiles' zoom to the view's).
@@ -60,7 +64,12 @@ export function tilesFor(view: MapView, w: number, h: number, dark: boolean, z =
       const top = (j * TILE - cy) * scale + h / 2;
       const l = Math.floor(left);
       const t = Math.floor(top);
-      tiles.push({ url: tileUrl(z, ((i % n) + n) % n, j, dark), left: l, top: t, size: Math.ceil(Math.max(left + TILE * scale - l, top + TILE * scale - t)) });
+      tiles.push({
+        url: tileUrl(z, ((i % n) + n) % n, j, dark, key),
+        left: l,
+        top: t,
+        size: Math.ceil(Math.max(left + TILE * scale - l, top + TILE * scale - t)),
+      });
     }
   return tiles;
 }

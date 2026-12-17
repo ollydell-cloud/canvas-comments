@@ -961,6 +961,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Traffic grows past fair use, CARTO changes its terms, or people want maps they can pan and zoom themselves (a tile library such as MapLibre).
 
+**Update:** On 25 September 2026 CARTO stopped serving raster tiles without a key, sending an "API key required" tile instead, so maps showed that. The app now uses a CARTO basemaps key, `CARTO_API_KEY`, one for production and a separate one restricted to `localhost` for development. The key reaches browsers through `GET /api/config` and is in every tile's address, so it's public: CARTO's website restrictions protect it. Without a key, maps show their own grid rather than the notice.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
