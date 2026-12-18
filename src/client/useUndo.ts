@@ -13,6 +13,7 @@ import {
   type NoteColor,
   type Thread,
   type Video,
+  type Assistant,
   type Widget,
   type WidgetView,
 } from "../shared/protocol.js";
@@ -27,6 +28,7 @@ import {
   type NoteFields,
   type State,
   type VideoFields,
+  type AssistantFields,
   type WidgetFields,
   addedStep,
   inverse,
@@ -72,6 +74,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "video.create",
   "video.update",
   "video.delete",
+  "assistant.create",
+  "assistant.update",
+  "assistant.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -133,6 +138,11 @@ export interface Undo {
   /** Changes a video's link, place, size or layer. Resolves once the server has answered. */
   updateVideo: (videoId: string, fields: VideoFields) => Promise<Answer> | null;
   deleteVideo: (videoId: string) => boolean;
+  /** Adds an AI assistant; resolves with it. */
+  createAssistant: (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) => Promise<Assistant> | null;
+  /** Changes an assistant's AI service, place, size or layer. Resolves once the server has answered. */
+  updateAssistant: (assistantId: string, fields: AssistantFields) => Promise<Answer> | null;
+  deleteAssistant: (assistantId: string) => boolean;
   /** Rubs the eraser along `path` (world coordinates, flat), `radius` either side. Resolves with what changed, or null if it touched nothing. */
   eraseStrokes: (path: number[], radius: number) => Promise<Answer> | null;
   undo: () => void;
@@ -175,6 +185,7 @@ const isChecklist = (answer: Answer): answer is Checklist => answer !== null && 
 const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
 const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
 const isVideo = (answer: Answer): answer is Video => answer !== null && !Array.isArray(answer) && "url" in answer && "w" in answer;
+const isAssistant = (answer: Answer): answer is Assistant => answer !== null && !Array.isArray(answer) && "messages" in answer && "provider" in answer;
 const isModelsChange = (answer: Answer): answer is ModelsChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "models" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
@@ -235,6 +246,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isStroke(answer)) record({ step: { kind: "strokeDelete", strokeId: answer.id }, label: "highlight" });
           } else if (msg.type === "video.create") {
             if (isVideo(answer)) record({ step: { kind: "videoDelete", videoId: answer.id }, label: "new video" });
+          } else if (msg.type === "assistant.create") {
+            if (isAssistant(answer)) record({ step: { kind: "assistantDelete", assistantId: answer.id }, label: "new assistant" });
           } else if (msg.type === "stroke.erase") {
             // Undo brings back the whole strokes and takes away the pieces left of them.
             if (isStrokesChange(answer) && answer.removed.length > 0)
@@ -247,7 +260,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
               msg.type === "checklist.update" ||
               msg.type === "checklist.tick" ||
               msg.type === "stroke.update" ||
-              msg.type === "video.update") &&
+              msg.type === "video.update" ||
+              msg.type === "assistant.update") &&
             answer === null
           ) {
             // Nothing changed ("ok"): nothing to undo.
@@ -333,6 +347,13 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateVideo = useCallback((videoId: string, fields: VideoFields) => change({ type: "video.update", videoId, ...fields }), [change]);
   const deleteVideo = useCallback((videoId: string) => change({ type: "video.delete", videoId }) !== null, [change]);
+  const createAssistant = useCallback(
+    (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) =>
+      change({ type: "assistant.create", ...fields }) as Promise<Assistant> | null,
+    [change],
+  );
+  const updateAssistant = useCallback((assistantId: string, fields: AssistantFields) => change({ type: "assistant.update", assistantId, ...fields }), [change]);
+  const deleteAssistant = useCallback((assistantId: string) => change({ type: "assistant.delete", assistantId }) !== null, [change]);
   const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
@@ -415,6 +436,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createVideo,
     updateVideo,
     deleteVideo,
+    createAssistant,
+    updateAssistant,
+    deleteAssistant,
     createStroke,
     updateStroke,
     deleteStroke,

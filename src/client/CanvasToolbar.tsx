@@ -14,6 +14,7 @@ import {
   type NoteColor,
   type Stroke,
   type Video,
+  type Assistant,
   type Widget,
 } from "../shared/protocol.js";
 import { modelAsset } from "../shared/modelLibrary.js";
@@ -52,6 +53,7 @@ interface ContextProps {
   selectedChecklist: Checklist | null;
   selectedStroke: Stroke | null;
   selectedVideo: Video | null;
+  selectedAssistant: Assistant | null;
   /** Opens the link dialog for the selected video. */
   onChangeVideo: () => void;
   /** The highlighter's colour, shown when no stroke is selected. */
@@ -89,7 +91,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "assistant" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -105,7 +107,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos and highlights. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, AI assistants and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -189,6 +191,18 @@ const TOOLS: {
     ),
   },
   {
+    tool: "assistant",
+    label: "AI assistant",
+    key: "A",
+    title: "Ask Claude, ChatGPT or Gemini about this canvas, with your own API key: click where it goes",
+    icon: (
+      <>
+        <path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor" />
+      </>
+    ),
+  },
+  {
     tool: "highlighter",
     label: "Highlighter",
     key: "H",
@@ -228,7 +242,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, video, AI assistant, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -317,7 +331,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         >
           {ghost.tool === "model" ? (
             <img src={previewUrl(modelAssetId)} alt="" className="size-16 -translate-x-1/2 -translate-y-1/2 opacity-90" />
-          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" || ghost.tool === "video" ? (
+          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" || ghost.tool === "video" || ghost.tool === "assistant" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -350,6 +364,7 @@ export function ContextToolbar({
   selectedChecklist,
   selectedStroke,
   selectedVideo,
+  selectedAssistant,
   onChangeVideo,
   highlighterColor,
   onHighlighterColor,
@@ -374,18 +389,29 @@ export function ContextToolbar({
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedStroke
     ? "Delete highlight"
-    : selectedVideo
-      ? "Delete video"
-      : selectedChecklist
-        ? "Delete checklist"
-        : selectedModel
-          ? "Delete model"
-          : selectedWidget
-            ? "Delete widget"
-            : selectedDiagram
-              ? "Delete diagram"
-              : "Delete note";
-  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke || selectedVideo);
+    : selectedAssistant
+      ? "Delete assistant"
+      : selectedVideo
+        ? "Delete video"
+        : selectedChecklist
+          ? "Delete checklist"
+          : selectedModel
+            ? "Delete model"
+            : selectedWidget
+              ? "Delete widget"
+              : selectedDiagram
+                ? "Delete diagram"
+                : "Delete note";
+  const anySelected = !!(
+    selectedNote ||
+    selectedDiagram ||
+    selectedWidget ||
+    selectedModel ||
+    selectedChecklist ||
+    selectedStroke ||
+    selectedVideo ||
+    selectedAssistant
+  );
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
@@ -402,7 +428,8 @@ export function ContextToolbar({
   const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
   const forEraser = tool === "eraser" && !anySelected;
-  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !selectedVideo && !forHighlighter && !forEraser) return null;
+  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !selectedVideo && !selectedAssistant && !forHighlighter && !forEraser)
+    return null;
 
   return (
     <div
@@ -493,7 +520,7 @@ export function ContextToolbar({
             </>
           )}
         </>
-      ) : selectedVideo ? (
+      ) : selectedAssistant ? null : selectedVideo ? (
         <Tooltip label="Change link" keys={["Enter"]} detail="Another video in its place, the same size">
           <button className={BUTTON} onClick={onChangeVideo} disabled={disabled} aria-label="Change the video's link" aria-haspopup="dialog">
             <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">

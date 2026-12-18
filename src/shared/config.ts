@@ -14,6 +14,11 @@ export interface ClientConfig {
    * basemap; maps draw their own grid.
    */
   mapKey: string | null;
+  /**
+   * Whether signed-in people can add their own AI API keys (`KEYS_SECRET` is set, so the server can
+   * encrypt them; src/server/apiKeys.ts), and so ask the AI assistant on a canvas.
+   */
+  apiKeys: boolean;
 }
 
-export const NO_CONFIG: ClientConfig = { keyedFeeds: [], mapKey: null };
+export const NO_CONFIG: ClientConfig = { keyedFeeds: [], mapKey: null, apiKeys: false };

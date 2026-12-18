@@ -5,7 +5,7 @@ sidebar_label: AI assistants
 
 # Use it from an AI assistant
 
-You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copilot in VS Code, to Canvas Comments. The assistant can then read your canvases and their comments, so you can ask it things like:
+You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copilot in VS Code, to Canvas Comments. (To ask Claude, ChatGPT or Gemini about a canvas from inside the canvas, with your own API key, see [Ask AI about a canvas](ai-assistant-widget.md).) The assistant can then read your canvases and their comments, so you can ask it things like:
 
 - "Summarise the open comments on the Homepage redesign canvas."
 - "What did Priya say about the logo?"

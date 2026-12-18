@@ -1207,6 +1207,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a feed sends attitude (pitch and roll from the aircraft itself), or people find the flat models confusing beside their trails.
 
+### 119. AI assistants answer with each person's own API key, kept encrypted on the server and out of backups
+
+**Decision:** An **AI assistant** canvas item asks Claude, ChatGPT or Gemini about the canvas, with the asking person's own API key ("bring your own key"). Signed-in people add keys under **API keys** on the dashboard. The server keeps them in `secrets/api-keys.json`, encrypted with AES-256-GCM under `KEYS_SECRET`, bound to the account and provider, never sent back to a browser (only the last four characters), and left out of `GET /api/export`. A key is checked with the provider before it's kept. Each provider's model is an environment variable. Answers are plain text; the conversation is shared with everyone on the canvas.
+
+**Why:** The app is free and public, so a key of its own would let anyone spend its money; with each person's key, whoever asks pays, and the server needs no budget or quota of its own. Keeping keys on the server (not in the browser) means they work on every device and the browser's code never holds one, so a bug in a page can't read it. Encryption with a secret that isn't on the volume means a copy of the volume alone doesn't give the keys away; leaving them out of backups means the public repository's artifacts never hold them, even encrypted. Checking a key when it's added turns a typo away at once, rather than at the first question. Model names change often, so they're settings, not code. Three providers cover what most people have a key for.
+
+**Cost:** Losing or changing `KEYS_SECRET`, or restoring a backup, means everyone adds their key again. The server holds decrypted keys briefly, for each request, so a compromised server could use them: people are told to use a personal key with a spending limit. Each question sends the canvas's content to the provider, which people are told before they add a key. Answers come whole, not word by word. One question is answered at a time per assistant. Only signed-in people can ask, since a typed name could be anyone's.
+
+**Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request. When storage moves to Postgres (108), assistants go in `items` like the other canvas items, but keys need their own table, still encrypted under `KEYS_SECRET` and still left out of exports.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -21,13 +21,14 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md) and [highlighter lines](highlighter.md) |
+| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [AI assistants](ai-assistant-widget.md) and [highlighter lines](highlighter.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
 | **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
 | **O** | Choose the **3D model** tool; press again to add a [3D model](3d-models.md) in the centre of the view |
 | **L** | Choose the **Checklist** tool; press again to add a [checklist](checklists.md) in the centre of the view |
 | **Y** | Choose the **Video** tool; press again to add a [video](videos.md) in the centre of the view |
+| **A** | Choose the **AI assistant** tool; press again to add an [AI assistant](ai-assistant-widget.md) in the centre of the view |
 | **H** | Choose the **Highlighter** tool: press and drag to [draw](highlighter.md) |
 | **E** | Choose the **Eraser** tool: press and drag over a highlighter line to [rub out part of it](highlighter.md#rub-out-part-of-a-line) |
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget, 3D model, checklist or video you copied, a step down and to the right of it. With a video's link copied from elsewhere, add the [video](videos.md) in the centre of the view; with Mermaid text, add it as a [diagram](diagrams.md) |
@@ -78,6 +79,14 @@ With a video selected:
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected video |
 | **Escape** | Deselect the video |
+
+With an [AI assistant](ai-assistant-widget.md) selected:
+
+| Key | Action |
+|---|---|
+| **Enter** | Go to its question box. There, **Enter** asks and **Shift + Enter** adds a new line |
+| **Delete** | Delete the selected assistant |
+| **Escape** | Deselect the assistant |
 
 With the **Highlighter** tool chosen, or a highlighter line selected:
 

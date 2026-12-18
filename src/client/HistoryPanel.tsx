@@ -360,6 +360,26 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a video{subject && <>:{subject}</>}</>;
     case "video.restored":
       return <>brought back a video{subject && <>:{subject}</>}</>;
+    case "assistant.added":
+      return <>added an AI assistant{subject && <>:{subject}</>}</>;
+    case "assistant.changed":
+      return (
+        <>
+          switched an AI assistant from {entry.from ?? "one service"} to {entry.to ?? "another"}
+        </>
+      );
+    case "assistant.moved":
+      return <>moved an AI assistant{subject && <>:{subject}</>}</>;
+    case "assistant.resized":
+      return <>resized an AI assistant{subject && <>:{subject}</>}</>;
+    case "assistant.deleted":
+      return <>deleted an AI assistant{subject && <>:{subject}</>}</>;
+    case "assistant.restored":
+      return <>brought back an AI assistant{subject && <>:{subject}</>}</>;
+    case "assistant.asked":
+      return <>asked an AI assistant: {quote(entry.to)}</>;
+    case "assistant.cleared":
+      return <>cleared an AI assistant's conversation{subject && <>:{subject}</>}</>;
   }
 }
 

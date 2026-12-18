@@ -6,6 +6,7 @@ import {
   DEFAULT_CANVAS_OPTIONS,
   type Diagram,
   type Video,
+  type Assistant,
   LIMITS,
   type Note,
   type Thread,
@@ -20,6 +21,7 @@ import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
 import { publicModel, type StoredModel, upgradeModel } from "./models.js";
 import { publicVideo, type StoredVideo } from "./videos.js";
+import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assistants.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
@@ -275,7 +277,7 @@ interface DeletableItem {
 }
 
 /**
- * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes, videos), one file per canvas
+ * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes, videos, AI assistants), one file per canvas
  * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
  * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
@@ -425,5 +427,12 @@ export class StrokeStore extends CanvasItemStore<"strokes", StoredStroke, Stroke
 export class VideoStore extends CanvasItemStore<"videos", StoredVideo, Video> {
   constructor(dir: string) {
     super(dir, "videos", publicVideo);
+  }
+}
+
+/** AI assistants and their conversations: `<dir>/<canvasId>.json` holds `{ id, assistants: [...] }`. A question pending when the server stopped is ended on loading. */
+export class AssistantStore extends CanvasItemStore<"assistants", StoredAssistant, Assistant> {
+  constructor(dir: string) {
+    super(dir, "assistants", publicAssistant, upgradeAssistant);
   }
 }

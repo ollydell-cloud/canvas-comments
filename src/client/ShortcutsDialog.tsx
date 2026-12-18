@@ -14,13 +14,17 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
-      [["V"], "Select tool, the one a canvas opens with: select and move sticky notes, diagrams, widgets, 3D models, checklists, videos and highlights"],
+      [
+        ["V"],
+        "Select tool, the one a canvas opens with: select and move sticky notes, diagrams, widgets, 3D models, checklists, videos, AI assistants and highlights",
+      ],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
       [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
       [["W"], "Widget tool: click where a live data widget goes (press again to add one in the centre)"],
       [["O"], "3D model tool: click where a model goes (press again to add one in the centre)"],
       [["L"], "Checklist tool: click where a checklist goes (press again to add one in the centre)"],
       [["Y"], "Video tool: click where a video goes, then paste its link (press again to add one in the centre)"],
+      [["A"], "AI assistant tool: click where an assistant goes (press again to add one in the centre)"],
       [["H"], "Highlighter tool: press and drag to draw see-through lines, over anything"],
       [["E"], "Eraser tool: press and drag over a highlighter line to rub out that part of it"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
@@ -60,6 +64,15 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [[MAC ? "⌘" : "Ctrl", "C"], "Copy the selected video (its link, for other apps too)"],
       [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right (again for another)"],
       [["Delete"], "Delete the selected video"],
+    ],
+  },
+  {
+    title: "AI assistants",
+    note: "In an assistant's question box.",
+    keys: [
+      [["Enter"], "Ask the question"],
+      [["Shift", "Enter"], "Add a new line"],
+      [["Delete"], "Delete the selected assistant (outside its question box)"],
     ],
   },
   {
@@ -117,7 +130,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
   },
   {
     title: "Arrange",
-    note: "With a note, diagram, widget, model, checklist, video or highlight selected: which is on top where they overlap.",
+    note: "With a note, diagram, widget, model, checklist, video, AI assistant or highlight selected: which is on top where they overlap.",
     keys: [
       [[MAC ? "⌘" : "Ctrl", "]"], "Bring forward"],
       [[MAC ? "⌘" : "Ctrl", "["], "Send backward"],

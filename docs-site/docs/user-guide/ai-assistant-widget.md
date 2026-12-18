@@ -1,0 +1,75 @@
+---
+title: Ask AI about a canvas
+sidebar_label: Ask AI about a canvas
+---
+
+# Ask AI about a canvas
+
+An **AI assistant** is a box on a canvas where you ask Claude, ChatGPT or Gemini about what's on it. For example:
+
+- "What did we decide about the launch date?"
+- "Which questions are still open?"
+- "Summarise the sticky notes."
+- "Turn the checklist into a plan for next week."
+
+Everyone on the canvas sees the conversation: who asked each question, and the answers. It answers with **your own API key** for the AI service, so you pay the service for what you ask, not Canvas Comments.
+
+To connect an AI assistant you already use, such as Claude or Cursor, to your canvases instead, see [Use it from an AI assistant](ai-assistants.md).
+
+## Before you start
+
+You need to:
+
+1. **[Sign in](index.md#sign-in-with-google-or-github)** with Google or GitHub.
+2. **Add an API key** for the service you want to ask: on the dashboard, select **API keys**.
+
+In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenAI** (ChatGPT) and **Google** (Gemini). Each has a link to where you make a key. Paste your key and select **Add key**. The key is checked with the service before it's kept, so a mistyped key is turned away at once.
+
+- **Your key stays private.** It's kept encrypted, and it's never shown again, not even to you: you see only its last four characters. To change it, select **Replace**; to stop using it, select **Remove**, then **Really remove?**.
+- **Use a personal key**, ideally with a spending limit set at the service. Don't use a key shared with your team, or one used for anything in production.
+- **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos and widgets to the service. Don't ask about a canvas holding anything you wouldn't send to that service.
+
+If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
+
+## Add an assistant
+
+1. Select **AI assistant** in the toolbar, or press **A**.
+2. Click where it should go.
+
+You can also drag **AI assistant** from the toolbar and drop it where it should go, or press **A** twice to add one in the centre of the view.
+
+## Ask a question
+
+Type in **Ask Claude…** at the bottom of the assistant, then press **Enter** or select **Ask**. **Shift + Enter** adds a new line. On a phone or tablet, **Enter** adds a new line and **Ask** sends.
+
+Your question appears for everyone, followed by "Claude is answering" and your name. The answer arrives a few seconds later; a long one can take up to a minute. One question is answered at a time: while it's answering, nobody can ask another.
+
+The assistant reads the canvas as it is when you ask, and remembers the conversation so far, so you can ask follow-up questions such as "And who raised that?".
+
+Under each answer is the model that wrote it, such as **claude-opus-5-5**. Hover over it to see whose key paid for it.
+
+## Choose who answers
+
+At the top left of the assistant, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)** or **Gemini (Google)**. Everyone sees the change, and each person asks with their own key for the chosen service.
+
+If you don't have a key for it, the assistant says so, with **Add a key**, which opens **API keys**.
+
+## If something goes wrong
+
+Problems show in red in the conversation, for everyone:
+
+- **"… refused the API key"**: the key was revoked or has expired. Replace it in **API keys**.
+- **"… is turning the key's requests away"**: you've hit the service's rate limit, or your account has run out of credit. Try again later, or check your account with the service.
+- **"… declined to answer that"**: the service wouldn't answer the question. Ask in another way.
+
+Under the question box, you might see why you can't ask, such as needing to sign in.
+
+## Clear, move or delete it
+
+- **Clear** at the top right empties the conversation for everyone. Select it twice: the second time says **Really clear?**. Clearing can't be undone.
+- **Move** an assistant by dragging its top bar or its edges, and **resize** it from the handle at its bottom right corner once it's selected.
+- **Delete** it with **Delete** in the toolbar, or by pressing **Delete** with it selected.
+
+Adding, moving, resizing, changing the service and deleting can be [undone](conversations.md#undo-and-redo). Asking and clearing can't. [History](canvases.md#see-a-canvass-history) shows who added an assistant, who asked what, and who cleared it.
+
+You can [comment](adding-comments.md) on an assistant, like any other item: the comment moves with it.

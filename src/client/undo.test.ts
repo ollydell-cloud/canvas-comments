@@ -10,6 +10,7 @@ import {
   type Stroke,
   type Thread,
   type Video,
+  type Assistant,
   type Widget,
   DEFAULT_CANVAS_OPTIONS,
 } from "../shared/protocol.js";
@@ -58,6 +59,7 @@ const state = (
   checklists: Checklist[] = [],
   strokes: Stroke[] = [],
   videos: Video[] = [],
+  assistants: Assistant[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -68,6 +70,7 @@ const state = (
   checklists: new Map(checklists.map((c) => [c.id, c])),
   strokes: new Map(strokes.map((s) => [s.id, s])),
   videos: new Map(videos.map((v) => [v.id, v])),
+  assistants: new Map(assistants.map((a) => [a.id, a])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -639,5 +642,56 @@ describe("videos", () => {
     expect(messageFor({ kind: "videoRestore", videoId: "v1" }, on(clip()))).toBe("unchanged");
     expect(messageFor({ kind: "videoDelete", videoId: "v1" }, on(null))).toBe("unchanged");
     expect(inverse({ kind: "videoRestore", videoId: "v1" }, on(null))).toEqual({ kind: "videoDelete", videoId: "v1" });
+  });
+});
+
+describe("AI assistants", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const helper = (extra: Partial<Assistant> = {}): Assistant => ({
+    id: "a1",
+    canvasId: "c1",
+    x: 10,
+    y: 20,
+    w: 420,
+    h: 480,
+    provider: "anthropic",
+    messages: [],
+    pending: null,
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (a: Assistant | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], a ? [a] : []);
+
+  it("undoes a new AI service, a move and a resize by setting them back", () => {
+    expect(undoFor({ type: "assistant.update", assistantId: "a1", provider: "openai" }, on(helper()))).toEqual({
+      step: { kind: "assistant", assistantId: "a1", fields: { provider: "anthropic" } },
+      label: "AI service",
+    });
+    expect(undoFor({ type: "assistant.update", assistantId: "a1", x: 50, y: 60 }, on(helper()))).toMatchObject({ label: "move assistant" });
+    expect(undoFor({ type: "assistant.update", assistantId: "a1", w: 600, h: 500 }, on(helper()))).toEqual({
+      step: { kind: "assistant", assistantId: "a1", fields: { w: 420, h: 480 } },
+      label: "resize assistant",
+    });
+    expect(messageFor({ kind: "assistant", assistantId: "a1", fields: { x: 99 } }, on(helper()))).toEqual({
+      type: "assistant.update",
+      assistantId: "a1",
+      x: 99,
+      y: 20,
+    });
+    expect(messageFor({ kind: "assistant", assistantId: "a1", fields: { provider: "anthropic" } }, on(helper()))).toBe("unchanged");
+  });
+
+  it("undoes a delete by restoring, and skips what's already so", () => {
+    expect(undoFor({ type: "assistant.delete", assistantId: "a1" }, on(helper()))).toEqual({
+      step: { kind: "assistantRestore", assistantId: "a1" },
+      label: "delete assistant",
+    });
+    expect(messageFor({ kind: "assistantRestore", assistantId: "a1" }, on(helper()))).toBe("unchanged");
+    expect(messageFor({ kind: "assistantDelete", assistantId: "a1" }, on(null))).toBe("unchanged");
+    expect(inverse({ kind: "assistantRestore", assistantId: "a1" }, on(null))).toEqual({ kind: "assistantDelete", assistantId: "a1" });
   });
 });

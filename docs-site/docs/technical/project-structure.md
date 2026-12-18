@@ -23,6 +23,7 @@ sidebar_label: Project structure
 │   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
 │   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, air: temperature and cloud, surface), the grid's points and bounds, sampleField(), sampleWind(), windShear(), simulatedWeather()
 │   │   ├── weather.test.ts    Tests for the weather's maths
+│   │   ├── ai.ts              AI providers shared by client and server: AI_PROVIDERS, each one's company, assistant and where to make a key; ApiKeyInfo
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
@@ -41,6 +42,10 @@ sidebar_label: Project structure
 │   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change
+│   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor()
+│   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
+│   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI and Gemini with a person's key: answer(), checkKey(), the models (AI_MODEL_*), problems in words
+│   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
@@ -100,6 +105,8 @@ sidebar_label: Project structure
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
+│   │   ├── apiKeys.ts         People's own AI API keys: ApiKeyStore (secrets/api-keys.json, AES-256-GCM under KEYS_SECRET), /api/keys
+│   │   ├── apiKeys.test.ts    Tests for the key encryption and routes
 │   │   ├── tokens.test.ts     Tests for making, checking, expiring and revoking tokens, and their routes
 │   │   ├── auth.test.ts       Tests for signing, names, profiles and the sign-in flow
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
@@ -147,6 +154,8 @@ sidebar_label: Project structure
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code (CopyField, shared)
 │       ├── AccessTokens.tsx   AI access on the dashboard: the MCP address, and making and revoking access tokens
+│       ├── ApiKeys.tsx        API keys on the dashboard: adding, replacing and removing a key for each AI provider; also opened from an assistant
+│       ├── useApiKeys.ts      The signed-in person's API keys (providers and hints), shared by the dialog and the assistants
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── VideoLinkDialog.tsx  Asks for a video's link (Video tool, Change the video's link): says which site it is as it's typed
@@ -224,6 +233,8 @@ sidebar_label: Project structure
 │           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them
 │           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, the pieces left while the eraser rubs, the eraser's pointer
 │           ├── Videos.tsx          Videos on the canvas: title bar, picture and play button, the site's player once pressed (each person's own), dragging, resizing
+│           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
+│           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)
 │           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
