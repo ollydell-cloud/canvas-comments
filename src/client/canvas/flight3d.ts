@@ -2,6 +2,7 @@
 // from its position and altitude, and where the camera looks from. No three.js here, so it can be tested.
 import { AIRCRAFT_RADIUS_NM, type FeedInfo, type GeoPoint, airportByCode } from "../../shared/protocol.js";
 import { TRAIL_STEP_MS, type TrailPoint } from "../../shared/feeds.js";
+import { distanceKm as greatCircleKm, greatCircle, splitRoute } from "../../shared/geo.js";
 import { worldX, worldY } from "./widgetDraw.js";
 
 /** Kilometres in a nautical mile, and in a degree of latitude. */
@@ -270,4 +271,75 @@ export function frameOn(
   const reach = Math.max(...points.map((p) => Math.hypot(p.x - centre.x, ((p.y ?? 0) - centre.y) * 2, p.z - centre.z)));
   const distance = Math.min(distanceMax(radiusKm), Math.max(DISTANCE_MIN, (HOME_ORBIT.distance * reach * 1.25) / radiusKm));
   return { centre, distance };
+}
+
+/** A point of a route as drawn in 3D: where, and how high, metres. */
+export interface RoutePoint {
+  lat: number;
+  lon: number;
+  altitude: number;
+}
+
+/** The height a flight of `legKm` typically cruises at, metres: lower for a short hop, about 11,000 m from 1,000 km. */
+export function typicalCruise(legKm: number): number {
+  return Math.min(11_000, 4_000 + legKm * 7);
+}
+
+/** How far a climb to `cruise` metres takes, and a descent from it, km: about 180 and 230 km from 11,000 m (the 3-to-1 rule of thumb). */
+const climbKm = (cruise: number) => (cruise / 11_000) * 180;
+const descentKm = (cruise: number) => (cruise / 11_000) * 230;
+
+/**
+ * An aircraft's route as a path through the air, split where it is (as splitRoute() splits it): each
+ * leg from the ground at its airport, climbing to a cruise, then descending to the ground at the
+ * next. The leg it's flying passes through it: cruising at its height if it's higher than a leg that
+ * long usually is, and climbing to it, or descending from it, at the rate that meets it, on whichever
+ * half of the leg it's in. Points about every `stepKm` along great circles, longitudes running on.
+ */
+export function routePath(
+  route: readonly { lat: number; lon: number }[],
+  at: { lat: number; lon: number; altitude: number | null; ground?: boolean },
+  stepKm = 100,
+): { behind: RoutePoint[]; ahead: RoutePoint[] } {
+  const { behind: before } = splitRoute(route, at);
+  const leg = before.length - 1; // the airport it's flying to
+  const behind: RoutePoint[] = [];
+  const ahead: RoutePoint[] = [];
+  for (let i = 1; i < route.length; i++) {
+    const from = route[i - 1]!;
+    const to = route[i]!;
+    const total = greatCircleKm(from, to);
+    let cruise = typicalCruise(total);
+    let climb = climbKm(cruise);
+    let descent = descentKm(cruise);
+    const here = i === leg;
+    const flown = here ? Math.min(total, greatCircleKm(from, at)) : 0;
+    const height = here && !at.ground ? Math.max(0, at.altitude ?? 0) : 0;
+    if (here && height > 0) {
+      if (height >= cruise) {
+        cruise = height;
+        climb = climbKm(cruise);
+        descent = descentKm(cruise);
+      } else if (flown <= total / 2) climb = (flown * cruise) / height;
+      else descent = ((total - flown) * cruise) / height;
+    }
+    const profile = (x: number) => Math.max(0, Math.min(cruise, (cruise * x) / Math.max(climb, 1e-6), (cruise * (total - x)) / Math.max(descent, 1e-6)));
+    const along = (a: { lat: number; lon: number }, b: { lat: number; lon: number }, startKm: number): RoutePoint[] => {
+      const points = greatCircle(a, b, stepKm);
+      const span = greatCircleKm(a, b);
+      return points.map((p, n) => ({ ...p, altitude: profile(startKm + (span * n) / Math.max(1, points.length - 1)) }));
+    };
+    if (i < leg) behind.push(...along(from, to, 0).slice(behind.length > 0 ? 1 : 0));
+    else if (i > leg) ahead.push(...along(from, to, 0).slice(1));
+    else {
+      const there = { lat: at.lat, lon: at.lon };
+      behind.push(...along(from, there, 0).slice(behind.length > 0 ? 1 : 0));
+      ahead.push(...along(there, to, flown));
+    }
+  }
+  // The aircraft itself, at its own height, where the two halves meet.
+  const own = at.ground ? 0 : Math.max(0, at.altitude ?? 0);
+  if (behind.length > 0) behind[behind.length - 1]!.altitude = own;
+  if (ahead.length > 0) ahead[0]!.altitude = own;
+  return { behind, ahead };
 }
