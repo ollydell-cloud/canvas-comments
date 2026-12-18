@@ -9,6 +9,8 @@ import { WIDE, useMediaQuery } from "../media.js";
 import { Tooltip } from "../Tooltip.js";
 import { AircraftSide } from "./AircraftSide.js";
 import { RoutePlaceholder, RouteSummary } from "./FlightRoute.js";
+import { TrailMap } from "./TrailMap.js";
+import type { TrailPoint } from "../../shared/feeds.js";
 import { TransitSummary } from "./TransitSummary.js";
 import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { groupColor, groupFor } from "./markerGroups.js";
@@ -80,6 +82,9 @@ export function PointSummary({
   onClose,
   routeShown = false,
   onShowRoute,
+  trailOf,
+  trackShown = false,
+  onShowTrack,
 }: {
   event: FeedEvent<"geo_point">;
   /** The point, in the body's pixels; `below`, `y` is the summary's top and `x` isn't used. */
@@ -111,6 +116,11 @@ export function PointSummary({
   /** The main map is fitted to this point's route (a click on its route's map toggles it). */
   routeShown?: boolean;
   onShowRoute?: () => void;
+  /** A point's stored positions (its trail, oldest first), for the track map before its route; none: no track map. */
+  trailOf?: (key: string) => readonly TrailPoint[] | undefined;
+  /** The main view is fitted to this point's track (a click on the track map toggles it). */
+  trackShown?: boolean;
+  onShowTrack?: () => void;
 }) {
   const now = useNow();
   // When the summary began showing this point: its route may come a little later.
@@ -166,6 +176,9 @@ export function PointSummary({
       onSpecs={setSpecsOpen}
       routeShown={routeShown}
       onShowRoute={onShowRoute}
+      trailOf={trailOf}
+      trackShown={trackShown}
+      onShowTrack={onShowTrack}
     />
   );
   // Either side of the one shown, a slide's width away and no taller: out of view until dragged in.
@@ -234,6 +247,9 @@ function SummaryBody({
   onSpecs,
   routeShown,
   onShowRoute,
+  trailOf,
+  trackShown,
+  onShowTrack,
 }: {
   event: FeedEvent<"geo_point">;
   one: string;
@@ -248,8 +264,12 @@ function SummaryBody({
   onSpecs: (open: boolean) => void;
   routeShown: boolean;
   onShowRoute?: () => void;
+  trailOf?: (key: string) => readonly TrailPoint[] | undefined;
+  trackShown: boolean;
+  onShowTrack?: () => void;
 }) {
   const p = event.payload;
+  const trail = trailOf?.(event.key);
   const title = p.label ?? event.key;
   const facts = p.aircraft;
   const airline = facts ? airlineFor(p.label) : null;
@@ -313,6 +333,20 @@ function SummaryBody({
         <HeadingDial heading={p.heading} point={p} />
         {facts && <AltitudeGauge altitude={facts.altitude} ground={facts.ground} />}
       </div>
+      {/* Where it has been, before its route. Its place is kept from the start (the map's own placeholder
+          until there are positions), so the route under it doesn't move when the first arrive. Keyed by the point, so each fits its own. */}
+      {trailOf && (
+        <TrailMap
+          key={event.key}
+          trail={trail ?? []}
+          at={p}
+          now={now}
+          w={width - 24}
+          color={group ? groupColor(group) : "var(--accent)"}
+          shown={trackShown}
+          onShow={onShowTrack}
+        />
+      )}
       {facts?.route ? (
         <RouteSummary
           route={facts.route}

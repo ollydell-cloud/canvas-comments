@@ -15,6 +15,8 @@ import type { TransitLine } from "./transitPath.js";
 /** Colours for drawing, from the page's CSS variables (tokens.css). */
 export interface DrawColors {
   card: string;
+  /** The accent: the range an aircraft feed watches. */
+  accent: string;
   text: string;
   muted: string;
   line: string;
@@ -29,6 +31,7 @@ export function widgetColors(): DrawColors {
   const get = (name: string) => css.getPropertyValue(name).trim();
   return {
     card: get("--card"),
+    accent: get("--accent"),
     text: get("--text"),
     muted: get("--muted"),
     line: get("--border"),
@@ -416,6 +419,50 @@ export function homeArea(info: FeedInfo | undefined): { lat: number; lon: number
   ];
 }
 
+/** The circle an aircraft feed watches (homeArea()), its centre and radius, km; null for other feeds and flights. */
+export function homeRange(info: FeedInfo | undefined): { lat: number; lon: number; radiusKm: number } | null {
+  const centre = info?.centre ?? (info?.airport ? airportByCode(info.airport) : undefined);
+  return centre ? { lat: centre.lat, lon: centre.lon, radiusKm: AIRCRAFT_RADIUS_NM * 1.852 } : null;
+}
+
+/** Points around a circle on the ground, `radiusKm` from `centre`: close enough to true over the 111 km an aircraft feed watches. */
+export function rangeOutline(centre: { lat: number; lon: number }, radiusKm: number, segments = 96): { lat: number; lon: number }[] {
+  const dLat = radiusKm / 111.2;
+  const dLon = dLat / Math.max(0.05, Math.cos((centre.lat * Math.PI) / 180));
+  return Array.from({ length: segments }, (_, i) => {
+    const a = (i / segments) * Math.PI * 2;
+    return { lat: centre.lat + Math.cos(a) * dLat, lon: centre.lon + Math.sin(a) * dLon };
+  });
+}
+
+/** The range an aircraft feed watches, on the map: a faint fill in the accent, edged in it. */
+function drawRange(
+  ctx: CanvasRenderingContext2D,
+  range: { lat: number; lon: number; radiusKm: number },
+  view: MapView,
+  w: number,
+  h: number,
+  colors: DrawColors,
+): void {
+  ctx.beginPath();
+  rangeOutline(range, range.radiusKm).forEach((p, i) => {
+    const { x, y } = project(view, w, h, p);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.save();
+  ctx.fillStyle = colors.accent;
+  ctx.globalAlpha = colors.dark ? 0.12 : 0.08;
+  ctx.fill();
+  ctx.globalAlpha = 0.7;
+  ctx.strokeStyle = colors.accent;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * A view moved so what it shows sits in the left `w − covered` pixels of a map `w` wide, rather
  * than its middle: for a map whose right side a panel covers.
@@ -532,6 +579,7 @@ export function drawMap(
   transit: TransitLine | null = null,
   airports: readonly MapAirport[] | null = null,
   hoverAirport: string | null = null,
+  range: { lat: number; lon: number; radiusKm: number } | null = null,
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (!view) return;
@@ -550,6 +598,7 @@ export function drawMap(
       ctx.stroke();
     }
   }
+  if (range) drawRange(ctx, range, view, w, h, colors);
   // Each point's colour: its group's (markerGroups.ts), or the first series colour for a feed without groups.
   const colorOf = (e: FeedEvent<"geo_point">) => groupDrawColor(groupFor(e.feedId, e.payload.label), colors);
   // The airports the app watches, under everything else: those on a route drawn below are left to it.

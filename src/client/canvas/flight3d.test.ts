@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { feedInfo } from "../../shared/protocol.js";
 import {
   DISTANCE_MAX,
+  DISTANCE_MIN,
+  frameOn,
+  aheadOrbit,
+  AHEAD_TILT,
+  AHEAD_SIDE,
   HOME_ORBIT,
   TILT_MAX,
   TILT_MIN,
@@ -15,6 +20,7 @@ import {
   groundKm,
   groundLatLon,
   groundPicture,
+  groundReachKm,
   pictureUv,
   headingRotation,
   heightScale,
@@ -29,6 +35,7 @@ describe("sceneArea", () => {
     expect(area.lat).toBeCloseTo(37.94, 1);
     expect(area.lon).toBeCloseTo(23.94, 1);
     expect(area.radiusKm).toBeCloseTo(111.12, 1);
+    expect(area.range).toBe(true);
   });
   it("centres a feed without an airport on its aircraft, and keeps that while they stay inside", () => {
     const info = feedInfo("sim.aircraft");
@@ -128,27 +135,32 @@ describe("extendLongTrail", () => {
 describe("the ground's basemap picture", () => {
   const area = sceneArea(feedInfo("aircraft.ATH"), [], null)!;
   const picture = groundPicture(area);
-  it("is at a zoom where its side spans the disc", () => {
-    expect(picture.zoom).toBeGreaterThan(9);
-    expect(picture.zoom).toBeLessThan(9.3);
+  it("reaches three times the circle, but not far beyond a wide scene", () => {
+    expect(groundReachKm(area)).toBeCloseTo(area.radiusKm * 3);
+    expect(groundReachKm({ radiusKm: 1000 })).toBe(2500);
+    expect(groundReachKm({ radiusKm: 3000 })).toBe(3600);
   });
-  it("puts the centre in the middle and the disc's edges just inside the picture", () => {
+  it("is at a zoom where its side spans the ground", () => {
+    expect(picture.zoom).toBeGreaterThan(8);
+    expect(picture.zoom).toBeLessThan(8.3);
+  });
+  it("puts the centre in the middle and the ground's corners just inside the picture", () => {
     expect(pictureUv(picture, area)).toEqual({ u: 0.5, v: 0.5 });
+    const reach = groundReachKm(area);
+    const northEast = pictureUv(picture, groundLatLon(area, reach, -reach));
+    expect(Math.max(northEast.u, northEast.v)).toBeGreaterThan(0.97);
+    expect(Math.max(northEast.u, northEast.v)).toBeLessThan(1);
     const east = pictureUv(picture, groundLatLon(area, area.radiusKm, 0));
-    expect(east.u).toBeGreaterThan(0.97);
-    expect(east.u).toBeLessThan(1);
-    const north = pictureUv(picture, groundLatLon(area, 0, -area.radiusKm));
-    expect(north.v).toBeGreaterThan(0.97);
-    expect(north.v).toBeLessThan(1);
+    expect(east.u).toBeCloseTo(0.5 + 0.49 / 3, 1);
   });
   it("keeps a large area's stretched northern edge inside the picture", () => {
     const europe = { lat: 50, lon: 10, radiusKm: 1000, exaggeration: 33 };
     const big = groundPicture(europe);
     for (const [x, z] of [
-      [0, -1000],
-      [0, 1000],
-      [1000, 0],
-      [-1000, 0],
+      [-2500, -2500],
+      [2500, -2500],
+      [2500, 2500],
+      [-2500, 2500],
     ]) {
       const { u, v } = pictureUv(big, groundLatLon(europe, x!, z!));
       expect(Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5))).toBeLessThanOrEqual(0.4901);
@@ -159,5 +171,55 @@ describe("the ground's basemap picture", () => {
     const back = groundKm(area, p);
     expect(back.x).toBeCloseTo(30);
     expect(back.z).toBeCloseTo(-20);
+  });
+});
+
+describe("aheadOrbit", () => {
+  it("puts the camera ahead of the aircraft, low, looking back", () => {
+    const o = aheadOrbit(90, 0.5, HOME_ORBIT);
+    expect(o).toEqual({ turn: 270 + AHEAD_SIDE, tilt: AHEAD_TILT, distance: 0.5 });
+    // Flying east, the camera is east of what it looks at, and a little to the aircraft's right (south).
+    const at = cameraPosition(o, 100, 0);
+    expect(at.x).toBeGreaterThan(Math.abs(at.z));
+    expect(at.z).toBeGreaterThan(0);
+  });
+  it("keeps the turn without a heading", () => {
+    expect(aheadOrbit(null, 0.5, { ...HOME_ORBIT, turn: 40 }).turn).toBe(40);
+  });
+});
+
+describe("frameOn", () => {
+  it("orbits the middle of the places, far enough back to take them in", () => {
+    const { centre, distance } = frameOn(
+      [
+        { x: -50, z: 0 },
+        { x: 50, z: 20 },
+      ],
+      100,
+    );
+    expect(centre).toEqual({ x: 0, y: 0, z: 10 });
+    expect(distance).toBeCloseTo((HOME_ORBIT.distance * Math.hypot(50, 10) * 1.25) / 100);
+  });
+  it("takes in heights", () => {
+    const { centre, distance } = frameOn(
+      [
+        { x: 0, y: 0, z: 0 },
+        { x: 0, y: 40, z: 0 },
+      ],
+      100,
+    );
+    expect(centre).toEqual({ x: 0, y: 20, z: 0 });
+    expect(distance).toBeCloseTo((HOME_ORBIT.distance * 40 * 1.25) / 100);
+  });
+  it("comes close for a short track, within the limits", () => {
+    expect(
+      frameOn(
+        [
+          { x: 0, z: 0 },
+          { x: 1, z: 0 },
+        ],
+        1000,
+      ).distance,
+    ).toBe(DISTANCE_MIN);
   });
 });

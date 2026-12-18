@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AIRPORTS } from "../../shared/airports.js";
-import { LIMITS } from "../../shared/protocol.js";
+import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
+import { greatCircle, splitRoute } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
@@ -22,6 +23,7 @@ import {
   sceneHeight,
   type GroundPicture,
   groundLatLon,
+  groundReachKm,
   pictureUv,
 } from "./flight3d.js";
 
@@ -47,6 +49,8 @@ export interface SceneColors {
   text: string;
   muted: string;
   line: string;
+  /** The accent: the range the feed watches. */
+  accent: string;
   dark: boolean;
 }
 
@@ -75,6 +79,8 @@ const OTHERS_FADE = 0.75;
 const OTHERS_LABEL_ALPHA = 0.3;
 /** The camera looks at this height above the centre, so the ground and high traffic both fit. */
 const LOOK_AT_FT = 4_000;
+/** How far the camera's target moves towards the open aircraft (or back) each frame: a glide of about half a second. */
+const GLIDE = 0.15;
 /** A frame narrower than this (width over height) has the camera further back. */
 const NARROW = 1.4;
 const LABEL_FONT = "11px system-ui, sans-serif";
@@ -127,6 +133,14 @@ export class FlightScene {
   /** The open aircraft's key: the others are faded. */
   private focus: string | null = null;
   private readonly stalkColor = new THREE.Color();
+  /** What the camera orbits: the open aircraft (focus), else the centre, gliding between them. Null before the first frame. */
+  private target: THREE.Vector3 | null = null;
+  /** The camera's target is still gliding: draw again next frame. */
+  moving = false;
+  /** The open aircraft's route on the ground, shown from its summary's route map: its lines, airports, and the middle the camera turns round. */
+  private route: { lines: THREE.Group; airports: readonly RouteAirport[] } | null = null;
+  /** What the camera orbits instead of the open aircraft, on the ground: the middle of its route or track, while shown. */
+  frameCentre: { x: number; y: number; z: number } | null = null;
   /** The basemap on the ground, and where it is (groundPicture()), once drawn: else the ground is plain. */
   private groundMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
   private readonly scratch = new THREE.Object3D();
@@ -178,19 +192,34 @@ export class FlightScene {
     this.scene.remove(this.grid);
     this.grid = new THREE.Group();
     const r = area.radiusKm;
-    const disc = new THREE.Mesh(this.discGeometry(r), new THREE.MeshBasicMaterial({ color: colors.bg, depthWrite: false }));
+    // With a basemap, the ground is the map, reaching well beyond the circle; without, the plain disc.
+    const ground = new THREE.Mesh(
+      this.groundMap ? this.mapGeometry(groundReachKm(area)) : new THREE.CircleGeometry(r, 128).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: colors.bg, depthWrite: false }),
+    );
     if (this.groundMap) {
-      disc.material.map = this.groundMap.texture;
-      disc.material.color.set(0xffffff);
+      ground.material.map = this.groundMap.texture;
+      ground.material.color.set(0xffffff);
     }
-    disc.renderOrder = -1;
-    this.grid.add(disc);
+    ground.renderOrder = -2;
+    this.grid.add(ground);
+    // The range the feed watches: tinted in the accent, edged in it.
+    if (area.range) {
+      const tint = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 128).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: colors.accent, transparent: true, opacity: colors.dark ? 0.14 : 0.1, depthWrite: false }),
+      );
+      tint.renderOrder = -1;
+      this.grid.add(tint);
+    }
     const lines = new THREE.LineBasicMaterial({ color: colors.line });
     const step = ringStepNm(r) * 1.852;
     for (let ring = step; ring <= r + 0.01; ring += step) {
       this.grid.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(circlePoints(ring)), lines));
     }
-    this.grid.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(circlePoints(r)), lines));
+    this.grid.add(
+      new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(circlePoints(r)), area.range ? new THREE.LineBasicMaterial({ color: colors.accent }) : lines),
+    );
     // North–south and east–west through the centre.
     const cross = [new THREE.Vector3(0, 0, -r), new THREE.Vector3(0, 0, r), new THREE.Vector3(-r, 0, 0), new THREE.Vector3(r, 0, 0)];
     this.grid.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(cross), lines));
@@ -206,22 +235,23 @@ export class FlightScene {
   }
 
   /**
-   * The ground's disc: rings of triangles, fine enough that the basemap, placed by each vertex's
-   * position in Web Mercator (pictureUv()), bends with the projection rather than across whole triangles.
+   * The ground under the basemap: a square `reach` km from the centre each way, in a grid of triangles
+   * fine enough that the map, placed by each vertex's position in Web Mercator (pictureUv()), bends
+   * with the projection rather than across whole triangles.
    */
-  private discGeometry(r: number): THREE.BufferGeometry {
-    const disc = new THREE.RingGeometry(0, r, 128, 24).rotateX(-Math.PI / 2);
+  private mapGeometry(reach: number): THREE.BufferGeometry {
+    const square = new THREE.PlaneGeometry(reach * 2, reach * 2, 96, 96).rotateX(-Math.PI / 2);
     const ground = this.groundMap;
     const area = this.area;
     if (ground && area) {
-      const positions = disc.getAttribute("position");
-      const uvs = disc.getAttribute("uv") as THREE.BufferAttribute;
+      const positions = square.getAttribute("position");
+      const uvs = square.getAttribute("uv") as THREE.BufferAttribute;
       for (let i = 0; i < positions.count; i++) {
         const { u, v } = pictureUv(ground.frame, groundLatLon(area, positions.getX(i), positions.getZ(i)));
         uvs.setXY(i, u, v);
       }
     }
-    return disc;
+    return square;
   }
 
   /**
@@ -238,6 +268,36 @@ export class FlightScene {
       this.groundMap = { texture, frame };
     }
     this.buildGrid();
+  }
+
+  /**
+   * The open aircraft's route on the ground (`route`, its airports in order, longitudes near it:
+   * routeNear()), with the aircraft at `at`, in its colour: a faint line the way it came and a dashed
+   * one the way it's going, along great circles, and its airports marked. Null takes it away.
+   */
+  setRoute(route: readonly RouteAirport[] | null, at: { lat: number; lon: number } | null, color: string): void {
+    if (this.route) {
+      disposeGroup(this.route.lines);
+      this.scene.remove(this.route.lines);
+      this.route = null;
+    }
+    const area = this.area;
+    if (!route || !at || route.length < 2 || !area) return;
+    const lines = new THREE.Group();
+    const lift = area.radiusKm * 0.002;
+    const path = (stops: readonly { lat: number; lon: number }[]) =>
+      stops.slice(1).flatMap((to, i) => greatCircle(stops[i]!, to, area.radiusKm / 40).map((p) => groundKm(area, p)));
+    const { behind, ahead } = splitRoute(route, at);
+    const line = (stops: readonly { lat: number; lon: number }[], material: THREE.LineBasicMaterial) => {
+      const geometry = new THREE.BufferGeometry().setFromPoints(path(stops).map((p) => new THREE.Vector3(p.x, lift, p.z)));
+      const object = new THREE.Line(geometry, material);
+      object.computeLineDistances();
+      lines.add(object);
+    };
+    line(behind, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5 }));
+    line(ahead, new THREE.LineDashedMaterial({ color, dashSize: area.radiusKm * 0.03, gapSize: area.radiusKm * 0.02 }));
+    this.scene.add(lines);
+    this.route = { lines, airports: route };
   }
 
   /**
@@ -350,15 +410,30 @@ export class FlightScene {
     const look = feetHeight(LOOK_AT_FT, area.exaggeration);
     // Further back in a narrow frame (a phone held upright), so the ground's width still fits.
     const distance = orbit.distance * Math.max(1, NARROW / (width / height));
-    const at = cameraPosition({ ...orbit, distance }, r, look);
+    // The camera orbits the open aircraft, so it stays in the middle as it flies, or else the centre;
+    // gliding from one to the other (at once with reduced motion, or on the first frame).
+    const open = this.focus === null ? undefined : this.shown.find((p) => p.key === this.focus);
+    const want = this.frameCentre
+      ? this.frameCentre
+      : open
+        ? { ...groundKm(area, open), y: sceneHeight(open.altitude, area.exaggeration, open.ground) }
+        : { x: 0, y: look, z: 0 };
+    const desired = new THREE.Vector3(want.x, want.y, want.z);
+    if (!this.target || matchMedia("(prefers-reduced-motion: reduce)").matches) this.target = desired;
+    else this.target.lerp(desired, GLIDE);
+    this.moving = this.target.distanceTo(desired) > r * 0.001;
+    if (!this.moving) this.target.copy(desired);
+    const target = this.target;
+    const offset = cameraPosition({ ...orbit, distance }, r, 0);
+    const at = { x: target.x + offset.x, y: target.y + offset.y, z: target.z + offset.z };
     const size = distance * r * PLANE_LENGTH;
     if (this.placedAt !== size) this.place(size);
     const camera = this.camera;
     camera.aspect = width / height;
-    camera.near = r * 0.02;
+    camera.near = Math.min(r * 0.02, distance * r * 0.05);
     camera.far = r * 20;
     camera.position.set(at.x, at.y, at.z);
-    camera.lookAt(0, look, 0);
+    camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -404,6 +479,22 @@ export class FlightScene {
       ctx.fillRect(p.x - 2.5, p.y - 2.5, 5, 5);
       text(airport.code, p.x + 6, p.y, colors.text);
     }
+    // The open aircraft's route's airports, ringed in its colour, wherever they are.
+    for (const airport of this.route?.airports ?? []) {
+      const { x, z } = groundKm(area, airport);
+      const p = toScreen(x, 0, z);
+      if (!p) continue;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+      ctx.fillStyle = colors.card;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = colors.text;
+      ctx.stroke();
+      ctx.font = `600 ${LABEL_FONT}`;
+      text(airport.iata ?? airport.code, p.x + 7, p.y, colors.text);
+      ctx.font = LABEL_FONT;
+    }
     // The altitude scale's ticks.
     for (let ft = SCALE_STEP_FT; ft <= SCALE_TOP_FT; ft += SCALE_STEP_FT) {
       const p = toScreen(-r * 1.04, feetHeight(ft, area.exaggeration), 0);
@@ -442,6 +533,7 @@ export class FlightScene {
 
   dispose(): void {
     this.groundMap?.texture.dispose();
+    if (this.route) disposeGroup(this.route.lines);
     disposeGroup(this.grid);
     for (const object of [this.planes, this.shadows, this.stalks, this.trails]) {
       object.geometry.dispose();

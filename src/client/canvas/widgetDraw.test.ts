@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type FeedEvent, feedInfo } from "../../shared/protocol.js";
 import { FeedStore } from "../feeds.js";
 import {
+  homeRange,
+  rangeOutline,
   CHART_SERIES_MAX,
   shiftedLeft,
   panView,
@@ -382,5 +384,21 @@ describe("airportNear", () => {
     expect(airportNear(airports, view, 600, 400, cdg.x + 2, cdg.y - 1, 12)?.code).toBe("CDG");
     expect(airportNear(airports, view, 600, 400, cdg.x + 40, cdg.y + 40, 12)).toBeNull();
     expect(airportNear(airports, null, 600, 400, cdg.x, cdg.y, 12)).toBeNull();
+  });
+});
+
+describe("the range an aircraft feed watches", () => {
+  it("is 60 nautical miles round its airport, and nothing for other feeds", () => {
+    const range = homeRange(feedInfo("aircraft.ATH"))!;
+    expect(range.radiusKm).toBeCloseTo(111.12, 1);
+    expect(homeRange(feedInfo("sim.aircraft"))).toBeNull();
+  });
+  it("is outlined the same distance from the centre all round", () => {
+    const centre = { lat: 60, lon: 25 };
+    for (const p of rangeOutline(centre, 100, 12)) {
+      const x = (p.lon - centre.lon) * 111.2 * Math.cos((centre.lat * Math.PI) / 180);
+      const y = (p.lat - centre.lat) * 111.2;
+      expect(Math.hypot(x, y)).toBeCloseTo(100);
+    }
   });
 });

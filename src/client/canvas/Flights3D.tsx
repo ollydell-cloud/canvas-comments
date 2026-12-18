@@ -8,7 +8,21 @@ import { useTheme } from "../theme.js";
 import { TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { PointSummary } from "./PointSummary.js";
 import { routeLabel } from "./FlightRoute.js";
-import { type Orbit, type SceneArea, HOME_ORBIT, altitudeLabel, clampOrbit, extendLongTrail, groundPicture, sceneArea } from "./flight3d.js";
+import { routeNear } from "../../shared/geo.js";
+import {
+  type Orbit,
+  type SceneArea,
+  HOME_ORBIT,
+  aheadOrbit,
+  frameOn,
+  groundKm,
+  sceneHeight,
+  altitudeLabel,
+  clampOrbit,
+  extendLongTrail,
+  groundPicture,
+  sceneArea,
+} from "./flight3d.js";
 import { useConfig } from "../config.js";
 import { styleUrl } from "./basemap.js";
 import { MapCredit } from "./MapTiles.js";
@@ -30,8 +44,14 @@ interface Props {
   commenting?: boolean;
   /** On its own page: a drag turns the view and the wheel zooms it. On a canvas, the buttons do, and then a drag. */
   alone?: boolean;
+  /** The aircraft to open with, its summary open and the view on it: chosen in the map or table before. */
+  pick?: string | null;
+  /** Told the aircraft whose summary is open (or null), so the next view opens with it. */
+  onPick?: (key: string | null) => void;
 }
 
+/** How far away the camera starts, in scene radii, when the view opens on a chosen aircraft. */
+const FOCUS_DISTANCE = 1;
 /** Degrees one press of Turn left or Turn right turns the view; how much one press of the zoom buttons zooms. */
 const TURN_STEP = 30;
 const ZOOM_STEP = 1.3;
@@ -54,14 +74,15 @@ const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
  * wheel. A click on an aircraft opens its summary (PointSummary), as on the map.
  * Loaded lazily, so three.js stays out of the main bundle.
  */
-export default function Flights3D({ widget, feeds, w, h, origin, commenting = false, alone = false }: Props) {
+export default function Flights3D({ widget, feeds, w, h, origin, commenting = false, alone = false, pick = null, onPick }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<FlightScene | null>(null);
   const area = useRef<SceneArea | null>(null);
   const placed = useRef<ScreenPoint[]>([]);
   /** Each aircraft's long trail (extendLongTrail()), kept while the view is open. */
   const trails = useRef(new Map<string, TrailPoint[]>());
-  const [orbit, setOrbit] = useState<Orbit>(HOME_ORBIT);
+  // Opened on an aircraft chosen in another view: closer, round it (the camera's target follows it).
+  const [orbit, setOrbit] = useState<Orbit>(() => (pick ? { ...HOME_ORBIT, distance: FOCUS_DISTANCE } : HOME_ORBIT));
   // On a canvas a drag moves the widget, until the view has been turned or zoomed with its buttons.
   const [turned, setTurned] = useState(false);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -72,7 +93,18 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   /** Whether the basemap is on the ground: then its credit shows. Goes up with each new picture, to redraw. */
   const [groundDrawn, setGroundDrawn] = useState(0);
   const { mapKey } = useConfig();
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(pick);
+  // The frame keeps it, for the next view.
+  const tellPick = useEffectEvent((key: string | null) => onPick?.(key));
+  useEffect(() => tellPick(picked), [picked]);
+  // The open aircraft's route or track the view is turned to take in, from its summary's maps; another aircraft clears it
+  // (worked out while rendering, React's way to adjust state to a change).
+  const [fit, setFit] = useState<{ kind: "route" | "track"; key: string } | null>(null);
+  const [fitPicked, setFitPicked] = useState(picked);
+  if (fitPicked !== picked) {
+    setFitPicked(picked);
+    setFit(null);
+  }
   /** Where the open aircraft was last drawn, for its summary beside it. */
   const [pickedAt, setPickedAt] = useState<{ x: number; y: number } | null>(null);
   const hoverKey = hover?.key ?? null;
@@ -89,14 +121,14 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const info = feedInfo(widget.feedId);
   const colors = useRef<{ theme: unknown; scene: SceneColors; series: ReturnType<typeof widgetColors> } | null>(null);
 
-  /** `_cause` names what called for the redraw: the effect's dependencies. */
-  const paint = useEffectEvent((_cause: unknown) => {
+  /** `_cause` names what called for the redraw: the effect's dependencies. True while the camera is still gliding. */
+  const paint = useEffectEvent((_cause: unknown): boolean => {
     const view = scene.current;
-    if (!view) return;
+    if (!view) return false;
     if (colors.current?.theme !== theme) {
       const c = widgetColors();
       const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-      colors.current = { theme, series: c, scene: { bg, card: c.card, text: c.text, muted: c.muted, line: c.line, dark: c.dark } };
+      colors.current = { theme, series: c, scene: { bg, card: c.card, text: c.text, muted: c.muted, line: c.line, accent: c.accent, dark: c.dark } };
     }
     const feed = feeds.get(widget.feedId);
     const points = feed ? mapPoints(feed) : [];
@@ -111,7 +143,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     );
     if (!area.current) {
       setCount(feed ? points.length : null);
-      return;
+      return false;
     }
     view.setArea(area.current, colors.current.scene);
     // The airlines with the most aircraft get colours, as on the map; the rest are grey.
@@ -142,9 +174,11 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       picked,
     );
     placed.current = view.draw(w, h, resolution(), orbit, hoverKey);
+    const moving = view.moving;
     const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
     setPickedAt((was) => (!at ? null : was && Math.abs(was.x - at.x) < 0.5 && Math.abs(was.y - at.y) < 0.5 ? was : { x: at.x, y: at.y }));
     setCount(feed ? points.length : null);
+    return moving;
   });
 
   useEffect(() => {
@@ -161,6 +195,39 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       scene.current = null;
     };
   }, []);
+
+  // The route (drawn on the ground) or track asked for: the camera orbits its middle, far enough back to take it all in.
+  const fitScene = useEffectEvent((f: typeof fit, _area: SceneArea | null) => {
+    const view = scene.current;
+    const a = area.current;
+    if (!view || !a) return;
+    const event = f ? feeds.get(widget.feedId)?.keys.get(f.key)?.at(-1) : undefined;
+    const p = event?.kind === "geo_point" ? event.payload : null;
+    const route = f?.kind === "route" && p?.aircraft?.route ? routeNear(p.aircraft.route, p) : null;
+    const color = p && colors.current ? groupDrawColor(groupFor(widget.feedId, p.label), colors.current.series) : "#888888";
+    view.setRoute(route, p, color);
+    // Airports on the ground; the aircraft and its track at their drawn heights.
+    const height = (altitude: number | null | undefined, ground = false) => sceneHeight(altitude ?? null, a.exaggeration, ground);
+    const places = !p
+      ? []
+      : [
+          ...(route ?? []).map((q) => ({ ...groundKm(a, q), y: 0 })),
+          ...(f?.kind === "track" ? (trails.current.get(f.key) ?? []) : []).map(([lat, lon, , altitude]) => ({
+            ...groundKm(a, { lat, lon }),
+            // A position without a height is drawn at the aircraft's (FlightScene.setTrails()).
+            y: height(altitude ?? p.aircraft?.altitude),
+          })),
+          { ...groundKm(a, p), y: height(p.aircraft?.altitude, p.aircraft?.ground) },
+        ];
+    if (places.length > 1) {
+      const framed = frameOn(places, a.radiusKm);
+      view.frameCentre = framed.centre;
+      // A track is seen from ahead of the aircraft, looking back over it; a route from where the camera is.
+      setOrbit((o) => (f?.kind === "track" ? aheadOrbit(p?.heading ?? null, framed.distance, o) : clampOrbit({ ...o, distance: framed.distance })));
+    } else view.frameCentre = null;
+  });
+  // Again when the area changes: its ground km move.
+  useEffect(() => fitScene(fit, shownArea), [fit, shownArea]);
 
   // The ground's basemap: CARTO's, in the theme's style, as the Map view has it, drawn once for the
   // area by the shared map renderer (vectorMap.ts) and laid on the ground. None without CARTO's key.
@@ -201,7 +268,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          paint([w, h, theme, orbit, hoverKey, picked, groundDrawn]);
+          // Again next frame while the camera glides to (or from) the open aircraft.
+          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit])) schedule();
         });
     };
     schedule();
@@ -210,7 +278,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn]);
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit]);
 
   const change = (next: Partial<Orbit>) => {
     setOrbit((o) => clampOrbit({ ...o, ...next }));
@@ -288,6 +356,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   // The aircraft in the table's order: the summary's previous and next go through them. Only while one is open.
   const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
   const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  // The view's own long trails (extendLongTrail()), read when the summary renders.
+  const trailOf = (key: string) => trails.current.get(key);
   const neighbour = (by: 1 | -1) => {
     const key = picked && order.length > 1 ? stepKey(order, picked, by) : null;
     return (key && feed && mapPoints(feed).find((e) => e.key === key)) || null;
@@ -332,11 +402,12 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           </div>
         </div>
       )}
-      {pickedEvent && pickedAt && (
+      {/* Docked, it stays open while its aircraft is out of view; beside it, it needs where the aircraft is. */}
+      {pickedEvent && (pickedAt || docked) && (
         <PointSummary
           event={pickedEvent}
-          x={pickedAt.x}
-          y={pickedAt.y}
+          x={pickedAt?.x ?? w}
+          y={pickedAt?.y ?? 0}
           w={w}
           h={h}
           one={words.one}
@@ -347,6 +418,11 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           onStep={(by) => picked && setPicked(stepKey(order, picked, by))}
           onGo={(index) => order[index] && setPicked(order[index])}
           onClose={() => setPicked(null)}
+          trailOf={trailOf}
+          routeShown={fit?.kind === "route" && fit.key === pickedEvent.key}
+          onShowRoute={() => setFit(fit?.kind === "route" && fit.key === pickedEvent.key ? null : { kind: "route", key: pickedEvent.key })}
+          trackShown={fit?.kind === "track" && fit.key === pickedEvent.key}
+          onShowTrack={() => setFit(fit?.kind === "track" && fit.key === pickedEvent.key ? null : { kind: "track", key: pickedEvent.key })}
         />
       )}
       {h >= 90 && (
@@ -392,6 +468,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
                 className={`${button} text-xs`}
                 onClick={() => {
                   setOrbit(HOME_ORBIT);
+                  setFit(null);
                   if (!alone) setTurned(false);
                 }}
               >
