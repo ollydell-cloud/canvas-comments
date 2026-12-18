@@ -1,0 +1,35 @@
+/**
+ * Airlines (ICAO codes) with a tail drawing from Soaring Symbols (https://github.com/soaring-symbols/soaring-symbols),
+ * copied to public/tails/<code>.svg. The marks belong to their airlines (see its DISCLAIMER.md).
+ * Rerun the copy when adding airlines; the others keep the app's own colour-band fin.
+ */
+export const TAIL_SVGS: ReadonlySet<string> = new Set([
+  "ACA",
+  "AEE",
+  "AMX",
+  "ANZ",
+  "BKP",
+  "BTI",
+  "CPA",
+  "CSN",
+  "DAH",
+  "DLH",
+  "EIN",
+  "ETH",
+  "EVA",
+  "GTI",
+  "ICE",
+  "ITY",
+  "JAL",
+  "JNA",
+  "KAL",
+  "KMM",
+  "RAM",
+  "ROT",
+  "RXI",
+  "SIA",
+  "SPQ",
+  "THA",
+  "THY",
+  "TKJ",
+]);
