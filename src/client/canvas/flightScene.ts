@@ -8,6 +8,7 @@ import { AIRPORTS } from "../../shared/airports.js";
 import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
 import { routeKm } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
+import { WIND_LEVELS, type WindGrid, sampleWind } from "../../shared/winds.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
   LONG_TRAIL_POINTS,
@@ -91,6 +92,29 @@ const NARROW = 1.4;
 const LABEL_FONT = "11px system-ui, sans-serif";
 
 /**
+ * The winds layer's colours: one blue, from calm to WIND_TOP_KMH and faster, light to dark on the
+ * light theme and dark to light on the dark one, so calm air sinks into the map; and calm more
+ * transparent than fast (WIND_ALPHA), so the map shows through where nothing much is blowing.
+ * The legend under the view (Flights3D) draws the same stops.
+ */
+export const WIND_TOP_KMH = 200;
+export const WIND_RAMP = {
+  light: ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"],
+  dark: ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"],
+} as const;
+const WIND_ALPHA = { calm: 0.08, top: 0.5 };
+/** The slab fades out between these shares of the scene's radius. */
+const WIND_EDGE = { in: 0.85, out: 1.05 };
+/** Streaks blowing with the wind: how many, how long each lives (s), and how far a 100 km/h wind carries one in a second, in scene radii. */
+const WIND_STREAKS = 1200;
+const STREAK_LIFE = { min: 1.5, max: 4 };
+const STREAK_PACE = 0.05;
+/** A streak's tail is where its head was this long ago, s. */
+const STREAK_TAIL = 0.9;
+/** The winds layer's squares along each side: fine enough that its colours change smoothly between the grid's points. */
+const WIND_MESH = 48;
+
+/**
  * A simple aircraft, one unit long, nose towards −z: a fuselage with a pointed nose, wings, a
  * tailplane and a fin. The same for every type, for now.
  */
@@ -157,6 +181,12 @@ export class FlightScene {
   private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
+  /** The winds layer, while shown: its grid, the level shown, the slab and the streaks blowing over it. */
+  private winds: { grid: WindGrid; hPa: number; slab: THREE.Mesh; streaks: THREE.LineSegments; state: Float32Array; drawnAt: number | null } | null = null;
+  /** The winds are blowing: draw again next frame. */
+  get blowing(): boolean {
+    return this.winds !== null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const max = LIMITS.feedKeysMax;
@@ -195,6 +225,116 @@ export class FlightScene {
     this.buildGrid();
     this.stalkColor.set(colors.muted);
     (this.shadows.material as THREE.MeshBasicMaterial).opacity = colors.dark ? 0.5 : 0.22;
+    if (this.winds) this.setWinds(this.winds.grid, this.winds.hPa);
+  }
+
+  /**
+   * The winds at one level (`hPa`, one of `grid`'s), or null for none: a slab at the level's height,
+   * coloured by the wind's speed (WIND_RAMP) and fading out beyond the scene's circle, with streaks
+   * blowing across it with the wind, each living a few seconds. With reduced motion they stand still.
+   */
+  setWinds(grid: WindGrid | null, hPa: number): void {
+    const { area, colors } = this;
+    const was = this.winds;
+    if (was) {
+      this.scene.remove(was.slab, was.streaks);
+      for (const object of [was.slab, was.streaks]) {
+        object.geometry.dispose();
+        (object.material as THREE.Material).dispose();
+      }
+      this.winds = null;
+    }
+    const level = grid?.levels.find((l) => l.hPa === hPa);
+    const height = WIND_LEVELS.find((l) => l.hPa === hPa)?.altitudeM;
+    if (!grid || !level || height === undefined || !area || !colors) return;
+    const r = area.radiusKm;
+    const y = sceneHeight(height, area.exaggeration);
+    const ramp = WIND_RAMP[colors.dark ? "dark" : "light"].map((c) => new THREE.Color(c));
+    // The slab: a square over the grid, each vertex's colour and opacity from the wind there.
+    const reach = Math.max(r, ((grid.north - grid.south) * 111.2) / 2);
+    const slab = new THREE.PlaneGeometry(reach * 2, reach * 2, WIND_MESH, WIND_MESH).rotateX(-Math.PI / 2).translate(0, y, 0);
+    const positions = slab.getAttribute("position");
+    const colours = new Float32Array(positions.count * 4);
+    for (let i = 0; i < positions.count; i++) {
+      const x = positions.getX(i);
+      const z = positions.getZ(i);
+      const wind = sampleWind(grid, level, groundLatLon(area, x, z));
+      const speed = wind ? Math.hypot(wind.east, wind.north) : 0;
+      const share = Math.min(1, speed / WIND_TOP_KMH);
+      const at = share * (ramp.length - 1);
+      const k = Math.min(ramp.length - 2, Math.floor(at));
+      this.color.copy(ramp[k]!).lerp(ramp[k + 1]!, at - k);
+      // Fading out across the circle's edge, so the slab doesn't reach past the horizon in a wide scene.
+      const d = Math.hypot(x, z);
+      const edge = Math.min(1, Math.max(0, (r * WIND_EDGE.out - d) / (r * (WIND_EDGE.out - WIND_EDGE.in))));
+      colours.set([this.color.r, this.color.g, this.color.b, wind ? (WIND_ALPHA.calm + (WIND_ALPHA.top - WIND_ALPHA.calm) * share) * edge : 0], i * 4);
+    }
+    slab.setAttribute("color", new THREE.Float32BufferAttribute(colours, 4));
+    const slabMesh = new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    slabMesh.renderOrder = 1;
+    const lines = new THREE.BufferGeometry();
+    lines.setAttribute("position", new THREE.BufferAttribute(new Float32Array(WIND_STREAKS * 6), 3));
+    lines.setAttribute("color", new THREE.BufferAttribute(new Float32Array(WIND_STREAKS * 8), 4));
+    const streaks = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+    streaks.frustumCulled = false;
+    streaks.renderOrder = 2;
+    // Each streak: x, z, age and life; started at random ages, so they don't all appear at once.
+    const state = new Float32Array(WIND_STREAKS * 4);
+    for (let i = 0; i < WIND_STREAKS; i++) this.spawn(state, i, r, true);
+    this.winds = { grid, hPa, slab: slabMesh, streaks, state, drawnAt: null };
+    this.scene.add(slabMesh, streaks);
+    this.blow(0);
+  }
+
+  /** A streak somewhere new in the circle, at the start of its life, or anywhere in it with `anyAge`. */
+  private spawn(state: Float32Array, i: number, r: number, anyAge = false): void {
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * r;
+    const life = STREAK_LIFE.min + Math.random() * (STREAK_LIFE.max - STREAK_LIFE.min);
+    state.set([Math.cos(a) * d, Math.sin(a) * d, anyAge ? Math.random() * life : 0, life], i * 4);
+  }
+
+  /** Moves the streaks on by `dt` seconds with the wind where each is, and lays out their lines: brightest at the head, gone at the tail. */
+  private blow(dt: number): void {
+    const winds = this.winds;
+    const { area, colors } = this;
+    if (!winds || !area || !colors) return;
+    const level = winds.grid.levels.find((l) => l.hPa === winds.hPa)!;
+    const r = area.radiusKm;
+    const y = sceneHeight(WIND_LEVELS.find((l) => l.hPa === winds.hPa)!.altitudeM, area.exaggeration) + r * 0.002;
+    const pace = (STREAK_PACE * r) / 100;
+    const ink = new THREE.Color(colors.text);
+    const positions = winds.streaks.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const colours = winds.streaks.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const { state } = winds;
+    for (let i = 0; i < WIND_STREAKS; i++) {
+      let x = state[i * 4]!;
+      let z = state[i * 4 + 1]!;
+      const age = state[i * 4 + 2]! + dt;
+      const life = state[i * 4 + 3]!;
+      let wind = sampleWind(winds.grid, level, groundLatLon(area, x, z));
+      if (age > life || !wind || Math.hypot(x, z) > r * WIND_EDGE.out) {
+        this.spawn(state, i, r);
+        x = state[i * 4]!;
+        z = state[i * 4 + 1]!;
+        wind = sampleWind(winds.grid, level, groundLatLon(area, x, z));
+      } else {
+        // East is +x, north is −z.
+        x += wind.east * pace * dt;
+        z -= wind.north * pace * dt;
+        state.set([x, z, age], i * 4);
+      }
+      const vx = (wind?.east ?? 0) * pace;
+      const vz = -(wind?.north ?? 0) * pace;
+      positions.setXYZ(i * 2, x, y, z);
+      positions.setXYZ(i * 2 + 1, x - vx * STREAK_TAIL, y, z - vz * STREAK_TAIL);
+      // Fading in and out over its life.
+      const alpha = 0.85 * Math.sin((Math.PI * Math.min(state[i * 4 + 2]!, life)) / life);
+      colours.setXYZW(i * 2, ink.r, ink.g, ink.b, alpha);
+      colours.setXYZW(i * 2 + 1, ink.r, ink.g, ink.b, 0);
+    }
+    positions.needsUpdate = true;
+    colours.needsUpdate = true;
   }
 
   private buildGrid(): void {
@@ -519,6 +659,12 @@ export class FlightScene {
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    // The winds' streaks move on by the time since the last frame (none with reduced motion; a long pause doesn't make them jump).
+    if (this.winds) {
+      const now = performance.now();
+      if (this.blowing && this.winds.drawnAt !== null) this.blow(Math.min(0.1, (now - this.winds.drawnAt) / 1000));
+      this.winds.drawnAt = now;
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     renderInto(ctx, this.scene, camera, w, h);
 
@@ -583,6 +729,16 @@ export class FlightScene {
       const p = toScreen(-r * 1.04, feetHeight(ft, area.exaggeration), 0);
       if (p) text(`${(ft / 1000).toLocaleString("en")}k ft`, p.x - 2, p.y, colors.muted, "right");
     }
+    // The winds' level, on the scale's far side.
+    const windLevel = this.winds && WIND_LEVELS.find((l) => l.hPa === this.winds!.hPa);
+    if (windLevel) {
+      const p = toScreen(-r * 0.96, sceneHeight(windLevel.altitudeM, area.exaggeration), 0);
+      if (p) {
+        ctx.font = `600 ${LABEL_FONT}`;
+        text(`FL${windLevel.flightLevel} winds`, p.x + 2, p.y, colors.text);
+        ctx.font = LABEL_FONT;
+      }
+    }
 
     // The aircraft: where each is, and its flight, nearest first, unless it would cover another's.
     const placed: ScreenPoint[] = [];
@@ -615,6 +771,7 @@ export class FlightScene {
   }
 
   dispose(): void {
+    this.setWinds(null, 0);
     this.groundMap?.texture.dispose();
     this.worldMap?.texture.dispose();
     if (this.route) disposeGroup(this.route.lines);
