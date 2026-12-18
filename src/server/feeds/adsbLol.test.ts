@@ -19,6 +19,8 @@ const flying = {
   lat: 52.036743,
   lon: -1.503677,
   seen_pos: 2,
+  roll: -12.3,
+  baro_rate: 640,
 };
 const parked = { hex: "4079f7", flight: "", r: "G-EUPT", alt_baro: "ground", gs: 0.2, track: 90, lat: 51.47, lon: -0.45, seen_pos: 0 };
 
@@ -38,8 +40,18 @@ describe("aircraftToEvents", () => {
 
   it("keeps its type, registration, category and altitude in metres", () => {
     const [air, ground] = aircraftToEvents({ now: NOW, ac: [flying, parked] }).map((e) => normalize("aircraft.LHR", "geo_point", e, NOW)!.payload);
-    expect(air).toMatchObject({ aircraft: { type: "C172", reg: "N8275V", category: "A1", altitude: 526, ground: false } }); // 1,725 ft
-    expect(ground).toMatchObject({ aircraft: { type: null, reg: "G-EUPT", category: null, altitude: null, ground: true } });
+    expect(air).toMatchObject({ aircraft: { type: "C172", reg: "N8275V", category: "A1", altitude: 526, ground: false, roll: -12.3, climb: 3.3 } }); // 1,725 ft, 640 ft/min
+    expect(ground).toMatchObject({ aircraft: { type: null, reg: "G-EUPT", category: null, altitude: null, ground: true, roll: null, climb: null } });
+  });
+
+  it("works out its bank from its turn when it doesn't send one, and its climb from geom_rate when baro_rate is missing", () => {
+    const plain = { ...flying, roll: undefined, baro_rate: undefined };
+    const turning = { ...plain, track_rate: 3, geom_rate: -1000 }; // a standard rate turn
+    const [a] = aircraftToEvents({ now: NOW, ac: [turning] }).map((e) => normalize("aircraft.LHR", "geo_point", e, NOW)!.payload);
+    // 92.6 knots at 3°/s: about 14°.
+    expect(a).toMatchObject({ aircraft: { roll: 14.3, climb: -5.1 } });
+    const [b] = aircraftToEvents({ now: NOW, ac: [plain] }).map((e) => normalize("aircraft.LHR", "geo_point", e, NOW)!.payload);
+    expect(b).toMatchObject({ aircraft: { roll: null, climb: null } });
   });
 
   it("adds the route its lookup knows, asking by callsign, position and track (none on the ground)", () => {

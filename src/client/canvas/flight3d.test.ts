@@ -31,6 +31,8 @@ import {
   groundReachKm,
   pictureUv,
   headingRotation,
+  attitude,
+  ATTITUDE_MAX,
   heightScale,
   sceneArea,
   sceneHeight,
@@ -309,5 +311,23 @@ describe("a route through the air", () => {
     const { behind, ahead } = routePath([lhr, fra], { ...lhr, altitude: 0, ground: true });
     expect(behind.at(-1)!.altitude).toBe(0);
     expect(ahead[0]!.altitude).toBe(0);
+  });
+});
+
+describe("attitude", () => {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  it("pitches the nose to its flight path: climb over speed, at true angles", () => {
+    // 10 m/s up at 360 km/h (100 m/s): atan(0.1), about 5.7°.
+    expect(attitude({ climb: 10, speed: 360, roll: null, ground: false }).pitch).toBeCloseTo(Math.atan(0.1), 6);
+    expect(attitude({ climb: -5, speed: 360, roll: null, ground: false }).pitch).toBeLessThan(0);
+  });
+  it("banks right wing down for a positive roll, which is three.js's negative z", () => {
+    expect(attitude({ climb: null, speed: null, roll: 25, ground: false })).toEqual({ pitch: 0, roll: -rad(25) });
+  });
+  it("is level when unknown, stopped or on the ground, and never past ATTITUDE_MAX", () => {
+    expect(attitude({ climb: null, speed: 400, roll: null, ground: false })).toEqual({ pitch: 0, roll: 0 });
+    expect(attitude({ climb: 3, speed: 0, roll: null, ground: false }).pitch).toBe(0);
+    expect(attitude({ climb: 3, speed: 200, roll: 10, ground: true })).toEqual({ pitch: 0, roll: 0 });
+    expect(attitude({ climb: 90, speed: 10, roll: -85, ground: false })).toEqual({ pitch: rad(ATTITUDE_MAX), roll: rad(ATTITUDE_MAX) });
   });
 });

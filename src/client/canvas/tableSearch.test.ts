@@ -15,7 +15,7 @@ describe("table search", () => {
   const stopped = at("ferry-7", { label: "Harbour", vehicle: "ferry", speed: 0 });
   const plane = at("a1b2c3", {
     label: "AAL1163",
-    aircraft: { type: "B738", reg: "N327VP", category: "A3", altitude: 10000, ground: false },
+    aircraft: { type: "B738", reg: "N327VP", category: "A3", altitude: 10000, ground: false, roll: null, climb: null },
   });
   const rows = [bus, stopped, plane];
   const keys = (query: string) => searchRows(rows, query).map((e) => e.key);

@@ -44,6 +44,10 @@ const AIRCRAFT_TYPE = /^[A-Z0-9]{2,4}$/;
 const AIRCRAFT_CATEGORY = /^[A-D][0-7]$/;
 /** Higher than any aircraft flies, metres: a larger altitude is a mistake. */
 const ALTITUDE_MAX = 30_000;
+/** Steeper banks than this, degrees, are a mistake: no airliner, and few aircraft, turn so hard. */
+const ROLL_MAX = 90;
+/** Faster climbs or descents than this, m/s (about 20,000 feet a minute), are a mistake. */
+const CLIMB_MAX = 100;
 
 const AIRPORT_CODE = /^[A-Z0-9]{3,4}$/;
 const IATA_CODE = /^[A-Z0-9]{3}$/;
@@ -97,7 +101,10 @@ function aircraftOf(value: unknown): { aircraft?: AircraftFacts } {
   const type = typeof a.type === "string" && AIRCRAFT_TYPE.test(a.type) ? a.type : null;
   const category = typeof a.category === "string" && AIRCRAFT_CATEGORY.test(a.category) ? a.category : null;
   const altitude = finite(a.altitude) && Math.abs(a.altitude) <= ALTITUDE_MAX ? Math.round(a.altitude) : null;
-  return { aircraft: { type, reg: text(a.reg, 12), category, altitude, ground: a.ground === true, ...routeOf(a.route) } };
+  const ground = a.ground === true;
+  const roll = !ground && finite(a.roll) && Math.abs(a.roll) <= ROLL_MAX ? round(a.roll, 1) : null;
+  const climb = !ground && finite(a.climb) && Math.abs(a.climb) <= CLIMB_MAX ? round(a.climb, 1) : null;
+  return { aircraft: { type, reg: text(a.reg, 12), category, altitude, ground, roll, climb, ...routeOf(a.route) } };
 }
 
 function payloadOf<K extends FeedKind>(kind: K, value: unknown): FeedPayloads[K] | null {

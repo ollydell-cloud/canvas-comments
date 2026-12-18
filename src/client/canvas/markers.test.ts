@@ -24,7 +24,7 @@ describe("markers", () => {
   });
 
   it("gives an aircraft an aircraft marker, even of an unknown type", () => {
-    const aircraft = { type: "ZZZZ", reg: null, category: null, altitude: null, ground: false };
+    const aircraft = { type: "ZZZZ", reg: null, category: null, altitude: null, ground: false, roll: null, climb: null };
     expect(["jet", "prop", "heli"]).toContain(markerFor(at({ aircraft }))?.kind);
   });
 

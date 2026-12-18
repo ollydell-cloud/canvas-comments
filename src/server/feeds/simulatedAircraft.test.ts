@@ -61,9 +61,9 @@ describe("simulated aircraft", () => {
     expect(() => simRoute(["LHR", "XXX"])).toThrow();
   });
 
-  it("starts with every flight and the helicopter, the same each time, each on or near its route", () => {
+  it("starts with every flight and the circling aircraft, the same each time, each on or near its route", () => {
     const first = run(0);
-    expect(first.size).toBe(SIM_FLIGHTS.length + 1);
+    expect(first.size).toBe(SIM_FLIGHTS.length + 2);
     expect([...run(0).values()]).toEqual([...first.values()]);
     for (const f of SIM_FLIGHTS) {
       const p = first.get(f.callsign)!;
@@ -107,8 +107,32 @@ describe("simulated aircraft", () => {
 
   it("speeds up after take-off and slows down to land, never past its cruise", () => {
     const jet = { cruise: 840, altitude: 11_000 };
-    expect(legProfile(jet, 0, 500)).toEqual({ speed: 290, altitude: 0 });
-    expect(legProfile(jet, 250, 500)).toEqual({ speed: 840, altitude: 11_000 });
-    expect(legProfile(jet, 500, 500)).toEqual({ speed: 260, altitude: 0 });
+    expect(legProfile(jet, 0, 500)).toMatchObject({ speed: 290, altitude: 0 });
+    expect(legProfile(jet, 250, 500)).toEqual({ speed: 840, altitude: 11_000, climb: 0 });
+    expect(legProfile(jet, 500, 500)).toMatchObject({ speed: 260, altitude: 0 });
+  });
+
+  it("climbs and comes down at its slope times its speed", () => {
+    const jet = { cruise: 840, altitude: 11_000 };
+    // 11,000 m over 180 km at 290 km/h; then over 230 km at 260 km/h.
+    expect(legProfile(jet, 0, 500).climb).toBeCloseTo((11_000 / 180) * (290 / 3600), 6);
+    expect(legProfile(jet, 500, 500).climb).toBeCloseTo((-11_000 / 230) * (260 / 3600), 6);
+    const flying = [...run(0).values()].filter((p) => !p.aircraft!.ground && p.aircraft!.category !== "A7" && p.aircraft!.category !== "A1");
+    expect(flying.some((p) => p.aircraft!.climb! > 1)).toBe(true);
+    expect(flying.some((p) => p.aircraft!.climb! < -1)).toBe(true);
+    expect(flying.every((p) => p.aircraft!.roll === 0)).toBe(true);
+    for (const p of run(0).values()) if (p.aircraft!.ground) expect(p.aircraft).toMatchObject({ roll: null, climb: null });
+  });
+
+  it("has a helicopter gently banked and a light aircraft circling at 30°, both turning right", () => {
+    const first = run(0);
+    expect(first.get("sim-heli")!.aircraft!.roll!).toBeGreaterThan(0);
+    expect(first.get("sim-heli")!.aircraft!.roll!).toBeLessThan(10);
+    const orbit = first.get("sim-orbit")!;
+    expect(orbit.aircraft).toMatchObject({ type: "C208", category: "A1", roll: 30, climb: 0 });
+    expect(orbit.aircraft?.route).toBeUndefined();
+    // Round its circle clockwise: its heading grows.
+    const later = run(5).get("sim-orbit")!;
+    expect((later.heading! - orbit.heading! + 360) % 360).toBeGreaterThan(5);
   });
 });
