@@ -21,6 +21,8 @@ sidebar_label: Project structure
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
 │   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
+│   │   ├── winds.ts           Winds aloft for the 3D view: WIND_LEVELS, the grid's points and bounds, sampleWind(), simulatedWinds()
+│   │   ├── winds.test.ts      Tests for the winds' maths
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
@@ -88,6 +90,8 @@ sidebar_label: Project structure
 │   │   ├── robotLines.ts      What robot users say when they reply, for each kind of canvas
 │   │   ├── history.test.ts    Tests for the history
 │   │   ├── rateLimit.ts       Per-visitor rate limits: token buckets, visitor address
+│   │   ├── winds.ts           WindBook: winds aloft from Open-Meteo for GET /api/winds, kept an hour, within a daily and hourly budget
+│   │   ├── winds.test.ts      Tests for it: parsing, caching, the budget, the simulated winds
 │   │   ├── locate.ts          IpLocator: roughly where a visitor's network is, from DB-IP's database, for GET /api/locate
 │   │   ├── locate.test.ts     Tests for it: private addresses, records, monthly downloads
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
@@ -199,7 +203,8 @@ sidebar_label: Project structure
 │           ├── extractLayout.ts    The frames for a model's parts when it's taken apart: each its size and height, side by side
 │           ├── glRenderer.ts       The page's one WebGL renderer, shared by everything drawn in 3D (renderInto)
 │           ├── Flights3D.tsx       An aircraft feed's 3D view: turning, zooming, hover tips and summaries (lazy-loaded with three.js)
-│           ├── flightScene.ts      The 3D view's scene: ground, rings, altitude scale, aircraft, shadows and trails, and its labels
+│           ├── flightScene.ts      The 3D view's scene: ground, rings, altitude scale, aircraft, shadows and trails, the winds' slab and streaks, and its labels
+│           ├── WindsLegend.tsx     The 3D view's winds key: the level, the model's hour, the speeds' colours and Open-Meteo's credit
 │           ├── flight3d.ts         The 3D view's maths: the scene's area and height scale, positions, the camera's orbit, long trails
 │           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
 │           ├── explode.ts          A model's pieces (its parts, and each part's pieces that don't touch; a one-piece model's faces), pulled apart from its centre

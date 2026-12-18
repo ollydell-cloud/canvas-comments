@@ -34,6 +34,8 @@ import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
 import { registerSnapshot } from "./thumbnail.js";
 import { mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
+import { DEFAULT_WIND_LEVEL, WIND_LEVELS, type WindGrid, windReachKm } from "../../shared/winds.js";
+import { WindsLegend } from "./WindsLegend.js";
 
 interface Props {
   widget: Widget;
@@ -67,6 +69,10 @@ const HOVER_REACH = 18;
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
 const NO_TRAIL: readonly TrailPoint[] = [];
+/** A body narrower than this (CSS px) stacks the winds' controls above the turn and zoom buttons, clear of the map's credit. */
+const NARROW_CONTROLS = 560;
+/** The winds are asked for again this often while shown: the server keeps them for the model hour. */
+const WINDS_REFRESH_MS = 20 * 60_000;
 const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 
 /**
@@ -96,6 +102,10 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const [groundDrawn, setGroundDrawn] = useState(0);
   const { mapKey } = useConfig();
   const [picked, setPicked] = useState<string | null>(pick);
+  /** Winds aloft (GET /api/winds): shown or not, the level, and what's known of them for the area shown. */
+  const [windsOn, setWindsOn] = useState(false);
+  const [windLevel, setWindLevel] = useState(DEFAULT_WIND_LEVEL);
+  const [winds, setWinds] = useState<{ area: SceneArea; grid: WindGrid | null; failed: boolean } | null>(null);
   // The frame keeps it, for the next view.
   const tellPick = useEffectEvent((key: string | null) => onPick?.(key));
   useEffect(() => tellPick(picked), [picked]);
@@ -179,7 +189,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     );
     view.glideTurn = turnGlides;
     placed.current = view.draw(w, h, resolution(), orbit, hoverKey);
-    const moving = view.moving;
+    // The winds' streaks blow on, frame by frame, while they're shown.
+    const moving = view.moving || view.blowing;
     const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
     setPickedAt((was) => (!at ? null : was && Math.abs(was.x - at.x) < 0.5 && Math.abs(was.y - at.y) < 0.5 ? was : { x: at.x, y: at.y }));
     setCount(feed ? points.length : null);
@@ -298,6 +309,42 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, [worldLon, dark, mapKey]);
 
+  // The winds over the area, while shown: asked of the server (which asks Open-Meteo, or makes them up
+  // for the simulated aircraft), again every WINDS_REFRESH_MS, and laid in the scene at the level chosen.
+  const windsArea = windsOn ? shownArea : null;
+  useEffect(() => {
+    if (!windsArea) return;
+    let stop = false;
+    const controller = new AbortController();
+    const reach = windReachKm(windsArea.radiusKm);
+    const ask = async () => {
+      const query = new URLSearchParams({ lat: windsArea.lat.toFixed(2), lon: windsArea.lon.toFixed(2), reach: String(reach), feed: widget.feedId });
+      try {
+        const res = await fetch(`/api/winds?${query}`, { signal: controller.signal });
+        const grid = res.ok ? ((await res.json()) as WindGrid) : null;
+        // A failed refresh keeps the winds already shown.
+        if (!stop)
+          setWinds((was) =>
+            grid ? { area: windsArea, grid, failed: false } : { area: windsArea, grid: was?.area === windsArea ? was.grid : null, failed: true },
+          );
+      } catch {
+        if (!stop) setWinds((was) => ({ area: windsArea, grid: was?.area === windsArea ? was.grid : null, failed: true }));
+      }
+    };
+    void ask();
+    const timer = setInterval(() => void ask(), WINDS_REFRESH_MS);
+    return () => {
+      stop = true;
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [windsArea, widget.feedId]);
+  const windGrid = windsArea && winds?.area === windsArea ? winds.grid : null;
+  const windsShown = windGrid !== null;
+  useEffect(() => {
+    scene.current?.setWinds(windGrid, windLevel);
+  }, [windGrid, windLevel]);
+
   // Drawn again on the next frame when the feed, the size, the theme, the view, the hovered aircraft or the ground's map changes.
   useEffect(() => {
     let frame = 0;
@@ -306,7 +353,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
         frame = requestAnimationFrame(() => {
           frame = 0;
           // Again next frame while the camera glides to (or from) the open aircraft.
-          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit])) schedule();
+          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, windsShown, windLevel])) schedule();
         });
     };
     schedule();
@@ -315,7 +362,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit]);
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, windsShown, windLevel]);
 
   // A person's own turn is drawn at once; following an aircraft's turn glides (FlightScene.glideTurn).
   const steer = () => setTurnGlides(false);
@@ -479,58 +526,86 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
         />
       )}
       {h >= 90 && (
-        <div
-          role="group"
-          aria-label="Turn and zoom"
-          className="absolute bottom-2 left-2 z-10 flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm"
-        >
-          <Tooltip label="Turn left" detail={how}>
-            <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>
-              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                <path d="M3 4.5A4 4 0 1 1 2.5 8" />
-                <path d="M2.5 1.5v3h3" />
-              </svg>
-            </button>
-          </Tooltip>
-          <Tooltip label="Turn right" detail={how}>
-            <button type="button" aria-label="Turn right" className={button} onClick={() => change({ turn: orbit.turn + TURN_STEP })}>
-              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                <path d="M9 4.5A4 4 0 1 0 9.5 8" />
-                <path d="M9.5 1.5v3h-3" />
-              </svg>
-            </button>
-          </Tooltip>
-          <Tooltip label="Zoom out" detail={how}>
-            <button type="button" aria-label="Zoom out" className={button} onClick={() => change({ distance: orbit.distance * ZOOM_STEP })}>
-              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-                <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            </button>
-          </Tooltip>
-          <Tooltip label="Zoom in" detail={how}>
-            <button type="button" aria-label="Zoom in" className={button} onClick={() => change({ distance: orbit.distance / ZOOM_STEP })}>
-              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-                <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            </button>
-          </Tooltip>
-          {!home && (
-            <Tooltip label="Reset" detail="Look from the south again, as at first">
-              <button
-                type="button"
-                className={`${button} text-xs`}
-                onClick={() => {
-                  setOrbit(HOME_ORBIT);
-                  setFit(null);
-                  if (!alone) setTurned(false);
-                }}
-              >
-                Reset
+        <div className={`absolute bottom-2 left-2 z-10 flex gap-2 ${w < NARROW_CONTROLS ? "flex-col-reverse items-start" : "items-end"}`}>
+          <div role="group" aria-label="Turn and zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
+            <Tooltip label="Turn left" detail={how}>
+              <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>
+                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M3 4.5A4 4 0 1 1 2.5 8" />
+                  <path d="M2.5 1.5v3h3" />
+                </svg>
               </button>
             </Tooltip>
-          )}
+            <Tooltip label="Turn right" detail={how}>
+              <button type="button" aria-label="Turn right" className={button} onClick={() => change({ turn: orbit.turn + TURN_STEP })}>
+                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M9 4.5A4 4 0 1 0 9.5 8" />
+                  <path d="M9.5 1.5v3h-3" />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip label="Zoom out" detail={how}>
+              <button type="button" aria-label="Zoom out" className={button} onClick={() => change({ distance: orbit.distance * ZOOM_STEP })}>
+                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                  <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            </Tooltip>
+            <Tooltip label="Zoom in" detail={how}>
+              <button type="button" aria-label="Zoom in" className={button} onClick={() => change({ distance: orbit.distance / ZOOM_STEP })}>
+                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                  <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            </Tooltip>
+            {!home && (
+              <Tooltip label="Reset" detail="Look from the south again, as at first">
+                <button
+                  type="button"
+                  className={`${button} text-xs`}
+                  onClick={() => {
+                    setOrbit(HOME_ORBIT);
+                    setFit(null);
+                    if (!alone) setTurned(false);
+                  }}
+                >
+                  Reset
+                </button>
+              </Tooltip>
+            )}
+          </div>
+          <div role="group" aria-label="Winds" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
+            <Tooltip label={windsOn ? "Hide winds" : "Show winds"} detail="The wind at a flight level, from a weather model, updated hourly">
+              <button
+                type="button"
+                aria-pressed={windsOn}
+                className={`${button} gap-1 text-xs ${windsOn ? "bg-accent/10 text-fg" : ""}`}
+                onClick={() => setWindsOn((on) => !on)}
+              >
+                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round">
+                  <path d="M1.5 4.5h6a1.5 1.5 0 1 0-1.5-1.5M1.5 7.5h8a1.5 1.5 0 1 1-1.5 1.5" />
+                </svg>
+                Winds
+              </button>
+            </Tooltip>
+            {windsOn && (
+              <select
+                aria-label="Winds' flight level"
+                value={windLevel}
+                onChange={(e) => setWindLevel(Number(e.target.value))}
+                className="h-7 cursor-pointer bg-card px-1 text-xs text-fg outline-none"
+              >
+                {[...WIND_LEVELS].reverse().map((l) => (
+                  <option key={l.hPa} value={l.hPa}>
+                    FL{l.flightLevel}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
         </div>
       )}
+      {windsOn && <WindsLegend grid={windGrid} failed={winds?.area === windsArea && winds.failed} level={windLevel} dark={dark} />}
       {groundDrawn > 0 && <MapCredit />}
       {exaggeration !== null && exaggeration > 1 && (
         <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">

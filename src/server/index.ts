@@ -15,12 +15,14 @@ import {
   type HistoryEntry,
   type HistoryType,
   LIMITS,
+  SIM_AIRCRAFT_FEED,
   type ServerMessage,
   type Thread,
   TRANSIT_ID,
   TRANSIT_ROUTE_FEEDS,
   type Typing,
   feedInfo,
+  isAircraftFeed,
 } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
@@ -119,6 +121,8 @@ import { handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
+import { WindBook } from "./winds.js";
+import { WIND_REACH_MAX_KM, WIND_REACH_MIN_KM } from "../shared/winds.js";
 import {
   UserError,
   addComment,
@@ -404,6 +408,27 @@ const server = http.createServer(async (req, res) => {
       res.setHeader("retry-after", "60");
       return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
     }
+  }
+  // Winds aloft over an aircraft feed's 3D view (WindBook): `reach` km each way from `lat`, `lon`; made up for the simulated aircraft.
+  if (url.pathname === "/api/winds") {
+    const lat = Number(url.searchParams.get("lat"));
+    const lon = Number(url.searchParams.get("lon"));
+    const reach = Number(url.searchParams.get("reach"));
+    const feed = url.searchParams.get("feed") ?? "";
+    if (!isAircraftFeed(feed) || !(Math.abs(lat) <= 85) || !(Math.abs(lon) <= 180) || !(reach >= WIND_REACH_MIN_KM && reach <= WIND_REACH_MAX_KM))
+      return sendJson(res, 400, { error: "Not an area this server can give winds for." });
+    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
+    }
+    const grid = await windBook.get(lat, lon, Math.round(reach), feed === SIM_AIRCRAFT_FEED);
+    if (grid === "busy" || grid === null) {
+      res.setHeader("retry-after", grid === "busy" ? "600" : "60");
+      return sendJson(res, 503, { error: "Winds aren't available just now. Try again later." });
+    }
+    res.setHeader("cache-control", "public, max-age=600");
+    return sendJson(res, 200, grid);
   }
   // The MCP endpoint for AI assistants: read-only tools over the same data as the two routes above (mcp.ts).
   if (url.pathname === "/mcp") {
@@ -1129,6 +1154,9 @@ function presence(): Presence {
     elsewhere: [...elsewhere].sort((a, b) => a.localeCompare(b)),
   };
 }
+
+/** Winds aloft for aircraft feeds' 3D view, from Open-Meteo, kept an hour (winds.ts). */
+const windBook = new WindBook({ log: logFeed });
 
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
 // Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.

@@ -1147,6 +1147,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to use the web connectors of Claude or ChatGPT to make changes (then OAuth 2.1 with the MCP authorization spec, on the existing sign-in), readers need to know a comment came from an assistant (a field on `Comment`, shown in the thread), assistants need to edit, delete or move things (more `MCP_WRITES`, each matching a handler), or the two code paths drift (then move each handler's body into a function both call).
 
+### 113. Winds aloft from Open-Meteo, as a slab and streaks at one flight level
+
+**Decision:** The 3D view of an aircraft feed has a **Winds** layer: the wind at one of five flight levels (FL100 to FL390), from Open-Meteo's forecast API, as a see-through slab at that height coloured by speed, with streaks blowing across it. The server fetches a 7 × 7 grid over the scene in one request (`WindBook`, `GET /api/winds`), keeps it for an hour, shares it between viewers and stops at 8,000 points a day and 4,000 an hour. The simulated aircraft get made-up winds. Rain and cloud are left out.
+
+**Why:** Open-Meteo gives pressure-level winds as JSON with no key and no GRIB to parse, free for non-commercial use, which this app is (confirmed by its owner, 2026-12-18). Models update hourly at most, so a cached grid per area costs a few hundred calls a day, and browsers never reach Open-Meteo themselves. One level at a time, chosen by the viewer, is readable over the aircraft and the map; a full 3D volume or several slabs would hide them. A slab with vertex colours and streaks moved on the CPU needs no custom shaders and a few thousand interpolations a frame, well within budget, and it uses the same height scale as the aircraft (`sceneHeight()`), so an aircraft at FL340 flies in the FL340 slab. Free sources give rain and cloud only at the surface, not by height, so they would need a separate ground layer.
+
+**Cost:** Open-Meteo's free API is for non-commercial use only, and its terms and limits can change: going commercial means a paid plan or NOAA's GFS (public domain) through our own GRIB pipeline. The grid is coarse (7 points a side, about 40 km apart round an airport, 800 km across Europe), so it shows the general flow, not local effects. The daily budget allows about 160 distinct areas a day; beyond it, the layer says it isn't available. The streaks keep the view redrawing every frame while the layer is on (not with reduced motion).
+
+**Revisit when:** the app becomes commercial (a paid Open-Meteo plan or GFS from NOMADS), the budget is reached often (a finer cache key, or fewer points), people ask for temperature, rain or clouds (temperature is one more variable per level; rain a ground texture from a radar source), or many widgets with winds on the same canvas slow it down (draw streaks only for the widget in view).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

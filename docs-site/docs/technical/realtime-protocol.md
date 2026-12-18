@@ -246,6 +246,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `GET /api/flight`, `GET /api/flight/status` | Bursts of 20, then 20 a minute: one search per pause in typing | 429 with `Retry-After` and `{ "error": "Too many searches. Try again in a moment." }` |
 | `GET /api/transit/route` | The same `lookups` bucket: bursts of 20, then 20 a minute | 429 with `Retry-After` and `{ "error": "Too many lookups. Try again in a moment." }` |
 | `GET /api/locate` | The same `lookups` bucket | 429 with `Retry-After` and `{ "error": "Too many lookups. Try again in a moment." }` |
+| `GET /api/winds` | The same `lookups` bucket: a 3D view asks once when **Winds** is turned on, then every 20 minutes | 429 with `Retry-After` and `{ "error": "Too many lookups. Try again in a moment." }` |
 | `/mcp` (any method) | Bursts of 60, then 60 a minute (`mcp`): an assistant lists the tools, then calls a few in a row | 429 with `Retry-After` and `{ "error": "Too many requests. Try again in a moment." }` |
 | MCP write tools (`add_comment`, `reply`, `resolve_thread`, `add_note`) | The same buckets as the WebSocket messages they match (`threads`, `actions`, `actions`, `notes`), kept per account (`mcp:<name>`) rather than per address, on top of `mcp` | A tool error: "Too many changes. Try again in N s." |
 
