@@ -96,6 +96,36 @@ Rules, in `src/server/diagrams.ts`, the same as sticky notes where they overlap:
 - **Limit:** 200 diagrams a canvas (`LIMITS.diagramsMax`), not counting deleted ones.
 - **Its name:** `diagramTitle()` (`src/shared/diagramTitle.ts`) takes a `title` from front matter or a `title` line, otherwise the first line that isn't front matter or a `%%` comment. The canvas shows it above the frame; History, the editor and the `.mmd` download's file name use it.
 
+## Video
+
+```ts
+interface Video {
+  id: string;              // UUID
+  canvasId: string;
+  x: number;               // top left corner of its frame, in world coordinates
+  y: number;
+  w: number;               // the frame's size, 160–4,000 (LIMITS.videoSizeMin/Max); new ones 480 × 302 (VIDEO_DEFAULT_SIZE: a 16:9 picture under a 32-unit title bar)
+  h: number;
+  url: string;             // the link, in its canonical form (parseVideoLink() in src/shared/video.ts); up to 2,000 characters
+  z: number;               // layer order, shared with the other items (see Sticky note)
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+```
+
+A video is a link, not a file: nothing is uploaded, and each browser plays it from its site (see [DECISIONS.md](https://github.com/ollydell-cloud/canvas-comments/blob/main/DECISIONS.md), 109). Rules, in `src/server/videos.ts`, the same as diagrams where they overlap:
+
+- **Anyone** who can comment can add, move, resize, change or delete any video; on a locked canvas, only the owner.
+- **The link:** `cleanVideoUrl()` accepts only what `parseVideoLink()` recognises: https links to YouTube (`watch?v=`, `youtu.be`, Shorts, `embed`, `live`), Vimeo (with an unlisted video's hash), Loom (`share`, `embed`), Google Drive (`file/d/<id>`, `open?id=`), or an https link whose path ends in a video file's extension (`.mp4`, `.m4v`, `.webm`, `.ogv`, `.ogg`, `.mov`). Anything else is refused ("That isn't a link to a video…"); a missing `https://` is added. The stored link is canonical (`https://www.youtube.com/watch?v=<id>&t=30s`, `https://vimeo.com/<id>/<hash>`, `https://www.loom.com/share/<id>`, `https://drive.google.com/file/d/<id>/view`, a file's link without its fragment), so the same video always has the same link.
+- **Coordinates and size:** as a diagram's; `x` with `y`, `w` with `h` (`cleanVideoFields()`), sizes rounded within 160–4,000 (`cleanVideoSize()`).
+- **Changes:** `updateVideo()` says what changed (`url`, `position`, `size`, `order`); nothing changed means nothing saved and `ok`. Comments pinned to a video move with it (`moveNoteThreads()`).
+- **Deleting** keeps the video for a day for `video.restore`, like notes.
+- **Limit:** 100 videos a canvas (`LIMITS.videosMax`), not counting deleted ones.
+- **Its name:** `videoName()` (`src/shared/video.ts`): the site's ("YouTube video"), or a file's name ("Video file · demo.mp4"). The canvas shows it in the title bar; History uses it (`videoSubject()`).
+- **Playing** is the browser's alone: nothing about it is sent or saved (see [Canvas](canvas.md#videos)).
+
 ## Widget
 
 A live data widget: a feed, shown one way. The widget is saved; its feed's data isn't (see [Live data](live-data.md)).
@@ -367,6 +397,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Widgets | 50 a canvas (`widgetsMax`); size 160–2,000 (`widgetSizeMin`, `widgetSizeMax`); `key` up to 64 characters (`feedKeyMax`); coordinates as notes |
 | Checklists | 200 a canvas (`checklistsMax`); 50 tasks each (`checklistTasksMax`); a task up to 200 characters (`checklistTaskMax`), a title up to 100 (`checklistTitleMax`); width 200–1,200 (`checklistWidthMin`, `checklistWidthMax`); coordinates as notes |
 | Highlighter strokes | 2,000 a canvas (`strokesMax`); 1,000 points each (`strokePointsMax`), within ±1,000,000, rounded to 0.01; thickness 0.01–4,000 (`strokeWidthMin`, `strokeWidthMax`); moves as notes |
+| Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
 | 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
 | Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |
 
@@ -374,7 +405,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), and `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`); all five are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`), `StrokeStore` highlighter strokes, in `<DATA_DIR>/strokes/<canvasId>.json`, and `VideoStore` videos (their links), in `<DATA_DIR>/videos/<canvasId>.json` (`{ id, videos: [...] }`); all of them are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -431,7 +462,8 @@ interface HistoryEntry {
                        // model.edited (library model, colour, finish, materials or wireframe), model.reshaped (shape or explosion), model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
-                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased
+                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased,
+                       // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
@@ -441,7 +473,8 @@ interface HistoryEntry {
   modelId?: string;    // the 3D model it's about
   checklistId?: string; // the checklist it's about
   strokeId?: string;   // the highlighter stroke it's about (stroke.added: the first of a run)
-  subject?: string;    // the thread's or note's first words, the diagram's title, the widget's feed and view ("Prices (simulated) · Chart"), the model's library name ("Torus knot"), or the checklist's title, at the time (none for note.edited)
+  videoId?: string;    // the video it's about
+  subject?: string;    // the thread's or note's first words, the diagram's title, the widget's feed and view ("Prices (simulated) · Chart"), the model's library name ("Torus knot"), the checklist's title, or the video's name ("YouTube video"), at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words; checklist.ticked and .unticked: the task
   count?: number;      // threads.resolved and threads.reopened
@@ -449,7 +482,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, reshapings, and turns (`model.turned`), by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Checklists (`recordChecklistChange()`, named by their title) group writing in them like notes; each tick or untick is its own entry, naming the task; a new width or layer order isn't recorded. Highlighter strokes (`recordStrokeChange()`, named by nothing: a line has no words) group strokes drawn by the same person within 2 minutes into one `stroke.added` entry, and recolourings or moves of the same stroke the same way; a layer order isn't recorded. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, reshapings, and turns (`model.turned`), by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Checklists (`recordChecklistChange()`, named by their title) group writing in them like notes; each tick or untick is its own entry, naming the task; a new width or layer order isn't recorded. Highlighter strokes (`recordStrokeChange()`, named by nothing: a line has no words) group strokes drawn by the same person within 2 minutes into one `stroke.added` entry, and recolourings or moves of the same stroke the same way; a layer order isn't recorded. Videos record each change on its own (`recordVideoChange()`, named by `videoSubject()`); `video.changed` names the video as it is after the change, and a layer order isn't recorded. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

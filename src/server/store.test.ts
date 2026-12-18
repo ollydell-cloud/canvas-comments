@@ -4,13 +4,14 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { DEFAULT_CANVAS_OPTIONS, LIMITS } from "../shared/protocol.js";
-import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, VideoStore, WidgetStore } from "./store.js";
 import { createChecklist, seedChecklists } from "./checklists.js";
 import { STARTING_CHECKLISTS } from "../shared/checklist.js";
 import { createModel } from "./models.js";
 import { DEFAULT_SHAPE } from "../shared/modelLibrary.js";
 import { createWidget } from "./widgets.js";
 import { createDiagram } from "./diagrams.js";
+import { createVideo } from "./videos.js";
 import { createNote } from "./notes.js";
 import { createThread, deleteCommentKeeping } from "./threads.js";
 
@@ -421,6 +422,27 @@ describe("DiagramStore", () => {
     await store.load();
     expect(store.find("demo", old.id)).toBeUndefined();
     expect((await readJson("demo")).diagrams).toEqual([]);
+  });
+});
+
+describe("VideoStore", () => {
+  it("keeps a canvas's videos in one file, and loads them back without deleted ones", async () => {
+    const store = new VideoStore(dir);
+    await store.load();
+    const a = createVideo("demo", "Ann", { x: 0, y: 0, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+    const b = createVideo("demo", "Bob", { x: 50, y: 50, url: "https://vimeo.com/76979871" });
+    await store.put(a);
+    await store.put(b);
+    b.deletedAt = new Date().toISOString();
+    b.deletedBy = "Bob";
+    await store.put(b);
+    expect(Object.keys(await readJson("demo"))).toEqual(["id", "videos"]);
+
+    const reloaded = new VideoStore(dir);
+    await reloaded.load();
+    expect(reloaded.live("demo").map((v) => v.id)).toEqual([a.id]);
+    expect(reloaded.live("demo")[0]).not.toHaveProperty("deletedAt");
+    expect(reloaded.find("demo", b.id)?.deletedBy).toBe("Bob");
   });
 });
 

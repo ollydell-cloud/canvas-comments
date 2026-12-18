@@ -16,6 +16,7 @@ import {
   RENAMED_FEEDS,
   type NoteColor,
   type Thread,
+  VIDEO_DEFAULT_SIZE,
   WIDGET_DEFAULT_SIZE,
   MODEL_DEFAULT_SIZE,
   type WidgetView,
@@ -51,6 +52,9 @@ import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./Can
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
+import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
+import { VideoLinkDialog } from "./VideoLinkDialog.js";
+import { parseVideoLink } from "../shared/video.js";
 import {
   absolutePoints,
   eraserCursor,
@@ -145,8 +149,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
   const stacked = useMemo(
-    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.strokes],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes],
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.strokes],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.strokes],
   );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
@@ -158,12 +162,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       [
         ...modelsAsItems(rt.models),
         ...widgetsAsItems(rt.widgets),
+        ...videosAsItems(rt.videos),
         ...diagramsAsItems(rt.diagrams),
         ...checklistsAsItems(rt.checklists),
         ...asItems(rt.notes),
         ...strokesAsItems(rt.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, layers],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.strokes, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -229,6 +234,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(null);
   const [editingChecklist, setEditingChecklist] = useState<{ checklistId: string; session: string } | null>(null);
   const selectedChecklist = rt.checklists.find((c) => c.id === selectedChecklistId) ?? null;
+  /** The selected video, and the link dialog: for a new one at `place`, or (place null) to change the selected one's link. */
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const [videoDialog, setVideoDialog] = useState<{ place: { x: number; y: number } | null } | null>(null);
+  const selectedVideo = rt.videos.find((v) => v.id === selectedVideoId) ?? null;
   /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const selectedStroke = rt.strokes.find((s) => s.id === selectedStrokeId) ?? null;
@@ -420,10 +429,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
-  /** Selects one note, diagram or widget, never two. */
-  /** Selects one note, diagram, widget or model, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "stroke", id: string | null) => {
+  /** Selects one note, diagram, widget, model, checklist, video or stroke, never two; another closes the model editor. */
+  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "stroke", id: string | null) => {
     if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
+    if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
     if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
     if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
     if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
@@ -441,8 +450,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectModel = useCallback((id: string | null) => selectOne("model", id), [selectOne]);
   const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
   const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
+  const selectVideo = useCallback((id: string | null) => selectOne("video", id), [selectOne]);
   const deselectAll = () => {
     setSelectedNoteId(null);
+    setSelectedVideoId(null);
     setSelectedStrokeId(null);
     setSelectedChecklistId(null);
     setSelectedDiagramId(null);
@@ -467,6 +478,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     model: selectedModelId,
     checklist: selectedChecklistId,
     stroke: selectedStrokeId,
+    video: selectedVideoId,
   });
   useEffect(() => {
     selection.current = {
@@ -476,6 +488,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       model: selectedModelId,
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
+      video: selectedVideoId,
     };
   });
   const sendThumbnail = useEffectEvent(async (key: string) => {
@@ -490,11 +503,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       model: selectedModelId,
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
+      video: selectedVideoId,
       editingModel,
     };
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist]")) focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke) flushSync(deselectAll);
+    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video]"))
+      focused.blur();
+    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
@@ -503,6 +518,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedModelId(was.model);
       setSelectedChecklistId(was.checklist);
       setSelectedStrokeId(was.stroke);
+      setSelectedVideoId(was.video);
       setEditingModel(was.editingModel);
     }
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
@@ -517,6 +533,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedModelId ||
     selectedChecklistId ||
     selectedStrokeId ||
+    selectedVideoId ||
     editing ||
     editingChecklist
   );
@@ -686,6 +703,35 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setEditingChecklist(null);
   };
 
+  // ---------- Videos ----------
+  const { createVideo, updateVideo, deleteVideo } = changes;
+  /** Adds a video from a link, centred on a world point, and selects it. */
+  const addVideo = useCallback(
+    (x: number, y: number, url: string) => {
+      const { w, h } = VIDEO_DEFAULT_SIZE;
+      const created = createVideo({ ...place(x - w / 2, y - h / 2), url });
+      chooseTool("select");
+      created?.then(
+        (video) => selectVideo(video.id),
+        () => {},
+      );
+    },
+    [createVideo, chooseTool, selectVideo, place],
+  );
+  const moveVideo = useCallback((id: string, x: number, y: number) => updateVideo(id, { x, y }), [updateVideo]);
+  const resizeVideo = useCallback((id: string, w: number, h: number) => updateVideo(id, { w, h }), [updateVideo]);
+  /** The link dialog's answer: a new video where the tool was used, or the selected one's new link. */
+  const submitVideoLink = (url: string) => {
+    const at = videoDialog?.place ?? null;
+    setVideoDialog(null);
+    if (at) addVideo(at.x, at.y, url);
+    else if (selectedVideo && selectedVideo.url !== url) void updateVideo(selectedVideo.id, { url });
+  };
+  const removeVideo = (id: string) => {
+    deleteVideo(id);
+    setSelectedVideoId(null);
+  };
+
   // ---------- Highlighter ----------
   const { createStroke, updateStroke, deleteStroke } = changes;
   const strokePreview = useRef<StrokePreviewHandle>(null);
@@ -807,7 +853,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Layer order ----------
-  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedStroke;
+  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedVideo ?? selectedStroke;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
@@ -822,22 +868,25 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedWidget) void updateWidget(selectedWidget.id, { z });
     else if (selectedModel) void updateModel(selectedModel.id, { z });
     else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
+    else if (selectedVideo) void updateVideo(selectedVideo.id, { z });
     else if (selectedStroke) void updateStroke(selectedStroke.id, { z });
   };
 
-  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model, checklist or highlight. */
+  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model, checklist, video or highlight. */
   const removeSelected = () =>
     selectedStroke
       ? removeStroke(selectedStroke.id)
-      : selectedChecklist
-        ? removeChecklist(selectedChecklist.id)
-        : selectedModel
-          ? removeModel(selectedModel.id)
-          : selectedWidget
-            ? removeWidget(selectedWidget.id)
-            : selectedDiagram
-              ? removeDiagram(selectedDiagram.id)
-              : removeSelectedNote();
+      : selectedVideo
+        ? removeVideo(selectedVideo.id)
+        : selectedChecklist
+          ? removeChecklist(selectedChecklist.id)
+          : selectedModel
+            ? removeModel(selectedModel.id)
+            : selectedWidget
+              ? removeWidget(selectedWidget.id)
+              : selectedDiagram
+                ? removeDiagram(selectedDiagram.id)
+                : removeSelectedNote();
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -853,6 +902,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedModelId(null);
       setSelectedChecklistId(null);
       setSelectedStrokeId(null);
+      setSelectedVideoId(null);
       setEditingModel(false);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
@@ -876,6 +926,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       }
       if (toolRef.current === "checklist") {
         if (!readOnly) addChecklist(x, y);
+        return;
+      }
+      if (toolRef.current === "video") {
+        if (!readOnly) setVideoDialog({ place: { x, y } });
         return;
       }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
@@ -912,6 +966,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "widget") return addWidget(at.x, at.y, widgetFeed);
     if (what === "model") return addModel(at.x, at.y, modelAssetId);
     if (what === "checklist") return addChecklist(at.x, at.y);
+    if (what === "video") return setVideoDialog({ place: { x: at.x, y: at.y } });
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -944,6 +999,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "l") {
       if (toolRef.current !== "checklist") chooseTool("checklist");
       else if (connected && canvas.current) addChecklist(canvas.current.centre().x, canvas.current.centre().y);
+    } else if (key === "y") {
+      if (toolRef.current !== "video") chooseTool("video");
+      else if (connected && canvas.current) setVideoDialog({ place: { x: canvas.current.centre().x, y: canvas.current.centre().y } });
     } else if (key === "h") {
       chooseTool("highlighter");
       deselectAll();
@@ -963,9 +1021,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
     } else if (
       (key === "Delete" || key === "Backspace") &&
-      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke)
+      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedStroke)
     ) {
       removeSelected();
+    } else if (key === "Enter" && selectedVideo && !target.closest?.("button, a")) {
+      setVideoDialog({ place: null });
     } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
       editModel(selectedModel.id);
     } else if (key === "Enter" && selectedChecklist && !target.closest?.("button, a, input")) {
@@ -974,7 +1034,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (key === "Escape" && (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke)) {
+    } else if (
+      key === "Escape" &&
+      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedStroke)
+    ) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
       chooseTool("select");
@@ -1010,48 +1073,50 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
   const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e) || !e.clipboardData) return;
-    const item: CopiedItem | null = selectedChecklist
-      ? {
-          kind: "checklist",
-          x: selectedChecklist.x,
-          y: selectedChecklist.y,
-          w: selectedChecklist.w,
-          title: selectedChecklist.title,
-          tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
-        }
-      : selectedNote
-        ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
-        : selectedDiagram
-          ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
-          : selectedWidget
-            ? {
-                kind: "widget",
-                x: selectedWidget.x,
-                y: selectedWidget.y,
-                w: selectedWidget.w,
-                h: selectedWidget.h,
-                feedId: selectedWidget.feedId,
-                view: selectedWidget.view,
-                key: selectedWidget.key,
-                label: widgetLabel(selectedWidget),
-              }
-            : selectedModel
+    const item: CopiedItem | null = selectedVideo
+      ? { kind: "video", x: selectedVideo.x, y: selectedVideo.y, w: selectedVideo.w, h: selectedVideo.h, url: selectedVideo.url }
+      : selectedChecklist
+        ? {
+            kind: "checklist",
+            x: selectedChecklist.x,
+            y: selectedChecklist.y,
+            w: selectedChecklist.w,
+            title: selectedChecklist.title,
+            tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
+          }
+        : selectedNote
+          ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
+          : selectedDiagram
+            ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
+            : selectedWidget
               ? {
-                  kind: "model",
-                  x: selectedModel.x,
-                  y: selectedModel.y,
-                  size: selectedModel.w,
-                  assetId: selectedModel.assetId,
-                  color: selectedModel.color,
-                  finish: selectedModel.finish,
-                  materials: selectedModel.materials,
-                  wireframe: selectedModel.wireframe,
-                  explode: selectedModel.explode,
-                  shape: selectedModel.shape,
-                  orientation: selectedModel.orientation,
-                  label: modelLabel(selectedModel),
+                  kind: "widget",
+                  x: selectedWidget.x,
+                  y: selectedWidget.y,
+                  w: selectedWidget.w,
+                  h: selectedWidget.h,
+                  feedId: selectedWidget.feedId,
+                  view: selectedWidget.view,
+                  key: selectedWidget.key,
+                  label: widgetLabel(selectedWidget),
                 }
-              : null;
+              : selectedModel
+                ? {
+                    kind: "model",
+                    x: selectedModel.x,
+                    y: selectedModel.y,
+                    size: selectedModel.w,
+                    assetId: selectedModel.assetId,
+                    color: selectedModel.color,
+                    finish: selectedModel.finish,
+                    materials: selectedModel.materials,
+                    wireframe: selectedModel.wireframe,
+                    explode: selectedModel.explode,
+                    shape: selectedModel.shape,
+                    orientation: selectedModel.orientation,
+                    label: modelLabel(selectedModel),
+                  }
+                : null;
     if (!item) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", clipboardText(item));
@@ -1073,6 +1138,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const { x, y, w, h, feedId, view, key } = item;
       createWidget({ x, y, w, h, feedId, view, key })?.then(
         (widget) => selectWidget(widget.id),
+        () => {},
+      );
+      return;
+    }
+    if (item.kind === "video") {
+      const { x, y, w, h, url } = item;
+      createVideo({ x, y, w, h, url })?.then(
+        (video) => selectVideo(video.id),
         () => {},
       );
       return;
@@ -1109,6 +1182,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (copy) {
       e.preventDefault();
       pasteItem(copy);
+      return;
+    }
+    // A link to a video: a new video in the centre.
+    const video = parseVideoLink(text, LIMITS.videoUrlMax);
+    if (video) {
+      e.preventDefault();
+      const at = canvas.current.centre();
+      addVideo(at.x, at.y, video.url);
       return;
     }
     if (!looksLikeMermaid(text)) return;
@@ -1384,6 +1465,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onSetup={setupWidget}
                           onComment={commentOnNote}
                         />
+                        <VideosLayer
+                          videos={rt.videos}
+                          tool={tool}
+                          selectedId={selectedVideoId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectVideo}
+                          onMove={moveVideo}
+                          onResize={resizeVideo}
+                          onComment={commentOnNote}
+                        />
                         <DiagramsLayer
                           diagrams={rt.diagrams}
                           tool={tool}
@@ -1574,6 +1666,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         selectedModel={selectedModel}
                         selectedChecklist={selectedChecklist}
                         selectedStroke={selectedStroke}
+                        selectedVideo={selectedVideo}
+                        onChangeVideo={() => setVideoDialog({ place: null })}
                         highlighterColor={highlighterColor}
                         onHighlighterColor={pickHighlighterColor}
                         highlighterSize={highlighterSize}
@@ -1692,6 +1786,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
               current={selectedModel && !browsing?.place ? selectedModel.assetId : modelAssetId}
               onPick={pickModel}
               onClose={() => setBrowsing(null)}
+            />
+            <VideoLinkDialog
+              open={videoDialog !== null && (videoDialog.place !== null || selectedVideo !== null)}
+              title={videoDialog?.place ? "Add a video" : "Change the video's link"}
+              initial={videoDialog?.place ? "" : (selectedVideo?.url ?? "")}
+              onSubmit={submitVideoLink}
+              onClose={() => setVideoDialog(null)}
             />
             {openDiagram && editingDiagram && (
               <DiagramEditor

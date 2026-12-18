@@ -18,6 +18,8 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     /** A highlighter stroke (Strokes.tsx): its colour, points (relative to x, y; flat) and thickness. */
     | { kind: "stroke"; color: string; points: readonly number[]; width: number }
     | { kind: "widget"; feedId: string; view: string }
+    /** A video, by its link (Videos.tsx). */
+    | { kind: "video"; url: string }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
     | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape; orientation: ModelOrientation }
   );
@@ -195,6 +197,8 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return null; // drawn by StrokesLayer
     case "widget":
       return null; // drawn by WidgetsLayer
+    case "video":
+      return null; // drawn by VideosLayer
     case "asset":
       return null; // drawn by ModelsLayer
   }

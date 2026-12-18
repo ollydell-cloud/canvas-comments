@@ -7,6 +7,7 @@ import {
   DEFAULT_CANVAS_ID,
   DEFAULT_CANVAS_OPTIONS,
   type Diagram,
+  type Video,
   LIMITS,
   type Note,
   type Thread,
@@ -20,6 +21,7 @@ import { publicChecklist, type StoredChecklist } from "./checklists.js";
 import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
 import { publicModel, type StoredModel, upgradeModel } from "./models.js";
+import { publicVideo, type StoredVideo } from "./videos.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
@@ -291,7 +293,7 @@ interface DeletableItem {
 }
 
 /**
- * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes), one file per canvas
+ * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes, videos), one file per canvas
  * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
  * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
@@ -434,5 +436,12 @@ export class ChecklistStore extends CanvasItemStore<"checklists", StoredChecklis
 export class StrokeStore extends CanvasItemStore<"strokes", StoredStroke, Stroke> {
   constructor(dir: string) {
     super(dir, "strokes", publicStroke);
+  }
+}
+
+/** Videos (links, not the videos themselves): `<dir>/<canvasId>.json` holds `{ id, videos: [...] }`. */
+export class VideoStore extends CanvasItemStore<"videos", StoredVideo, Video> {
+  constructor(dir: string) {
+    super(dir, "videos", publicVideo);
   }
 }

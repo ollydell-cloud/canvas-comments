@@ -12,6 +12,7 @@ import {
   type Note,
   type NoteColor,
   type Thread,
+  type Video,
   type Widget,
   type WidgetView,
 } from "../shared/protocol.js";
@@ -25,6 +26,7 @@ import {
   type ModelFields,
   type NoteFields,
   type State,
+  type VideoFields,
   type WidgetFields,
   addedStep,
   inverse,
@@ -66,6 +68,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "stroke.update",
   "stroke.delete",
   "stroke.erase",
+  "video.create",
+  "video.update",
+  "video.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -120,6 +125,11 @@ export interface Undo {
   /** Recolours, moves or restacks a stroke. Resolves once the server has answered. */
   updateStroke: (strokeId: string, fields: StrokeFields) => Promise<Answer> | null;
   deleteStroke: (strokeId: string) => boolean;
+  /** Adds a video from a link; resolves with it. */
+  createVideo: (fields: { x: number; y: number; url: string; w?: number; h?: number }) => Promise<Video> | null;
+  /** Changes a video's link, place, size or layer. Resolves once the server has answered. */
+  updateVideo: (videoId: string, fields: VideoFields) => Promise<Answer> | null;
+  deleteVideo: (videoId: string) => boolean;
   /** Rubs the eraser along `path` (world coordinates, flat), `radius` either side. Resolves with what changed, or null if it touched nothing. */
   eraseStrokes: (path: number[], radius: number) => Promise<Answer> | null;
   undo: () => void;
@@ -161,6 +171,7 @@ const isModel = (answer: Answer): answer is CanvasModel => answer !== null && !A
 const isChecklist = (answer: Answer): answer is Checklist => answer !== null && !Array.isArray(answer) && "tasks" in answer;
 const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
 const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
+const isVideo = (answer: Answer): answer is Video => answer !== null && !Array.isArray(answer) && "url" in answer && "w" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -214,6 +225,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
           } else if (msg.type === "stroke.create") {
             if (isStroke(answer)) record({ step: { kind: "strokeDelete", strokeId: answer.id }, label: "highlight" });
+          } else if (msg.type === "video.create") {
+            if (isVideo(answer)) record({ step: { kind: "videoDelete", videoId: answer.id }, label: "new video" });
           } else if (msg.type === "stroke.erase") {
             // Undo brings back the whole strokes and takes away the pieces left of them.
             if (isStrokesChange(answer) && answer.removed.length > 0)
@@ -225,7 +238,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
               msg.type === "model.update" ||
               msg.type === "checklist.update" ||
               msg.type === "checklist.tick" ||
-              msg.type === "stroke.update") &&
+              msg.type === "stroke.update" ||
+              msg.type === "video.update") &&
             answer === null
           ) {
             // Nothing changed ("ok"): nothing to undo.
@@ -300,6 +314,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateStroke = useCallback((strokeId: string, fields: StrokeFields) => change({ type: "stroke.update", strokeId, ...fields }), [change]);
   const deleteStroke = useCallback((strokeId: string) => change({ type: "stroke.delete", strokeId }) !== null, [change]);
+  const createVideo = useCallback(
+    (fields: { x: number; y: number; url: string; w?: number; h?: number }) => change({ type: "video.create", ...fields }) as Promise<Video> | null,
+    [change],
+  );
+  const updateVideo = useCallback((videoId: string, fields: VideoFields) => change({ type: "video.update", videoId, ...fields }), [change]);
+  const deleteVideo = useCallback((videoId: string) => change({ type: "video.delete", videoId }) !== null, [change]);
   const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
   const resolveThreads = useCallback(
     (threadIds: string[]) => {
@@ -378,6 +398,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     updateChecklist,
     tickTask,
     deleteChecklist,
+    createVideo,
+    updateVideo,
+    deleteVideo,
     createStroke,
     updateStroke,
     deleteStroke,

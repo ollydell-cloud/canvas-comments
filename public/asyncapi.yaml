@@ -127,6 +127,10 @@ channels:
       strokeRestore: { $ref: "#/components/messages/strokeRestore" }
       strokeErase: { $ref: "#/components/messages/strokeErase" }
       strokesSwap: { $ref: "#/components/messages/strokesSwap" }
+      videoCreate: { $ref: "#/components/messages/videoCreate" }
+      videoUpdate: { $ref: "#/components/messages/videoUpdate" }
+      videoDelete: { $ref: "#/components/messages/videoDelete" }
+      videoRestore: { $ref: "#/components/messages/videoRestore" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -155,6 +159,8 @@ channels:
       strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
       strokeRemove: { $ref: "#/components/messages/strokeRemove" }
       strokesChange: { $ref: "#/components/messages/strokesChange" }
+      videoUpsert: { $ref: "#/components/messages/videoUpsert" }
+      videoRemove: { $ref: "#/components/messages/videoRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -538,6 +544,40 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokesSwap" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *strokesChangeAnswers }
+  receiveVideoCreate:
+    action: receive
+    title: Add a video, from a link
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &videoAnswers
+        - $ref: "#/channels/socket/messages/videoUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveVideoUpdate:
+    action: receive
+    title: Change a video's link, position, size or layer (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *videoAnswers }
+  receiveVideoDelete:
+    action: receive
+    title: Delete a video (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/videoRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveVideoRestore:
+    action: receive
+    title: Bring back a deleted video (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *videoAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -696,6 +736,16 @@ operations:
     title: Highlighter strokes were erased in part, or an erase was undone or redone
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokesChange" }]
+  sendVideoUpsert:
+    action: send
+    title: A video was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoUpsert" }]
+  sendVideoRemove:
+    action: send
+    title: A video was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/videoRemove" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -810,7 +860,7 @@ components:
       summary: Copy a canvas. Anyone, locked or not; the sender owns the copy.
       description: >-
         The copy is named "Copy of …", unlocked, with the same type, robot users, thumbnail, sticky
-        notes and diagrams (with new ids). Comments and history aren't copied. Answered with
+        notes, diagrams, widgets, 3D models, checklists, highlighter strokes and videos (with new ids). Comments and history aren't copied. Answered with
         canvas.upsert for the new canvas; its history starts with canvas.copied.
       payload:
         type: object
@@ -1436,6 +1486,72 @@ components:
           type: { const: stroke.restore }
           strokeId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    videoCreate:
+      name: video.create
+      title: video.create
+      summary: >-
+        Add a video with its top left corner at a world point, from a link: YouTube, Vimeo, Loom or
+        Google Drive, or an https link to a video file (.mp4, .webm, .mov…). Other links are
+        refused. w and h default to 480 by 302. At most 100 videos a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y, url]
+        dependentRequired: { w: [h], h: [w] }
+        properties:
+          type: { const: video.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          url: { $ref: "#/components/schemas/VideoUrl" }
+          w: { $ref: "#/components/schemas/VideoSize" }
+          h: { $ref: "#/components/schemas/VideoSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    videoUpdate:
+      name: video.update
+      title: video.update
+      summary: >-
+        Change any of a video's link, position, size or layer order (z); x with y, w with h. Comments
+        pinned to the video move with it (threads.upsert). A change that changes nothing is
+        answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, videoId]
+        dependentRequired: { x: [y], y: [x], w: [h], h: [w] }
+        properties:
+          type: { const: video.update }
+          videoId: { $ref: "#/components/schemas/Id" }
+          url: { $ref: "#/components/schemas/VideoUrl" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/VideoSize" }
+          h: { $ref: "#/components/schemas/VideoSize" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    videoDelete:
+      name: video.delete
+      title: video.delete
+      summary: Delete a video. The server keeps it for a day for video.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, videoId]
+        properties:
+          type: { const: video.delete }
+          videoId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    videoRestore:
+      name: video.restore
+      title: video.restore
+      summary: Bring back a video deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, videoId]
+        properties:
+          type: { const: video.restore }
+          videoId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     strokeErase:
       name: stroke.erase
       title: stroke.erase
@@ -1568,7 +1684,7 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists, strokes]
+        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists, strokes, videos]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
@@ -1579,6 +1695,7 @@ components:
           models: { type: array, items: { $ref: "#/components/schemas/CanvasModel" } }
           checklists: { type: array, items: { $ref: "#/components/schemas/Checklist" } }
           strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
+          videos: { type: array, items: { $ref: "#/components/schemas/Video" } }
     canvases:
       name: canvases
       title: canvases
@@ -1781,6 +1898,29 @@ components:
         properties:
           type: { const: stroke.remove }
           strokeId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    videoUpsert:
+      name: video.upsert
+      title: video.upsert
+      summary: A video was added, given a new link, moved, resized or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, video]
+        properties:
+          type: { const: video.upsert }
+          video: { $ref: "#/components/schemas/Video" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    videoRemove:
+      name: video.remove
+      title: video.remove
+      summary: A video was deleted.
+      payload:
+        type: object
+        required: [type, videoId, by]
+        properties:
+          type: { const: video.remove }
+          videoId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     strokesChange:
@@ -2031,7 +2171,7 @@ components:
       minimum: -1000000000000000
       maximum: 1000000000000000
       description: >-
-        Stacking order among a canvas's notes, diagrams, widgets and 3D models: higher is drawn on top; ties go by
+        Stacking order among a canvas's notes, diagrams, widgets, 3D models, checklists, strokes and videos: higher is drawn on top; ties go by
         createdAt, then id. Only the order matters, not the values, so gaps are fine. New items
         go on top; Bring forward picks a value between the next two items.
     DiagramSize: { type: number, minimum: 80, maximum: 4000, description: World units, rounded. }
@@ -2233,6 +2373,31 @@ components:
         points: { type: array, minItems: 2, maxItems: 2000, items: { type: number }, description: "x0, y0, x1, y1, …: one point is a dot." }
         color: { $ref: "#/components/schemas/HighlighterColor" }
         width: { $ref: "#/components/schemas/StrokeWidth" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    VideoUrl:
+      type: string
+      maxLength: 2000
+      description: >-
+        A link to a video: YouTube, Vimeo, Loom or Google Drive, or https to a video file. The
+        server stores it in a canonical form (https://www.youtube.com/watch?v=<id>, …): the video
+        itself isn't uploaded, and each browser plays it from that site.
+    VideoSize: { type: number, minimum: 160, maximum: 4000, description: World units, rounded. }
+    Video:
+      type: object
+      description: A video in a frame w by h world units, its top left corner at x, y, played from its link.
+      required: [id, canvasId, x, y, w, h, url, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/VideoSize" }
+        h: { $ref: "#/components/schemas/VideoSize" }
+        url: { $ref: "#/components/schemas/VideoUrl" }
         z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -2492,6 +2657,12 @@ components:
         - stroke.deleted
         - stroke.restored
         - stroke.erased
+        - video.added
+        - video.changed
+        - video.moved
+        - video.resized
+        - video.deleted
+        - video.restored
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -2507,7 +2678,8 @@ components:
         modelId: { $ref: "#/components/schemas/Id" }
         checklistId: { $ref: "#/components/schemas/Id" }
         strokeId: { $ref: "#/components/schemas/Id", description: "stroke.*: strokes one person draws in a row are one stroke.added entry, about the first." }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, or the checklist's title, when it happened." }
+        videoId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, or the video's site (YouTube video), when it happened." }
         from: { type: string, description: "canvas.renamed: the old name. canvas.background and canvas.grid: the old one's name." }
         to: { type: string, description: "canvas.renamed: the new name; canvas.background and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }

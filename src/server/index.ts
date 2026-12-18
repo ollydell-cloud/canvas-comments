@@ -48,7 +48,7 @@ import {
   setOptions,
   cleanOptions,
 } from "./canvases.js";
-import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, StrokeStore, ThreadStore, TrashStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, StrokeStore, ThreadStore, TrashStore, VideoStore, WidgetStore } from "./store.js";
 import {
   cleanStrokeColor,
   cleanStrokeFields,
@@ -100,6 +100,7 @@ import {
   updateNote,
 } from "./notes.js";
 import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
+import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, updateVideo, type VideoChange, videoSubject } from "./videos.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import type { ClientConfig } from "../shared/config.js";
@@ -137,6 +138,7 @@ const WIDGETS_DIR = path.resolve(DATA_ROOT, "widgets");
 const MODELS_DIR = path.resolve(DATA_ROOT, "models");
 const CHECKLISTS_DIR = path.resolve(DATA_ROOT, "checklists");
 const STROKES_DIR = path.resolve(DATA_ROOT, "strokes");
+const VIDEOS_DIR = path.resolve(DATA_ROOT, "videos");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -177,6 +179,9 @@ await checklists.load();
 /** Highlighter strokes, per canvas; deleted ones kept for a day, for undo. */
 const strokes = new StrokeStore(STROKES_DIR);
 await strokes.load();
+/** Videos (their links), per canvas; deleted ones kept for a day, for undo. */
+const videos = new VideoStore(VIDEOS_DIR);
+await videos.load();
 
 /**
  * Adds a canvas's starting checklists (STARTING_CHECKLISTS), once: a new canvas when it's made,
@@ -529,6 +534,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "stroke.restore": "notes",
   "stroke.erase": "notes",
   "strokes.swap": "notes",
+  "video.create": "notes",
+  "video.update": "notes",
+  "video.delete": "notes",
+  "video.restore": "notes",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -640,6 +649,7 @@ function topZ(canvasId: string): number {
     ...models.live(canvasId).map((m) => m.z + 1),
     ...checklists.live(canvasId).map((c) => c.z + 1),
     ...strokes.live(canvasId).map((s) => s.z + 1),
+    ...videos.live(canvasId).map((v) => v.z + 1),
   );
 }
 
@@ -715,6 +725,28 @@ async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange
     }
   }
   await record(diagram.canvasId, change === "source" ? "diagram.edited" : "diagram.moved", author, fields, diagram.updatedAt);
+}
+
+/** Sends a video change to the canvas's clients; the sender's copy carries the request id. */
+function publishVideo(ws: WebSocket, msg: Extract<ServerMessage, { type: "video.upsert" | "video.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A video on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireVideo(ws: WebSocket, videoId: unknown) {
+  const canvas = currentCanvas(ws);
+  const video = typeof videoId === "string" ? videos.find(canvas.id, videoId) : undefined;
+  if (!video || video.deletedAt !== null) throw new UserError("That video no longer exists.");
+  return video;
+}
+
+/** Records a change to a video. A new layer order isn't recorded, as for notes and diagrams. */
+async function recordVideoChange(video: StoredVideo, change: VideoChange, author: string): Promise<void> {
+  if (change === "order") return;
+  const type = change === "url" ? "video.changed" : change === "position" ? "video.moved" : "video.resized";
+  await record(video.canvasId, type, author, { videoId: video.id, subject: videoSubject(video) }, video.updatedAt);
 }
 
 /** Sends a widget change to the canvas's clients; the sender's copy carries the request id. */
@@ -1153,6 +1185,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         models: models.live(canvas.id),
         checklists: checklists.live(canvas.id),
         strokes: strokes.live(canvas.id),
+        videos: videos.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -1192,7 +1225,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         canvas.thumbnail = { ...from.thumbnail };
       } else await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
-      // Sticky notes, diagrams, widgets, models and checklists, with new ids; deleted ones aren't copied. Comments aren't either.
+      // Sticky notes, diagrams, widgets, models, videos and strokes, with new ids; deleted ones aren't copied. Comments aren't either.
       // Checklists keep their ids, so a starting one stays where the kind's comments expect it; they're the copy's starting ones.
       await checklists.seed(
         canvas.id,
@@ -1201,6 +1234,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const stroke of strokes.live(from.id)) await strokes.put({ ...stroke, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const video of videos.live(from.id)) await videos.put({ ...video, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const model of models.live(from.id))
         await models.put({
@@ -1261,6 +1295,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await models.remove(canvas.id);
       await checklists.remove(canvas.id);
       await strokes.remove(canvas.id);
+      await videos.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -1528,6 +1563,63 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await strokes.put(stroke);
       publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
       await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
+      return;
+    }
+    case "video.create": {
+      const canvas = currentCanvas(ws);
+      if (videos.count(canvas.id) >= LIMITS.videosMax) throw new UserError(`A canvas can hold at most ${LIMITS.videosMax} videos.`);
+      const video = createVideo(canvas.id, author, cleanVideoFields(msg));
+      video.z = topZ(canvas.id);
+      await videos.put(video);
+      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "video.added", author, { videoId: video.id, subject: videoSubject(video) }, video.createdAt);
+      return;
+    }
+    case "video.update": {
+      const video = requireVideo(ws, msg.videoId);
+      const fields = cleanVideoFields(msg);
+      const from = { x: video.x, y: video.y };
+      const changes = updateVideo(video, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "video.upsert", video: publicVideo(video), requestId });
+        return;
+      }
+      await videos.put(video);
+      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the video go with it.
+        const moved = moveNoteThreads(store.list(video.canvasId), video.id, video.x - from.x, video.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, video.canvasId);
+      }
+      for (const change of changes) await recordVideoChange(video, change, author);
+      return;
+    }
+    case "video.delete": {
+      const video = requireVideo(ws, msg.videoId);
+      video.deletedAt = new Date().toISOString();
+      video.deletedBy = author;
+      await videos.put(video);
+      publishVideo(ws, { type: "video.remove", videoId: video.id, by: author }, cleanRequestId(msg.requestId));
+      await record(video.canvasId, "video.deleted", author, { videoId: video.id, subject: videoSubject(video) }, video.deletedAt);
+      return;
+    }
+    case "video.restore": {
+      const canvas = currentCanvas(ws);
+      const video = typeof msg.videoId === "string" ? videos.find(canvas.id, msg.videoId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (video && video.deletedAt === null) {
+        if (requestId) send(ws, { type: "video.upsert", video: publicVideo(video), requestId }); // already back
+        return;
+      }
+      if (!video || !restorable(video)) throw new UserError("That video was deleted too long ago to bring back.");
+      if (videos.count(canvas.id) >= LIMITS.videosMax) throw new UserError(`A canvas can hold at most ${LIMITS.videosMax} videos.`);
+      video.deletedAt = null;
+      video.deletedBy = null;
+      await videos.put(video);
+      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
+      await record(canvas.id, "video.restored", author, { videoId: video.id, subject: videoSubject(video) });
       return;
     }
     case "stroke.erase": {
@@ -1955,6 +2047,7 @@ const heartbeat = setInterval(() => {
   void models.prune();
   void checklists.prune();
   void strokes.prune();
+  void videos.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

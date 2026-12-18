@@ -43,11 +43,19 @@ Someone deleted the last comment in that thread while you were looking at it.
 
 ### Can I move, add or delete items on the canvas?
 
-You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md) and [highlighter lines](highlighter.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
+You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md) and [highlighter lines](highlighter.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
 
 ### Are checklist ticks saved?
 
 Yes. Ticks are saved and everyone sees them. Before checklists could be edited, ticks were only on your screen.
+
+### A video says "You need access" or won't play
+
+A [Google Drive video](videos.md#which-videos-work) plays only for people who can open the file in Google Drive: ask whoever added it to share it with **Anyone with the link**. Some videos on other sites can't be shown on other websites at all, by their owner's choice: select the arrow in the video's title bar to watch it on its own site.
+
+### Can I upload a video?
+
+No. Videos are added from a link to YouTube, Vimeo, Loom, Google Drive or a video file on the web, and play from there. See [Videos](videos.md).
 
 ### Is anything private?
 

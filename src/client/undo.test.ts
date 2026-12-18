@@ -9,6 +9,7 @@ import {
   type Note,
   type Stroke,
   type Thread,
+  type Video,
   type Widget,
   DEFAULT_CANVAS_OPTIONS,
 } from "../shared/protocol.js";
@@ -56,6 +57,7 @@ const state = (
   models: CanvasModel[] = [],
   checklists: Checklist[] = [],
   strokes: Stroke[] = [],
+  videos: Video[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -65,6 +67,7 @@ const state = (
   models: new Map(models.map((m) => [m.id, m])),
   checklists: new Map(checklists.map((c) => [c.id, c])),
   strokes: new Map(strokes.map((s) => [s.id, s])),
+  videos: new Map(videos.map((v) => [v.id, v])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -567,5 +570,53 @@ describe("highlighter strokes", () => {
     });
     expect(messageFor(step, on(line()))).toBe("unchanged");
     expect(inverse(step, pieces)).toEqual({ kind: "strokeSwap", restore: ["p1", "p2"], remove: ["s1"] });
+  });
+});
+
+describe("videos", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const URL1 = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  const clip = (extra: Partial<Video> = {}): Video => ({
+    id: "v1",
+    canvasId: "c1",
+    x: 10,
+    y: 20,
+    w: 480,
+    h: 302,
+    url: URL1,
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (video: Video | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], video ? [video] : []);
+
+  it("undoes a new link, a move and a resize by setting them back", () => {
+    expect(undoFor({ type: "video.update", videoId: "v1", url: "https://vimeo.com/1" }, on(clip()))).toEqual({
+      step: { kind: "video", videoId: "v1", fields: { url: URL1 } },
+      label: "video link",
+    });
+    expect(undoFor({ type: "video.update", videoId: "v1", x: 50, y: 60 }, on(clip()))).toMatchObject({ label: "move video" });
+    const resize = undoFor({ type: "video.update", videoId: "v1", w: 640, h: 400 }, on(clip()));
+    expect(resize).toEqual({ step: { kind: "video", videoId: "v1", fields: { w: 480, h: 302 } }, label: "resize video" });
+    // x goes with y, and w with h.
+    expect(messageFor({ kind: "video", videoId: "v1", fields: { x: 99, w: 500 } }, on(clip()))).toEqual({
+      type: "video.update",
+      videoId: "v1",
+      x: 99,
+      y: 20,
+      w: 500,
+      h: 302,
+    });
+    expect(messageFor({ kind: "video", videoId: "v1", fields: { url: URL1 } }, on(clip()))).toBe("unchanged");
+  });
+
+  it("undoes a delete by restoring, and skips what's already so", () => {
+    expect(undoFor({ type: "video.delete", videoId: "v1" }, on(clip()))).toEqual({ step: { kind: "videoRestore", videoId: "v1" }, label: "delete video" });
+    expect(messageFor({ kind: "videoRestore", videoId: "v1" }, on(clip()))).toBe("unchanged");
+    expect(messageFor({ kind: "videoDelete", videoId: "v1" }, on(null))).toBe("unchanged");
+    expect(inverse({ kind: "videoRestore", videoId: "v1" }, on(null))).toEqual({ kind: "videoDelete", videoId: "v1" });
   });
 });

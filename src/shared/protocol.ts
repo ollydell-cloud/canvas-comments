@@ -73,6 +73,11 @@ export const LIMITS = {
   modelsMax: 100,
   modelSizeMin: 60,
   modelSizeMax: 2000,
+  /** Videos on one canvas, the length of a video's link, and a video's smallest and largest width or height, in world units. */
+  videosMax: 100,
+  videoUrlMax: 2000,
+  videoSizeMin: 160,
+  videoSizeMax: 4000,
   /** A widget's `key` (the one series it shows: a symbol, a counter). */
   feedKeyMax: 64,
   /** How often the server sends a feed's new events, at most: one feed.batch per feed per interval. */
@@ -725,6 +730,32 @@ export interface Stroke {
   updatedAt: string;
 }
 
+/** A new video's size, in world units: a 16:9 picture under its title bar (VIDEO_HEADER in Videos.tsx). */
+export const VIDEO_DEFAULT_SIZE = { w: 480, h: 302 } as const;
+
+/**
+ * A video on a canvas: a link to a video on YouTube, Vimeo, Loom or Google Drive, or to a video
+ * file, played from there by each browser (shared/video.ts). Nothing is uploaded. Playing isn't
+ * shared: each person plays it on their own. Anyone who can comment can change or delete it.
+ */
+export interface Video {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The link, in its canonical form (parseVideoLink()'s `url`). */
+  url: string;
+  /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -1025,6 +1056,12 @@ export type HistoryType =
   | "stroke.moved"
   | "stroke.deleted"
   | "stroke.restored"
+  | "video.added"
+  | "video.changed"
+  | "video.moved"
+  | "video.resized"
+  | "video.deleted"
+  | "video.restored"
   | "stroke.erased";
 
 /** Which release the server runs (src/server/release.ts). */
@@ -1070,6 +1107,8 @@ export interface HistoryEntry {
   checklistId?: string;
   /** The highlighter stroke it's about, if any (stroke.*). Strokes one person draws in a row are one stroke.added entry, about the first. */
   strokeId?: string;
+  /** The video it's about, if any (video.*). `subject` is then its name ("YouTube video"). */
+  videoId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. canvas.background and canvas.grid: the old and new names ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -1093,7 +1132,7 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
-  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists and highlighter strokes, not its comments. Answered with canvas.upsert. */
+  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists, highlighter strokes and videos, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /**
@@ -1270,6 +1309,17 @@ export type ClientMessage =
   /** Brings back a stroke deleted in the last LIMITS.trashTtlMs (undo). Answered with stroke.upsert. */
   | { type: "stroke.restore"; strokeId: string; requestId?: string }
   /**
+   * A new video, top left at (x, y), from a link (parseVideoLink() must accept it). `w` and `h`
+   * default to VIDEO_DEFAULT_SIZE. Answered with video.upsert.
+   */
+  | { type: "video.create"; x: number; y: number; url: string; w?: number; h?: number; requestId?: string }
+  /** Changes a video's link, position, size or layer (any of them). Answered with video.upsert. Comments pinned to it move with it. */
+  | { type: "video.update"; videoId: string; url?: string; x?: number; y?: number; w?: number; h?: number; z?: number; requestId?: string }
+  /** Deletes a video; the server keeps it for LIMITS.trashTtlMs, for video.restore. Answered with video.remove. */
+  | { type: "video.delete"; videoId: string; requestId?: string }
+  /** Brings back a video deleted in the last LIMITS.trashTtlMs (undo). Answered with video.upsert. */
+  | { type: "video.restore"; videoId: string; requestId?: string }
+  /**
    * The eraser moved along `path` (world coordinates, x0, y0, x1, y1, …, at most
    * LIMITS.strokePointsMax points), `radius` world units wide either side: every stroke it touched
    * is cut (eraseStroke() in shared/stroke.ts). A cut stroke is deleted (kept a day, like any) and
@@ -1313,6 +1363,7 @@ export type ServerMessage =
       models: CanvasModel[];
       checklists: Checklist[];
       strokes: Stroke[];
+      videos: Video[];
     }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
@@ -1358,6 +1409,10 @@ export type ServerMessage =
   | { type: "stroke.remove"; strokeId: string; by: string; requestId?: string }
   /** Strokes erased, or an erase undone or redone (stroke.erase, strokes.swap), by `by`: the strokes added or back, and the ids removed. */
   | { type: "strokes.change"; strokes: Stroke[]; removed: string[]; by: string; requestId?: string }
+  /** A video was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "video.upsert"; video: Video; requestId?: string }
+  /** A video was deleted, by `by`. */
+  | { type: "video.remove"; videoId: string; by: string; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

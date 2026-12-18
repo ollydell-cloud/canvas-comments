@@ -1,4 +1,4 @@
-import type { Anchor, Canvas, CanvasModel, CanvasOptions, Checklist, Diagram, Note, Stroke, Thread, Widget } from "../shared/protocol.js";
+import type { Anchor, Canvas, CanvasModel, CanvasOptions, Checklist, Diagram, Note, Stroke, Thread, Video, Widget } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
@@ -41,6 +41,9 @@ export type Step =
   | { kind: "stroke"; strokeId: string; fields: StrokeFields }
   | { kind: "strokeDelete"; strokeId: string }
   | { kind: "strokeRestore"; strokeId: string }
+  | { kind: "video"; videoId: string; fields: VideoFields }
+  | { kind: "videoDelete"; videoId: string }
+  | { kind: "videoRestore"; videoId: string }
   /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
   | { kind: "strokeSwap"; restore: string[]; remove: string[] };
 
@@ -48,6 +51,8 @@ export type Step =
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
 /** The parts of a diagram a step can set. */
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a video a step can set. */
+export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a widget a step can set. */
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a checklist a step can set. `tasks` is the whole list; a task's `done` comes back only with a task that comes back. */
@@ -80,6 +85,7 @@ export interface State {
   models: ReadonlyMap<string, CanvasModel>;
   checklists: ReadonlyMap<string, Checklist>;
   strokes: ReadonlyMap<string, Stroke>;
+  videos: ReadonlyMap<string, Video>;
   canvas: Canvas | null;
 }
 
@@ -94,12 +100,13 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields>(item: { x: number; y: number }, fields: F): F =>
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields>(item: { x: number; y: number }, fields: F): F =>
   "x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields;
 /** w and h go together in diagram.update. */
-const withBothSizes = <F extends DiagramFields | WidgetFields>(item: { w: number; h: number }, fields: F): F =>
+const withBothSizes = <F extends DiagramFields | WidgetFields | VideoFields>(item: { w: number; h: number }, fields: F): F =>
   "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? item.w, h: fields.h ?? item.h } : fields;
 const diagramPairs = (diagram: Diagram, fields: DiagramFields) => withBothSizes(diagram, withBothCoordinates(diagram, fields));
+const videoPairs = (video: Video, fields: VideoFields) => withBothSizes(video, withBothCoordinates(video, fields));
 /** A widget's feed, view and key go together: a view must suit its feed, and a key belongs to one feed. */
 const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
   "feedId" in fields || "view" in fields || "key" in fields
@@ -206,6 +213,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "diagramRestore":
       if (state.diagrams.has(step.diagramId)) return "unchanged";
       return { type: "diagram.restore", diagramId: step.diagramId };
+    case "video": {
+      const video = state.videos.get(step.videoId);
+      if (!video) return { type: "video.update", videoId: step.videoId, ...step.fields }; // gone: the server says so
+      const fields = differing(video, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "video.update", videoId: step.videoId, ...videoPairs(video, fields) };
+    }
+    case "videoDelete":
+      if (!state.videos.has(step.videoId)) return "unchanged";
+      return { type: "video.delete", videoId: step.videoId };
+    case "videoRestore":
+      if (state.videos.has(step.videoId)) return "unchanged";
+      return { type: "video.restore", videoId: step.videoId };
     case "widget": {
       const widget = state.widgets.get(step.widgetId);
       if (!widget) return { type: "widget.update", widgetId: step.widgetId, ...step.fields }; // gone: the server says so
@@ -321,6 +341,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "diagramRestore", diagramId: step.diagramId };
     case "diagramRestore":
       return { kind: "diagramDelete", diagramId: step.diagramId };
+    case "video": {
+      const video = state.videos.get(step.videoId);
+      return video ? { ...step, fields: currentOf(video, videoPairs(video, step.fields)) } : null;
+    }
+    case "videoDelete":
+      return { kind: "videoRestore", videoId: step.videoId };
+    case "videoRestore":
+      return { kind: "videoDelete", videoId: step.videoId };
     case "widget": {
       const widget = state.widgets.get(step.widgetId);
       return widget ? { ...step, fields: currentOf(widget, widgetPairs(widget, step.fields)) } : null;
@@ -424,6 +452,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "diagram.delete":
       return state.diagrams.has(msg.diagramId) ? { step: { kind: "diagramRestore", diagramId: msg.diagramId }, label: "delete diagram" } : null;
+    case "video.update": {
+      const { type: _type, videoId, ...fields } = msg;
+      const step = inverse({ kind: "video", videoId, fields }, state);
+      const label = "url" in fields ? "video link" : "x" in fields ? "move video" : "z" in fields ? "layer order" : "resize video";
+      return step && { step, label };
+    }
+    case "video.delete":
+      return state.videos.has(msg.videoId) ? { step: { kind: "videoRestore", videoId: msg.videoId }, label: "delete video" } : null;
     case "widget.update": {
       const { type: _type, widgetId, ...fields } = msg;
       const step = inverse({ kind: "widget", widgetId, fields }, state);

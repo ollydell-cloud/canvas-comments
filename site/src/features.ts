@@ -25,7 +25,7 @@ export const FEATURES: Feature[] = [
   {
     id: "canvas",
     title: "An infinite canvas",
-    summary: "Pan and zoom over notes, checklists, images and live 3D models from a library of 42, from 10% to 6,400%.",
+    summary: "Pan and zoom over notes, checklists, videos, images and live 3D models from a library of 42, from 10% to 6,400%.",
     points: [
       "Drag or scroll to move around; pinch, or hold ⌘/Ctrl and scroll, to zoom at the pointer",
       "Mouse, trackpad, touch screen or keyboard, with Safari's own pinch",
@@ -70,6 +70,7 @@ export const FEATURES: Feature[] = [
       "Copy and paste notes, and choose which is on top",
       "Press **N** for the note tool",
       "**Checklists** too (**L**): each line you write is a box to tick, and everyone sees the ticks",
+      "**Videos** (**Y**): paste a YouTube, Vimeo, Loom or Google Drive link, or a video file's, and watch it on the canvas",
       "And a **highlighter** (**H**): see-through lines in six colours and four sizes, drawn over anything, and an **eraser** (**E**) to rub out part of a line",
     ],
     shot: "notes-diagrams",
