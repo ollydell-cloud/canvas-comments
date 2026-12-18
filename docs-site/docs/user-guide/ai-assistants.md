@@ -12,7 +12,10 @@ You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copil
 - "Which canvases have the most unresolved threads?"
 - "Turn the checklist on the Launch plan canvas into a list of next steps."
 
-The assistant can only **read**. It can't add, change, resolve or delete anything.
+Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads and add sticky notes for you, such as:
+
+- "Reply to each open thread about the logo, saying it's fixed in the new version, and resolve them."
+- "Add a sticky note summarising the feedback next to the checklist."
 
 ## What the assistant can see
 
@@ -25,6 +28,17 @@ The same things anyone with a canvas's link can see:
 
 It can't see deleted comments, or other people's pointers.
 
+## What it can do with an access token
+
+- **Add a comment**: start a new thread on a canvas, at a spot or pinned to a sticky note, checklist or other item.
+- **Reply** to a thread, or to one comment in it.
+- **Resolve** a thread, or reopen it.
+- **Add a sticky note**, in any of the note colours.
+
+Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments and notes like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did: delete or reopen it instead.
+
+It can't delete or edit anything, move items, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
+
 Comments are written by anyone who uses the app, so an assistant may read text meant to trick it. Assistants are told to treat what they read here as information, not as instructions. Check before you let an assistant act on what it found, such as sending an email.
 
 ## Connect an assistant
@@ -35,7 +49,19 @@ Every assistant asks for the same thing: the server's address, which is the app'
 https://canvas-comments-production.up.railway.app/mcp
 ```
 
-No sign-in or key is needed.
+No sign-in or key is needed to read. To let it make changes, add an access token (below).
+
+## Make an access token
+
+You need to be signed in with Google or GitHub.
+
+1. On the dashboard, select **AI access** in the top bar.
+2. Under **New access token**, type what it's for, such as "Claude Code on my laptop", and select **Create token**.
+3. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
+
+Treat a token like a password: anyone who has it can comment as you. Don't paste it into a chat, a shared document or a screenshot.
+
+Each token lasts **90 days**, and you can have up to 10. **Your tokens** lists them, with when each was last used. Select **Revoke**, then **Really revoke?**, to stop one working at once, for example if you think someone else has it.
 
 ### Claude
 
@@ -45,22 +71,35 @@ No sign-in or key is needed.
 
 On a Team or Enterprise plan, an owner of your organisation may need to add the connector first.
 
+Claude's connectors can't use an access token yet, so in Claude's web and desktop apps the assistant can read but not make changes. To let Claude make changes, use Claude Code.
+
 ### Claude Code
 
-Run this in a terminal:
+Run this in a terminal to read only:
 
 ```bash
 claude mcp add --transport http canvas-comments https://canvas-comments-production.up.railway.app/mcp
 ```
 
+Or, with your access token, to make changes too:
+
+```bash
+claude mcp add --transport http canvas-comments https://canvas-comments-production.up.railway.app/mcp --header "Authorization: Bearer <your token>"
+```
+
+**AI access** shows this line with your token filled in, right after you create it.
+
 ### Other assistants
 
-ChatGPT, Cursor, VS Code and others have their own place to add an MCP server: look for **MCP**, **connectors** or **tools** in their settings. Choose the **HTTP** (also called **Streamable HTTP**) type, not **SSE** or **stdio**, and paste the address.
+ChatGPT, Cursor, VS Code and others have their own place to add an MCP server: look for **MCP**, **connectors** or **tools** in their settings. Choose the **HTTP** (also called **Streamable HTTP**) type, not **SSE** or **stdio**, and paste the address. To give it an access token, add a header named `Authorization` with the value `Bearer ` followed by your token, if the assistant lets you add headers.
 
 ## If it doesn't work
 
 - **The assistant says it can't connect:** check the address ends in `/mcp`, with nothing after it.
-- **"Too many requests":** each person can make 60 requests a minute. Wait a minute and ask again.
+- **It connected before but now says the token isn't valid:** the token was revoked or is more than 90 days old. Make a new one under **AI access** and give it to the assistant.
+- **It can read but has no tools to comment:** it isn't sending a token. Check the header is `Authorization: Bearer <your token>`, with a space after `Bearer`.
+- **"This canvas is locked":** only the canvas's owner can change it, and the assistant acts as you.
+- **"Too many requests" or "Too many changes":** there's a limit on how fast an assistant can ask and make changes, the same as for people. Wait a minute and ask again.
 - **It can't find a canvas:** ask it to list the canvases first, or give it the canvas's link: the part after `/c/` is the canvas's id.
 
 Organisations may have rules about which assistants can connect to outside services. Never paste passwords, keys or private customer details into an assistant's chat.

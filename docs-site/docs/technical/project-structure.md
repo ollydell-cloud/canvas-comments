@@ -78,8 +78,8 @@ sidebar_label: Project structure
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
-│   │   ├── mcp.ts             The MCP endpoint at /mcp: read-only tools for AI assistants (list, read and search)
-│   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client
+│   │   ├── mcp.ts             The MCP endpoint at /mcp: tools for AI assistants (list, read and search; with a token, comment, reply, resolve, add notes)
+│   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client, with and without a token
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
 │   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
 │   │   ├── cursors.test.ts    Tests for the cursor positions
@@ -93,6 +93,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
+│   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
+│   │   ├── tokens.test.ts     Tests for making, checking, expiring and revoking tokens, and their routes
 │   │   ├── auth.test.ts       Tests for signing, names, profiles and the sign-in flow
 │   │   ├── version.ts         The client version (a hash of the built index.html), sent on every connection
 │   │   ├── studio.ts          The AsyncAPI Studio address for /asyncapi
@@ -137,7 +139,8 @@ sidebar_label: Project structure
 │       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
 │       ├── ModelEditor.tsx    The selected 3D model's colour, finish and shape (stretch, pinch, bulge, twist)
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
-│       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code
+│       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code (CopyField, shared)
+│       ├── AccessTokens.tsx   AI access on the dashboard: the MCP address, and making and revoking access tokens
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── VideoLinkDialog.tsx  Asks for a video's link (Video tool, Change the video's link): says which site it is as it's typed

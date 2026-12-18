@@ -5,7 +5,7 @@ sidebar_label: MCP endpoint
 
 # MCP endpoint
 
-The server has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) endpoint at `/mcp`. AI assistants that support remote MCP servers (Claude, ChatGPT, Cursor, VS Code and others) can connect to it and read canvases and their comments. It is **read-only**: no tool changes anything. How people connect is in the user guide, [Use it from an AI assistant](../user-guide/ai-assistants.md).
+The server has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP) endpoint at `/mcp`. AI assistants that support remote MCP servers (Claude, ChatGPT, Cursor, VS Code and others) can connect to it and read canvases and their comments. Anyone can read. With a signed-in person's **personal access token**, an assistant can also start comment threads, reply, resolve threads and add sticky notes, as that person. How people connect is in the user guide, [Use it from an AI assistant](../user-guide/ai-assistants.md).
 
 - Production: `https://canvas-comments-production.up.railway.app/mcp`
 - Locally: `http://localhost:3001/mcp` (under `npm run dev` too: the server, not Vite, answers it)
@@ -18,14 +18,18 @@ The server has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP)
 - **Other methods:** `GET` (which would open a stream for server messages) and `DELETE` (which would end a session) get 405 with `Allow: POST`, as the spec says for a stateless server.
 - **Request body:** at most 64 KB; 413 above that, 400 if it isn't JSON.
 - **Rate limit:** 60 requests in a burst, then 60 a minute per visitor (`mcp` in `RATE_LIMITS`), checked in `index.ts` before `handleMcp()`. See [Realtime protocol](realtime-protocol.md#rate-limits).
-- **Access:** none needed. The tools return only what `GET /api/canvases` and `GET /api/threads` already serve to anyone, so the endpoint opens nothing new. Who is online is given as a count, not names.
+- **Access:** none needed to read. The reading tools return only what `GET /api/canvases` and `GET /api/threads` already serve to anyone. Who is online is given as a count, not names. A request with `Authorization: Bearer <token>` gets the write tools too; with any `Authorization` header that isn't a valid token (mistyped, revoked, expired, or not `Bearer`), it gets 401 with `WWW-Authenticate: Bearer error="invalid_token"`, rather than quietly falling back to read-only. See [Access tokens](#access-tokens).
 - **Data:** the tools read the stores through `McpData`, built as `MCP_DATA` in `index.ts` (`summaries()`, `store.list()`, and each item store's `live()`), so they see what browsers see, without deleted items. Tests pass plain arrays instead.
 - **Links:** each canvas carries its page's address, made from the request's host with `originOf()` (as link previews are).
 - **Version:** the server reports itself as `canvas-comments`, version the running release (`RELEASE.version`), or `dev` locally.
 
 ## Tools
 
-Every tool is annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, and answers with one text item holding JSON. Canvas positions are world coordinates, rounded to whole units.
+Every tool answers with one text item holding JSON. Canvas positions are world coordinates, rounded to whole units.
+
+### Reading (anyone)
+
+Annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`.
 
 | Tool | Arguments | Returns |
 |---|---|---|
@@ -33,9 +37,50 @@ Every tool is annotated `readOnlyHint: true`, `destructiveHint: false`, `idempot
 | `get_canvas` | `canvasId`, `includeResolved` (default false) | The canvas's `id`, `name`, `url`, `template`, `locked`, `updatedAt`; its `threads`, most recently updated first, at most `MAX_THREADS` (200), each with `id`, `resolved`, `resolvedBy`, `pin` (`x`, `y`, and `on`, the item it's pinned to or null), `updatedAt` and `comments` (`id`, `replyTo`, `author`, `text`, `createdAt`, `edited`, `likes` as a count; deleted comments left out); `threadsLeftOut` (`resolved`, `overLimit`); and its `notes` (text, colour), `checklists` (title, tasks), `diagrams` (Mermaid source), `videos` (link), `widgets` (feed, view, key) and `models` (library model id, and `name`: "Bar stool", or "Bar stool legs, piece 2" for a part or piece taken out of one), each with its position. An unknown id is a tool error (`isError: true`) naming `list_canvases` |
 | `search_comments` | `query` (1 to 200 characters), `canvasId` (optional), `limit` (1 to `MAX_RESULTS`, 50; default 20) | Comments whose text or author contains the query, case ignored, newest first: `canvasId`, `canvasName`, `url`, `threadId`, `threadResolved`, `commentId`, `replyTo`, `author`, `text`, `createdAt` |
 
+### Writing (with a token)
+
+Registered by `registerWriteTools()` only when the request's token is valid, so an assistant without one never sees them. Annotated `readOnlyHint: false`, `destructiveHint: false`. The server's instructions and each tool's description name the person they act as, and tell the assistant to make only changes the user asked for.
+
+| Tool | Arguments | Does, like the WebSocket message |
+|---|---|---|
+| `add_comment` | `canvasId`, `text` (1 to 2000), and `x` and `y`, or `pinTo` (an item's id from `get_canvas`: a note, checklist, diagram, video, widget or model), or both | Starts a thread, like `thread.create`. With `pinTo` alone, it's pinned at the item's top left corner, and moves with a note as pins on notes do. An unknown `pinTo` is a tool error. Answers `{ url, thread }` |
+| `reply` | `threadId`, `text`, `replyTo` (a comment's id; default the thread) | Adds a comment, like `comment.add`. Answers `{ url, thread }` |
+| `resolve_thread` | `threadId`, `resolved` (default true) | Resolves or reopens, like `thread.resolve`; nothing changes if it's already that way. Answers `{ url, id, resolved, resolvedBy }` |
+| `add_note` | `canvasId`, `text`, `x`, `y` (its top left corner), `color` (`NOTE_COLORS`; default yellow) | Adds a sticky note on top of the canvas's items, like `note.create`. Answers `{ url, note }` |
+
+The changes are `MCP_WRITES` in `index.ts` (the `McpWrites` interface in `mcp.ts`). Each does what its WebSocket handler does, without a connection, as `robotReply()` does for robot users:
+
+- **Rules:** the same functions (`createThread()`, `addComment()`, `setResolved()`, `createNote()`, `cleanBody()`, `cleanAnchor()`, the note cleaners), the same limits (`LIMITS.threadsMax`, `commentsPerThreadMax`, `notesMax`), and `requireUnlocked()`: a locked canvas refuses anyone but its owner. A broken rule throws `UserError`, which `change()` turns into a tool error (`isError: true`) with the rule's message.
+- **Author:** the token's account's name. Signed-in names can't be typed by anyone else, so the comment really is theirs: they can edit and delete it in the app like any of their comments.
+- **Live:** saved, then `broadcast()` to everyone on the canvas and `broadcastCanvases()` for the dashboard's counts, so open tabs show the change at once.
+- **History:** `record()` with the same `HistoryType` as the WebSocket change (`thread.created`, `comment.added`, `thread.resolved`/`thread.reopened`, `note.added`).
+- **Rate limits:** the matching bucket per account; see [Realtime protocol](realtime-protocol.md#rate-limits).
+- **Not undoable** with the app's undo, which is each tab's own (see [Client application](client.md)). The person can delete, edit or reopen as usual.
+
+### Not included
+
 Live data widgets' values aren't included: a widget names its feed, whose data comes over the WebSocket only while someone watches it (see [Live data](live-data.md)).
 
 **Untrusted text:** comments, notes and checklists are written by anyone using the app. The server's instructions and each reading tool's description tell the assistant to treat that text as data, not instructions. That's a hint to the assistant, not a guarantee: assistants with other tools that can act (email, files) should ask before acting on what they read here.
+
+## Access tokens
+
+`src/server/tokens.ts`. A signed-in person (Google or GitHub, see [Deployment](deployment.md)) makes tokens under **AI access** on the dashboard (`AiAccessButton` in `src/client/AccessTokens.tsx`), which uses:
+
+- `GET /api/tokens`: their tokens (`AccessToken`: id, name, last 4 characters, created, expires, last used).
+- `POST /api/tokens` with JSON `{ "name": "…" }`: a new token, `ccp_` and 32 random bytes in base64url (47 characters). The answer is the only time the token itself exists outside the person's hands: the server keeps its SHA-256 (`TokenStore`, in `<DATA_DIR>/tokens.json`; see [Data model](data-model.md)).
+- `DELETE /api/tokens/<id>`: revokes one at once.
+
+Rules:
+
+- **Who:** the session cookie's account (`signedInAccountId()` in `index.ts`); 401 otherwise. A person sees and revokes only their own tokens.
+- **Cross-site requests:** changes need `Origin` to be this site (403 otherwise), and `POST` needs `Content-Type: application/json` (415), which a plain HTML form can't send. The session cookie is `SameSite=Lax` as well.
+- **Lifetime:** `TOKEN_TTL_MS`, 90 days, then it stops working and is dropped at the next start. At most `MAX_TOKENS_PER_ACCOUNT` (10) at once.
+- **Checking:** `TokenStore.verify()` looks the token's hash up in a map, so there's no comparison to time. It notes when it was used, saved at most once an hour.
+- **The account:** a token acts as whatever name its account has now (`accounts.get()`), and stops working if the account isn't there.
+- **Backups:** `tokens.json` is in the nightly encrypted backup like any data file. It holds only hashes, which can't be turned back into tokens.
+
+Clients that let you add headers (Claude Code, Cursor, VS Code, Claude Desktop through its config) can send the token. Connectors that offer only OAuth sign-in, such as custom connectors in Claude's web app, can't, so they stay read-only: that needs OAuth (see `DECISIONS.md`, 111).
 
 ## Trying it
 
@@ -47,14 +92,15 @@ curl -s http://localhost:3001/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_canvases","arguments":{}}}'
 ```
 
-Or connect a real client: `claude mcp add --transport http canvas-comments http://localhost:3001/mcp` in Claude Code, or the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`, transport **Streamable HTTP**). `npm run seed` gives it test content.
+Or connect a real client: `claude mcp add --transport http canvas-comments http://localhost:3001/mcp` in Claude Code (add `--header "Authorization: Bearer <token>"` for the write tools), or the [MCP Inspector](https://github.com/modelcontextprotocol/inspector) (`npx @modelcontextprotocol/inspector`, transport **Streamable HTTP**). `npm run seed` gives it test content.
 
-Tests are in `src/server/mcp.test.ts`: the tools' results from plain data, and the endpoint over HTTP through the SDK's own client (initialising, listing the tools, calling them), plus the 405 and 400 answers.
+To try the write tools locally you need a signed-in session: set `SESSION_SECRET` and a provider's variables, or `OAUTH_TEST_ISSUER` with a fake provider (see [Local development](local-development.md)), sign in, and make a token under **AI access**.
+
+Tests: `src/server/mcp.test.ts` covers the tools' results from plain data, and the endpoint over HTTP through the SDK's own client, with and without a token (which tools are listed, the write tools' calls with a fake `McpWrites`, rule errors as tool errors, arguments checked first, 401 for a bad token, 405, 400). `src/server/tokens.test.ts` covers making, checking, expiring, revoking and reloading tokens, the hash-only file, and `/api/tokens` (sign-in, `Origin`, JSON).
 
 ## Adding a tool
 
-1. Write the result as a function of `McpData` (add to `McpData` and `MCP_DATA` if it needs another store), and test it in `mcp.test.ts`.
-2. Register it in `createMcpServer()` with a `title`, a `description` that says what it returns, a `zod` `inputSchema` with limits on every string and number, and `annotations`.
-3. Document it in the table above and, if people would ask for it, in the [user guide](../user-guide/ai-assistants.md).
-
-Tools that **change** data are deliberately not here yet: they need to know who is writing (today a name is typed freely unless someone signs in), and must go through the same rules, saving, `publish()` and `record()` as the WebSocket messages, so changes show up live and in the history. See `DECISIONS.md` (110).
+1. **Reading:** write the result as a function of `McpData` (add to `McpData` and `MCP_DATA` if it needs another store), test it in `mcp.test.ts`, and register it in `createMcpServer()`.
+2. **Writing:** add a method to `McpWrites` and `MCP_WRITES` that does exactly what the matching WebSocket handler does (rules, saving, `broadcast()`, `record()`, a rate-limit bucket), and register the tool in `registerWriteTools()`, wrapped in `change()`.
+3. Give every tool a `title`, a `description` that says what it returns or does, a `zod` `inputSchema` with limits on every string and number, and `annotations`.
+4. Document it in the tables above and in the [user guide](../user-guide/ai-assistants.md).

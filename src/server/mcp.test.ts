@@ -4,7 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CanvasSummary, Comment, Note, Thread } from "../shared/protocol.js";
-import { MAX_THREADS, handleMcp, listCanvases, readCanvas, searchComments, type McpData } from "./mcp.js";
+import { MAX_THREADS, handleMcp, listCanvases, readCanvas, searchComments, type McpContext, type McpData, type McpWrites } from "./mcp.js";
+import { UserError } from "./threads.js";
 
 const ORIGIN = "https://example.test";
 
@@ -150,33 +151,122 @@ describe("searchComments", () => {
   });
 });
 
+/** Records what the write tools asked for, and answers as the server would. */
+function fakeWrites() {
+  const calls: unknown[][] = [];
+  const writes: McpWrites = {
+    async startThread(author, canvasId, text, at) {
+      calls.push(["startThread", author, canvasId, text, at]);
+      if (canvasId === "locked") throw new UserError("This canvas is locked. Only Grace can change it.");
+      return thread("new", canvasId, [comment("c9", author, text, "2026-05-01T00:00:00.000Z")]);
+    },
+    async reply(author, threadId, text, replyTo) {
+      calls.push(["reply", author, threadId, text, replyTo]);
+      return thread(threadId, "a", [comment("c9", author, text, "2026-05-01T00:00:00.000Z", { parentId: replyTo })]);
+    },
+    async resolve(author, threadId, resolved) {
+      calls.push(["resolve", author, threadId, resolved]);
+      return thread(threadId, "a", [], resolved);
+    },
+    async addNote(author, canvasId, text, x, y, color) {
+      calls.push(["addNote", author, canvasId, text, x, y, color]);
+      return { ...note, canvasId, text, x, y, color, createdBy: author };
+    },
+  };
+  return { calls, writes };
+}
+
+const TOKEN = "ccp_valid";
+
 describe("handleMcp over HTTP", () => {
   let server: http.Server;
   let url: URL;
+  const fake = fakeWrites();
+  const ctx: McpContext = {
+    data: data(THREADS),
+    writes: fake.writes,
+    author: (token) => (token === TOKEN ? "Ada" : null),
+    origin: ORIGIN,
+    version: "1.2.3",
+  };
 
   beforeAll(async () => {
-    server = http.createServer((req, res) => void handleMcp(req, res, data(THREADS), ORIGIN, "1.2.3"));
+    server = http.createServer((req, res) => void handleMcp(req, res, ctx));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     url = new URL(`http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`);
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  it("lists read-only tools and answers calls through the SDK's client", async () => {
+  async function connect(token?: string) {
     const client = new Client({ name: "test", version: "0" });
-    await client.connect(new StreamableHTTPClientTransport(url));
+    const headers: Record<string, string> = token === undefined ? {} : { authorization: `Bearer ${token}` };
+    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
+    return client;
+  }
+  const result = (r: Awaited<ReturnType<Client["callTool"]>>) => JSON.parse((r.content as { text: string }[])[0]!.text);
+
+  it("without a token, lists only the read-only tools and answers calls through the SDK's client", async () => {
+    const client = await connect();
     expect(client.getServerVersion()).toMatchObject({ name: "canvas-comments", version: "1.2.3" });
 
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(["get_canvas", "list_canvases", "search_comments"]);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
 
-    const listed = await client.callTool({ name: "list_canvases", arguments: {} });
-    const text = (listed.content as { type: string; text: string }[])[0]!.text;
-    expect(JSON.parse(text).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
-
-    const missing = await client.callTool({ name: "get_canvas", arguments: { canvasId: "nope" } });
-    expect(missing.isError).toBe(true);
+    expect(result(await client.callTool({ name: "list_canvases", arguments: {} })).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
+    expect((await client.callTool({ name: "get_canvas", arguments: { canvasId: "nope" } })).isError).toBe(true);
     await client.close();
+  });
+
+  it("with a valid token, adds the write tools, which act as the token's owner", async () => {
+    const client = await connect(TOKEN);
+    expect(client.getInstructions()).toContain("connected as Ada");
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_comment", "add_note", "get_canvas", "list_canvases", "reply", "resolve_thread", "search_comments"]);
+    for (const name of ["add_comment", "add_note", "reply"]) expect(tools.find((t) => t.name === name)!.annotations?.readOnlyHint).toBe(false);
+
+    const added = result(await client.callTool({ name: "add_comment", arguments: { canvasId: "a", text: "Looks good", x: 5, y: 6 } }));
+    expect(added).toMatchObject({ url: "https://example.test/c/a", thread: { id: "new", comments: [{ author: "Ada", text: "Looks good" }] } });
+    await client.callTool({ name: "add_comment", arguments: { canvasId: "a", text: "On the note", pinTo: "n1" } });
+    await client.callTool({ name: "reply", arguments: { threadId: "t1", text: "Done", replyTo: "c1" } });
+    await client.callTool({ name: "resolve_thread", arguments: { threadId: "t1" } });
+    await client.callTool({ name: "resolve_thread", arguments: { threadId: "t1", resolved: false } });
+    const noted = result(await client.callTool({ name: "add_note", arguments: { canvasId: "a", text: "Idea", x: 1, y: 2 } }));
+    expect(noted.note).toMatchObject({ text: "Idea", color: "yellow" });
+
+    expect(fake.calls).toEqual([
+      ["startThread", "Ada", "a", "Looks good", { x: 5, y: 6, pinTo: undefined }],
+      ["startThread", "Ada", "a", "On the note", { x: undefined, y: undefined, pinTo: "n1" }],
+      ["reply", "Ada", "t1", "Done", "c1"],
+      ["resolve", "Ada", "t1", true],
+      ["resolve", "Ada", "t1", false],
+      ["addNote", "Ada", "a", "Idea", 1, 2, "yellow"],
+    ]);
+    await client.close();
+  });
+
+  it("shows a broken rule as a tool error, and checks arguments before calling the server", async () => {
+    const client = await connect(TOKEN);
+    const locked = await client.callTool({ name: "add_comment", arguments: { canvasId: "locked", text: "Hi", x: 0, y: 0 } });
+    expect(locked.isError).toBe(true);
+    expect(result(locked).error).toContain("locked");
+    const before = fake.calls.length;
+    expect((await client.callTool({ name: "add_note", arguments: { canvasId: "a", text: "", x: 0, y: 0 } })).isError).toBe(true);
+    expect((await client.callTool({ name: "add_note", arguments: { canvasId: "a", text: "x", x: 0, y: 0, color: "black" } })).isError).toBe(true);
+    expect(fake.calls.length).toBe(before);
+    await client.close();
+  });
+
+  it("refuses an invalid or malformed token with 401, rather than falling back to read-only", async () => {
+    for (const authorization of ["Bearer ccp_wrong", "Basic abc"]) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { authorization, "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(res.status).toBe(401);
+      expect(res.headers.get("www-authenticate")).toContain("invalid_token");
+    }
   });
 
   it("refuses GET, with 405", async () => {

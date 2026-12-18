@@ -2,6 +2,7 @@ import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState
 import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasOptions, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
+import { AiAccessButton } from "./AccessTokens.js";
 import { PROVIDER_LABELS, signOut } from "./auth.js";
 import { PersonButton, PersonContext, PersonPanel } from "./PersonPanel.js";
 import { useRelease } from "./appVersion.js";
@@ -166,6 +167,7 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
                   <Avatar name={author} size="sm" titled={false} />
                   {author} · <ChangeName author={author} onChange={onChange} signedIn={signedIn} />
                 </span>
+                {signedIn && <AiAccessButton author={author} />}
                 <ThemeButton />
                 <HelpLink href="/docs/user-guide/canvases" />
               </div>
