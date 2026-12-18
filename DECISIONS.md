@@ -1147,3 +1147,13 @@ These were left out deliberately for the demo. Each is the next step if its trig
 | Pins that follow items | Items can be moved. Use the saved item ID. |
 | Moving, adding or saving canvas items | The canvas needs more content than sticky notes (decision 59). The template items are hard-coded in `src/client/canvas/items.tsx`. |
 | Resizing notes, and merging two people's typing in one note | People need bigger notes, or write in the same note at the same time |
+
+### 107. Tail drawings from Soaring Symbols where they exist
+
+**Decision:** An airline with a `tail.svg` in the Soaring Symbols collection (28 so far) shows that drawing as its `TailFin`, copied to `public/tails/<ICAO>.svg` and listed in `TAIL_SVGS`. Other airlines keep the colour-band fin (decision 81).
+
+**Why:** The collection draws each airline's real tail, closer than diagonal bands, and is maintained by others.
+
+**Cost:** The marks are their airlines' trademarks, not covered by the collection's MIT licence (its DISCLAIMER.md). Only 28 airlines have a tail, so the two styles mix. The side view (`AircraftSide`) still paints the fin in colours.
+
+**Revisit when:** The collection adds more tails, or an owner asks for removal.

@@ -220,7 +220,7 @@ sidebar_label: Project structure
 │           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; tested in transitPath.test.ts
 │           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), routeLabel()
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
-│           ├── TailFin.tsx         An airline's tail fin in its colours, for an aircraft's summary
+│           ├── TailFin.tsx         An airline's tail fin (its Soaring Symbols drawing, or its colours), for an aircraft's summary
 │           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above
 │           ├── aircraftShapes.test.ts  Tests that every type draws in its box, and the markers' kinds and sizes
 │           ├── markers.ts          Map markers seen from above for aircraft and vehicles (car, truck, bus, tram, train, boat, ship…): markerFor()
