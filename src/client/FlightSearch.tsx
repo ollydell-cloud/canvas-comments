@@ -11,6 +11,40 @@ export interface FlightMatch {
   callsign: string;
   airline: { icao: string; iata: string | null; name: string } | null;
   route: RouteAirport[] | null;
+  /** Where the flight is now (adsb.lol); null when the server couldn't ask. */
+  status?: FlightStatus | null;
+}
+
+/** A flight's status now, as GET /api/flight sends it (FlightStatus in the server's adsbLol.ts). */
+export interface FlightStatus {
+  state: "airborne" | "ground" | "unseen";
+  altitude: number | null;
+  speed: number | null;
+  heading: number | null;
+  lat: number | null;
+  lon: number | null;
+  type: string | null;
+  reg: string | null;
+  at: number | null;
+}
+
+const num = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
+
+/** One line for the card: "Airborne · 11,000 m · 850 km/h · 2 min ago". */
+export function statusSummary(status: FlightStatus | null | undefined, now = Date.now()): { label: string; detail: string } {
+  if (!status) return { label: "Status unavailable", detail: "" };
+  if (status.state === "unseen") return { label: "Not flying right now", detail: "No receiver is hearing this flight" };
+  const parts: string[] = [];
+  if (status.state === "airborne" && status.altitude !== null) parts.push(`${num.format(Math.round(status.altitude / 10) * 10)} m`);
+  if (status.speed !== null && status.speed >= 1) parts.push(`${num.format(status.speed)} km/h`);
+  if (status.heading !== null && status.state === "airborne") parts.push(`heading ${num.format(status.heading)}°`);
+  if (status.at !== null) {
+    const s = Math.max(0, Math.round((now - status.at) / 1000));
+    parts.push(s < 60 ? "just now" : `${Math.round(s / 60)} min ago`);
+  }
+  const plane = [status.type, status.reg].filter(Boolean).join(" · ");
+  if (plane) parts.unshift(plane);
+  return { label: status.state === "ground" ? "On the ground" : "Airborne", detail: parts.join(" · ") };
 }
 
 /** How long typing must pause before asking the server. */
@@ -58,6 +92,8 @@ export function FlightCard({ query, match }: { query: string; match: FlightMatch
       </div>
     );
   const airline = airlineFor(match.callsign);
+  const status = statusSummary(match.status);
+  const dot = match.status?.state === "airborne" ? "bg-green-500" : match.status?.state === "ground" ? "bg-amber-500" : "bg-muted";
   return (
     <Link href={widgetPath(flightFeedId(match.callsign))} className={`group ${card} hover:border-accent focus-visible:outline-2 focus-visible:outline-accent`}>
       {airline ? <TailFin airline={airline} size={32} /> : <span className="size-8 shrink-0" aria-hidden="true" />}
@@ -65,6 +101,13 @@ export function FlightCard({ query, match }: { query: string; match: FlightMatch
         <span className="font-medium group-hover:text-accent">Flight {match.callsign}</span>
         <span className="text-[13px] text-muted">{match.airline?.name ?? airline?.name ?? "Airline not known"}</span>
         <span className="mt-1 text-xs text-muted">{match.route ? routeLabel(match.route) : "Route not known"}</span>
+        <span className="mt-1 flex items-start gap-1.5 text-[13px]">
+          <span className={`mt-1.5 size-2 shrink-0 rounded-full ${dot}`} aria-hidden="true" />
+          <span>
+            <span className="font-medium">{status.label}</span>
+            {status.detail && <span className="block text-xs text-muted">{status.detail}</span>}
+          </span>
+        </span>
       </span>
     </Link>
   );

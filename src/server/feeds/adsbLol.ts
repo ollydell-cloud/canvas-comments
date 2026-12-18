@@ -133,3 +133,62 @@ function adsbLolSource(url: string, { everyMs, apiKey, routes, clock, fetch = gl
     },
   });
 }
+
+/** A flight's status now, for the flight search's card (GET /api/flight): where it is, or that no receiver hears it. */
+export interface FlightStatus {
+  state: "airborne" | "ground" | "unseen";
+  /** Metres, km/h and degrees; null when not reported. */
+  altitude: number | null;
+  speed: number | null;
+  heading: number | null;
+  lat: number | null;
+  lon: number | null;
+  type: string | null;
+  reg: string | null;
+  /** When the position was seen, ms since the epoch. */
+  at: number | null;
+}
+
+/** adsb.lol's answer for a callsign, as a status. */
+export function flightStatusFrom(body: unknown): FlightStatus {
+  const [event] = aircraftToEvents(body);
+  const p = event?.payload as
+    | {
+        lat: number;
+        lon: number;
+        heading: number | null;
+        speed: number | null;
+        aircraft: { type: string | null; reg: string | null; altitude: number | null; ground: boolean };
+      }
+    | undefined;
+  if (!event || !p) return { state: "unseen", altitude: null, speed: null, heading: null, lat: null, lon: null, type: null, reg: null, at: null };
+  return {
+    state: p.aircraft.ground ? "ground" : "airborne",
+    altitude: p.aircraft.altitude,
+    speed: p.speed,
+    heading: p.heading,
+    lat: p.lat,
+    lon: p.lon,
+    type: p.aircraft.type,
+    reg: p.aircraft.reg,
+    at: typeof event.ts === "number" ? event.ts : null,
+  };
+}
+
+/** Looks a flight's status up once (`/v2/callsign`); null when adsb.lol can't be asked now. Same metered allowance as the feeds. */
+export async function fetchFlightStatus(
+  callsign: string,
+  apiKey: string | null,
+  fetchFn: typeof globalThis.fetch = globalThis.fetch,
+): Promise<FlightStatus | null> {
+  try {
+    const response = await fetchFn(`${API}/callsign/${encodeURIComponent(callsign)}`, {
+      signal: AbortSignal.timeout(8000),
+      headers: { Accept: "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) },
+    });
+    if (!response.ok) return null;
+    return flightStatusFrom(JSON.parse(new TextDecoder().decode(await boundedBody(response, MAX_BYTES))));
+  } catch {
+    return null;
+  }
+}
