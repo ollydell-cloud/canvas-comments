@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   APPROACH_MIN,
+  bankAngle,
   distanceKm,
   distanceToLegKm,
   greatCircle,
@@ -137,5 +138,16 @@ describe("pointAlong and headingDeg", () => {
     expect(headingDeg(LONDON, { lat: 60, lon: LONDON.lon })).toBeCloseTo(0, 6);
     expect(headingDeg(LONDON, { lat: 40, lon: LONDON.lon })).toBeCloseTo(180, 6);
     expect(headingDeg({ lat: 0, lon: 0 }, { lat: 0, lon: -10 })).toBeCloseTo(270, 6);
+  });
+});
+
+describe("bankAngle", () => {
+  it("is the bank of a coordinated turn: tan(bank) = turn rate × speed / g", () => {
+    // A standard rate turn (3°/s) at 180 knots (333.36 km/h): about 26°.
+    expect(bankAngle(3, 333.36)).toBeCloseTo(26.3, 1);
+    expect(bankAngle(-3, 333.36)).toBeCloseTo(-26.3, 1);
+    expect(bankAngle(0, 500)).toBe(0);
+    expect(bankAngle(null, 500)).toBeNull();
+    expect(bankAngle(3, null)).toBeNull();
   });
 });

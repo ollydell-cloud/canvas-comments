@@ -1,3 +1,4 @@
+import { bankAngle } from "../../shared/geo.js";
 import type { RouteAirport } from "../../shared/protocol.js";
 import type { Clock, FeedSource } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
@@ -18,6 +19,8 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const DEFAULT_RETRY_MS = 5 * 60_000;
 const KNOTS_TO_KMH = 1.852;
 const FEET_TO_M = 0.3048;
+/** Feet a minute as metres a second. */
+const FPM_TO_MS = FEET_TO_M / 60;
 /** An unchanged aircraft is sent again after this long, well within CURRENT_FOR_MS. */
 const RESEND_MS = 2 * 60_000;
 
@@ -47,7 +50,9 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
  * registration (`r`), speed from knots (`gs`) to km/h, heading the track; on the ground and not
  * moving is stopped. The time is when the position was seen: `now` less `seen_pos` seconds. Its
  * type (`t`), registration (`r`), ADS-B category and altitude (`alt_baro`, feet, to metres) go in
- * `aircraft`, for its summary and its shape on the map, with its route when `routes` knows it.
+ * `aircraft`, for its summary and its shape on the map, with its route when `routes` knows it; and,
+ * for the 3D view, its bank (`roll`, or else from its turn, `track_rate`) and climb (`baro_rate`, or
+ * else `geom_rate`, feet a minute, to metres a second).
  */
 export function aircraftToEvents(body: unknown, routes?: RouteLookup): RawEvent[] {
   const { ac, now } = (body ?? {}) as { ac?: unknown; now?: unknown };
@@ -65,6 +70,7 @@ export function aircraftToEvents(body: unknown, routes?: RouteLookup): RawEvent[
     const speed = onGround && (knots === null || knots < 1) ? 0 : knots === null ? null : knots * KNOTS_TO_KMH;
     const seen = num(a.seen_pos);
     const feet = num(a.alt_baro);
+    const fpm = num(a.baro_rate) ?? num(a.geom_rate);
     const callsign = text(a.flight) || null;
     // Its track, so a route it's flying the other way is left out (routeFits()); none on the ground, where it says little.
     const route = routes?.(callsign, { lat, lon, heading: onGround ? null : num(a.track) });
@@ -83,6 +89,8 @@ export function aircraftToEvents(body: unknown, routes?: RouteLookup): RawEvent[
           category: text(a.category) || null,
           altitude: onGround ? null : feet === null ? null : feet * FEET_TO_M,
           ground: onGround,
+          roll: onGround ? null : (num(a.roll) ?? bankAngle(num(a.track_rate), speed)),
+          climb: onGround ? null : fpm === null ? null : fpm * FPM_TO_MS,
           ...(route ? { route } : {}),
         },
       },

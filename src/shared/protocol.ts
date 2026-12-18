@@ -534,6 +534,14 @@ export interface AircraftFacts {
   altitude: number | null;
   ground: boolean;
   /**
+   * How far it's banked, degrees, positive with its right wing down: from the aircraft's own Mode S
+   * replies when a radar has asked for them (readsb's `roll`), or else worked out from how fast its
+   * track turns (bankAngle()). Null when neither is known, and on the ground.
+   */
+  roll: number | null;
+  /** How fast it climbs, metres a second, negative coming down; null when not known, and on the ground. */
+  climb: number | null;
+  /**
    * Where the flight goes, by its callsign, from the VRS standing data: its airports in order, the
    * first where it left and the last where it's going, any between them stops. Only when known and
    * the aircraft is near the way between them, since the data is crowd-sourced and can be out of date.

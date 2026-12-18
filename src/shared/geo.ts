@@ -200,3 +200,16 @@ export function minutesToArrival(leftKm: number, speedKmh: number | null, ground
   if (ground || speedKmh == null || speedKmh < CRUISE_MIN_KMH) return null;
   return Math.round((leftKm / speedKmh) * 60 + APPROACH_MIN);
 }
+
+/** Gravity, m/s². */
+const G = 9.81;
+
+/**
+ * The bank, degrees (positive turning right), of a coordinated turn at `turnRate` degrees a second
+ * (positive clockwise) and `speedKmh` over the ground: tan(bank) = turn rate × speed / g. Null when
+ * either is unknown. Ground speed stands in for airspeed, so in a strong wind it's a little off.
+ */
+export function bankAngle(turnRate: number | null, speedKmh: number | null): number | null {
+  if (turnRate === null || speedKmh === null) return null;
+  return deg(Math.atan((((turnRate * Math.PI) / 180) * (speedKmh / 3.6)) / G));
+}

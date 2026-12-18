@@ -115,7 +115,14 @@ describe("trails", () => {
       kind: "geo_point",
       key: "a",
       ts: 5,
-      payload: { lat: 1, lon: 2, heading: null, speed: null, label: null, aircraft: { type: null, reg: null, category: null, altitude, ground } },
+      payload: {
+        lat: 1,
+        lon: 2,
+        heading: null,
+        speed: null,
+        label: null,
+        aircraft: { type: null, reg: null, category: null, altitude, ground, roll: null, climb: null },
+      },
     });
     expect(trailPoint(plane(9000))).toEqual([1, 2, 5, 9000]);
     expect(trailPoint(plane(120, true))).toEqual([1, 2, 5, 0]);

@@ -1,7 +1,7 @@
 // An aircraft feed's 3D view (Flights3D.tsx), drawn with three.js by the page's shared renderer
 // (glRenderer.ts) into the widget's 2D canvas, then labelled on that canvas: the ground round the
 // airport with range rings, an altitude scale, and each aircraft as a simple model at its altitude,
-// turned to its heading, with a line down to its shadow on the ground. Loaded lazily, with three.js.
+// turned to its heading and tilted to its pitch and bank, with a line down to its shadow on the ground. Loaded lazily, with three.js.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AIRPORTS } from "../../shared/airports.js";
@@ -22,6 +22,7 @@ import {
   feetHeight,
   groundKm,
   headingRotation,
+  attitude,
   sceneHeight,
   type GroundPicture,
   groundLatLon,
@@ -43,6 +44,12 @@ export interface Plane3D {
   heading: number | null;
   altitude: number | null;
   ground: boolean;
+  /** km/h over the ground, for its pitch. */
+  speed: number | null;
+  /** Its bank, degrees, right wing down positive (AircraftFacts). */
+  roll: number | null;
+  /** Its climb, m/s (AircraftFacts): with its speed, its pitch (attitude()). */
+  climb: number | null;
   /** Its airline's colour, as on the map. */
   color: string;
   /** Where it has been, oldest first, each with its altitude when known (trailPoint()). */
@@ -556,7 +563,9 @@ export class FlightScene {
       const { x, z } = groundKm(area, p);
       const y = sceneHeight(p.altitude, area.exaggeration, p.ground);
       o.position.set(x, y + size * 0.06, z);
-      o.rotation.set(0, headingRotation(p.heading), 0);
+      // Turned to its heading, then pitched, then banked about its own nose (YXZ).
+      const tilt = attitude(p);
+      o.rotation.set(tilt.pitch, headingRotation(p.heading), tilt.roll, "YXZ");
       o.scale.setScalar(size);
       o.updateMatrix();
       this.planes.setMatrixAt(i, o.matrix);
@@ -569,7 +578,7 @@ export class FlightScene {
       stalkColours.setXYZ(i * 2, dim.r, dim.g, dim.b);
       stalkColours.setXYZ(i * 2 + 1, dim.r, dim.g, dim.b);
       o.position.set(x, area.radiusKm * 0.001, z);
-      o.rotation.set(0, 0, 0);
+      o.rotation.set(0, 0, 0, "XYZ");
       o.scale.setScalar(shadowSize);
       o.updateMatrix();
       this.shadows.setMatrixAt(i, o.matrix);

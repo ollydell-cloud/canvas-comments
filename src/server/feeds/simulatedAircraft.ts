@@ -1,5 +1,5 @@
 import { type RouteAirport, airportByCode } from "../../shared/protocol.js";
-import { distanceKm, headingDeg, pointAlong } from "../../shared/geo.js";
+import { bankAngle, distanceKm, headingDeg, pointAlong } from "../../shared/geo.js";
 import type { Clock, FeedSource } from "./hub.js";
 import { realClock } from "./hub.js";
 import type { RawEvent } from "./normalize.js";
@@ -65,17 +65,40 @@ export const SIM_FLIGHTS: readonly SimFlight[] = [
   { callsign: "WZZ1QA", type: "A21N", reg: "HA-SIM", category: "A3", route: ["BUD", "WAW"], start: 0.4, unknownRoute: true, ...JET },
 ];
 
-/** A helicopter going round London, with no callsign or route: an aircraft known only by its registration. */
-const HELICOPTER = {
-  key: "sim-heli",
-  type: "EC35",
-  reg: "G-SIMH",
-  category: "A7",
-  centre: { lat: 51.505, lon: -0.09 },
-  radiusKm: 6,
-  speed: 200,
-  altitude: 450,
-};
+/** An aircraft going round and round a circle, clockwise seen from above, with no callsign or route: known only by its registration. */
+interface Circling {
+  key: string;
+  type: string;
+  reg: string;
+  category: string;
+  centre: { lat: number; lon: number };
+  radiusKm: number;
+  /** km/h. */
+  speed: number;
+  altitude: number;
+  /** Where it starts round the circle, radians from the top. */
+  start: number;
+}
+
+/**
+ * A helicopter going round London, gently banked; and a light aircraft circling over Reading, as a
+ * survey or photo flight does, banked 30° (its circle's radius is what that bank gives at its speed),
+ * so the 3D view has an aircraft clearly leaning into its turn.
+ */
+const CIRCLING: readonly Circling[] = [
+  { key: "sim-heli", type: "EC35", reg: "G-SIMH", category: "A7", centre: { lat: 51.505, lon: -0.09 }, radiusKm: 6, speed: 200, altitude: 450, start: 0 },
+  {
+    key: "sim-orbit",
+    type: "C208",
+    reg: "G-SIMO",
+    category: "A1",
+    centre: { lat: 51.455, lon: -0.97 },
+    radiusKm: (280 / 3.6) ** 2 / (9.81 * Math.tan(Math.PI / 6)) / 1000,
+    speed: 280,
+    altitude: 1500,
+    start: 0,
+  },
+];
 
 /** Seconds an aircraft waits at an airport before its next leg. */
 export const TURNAROUND_S = 90;
@@ -98,23 +121,30 @@ export function simRoute(codes: readonly string[]): RouteAirport[] {
   });
 }
 
-/** Its speed over the ground (km/h) and altitude (m), `at` km into a leg `total` km long. */
-export function legProfile(flight: Pick<SimFlight, "cruise" | "altitude">, at: number, total: number): { speed: number; altitude: number } {
+/**
+ * Its speed over the ground (km/h), altitude (m) and climb (m/s, negative coming down), `at` km into
+ * a leg `total` km long. It climbs and comes down at a steady slope, so its climb is that slope times its speed.
+ */
+export function legProfile(flight: Pick<SimFlight, "cruise" | "altitude">, at: number, total: number): { speed: number; altitude: number; climb: number } {
   const left = Math.max(0, total - at);
   const speed = Math.min(
     flight.cruise,
     TAKEOFF_KMH + (flight.cruise - TAKEOFF_KMH) * Math.min(1, at / SPEED_UP_KM),
     LANDING_KMH + (flight.cruise - LANDING_KMH) * Math.min(1, left / SLOW_DOWN_KM),
   );
-  const altitude = flight.altitude * Math.min(1, at / CLIMB_KM, left / DESCENT_KM);
-  return { speed, altitude };
+  const up = at / CLIMB_KM;
+  const down = left / DESCENT_KM;
+  const altitude = flight.altitude * Math.min(1, up, down);
+  // Metres a km, times km a second.
+  const slope = up < 1 && up <= down ? flight.altitude / CLIMB_KM : down < 1 ? -flight.altitude / DESCENT_KM : 0;
+  return { speed, altitude, climb: (slope * speed) / 3600 };
 }
 
 export interface SimAircraftOptions {
   clock?: Clock;
 }
 
-/** Aircraft (geo_point): SIM_FLIGHTS and a helicopter, every second. */
+/** Aircraft (geo_point): SIM_FLIGHTS and the CIRCLING aircraft, every second. */
 export function simulatedAircraft({ clock = realClock }: SimAircraftOptions = {}): FeedSource {
   return {
     start(emit) {
@@ -132,7 +162,7 @@ export function simulatedAircraft({ clock = realClock }: SimAircraftOptions = {}
           waiting: flight.start === 0 ? TURNAROUND_S : 0,
         };
       });
-      let heliAngle = 0;
+      const angles = CIRCLING.map((c) => c.start);
 
       const where = (f: (typeof flights)[number]): RawEvent => {
         const from = f.route[f.leg]!;
@@ -149,13 +179,13 @@ export function simulatedAircraft({ clock = realClock }: SimAircraftOptions = {}
               heading: headingDeg(from, to),
               speed: 0,
               label: f.flight.callsign,
-              aircraft: { ...facts, altitude: null, ground: true },
+              aircraft: { ...facts, altitude: null, ground: true, roll: null, climb: null },
             },
           };
         }
         const p = pointAlong(from, to, total > 0 ? f.at / total : 1);
         const ahead = pointAlong(from, to, total > 0 ? Math.min(1, (f.at + 1) / total) : 1);
-        const { speed, altitude } = legProfile(f.flight, f.at, total);
+        const { speed, altitude, climb } = legProfile(f.flight, f.at, total);
         return {
           key: f.flight.callsign,
           ts: clock.now(),
@@ -165,30 +195,41 @@ export function simulatedAircraft({ clock = realClock }: SimAircraftOptions = {}
             heading: distanceKm(p, ahead) > 0.01 ? headingDeg(p, ahead) : headingDeg(from, to),
             speed,
             label: f.flight.callsign,
-            aircraft: { ...facts, altitude, ground: false },
+            // Along a great circle its track hardly turns: wings level.
+            aircraft: { ...facts, altitude, ground: false, roll: 0, climb },
           },
         };
       };
 
-      const heli = (): RawEvent => {
-        const { centre, radiusKm } = HELICOPTER;
+      const circling = (c: Circling, angle: number): RawEvent => {
+        const { centre, radiusKm } = c;
         const kmPerLon = 111.32 * Math.cos((centre.lat * Math.PI) / 180);
+        // Degrees a second round its circle, clockwise: a turn to the right.
+        const turnRate = ((c.speed / 3600 / radiusKm) * 180) / Math.PI;
         return {
-          key: HELICOPTER.key,
+          key: c.key,
           ts: clock.now(),
           payload: {
-            lat: centre.lat + (radiusKm * Math.cos(heliAngle)) / 111.32,
-            lon: centre.lon + (radiusKm * Math.sin(heliAngle)) / kmPerLon,
+            lat: centre.lat + (radiusKm * Math.cos(angle)) / 111.32,
+            lon: centre.lon + (radiusKm * Math.sin(angle)) / kmPerLon,
             // Going round clockwise, seen from above: at the top of the circle it heads east.
-            heading: ((heliAngle * 180) / Math.PI + 90) % 360,
-            speed: HELICOPTER.speed,
-            label: HELICOPTER.reg,
-            aircraft: { type: HELICOPTER.type, reg: HELICOPTER.reg, category: HELICOPTER.category, altitude: HELICOPTER.altitude, ground: false },
+            heading: ((angle * 180) / Math.PI + 90) % 360,
+            speed: c.speed,
+            label: c.reg,
+            aircraft: {
+              type: c.type,
+              reg: c.reg,
+              category: c.category,
+              altitude: c.altitude,
+              ground: false,
+              roll: bankAngle(turnRate, c.speed),
+              climb: 0,
+            },
           },
         };
       };
 
-      const all = () => [...flights.map(where), heli()];
+      const all = () => [...flights.map(where), ...CIRCLING.map((c, i) => circling(c, angles[i]!))];
       emit(all());
       return clock.every(1000, () => {
         for (const f of flights) {
@@ -207,7 +248,7 @@ export function simulatedAircraft({ clock = realClock }: SimAircraftOptions = {}
             f.leg = 0;
           }
         }
-        heliAngle = (heliAngle + HELICOPTER.speed / 3600 / HELICOPTER.radiusKm) % (Math.PI * 2);
+        CIRCLING.forEach((c, i) => (angles[i] = (angles[i]! + c.speed / 3600 / c.radiusKm) % (Math.PI * 2)));
         emit(all());
       });
     },

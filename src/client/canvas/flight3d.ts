@@ -138,6 +138,24 @@ export function cameraPosition(o: Orbit, radiusKm: number, height: number): { x:
 /** How an aircraft is turned about the vertical (radians, three.js's rotation.y) for its heading, degrees clockwise from north; its nose points along −z. */
 export const headingRotation = (heading: number | null): number => (-(heading ?? 0) * Math.PI) / 180;
 
+/** The steepest a model is pitched or banked, degrees: beyond it, a feed's figure is more likely wrong than the aircraft aerobatic. */
+export const ATTITUDE_MAX = 60;
+
+/**
+ * How an aircraft model is tilted, radians, for three.js's rotation.x (pitch, nose up positive) and
+ * rotation.z (roll; its right wing, +x before it's turned, goes down for a positive bank, so the sign
+ * flips). Pitch is estimated from its climb (m/s) and speed over the ground (km/h): the angle of its
+ * flight path, atan(climb / speed). The nose is a few degrees higher than that in flight (its angle
+ * of attack), which no feed sends. Both at true angles, not stretched with the scene's heights. Level
+ * when not known, and on the ground.
+ */
+export function attitude(p: { climb: number | null; speed: number | null; roll: number | null; ground: boolean }): { pitch: number; roll: number } {
+  if (p.ground) return { pitch: 0, roll: 0 };
+  const clamp = (d: number) => (Math.max(-ATTITUDE_MAX, Math.min(ATTITUDE_MAX, d)) * Math.PI) / 180;
+  const pitch = p.climb !== null && p.speed !== null && p.speed > 0 ? clamp((Math.atan2(p.climb, p.speed / 3.6) * 180) / Math.PI) : 0;
+  return { pitch, roll: p.roll === null ? 0 : -clamp(p.roll) };
+}
+
 /**
  * How long a trail the 3D view keeps, and its most points: longer than the feed's (TRAIL_POINTS, a
  * minute), which at the scene's scale would hide under the aircraft, and so climbs and descents show.

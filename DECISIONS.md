@@ -1197,6 +1197,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask for an aviation mix, or for the choice to follow them across devices.
 
+### 118. Aircraft in 3D bank by their reported roll and pitch to their flight path, at true angles
+
+**Decision:** The 3D view tilts each model by its bank and pitch. Bank is readsb's `roll` from adsb.lol, or else worked out from `track_rate` as a coordinated turn. Pitch is the flight path's angle, atan(climb / ground speed), from `baro_rate` (or `geom_rate`). Both are drawn at true angles, not stretched with the scene's heights, and level when unknown.
+
+**Why:** ADS-B carries no pitch, and `roll` only comes from Mode S Enhanced Surveillance replies a radar has asked for, so most aircraft outside Europe don't send it; the turn rate fills many of those gaps. The flight path is the only pitch the data can give. Stretching the angles with **Heights ×N** would match the trails, but across Europe (×30 and more) a gentle descent would stand on its nose.
+
+**Cost:** The nose is drawn a few degrees low (the angle of attack is left out), so an airliner in level flight looks level, not slightly nose up. A climbing model is flatter than its exaggerated trail. Ground speed stands in for airspeed, so in a strong wind the estimated bank is a little off.
+
+**Revisit when:** a feed sends attitude (pitch and roll from the aircraft itself), or people find the flat models confusing beside their trails.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
