@@ -1,3 +1,4 @@
+import { type FlightStatus, fetchFlightStatus } from "./feeds/adsbLol.js";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -353,7 +354,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 429, { error: "Too many searches. Try again in a moment." });
     }
     const match = await routeBook.resolve(q);
-    return match ? sendJson(res, 200, match) : sendJson(res, 404, { error: "Not a flight number." });
+    if (!match) return sendJson(res, 404, { error: "Not a flight number." });
+    return sendJson(res, 200, { ...match, status: await flightStatusFor(match.callsign) });
   }
   // Where the visitor roughly is, from their address (DB-IP's database, on this server), for "Use my location" when the device can't say.
   if (url.pathname === "/api/locate") {
@@ -1119,6 +1121,17 @@ function presence(): Presence {
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
 // Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.
 const routeBook = new RouteBook({ log: logFeed, dir: path.join(DATA_ROOT, CACHE_DIR, "routes") });
+/** Flight statuses by callsign, kept 30 s so searches don't spend adsb.lol's daily allowance. */
+const flightStatuses = new Map<string, { at: number; status: Promise<FlightStatus | null> }>();
+function flightStatusFor(callsign: string): Promise<FlightStatus | null> {
+  const now = Date.now();
+  const kept = flightStatuses.get(callsign);
+  if (kept && now - kept.at < 30_000) return kept.status;
+  for (const [k, v] of flightStatuses) if (now - v.at >= 30_000) flightStatuses.delete(k);
+  const status = fetchFlightStatus(callsign, process.env.ADSBLOL_API_KEY?.trim() || null);
+  flightStatuses.set(callsign, { at: now, status });
+  return status;
+}
 const trainTimetables = new TrainTimetables({ log: logFeed });
 // Sweden's, for Oxyfi's trains, only with a Trafikverket key.
 const trafikverketKey = process.env.TRAFIKVERKET_API_KEY?.trim();
