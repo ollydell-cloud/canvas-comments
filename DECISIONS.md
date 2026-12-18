@@ -1187,6 +1187,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a free turbulence forecast appears (an index from a model's own levels, or GTG data), people ask for Ellrod or another index (needs a finer grid), or pilot reports (PIREPs) are wanted on the map.
 
+### 117. One metric or imperial choice for every widget, metric by default
+
+**Decision:** A **Metric** / **Imperial** switch in a position widget's header sets how distances (km or mi), altitudes (m or ft) and speeds (km/h or mph) show in tables, summaries and the 3D view's hover. It's one choice per browser (`useUnitSystem()`, `localStorage`), not saved with the widget, and choosing it also sets the speed column's unit, which can still step to knots or Mach. Metric is the default; the altitude gauge's column stays scaled in feet whichever is chosen.
+
+**Why:** Units are a reader's preference, like the theme, not something the widget's owner should choose for everyone on a canvas. One switch for every unit is what people expect; the speed column's own stepper stays for aviation's knots and Mach, which neither system covers.
+
+**Cost:** It isn't aviation's own mix (feet and knots with kilometres); people who want that choose imperial and then knots. The switch shows only on wide screens, to keep a phone's header on one row: there the speed column's stepper still works, and the choice made on a computer doesn't follow to the phone.
+
+**Revisit when:** people ask for an aviation mix, or for the switch on phones.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

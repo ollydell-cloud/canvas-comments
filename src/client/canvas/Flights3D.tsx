@@ -26,6 +26,7 @@ import {
   sceneArea,
 } from "./flight3d.js";
 import { useConfig } from "../config.js";
+import { speedIn, useUnitSystem } from "../speedUnits.js";
 import { styleUrl } from "./basemap.js";
 import { MapCredit } from "./MapTiles.js";
 import { cancelMap, renderMap } from "./vectorMap.js";
@@ -94,6 +95,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const [orbit, setOrbit] = useState<Orbit>(() => (pick ? { ...HOME_ORBIT, distance: FOCUS_DISTANCE } : HOME_ORBIT));
   // On a canvas a drag moves the widget, until the view has been turned or zoomed with its buttons.
   const [turned, setTurned] = useState(false);
+  // Metric or imperial, for the hover label's speed and altitude.
+  const [system] = useUnitSystem();
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
   const [count, setCount] = useState<number | null>(null);
   /** The area shown, as state: the ground's basemap is fetched for it. */
@@ -468,8 +471,13 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           <PlaneLine label={point.label} type={point.aircraft?.type ?? null} />
           {point.aircraft?.route && <div>{routeLabel(point.aircraft.route)}</div>}
           <div className="text-muted">
-            {hover.key} · {point.speed === null ? "speed unknown" : point.speed === 0 ? "stopped" : `${Math.round(point.speed)} km/h`} ·{" "}
-            {altitudeLabel(point.aircraft?.altitude ?? null, point.aircraft?.ground) ?? "altitude unknown"}
+            {hover.key} ·{" "}
+            {point.speed === null
+              ? "speed unknown"
+              : point.speed === 0
+                ? "stopped"
+                : `${Math.round(speedIn(point.speed, system))} ${system === "imperial" ? "mph" : "km/h"}`}{" "}
+            · {altitudeLabel(point.aircraft?.altitude ?? null, point.aircraft?.ground, system) ?? "altitude unknown"}
           </div>
         </div>
       )}

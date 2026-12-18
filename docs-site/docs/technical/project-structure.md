@@ -170,8 +170,8 @@ sidebar_label: Project structure
 │       ├── registration.ts    The country an aircraft's registration belongs to, from its nationality mark: registrationCountry()
 │       ├── registration.test.ts Tests for registration countries
 │       ├── aircraft.test.ts   Tests for the aircraft and airline tables
-│       ├── speedUnits.ts      Tables' speed units (km/h, mph, knots, Mach): formatSpeed(), speedOfSound(), useSpeedUnit()
-│       ├── speedUnits.test.ts Tests for the speed units
+│       ├── speedUnits.ts      Units: tables' speed units (km/h, mph, knots, Mach): formatSpeed(), speedOfSound(), useSpeedUnit(); metric or imperial, useUnitSystem(), formatDistance(), formatAltitude()
+│       ├── speedUnits.test.ts Tests for the units
 │       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
 │       ├── airports.test.ts   Tests for the airport search
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once they arrive (a failure asked again)
@@ -229,7 +229,7 @@ sidebar_label: Project structure
 │           ├── swipe.test.ts       Tests for reading a swipe
 │           ├── TransitSummary.tsx  A transit vehicle's trip in its summary: route, where it's going, next stop, stops left
 │           ├── transitPath.ts      transitLine(): the pattern a vehicle is on, split where it is; tested in transitPath.test.ts
-│           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), routeLabel()
+│           ├── FlightRoute.tsx     An aircraft's route in its summary: RouteSummary (its map, airports, progress, distance left, estimated arrival), RouteBar (the progress bar with the aircraft on it, in the table too), routeLabel()
 │           ├── AircraftSide.tsx    An aircraft drawn from the side, as SVG
 │           ├── TailFin.tsx         An airline's tail fin (its Soaring Symbols drawing, or its colours), for an aircraft's summary
 │           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above
