@@ -110,6 +110,16 @@ describe("adsbLolAircraft", () => {
     stop();
   });
 
+  it("names its feed in log lines", async () => {
+    const { clock } = fakeClock();
+    const logged: string[] = [];
+    const fetch = (async () => new Response("slow down", { status: 429 })) as unknown as typeof globalThis.fetch;
+    const stop = adsbLolAircraft({ area: LONDON, feedId: "aircraft.LHR", everyMs: 15_000, clock, fetch, log: (m) => logged.push(m) }).start(() => {});
+    await settle();
+    expect(logged).toEqual(["Feed adsb.lol (aircraft.LHR) failed"]);
+    stop();
+  });
+
   it("sends its API key as x-api-key, and no key when it has none", async () => {
     const { clock } = fakeClock();
     const seen: (string | null)[] = [];
