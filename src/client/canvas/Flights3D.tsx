@@ -34,7 +34,8 @@ import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
 import { registerSnapshot } from "./thumbnail.js";
 import { mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
-import { NO_WINDS, type WindsChoice, WindsControls, WindsLegend, useWinds } from "./Winds.js";
+import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, useWeather } from "./Weather.js";
+import { layerInfo } from "./weatherLayer.js";
 
 interface Props {
   widget: Widget;
@@ -51,9 +52,9 @@ interface Props {
   pick?: string | null;
   /** Told the aircraft whose summary is open (or null), so the next view opens with it. */
   onPick?: (key: string | null) => void;
-  /** Whether winds are shown, and at which level: the frame's, shared with the map. */
-  winds?: WindsChoice;
-  onWinds?: (choice: WindsChoice) => void;
+  /** The weather layer shown, if any, and its level: the frame's, shared with the map. */
+  layers?: LayersChoice;
+  onLayers?: (choice: LayersChoice) => void;
 }
 
 /** How far away the camera starts, in scene radii, when the view opens on a chosen aircraft. */
@@ -71,7 +72,7 @@ const HOVER_REACH = 18;
 /** A press that moves less than this many screen pixels is a click, not a drag. */
 const CLICK_SLOP = 4;
 const NO_TRAIL: readonly TrailPoint[] = [];
-/** A body narrower than this (CSS px) stacks the winds' controls above the turn and zoom buttons, clear of the map's credit. */
+/** A body narrower than this (CSS px) stacks **Layers** above the turn and zoom buttons, clear of the map's credit. */
 const NARROW_CONTROLS = 560;
 const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 
@@ -82,19 +83,7 @@ const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
  * wheel. A click on an aircraft opens its summary (PointSummary), as on the map.
  * Loaded lazily, so three.js stays out of the main bundle.
  */
-export default function Flights3D({
-  widget,
-  feeds,
-  w,
-  h,
-  origin,
-  commenting = false,
-  alone = false,
-  pick = null,
-  onPick,
-  winds: windsChoice = NO_WINDS,
-  onWinds,
-}: Props) {
+export default function Flights3D({ widget, feeds, w, h, origin, commenting = false, alone = false, pick = null, onPick, layers = NO_LAYER, onLayers }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<FlightScene | null>(null);
   const area = useRef<SceneArea | null>(null);
@@ -317,14 +306,15 @@ export default function Flights3D({
     };
   }, [worldLon, dark, mapKey]);
 
-  // The winds over the area, while shown (useWinds()), laid in the scene at the level chosen.
-  const windLevel = windsChoice.hPa;
-  const winds = useWinds(widget.feedId, windsChoice.on ? shownArea : null);
-  const windGrid = winds.grid;
-  const windsShown = windGrid !== null;
+  // The weather layer over the area, while one is shown (useWeather()), laid in the scene at the level chosen.
+  const layer = layers.layer;
+  const level = layers.hPa;
+  const weather = useWeather(widget.feedId, layer && layerInfo(layer).set, layer ? shownArea : null);
+  const weatherGrid = weather.grid;
+  const weatherShown = weatherGrid !== null;
   useEffect(() => {
-    scene.current?.setWinds(windGrid, windLevel);
-  }, [windGrid, windLevel]);
+    scene.current?.setWeather(weatherGrid, layer, level);
+  }, [weatherGrid, layer, level]);
 
   // Drawn again on the next frame when the feed, the size, the theme, the view, the hovered aircraft or the ground's map changes.
   useEffect(() => {
@@ -334,7 +324,7 @@ export default function Flights3D({
         frame = requestAnimationFrame(() => {
           frame = 0;
           // Again next frame while the camera glides to (or from) the open aircraft.
-          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, windsShown, windLevel])) schedule();
+          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level])) schedule();
         });
     };
     schedule();
@@ -343,7 +333,7 @@ export default function Flights3D({
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, windsShown, windLevel]);
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level]);
 
   // A person's own turn is drawn at once; following an aircraft's turn glides (FlightScene.glideTurn).
   const steer = () => setTurnGlides(false);
@@ -555,10 +545,10 @@ export default function Flights3D({
               </Tooltip>
             )}
           </div>
-          {onWinds && <WindsControls choice={windsChoice} onChange={onWinds} />}
+          {onLayers && <LayersControl choice={layers} onChange={onLayers} />}
         </div>
       )}
-      {windsChoice.on && <WindsLegend grid={windGrid} failed={winds.failed} level={windLevel} dark={dark} />}
+      {layer && <LayerKey layer={layer} grid={weatherGrid} failed={weather.failed} hPa={level} dark={dark} />}
       {groundDrawn > 0 && <MapCredit />}
       {exaggeration !== null && exaggeration > 1 && (
         <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">

@@ -1157,6 +1157,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** the app becomes commercial (a paid Open-Meteo plan or GFS from NOMADS), the budget is reached often (a finer cache key, or fewer points), people ask for temperature, rain or clouds (temperature is one more variable per level; rain a ground texture from a radar source), or many widgets with winds on the same canvas slow it down (draw streaks only for the widget in view).
 
+### 114. Weather layers behind one layers button: temperature, precipitation and pressure beside the winds
+
+**Decision:** The winds layer (113) becomes one of four weather layers, chosen from a menu behind a layers button next to the zoom buttons: **Winds** and **Temperature** at a flight level, **Precipitation** and **Pressure** at the surface, or **None**. One layer is shown at a time, on the map and in 3D, with its own key. The server fetches a grid per set of variables (`winds`, `temperature`, `surface`: `GET /api/weather`, replacing `GET /api/winds`), with the same cache, sharing and budget as before. Temperature is coloured by how much warmer or colder it is than the standard atmosphere at that level; pressure gets isobars every 4 hPa.
+
+**Why:** Each extra layer was a separate button competing with the zoom buttons, the credit and, on phones, the map itself; one button with a menu keeps the controls the same size however many layers there are, and the menu says what each one shows. One layer at a time keeps the aircraft readable: two see-through colour fields on top of each other can't be told apart. Grouping variables into sets of up to ten keeps every grid at one Open-Meteo call a point, and precipitation and pressure share a grid, so turning between them costs nothing. Temperature at cruise height is about −50 °C everywhere, so a plain temperature scale would be one flat colour; the difference from the standard temperature shows the warm and cold air masses that matter to winds and fuel. Precipitation and pressure are only available at the surface for free, so they lie on the ground in 3D, not at a level.
+
+**Cost:** A grid per set means up to three fetches for one area when someone flicks through every layer, against the same daily budget (about 160 grids a day across all sets). Precipitation is the model's hour, not radar: it misses showers between grid points and comes up to an hour late. The isobars are drawn from a 7 × 7 grid, so they're smooth, not the detailed charts forecasters use.
+
+**Revisit when:** people want two layers at once (pressure's lines over another layer's colours would be the first), the budget is reached often, radar is wanted for rain (a tile source on the ground, not a grid), or clouds are asked for (cloud cover by level is in Open-Meteo, one more set).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
