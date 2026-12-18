@@ -1193,9 +1193,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** Units are a reader's preference, like the theme, not something the widget's owner should choose for everyone on a canvas. One switch for every unit is what people expect; the speed column's own stepper stays for aviation's knots and Mach, which neither system covers.
 
-**Cost:** It isn't aviation's own mix (feet and knots with kilometres); people who want that choose imperial and then knots. The switch shows only on wide screens, to keep a phone's header on one row: there the speed column's stepper still works, and the choice made on a computer doesn't follow to the phone.
+**Cost:** It isn't aviation's own mix (feet and knots with kilometres); people who want that choose imperial and then knots. On a phone the switch is cut to the toggle and the chosen unit (**km** or **mi**), without both words, so the header stays on one row; the choice made on a computer doesn't follow to the phone.
 
-**Revisit when:** people ask for an aviation mix, or for the switch on phones.
+**Revisit when:** people ask for an aviation mix, or for the choice to follow them across devices.
 
 ## Not done yet
 

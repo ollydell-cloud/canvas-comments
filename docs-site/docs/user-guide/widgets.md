@@ -101,7 +101,7 @@ The speed column's heading is its unit, so the speeds are plain numbers (**603**
 
 ### Metric or imperial units
 
-On a computer, maps, tables and **3D** views of vehicles and aircraft have a **Metric** / **Imperial** switch after **Map**, **Table** and **3D** (when the widget is selected, on a canvas). **Metric** shows distances in kilometres, altitudes in metres and speeds in km/h; **Imperial** shows miles, feet and mph. It changes the tables' **Left**, **Altitude** and speed columns, the summary's speed and altitude gauges and distance to go, and what pointing at an aircraft in **3D** shows. Choosing one also sets the speed column to km/h or mph; select the column's heading for knots or Mach as before. Your choice applies to every widget and is kept in this browser.
+Maps, tables and **3D** views of vehicles and aircraft have a **Metric** / **Imperial** switch after **Map**, **Table** and **3D** (when the widget is selected, on a canvas). On a phone, to save room, the switch shows just the unit chosen, **km** or **mi**: tap it to change. **Metric** shows distances in kilometres, altitudes in metres and speeds in km/h; **Imperial** shows miles, feet and mph. It changes the tables' **Left**, **Altitude** and speed columns, the summary's speed and altitude gauges and distance to go, and what pointing at an aircraft in **3D** shows. Choosing one also sets the speed column to km/h or mph; select the column's heading for knots or Mach as before. Your choice applies to every widget and is kept in this browser.
 
 ### Airports on the map
 
