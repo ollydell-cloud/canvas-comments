@@ -13,6 +13,9 @@ import {
   distanceKm,
   extendLongTrail,
   groundKm,
+  groundLatLon,
+  groundPicture,
+  pictureUv,
   headingRotation,
   heightScale,
   sceneArea,
@@ -119,5 +122,42 @@ describe("extendLongTrail", () => {
     for (let i = 2; i < LONG_TRAIL_POINTS + 10; i++) trail = extendLongTrail(trail, [i, 0, i * 5000, i]);
     expect(trail).toHaveLength(LONG_TRAIL_POINTS);
     expect(trail.at(-1)![2] - trail[0]![2]).toBeLessThanOrEqual(LONG_TRAIL_MS);
+  });
+});
+
+describe("the ground's basemap picture", () => {
+  const area = sceneArea(feedInfo("aircraft.ATH"), [], null)!;
+  const picture = groundPicture(area);
+  it("is at a zoom where its side spans the disc", () => {
+    expect(picture.zoom).toBeGreaterThan(9);
+    expect(picture.zoom).toBeLessThan(9.3);
+  });
+  it("puts the centre in the middle and the disc's edges just inside the picture", () => {
+    expect(pictureUv(picture, area)).toEqual({ u: 0.5, v: 0.5 });
+    const east = pictureUv(picture, groundLatLon(area, area.radiusKm, 0));
+    expect(east.u).toBeGreaterThan(0.97);
+    expect(east.u).toBeLessThan(1);
+    const north = pictureUv(picture, groundLatLon(area, 0, -area.radiusKm));
+    expect(north.v).toBeGreaterThan(0.97);
+    expect(north.v).toBeLessThan(1);
+  });
+  it("keeps a large area's stretched northern edge inside the picture", () => {
+    const europe = { lat: 50, lon: 10, radiusKm: 1000, exaggeration: 33 };
+    const big = groundPicture(europe);
+    for (const [x, z] of [
+      [0, -1000],
+      [0, 1000],
+      [1000, 0],
+      [-1000, 0],
+    ]) {
+      const { u, v } = pictureUv(big, groundLatLon(europe, x!, z!));
+      expect(Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5))).toBeLessThanOrEqual(0.4901);
+    }
+  });
+  it("turns ground km back into the position they came from", () => {
+    const p = groundLatLon(area, 30, -20);
+    const back = groundKm(area, p);
+    expect(back.x).toBeCloseTo(30);
+    expect(back.z).toBeCloseTo(-20);
   });
 });

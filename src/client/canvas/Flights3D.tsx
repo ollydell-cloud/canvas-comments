@@ -8,7 +8,11 @@ import { useTheme } from "../theme.js";
 import { TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { PointSummary } from "./PointSummary.js";
 import { routeLabel } from "./FlightRoute.js";
-import { type Orbit, type SceneArea, HOME_ORBIT, altitudeLabel, clampOrbit, extendLongTrail, sceneArea } from "./flight3d.js";
+import { type Orbit, type SceneArea, HOME_ORBIT, altitudeLabel, clampOrbit, extendLongTrail, groundPicture, sceneArea } from "./flight3d.js";
+import { useConfig } from "../config.js";
+import { styleUrl } from "./basemap.js";
+import { MapCredit } from "./MapTiles.js";
+import { cancelMap, renderMap } from "./vectorMap.js";
 import { FlightScene, type Plane3D, type SceneColors, type ScreenPoint } from "./flightScene.js";
 import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
 import { registerSnapshot } from "./thumbnail.js";
@@ -62,7 +66,12 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const [turned, setTurned] = useState(false);
   const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
   const [count, setCount] = useState<number | null>(null);
-  const [exaggeration, setExaggeration] = useState<number | null>(null);
+  /** The area shown, as state: the ground's basemap is fetched for it. */
+  const [shownArea, setShownArea] = useState<SceneArea | null>(null);
+  const exaggeration = shownArea?.exaggeration ?? null;
+  /** Whether the basemap is on the ground: then its credit shows. Goes up with each new picture, to redraw. */
+  const [groundDrawn, setGroundDrawn] = useState(0);
+  const { mapKey } = useConfig();
   const [picked, setPicked] = useState<string | null>(null);
   /** Where the open aircraft was last drawn, for its summary beside it. */
   const [pickedAt, setPickedAt] = useState<{ x: number; y: number } | null>(null);
@@ -96,7 +105,10 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       points.map((e) => e.payload),
       area.current,
     );
-    setExaggeration(area.current?.exaggeration ?? null);
+    const next = area.current;
+    setShownArea((was) =>
+      was && next && was.lat === next.lat && was.lon === next.lon && was.radiusKm === next.radiusKm && was.exaggeration === next.exaggeration ? was : next,
+    );
     if (!area.current) {
       setCount(feed ? points.length : null);
       return;
@@ -150,14 +162,46 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, []);
 
-  // Drawn again on the next frame when the feed, the size, the theme, the view or the hovered aircraft changes.
+  // The ground's basemap: CARTO's, in the theme's style, as the Map view has it, drawn once for the
+  // area by the shared map renderer (vectorMap.ts) and laid on the ground. None without CARTO's key.
+  const dark = theme === "dark";
+  useEffect(() => {
+    const view = scene.current;
+    if (!view || !shownArea || !mapKey) return;
+    const frame = groundPicture(shownArea);
+    const ratio = 2;
+    renderMap(view, {
+      style: styleUrl(dark, mapKey),
+      key: mapKey,
+      view: { lat: frame.lat, lon: frame.lon, zoom: frame.zoom },
+      w: frame.size,
+      h: frame.size,
+      ratio,
+      draw: (picture) => {
+        // A copy: the map's canvas draws every map in turn.
+        const copy = document.createElement("canvas");
+        copy.width = copy.height = frame.size * ratio;
+        copy.getContext("2d")?.drawImage(picture, 0, 0, copy.width, copy.height);
+        view.setGround(copy, frame);
+        setGroundDrawn((n) => n + 1);
+      },
+    });
+    return () => {
+      cancelMap(view);
+      // Not once the scene itself has gone (its own cleanup runs first when the view closes).
+      if (scene.current === view) view.setGround(null, null);
+      setGroundDrawn(0);
+    };
+  }, [shownArea, dark, mapKey]);
+
+  // Drawn again on the next frame when the feed, the size, the theme, the view, the hovered aircraft or the ground's map changes.
   useEffect(() => {
     let frame = 0;
     const schedule = () => {
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
-          paint([w, h, theme, orbit, hoverKey, picked]);
+          paint([w, h, theme, orbit, hoverKey, picked, groundDrawn]);
         });
     };
     schedule();
@@ -166,7 +210,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked]);
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn]);
 
   const change = (next: Partial<Orbit>) => {
     setOrbit((o) => clampOrbit({ ...o, ...next }));
@@ -357,9 +401,12 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           )}
         </div>
       )}
+      {groundDrawn > 0 && <MapCredit />}
       {exaggeration !== null && exaggeration > 1 && (
         <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">
-          <span className="absolute right-2 bottom-2 z-10 rounded bg-card/80 px-1.5 py-0.5 text-xs text-muted">Heights ×{exaggeration}</span>
+          <span className={`absolute right-2 z-10 rounded bg-card/80 px-1.5 py-0.5 text-xs text-muted ${groundDrawn > 0 ? "bottom-6" : "bottom-2"}`}>
+            Heights ×{exaggeration}
+          </span>
         </Tooltip>
       )}
     </div>

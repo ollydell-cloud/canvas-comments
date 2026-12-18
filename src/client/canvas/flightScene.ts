@@ -20,6 +20,9 @@ import {
   groundKm,
   headingRotation,
   sceneHeight,
+  type GroundPicture,
+  groundLatLon,
+  pictureUv,
 } from "./flight3d.js";
 
 /** One aircraft as the scene draws it. */
@@ -124,6 +127,8 @@ export class FlightScene {
   /** The open aircraft's key: the others are faded. */
   private focus: string | null = null;
   private readonly stalkColor = new THREE.Color();
+  /** The basemap on the ground, and where it is (groundPicture()), once drawn: else the ground is plain. */
+  private groundMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
 
@@ -173,7 +178,11 @@ export class FlightScene {
     this.scene.remove(this.grid);
     this.grid = new THREE.Group();
     const r = area.radiusKm;
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 128).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: colors.bg, depthWrite: false }));
+    const disc = new THREE.Mesh(this.discGeometry(r), new THREE.MeshBasicMaterial({ color: colors.bg, depthWrite: false }));
+    if (this.groundMap) {
+      disc.material.map = this.groundMap.texture;
+      disc.material.color.set(0xffffff);
+    }
     disc.renderOrder = -1;
     this.grid.add(disc);
     const lines = new THREE.LineBasicMaterial({ color: colors.line });
@@ -194,6 +203,41 @@ export class FlightScene {
     }
     this.grid.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pole), new THREE.LineBasicMaterial({ color: colors.muted })));
     this.scene.add(this.grid);
+  }
+
+  /**
+   * The ground's disc: rings of triangles, fine enough that the basemap, placed by each vertex's
+   * position in Web Mercator (pictureUv()), bends with the projection rather than across whole triangles.
+   */
+  private discGeometry(r: number): THREE.BufferGeometry {
+    const disc = new THREE.RingGeometry(0, r, 128, 24).rotateX(-Math.PI / 2);
+    const ground = this.groundMap;
+    const area = this.area;
+    if (ground && area) {
+      const positions = disc.getAttribute("position");
+      const uvs = disc.getAttribute("uv") as THREE.BufferAttribute;
+      for (let i = 0; i < positions.count; i++) {
+        const { u, v } = pictureUv(ground.frame, groundLatLon(area, positions.getX(i), positions.getZ(i)));
+        uvs.setXY(i, u, v);
+      }
+    }
+    return disc;
+  }
+
+  /**
+   * The basemap picture for the ground (`picture`, a canvas of its own, drawn for `frame`), or null
+   * for a plain ground: the ground is rebuilt with it.
+   */
+  setGround(picture: HTMLCanvasElement | null, frame: GroundPicture | null): void {
+    this.groundMap?.texture.dispose();
+    this.groundMap = null;
+    if (picture && frame) {
+      const texture = new THREE.CanvasTexture(picture);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 8;
+      this.groundMap = { texture, frame };
+    }
+    this.buildGrid();
   }
 
   /**
@@ -397,6 +441,7 @@ export class FlightScene {
   }
 
   dispose(): void {
+    this.groundMap?.texture.dispose();
     disposeGroup(this.grid);
     for (const object of [this.planes, this.shadows, this.stalks, this.trails]) {
       object.geometry.dispose();
