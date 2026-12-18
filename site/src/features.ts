@@ -157,7 +157,7 @@ export const MORE: { title: string; text: string; href?: string }[] = [
   },
   {
     title: "Ask an AI assistant",
-    text: "Connect Claude, ChatGPT or another assistant over MCP to read and summarise a canvas's comments.",
+    text: "Connect Claude, Cursor or another assistant over MCP to summarise a canvas's comments, and, with your own access token, reply and add notes.",
     href: guide("ai-assistants/"),
   },
 ];

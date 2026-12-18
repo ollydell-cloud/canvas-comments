@@ -100,7 +100,7 @@ interface CopyFieldProps {
 }
 
 /** A read-only box with a copy button that says when it worked. */
-function CopyField({ label, value, copyLabel, note, multiline = false, extra }: CopyFieldProps) {
+export function CopyField({ label, value, copyLabel, note, multiline = false, extra }: CopyFieldProps) {
   const id = useId();
   const noteId = useId();
   const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);

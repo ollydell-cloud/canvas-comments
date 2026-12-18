@@ -356,6 +356,23 @@ interface Account {
 - **Kept:** no emails, tokens or anything else from the provider. A later sign-in only updates the picture.
 - **Sent to clients** as `accounts`: name → provider and picture (`AccountStore.public()`).
 
+**Access tokens:** a signed-in person's personal access tokens for the [MCP endpoint](mcp.md#access-tokens) are stored by `TokenStore` (`src/server/tokens.ts`) in `<DATA_DIR>/tokens.json` (written with mode 600):
+
+```ts
+interface StoredToken {
+  id: string;
+  accountId: string;        // the Account it acts as
+  name: string;             // what it's for, at most 60 characters
+  hint: string;             // the token's last 4 characters
+  hash: string;             // SHA-256 of the whole token, hex: the token itself is never stored
+  createdAt: string;
+  expiresAt: string;        // 90 days after createdAt
+  lastUsedAt: string | null; // saved at most once an hour
+}
+```
+
+Expired tokens are dropped when the file loads. The browser sees `AccessToken` (`src/shared/protocol.ts`): the same without `accountId` and `hash`.
+
 Names without a stored colour, such as authors from before avatars, get `fallbackColor(name)`: a palette colour picked from a hash of the name, so it's the same on every screen.
 
 ## Rules

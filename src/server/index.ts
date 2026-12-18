@@ -114,7 +114,8 @@ import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, pu
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, updateVideo, type VideoChange, videoSubject } from "./videos.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { handleMcp, type McpData } from "./mcp.js";
+import { handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
+import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
 import {
@@ -230,9 +231,12 @@ const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
 /** What the browser may know of the environment (`GET /api/config`): public by nature. */
 const CLIENT_CONFIG: ClientConfig = { keyedFeeds: keyedFeeds(process.env), mapKey: process.env.CARTO_API_KEY?.trim() || null };
-const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), history.flush(), trash.flush()]);
+// Personal access tokens for the MCP endpoint's write tools: hashes only (tokens.ts).
+const tokens = new TokenStore(path.resolve(DATA_ROOT, "tokens.json"));
+const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), tokens.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 await accounts.load();
+await tokens.load();
 
 // ---------- HTTP: health check, read-only API, docs, built client ----------
 
@@ -394,8 +398,19 @@ const server = http.createServer(async (req, res) => {
       res.setHeader("retry-after", String(allowed.retryAfterS));
       return sendJson(res, 429, { error: "Too many requests. Try again in a moment." });
     }
-    return handleMcp(req, res, MCP_DATA, originOf(req.headers) ?? "", RELEASE.version ?? "dev");
+    return handleMcp(req, res, {
+      data: MCP_DATA,
+      writes: MCP_WRITES,
+      author: (token) => {
+        const accountId = tokens.verify(token);
+        return (accountId && accounts.get(accountId)?.name) || null;
+      },
+      origin: originOf(req.headers) ?? "",
+      version: RELEASE.version ?? "dev",
+    });
   }
+  // The signed-in person's access tokens for the MCP endpoint (tokens.ts).
+  if (await handleTokens(req, res, url, { tokens, accountId: signedInAccountId(req), origin: originOf(req.headers) })) return;
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
     accounts,
@@ -640,6 +655,103 @@ function onlineByCanvas(): Map<string, string[]> {
 function summaries() {
   return canvasSummaries(canvases.list(), store.list(), onlineByCanvas());
 }
+
+/** The account signed in on a request's session cookie, if it still exists. */
+function signedInAccountId(req: http.IncomingMessage): string | null {
+  const id = sessionAccountId(req.headers.cookie, SESSION_SECRET);
+  return id && accounts.get(id) ? id : null;
+}
+
+/** Takes one of a token owner's rate-limit tokens for a change, keyed by their name (one bucket across their tokens). */
+function limitWrite(author: string, kind: Kind): void {
+  const allowed = limiter.take(`mcp:${author}`, kind);
+  if (!allowed.ok) throw new UserError(`Too many changes. Try again in ${allowed.retryAfterS} s.`);
+}
+
+/** Every live item's position on a canvas, by id: for pinning a new thread to one. */
+function itemAt(canvasId: string, itemId: string): { x: number; y: number } | undefined {
+  for (const items of [
+    notes.live(canvasId),
+    checklists.live(canvasId),
+    diagrams.live(canvasId),
+    videos.live(canvasId),
+    widgets.live(canvasId),
+    models.live(canvasId),
+  ]) {
+    const item = items.find((i) => i.id === itemId);
+    if (item) return item;
+  }
+  return undefined;
+}
+
+/** A thread for an MCP change: it must exist, and its canvas be unlocked unless `author` owns it. */
+function mcpThread(threadId: string, author: string): Thread {
+  const thread = store.get(threadId);
+  if (!thread) throw new UserError("That thread doesn't exist.");
+  requireUnlocked(requireCanvas(thread.canvasId), author);
+  return thread;
+}
+
+/**
+ * The MCP endpoint's changes (mcp.ts), as a token's owner: the same rules, saving, broadcast and
+ * history as thread.create, comment.add, thread.resolve and note.create, without a connection
+ * (as robotReply()), so everyone on the canvas sees them at once. Not undoable with the app's undo,
+ * which is each tab's own.
+ */
+const MCP_WRITES: McpWrites = {
+  async startThread(author, canvasId, text, at: PinAt) {
+    limitWrite(author, "threads");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    if (store.size >= LIMITS.threadsMax) throw new UserError("There are too many comments to add another. Resolve or delete some threads first.");
+    const item = at.pinTo === undefined ? undefined : itemAt(canvas.id, at.pinTo);
+    if (at.pinTo !== undefined && !item) throw new UserError("There's no item with that id on this canvas. Use get_canvas to see them.");
+    const x = at.x ?? item?.x;
+    const y = at.y ?? item?.y;
+    if (x === undefined || y === undefined) throw new UserError("Give x and y, or pinTo with an item's id.");
+    const thread = createThread(author, cleanBody(text), cleanAnchor({ x, y, objectId: at.pinTo ?? null, zoom: null }), canvas);
+    await store.save(thread);
+    broadcast({ type: "thread.upsert", thread }, canvas.id);
+    broadcastCanvases();
+    await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
+    return thread;
+  },
+  async reply(author, threadId, text, replyTo) {
+    limitWrite(author, "actions");
+    const thread = mcpThread(threadId, author);
+    addComment(thread, author, cleanBody(text), replyTo);
+    await store.save(thread);
+    broadcast({ type: "thread.upsert", thread }, thread.canvasId);
+    broadcastCanvases();
+    const comment = thread.comments.at(-1)!;
+    await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+    return thread;
+  },
+  async resolve(author, threadId, resolved) {
+    limitWrite(author, "actions");
+    const thread = mcpThread(threadId, author);
+    const was = thread.resolved;
+    setResolved(thread, author, resolved);
+    if (thread.resolved === was) return thread; // already that way
+    await store.save(thread);
+    broadcast({ type: "thread.upsert", thread }, thread.canvasId);
+    broadcastCanvases();
+    await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+    return thread;
+  },
+  async addNote(author, canvasId, text, x, y, color) {
+    limitWrite(author, "notes");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
+    const note = createNote(canvas.id, author, cleanNoteCoordinate(x), cleanNoteCoordinate(y), cleanNoteColor(color), cleanNoteText(text));
+    note.z = topZ(canvas.id);
+    await notes.put(note);
+    broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
+    await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
+    return publicNote(note);
+  },
+};
 
 /** What the MCP endpoint's tools read (mcp.ts). */
 const MCP_DATA: McpData = {

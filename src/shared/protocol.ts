@@ -996,6 +996,21 @@ export const AVATAR_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 /** Username → avatar colour, for everyone who has chosen one. */
 export type Avatars = Record<string, string>;
 
+/**
+ * A personal access token, as its owner sees it in the **AI access** dialog (GET /api/tokens):
+ * never the token itself, which is shown once when it's made (src/server/tokens.ts).
+ */
+export interface AccessToken {
+  id: string;
+  /** What it's for, such as "Claude Code on my laptop". */
+  name: string;
+  /** The token's last 4 characters, to tell tokens apart. */
+  hint: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
 /** Where someone signed in from. */
 export type AuthProvider = "google" | "github";
 /** A signed-in person's provider and picture (an https URL from Google or GitHub, or null). */
