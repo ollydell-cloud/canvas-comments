@@ -54,9 +54,11 @@ export const RATE_LIMITS = {
   pings: { capacity: 10, perMinute: 10 },
   /** Flight searches (GET /api/flight, one per pause in typing; each may fetch route files from GitHub) and location lookups (GET /api/locate). */
   lookups: { capacity: 20, perMinute: 20 },
+  /** Requests to the MCP endpoint (POST /mcp): an AI assistant lists its tools, then calls a few in a row. */
+  mcp: { capacity: 60, perMinute: 60 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

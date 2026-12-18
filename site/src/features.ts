@@ -155,6 +155,11 @@ export const MORE: { title: string; text: string; href?: string }[] = [
     text: "The realtime API is described in AsyncAPI 3.0, and can be browsed in AsyncAPI Studio.",
     href: `${DOCS}technical/asyncapi/`,
   },
+  {
+    title: "Ask an AI assistant",
+    text: "Connect Claude, ChatGPT or another assistant over MCP to read and summarise a canvas's comments.",
+    href: guide("ai-assistants/"),
+  },
 ];
 
 /** Turns **bold** into <strong> and `code` into <code>, escaping everything else. */

@@ -78,6 +78,8 @@ sidebar_label: Project structure
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
+│   │   ├── mcp.ts             The MCP endpoint at /mcp: read-only tools for AI assistants (list, read and search)
+│   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
 │   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
 │   │   ├── cursors.test.ts    Tests for the cursor positions

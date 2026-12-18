@@ -19,7 +19,7 @@ One Node.js process does everything:
 │ App                          │ ───────────────────▶ │ static files: dist/client,   │
 │  ├─ InfiniteCanvas           │   GET /docs/*        │ docs-site/build, site/dist   │
 │  │   ├─ items (DOM + three)  │ ───────────────────▶ │                              │
-│  │   └─ CommentPins          │                      │ GET /api/threads, /healthz   │
+│  │   └─ CommentPins          │                      │ GET /api/threads, POST /mcp  │
 │  └─ CommentsPanel            │   WebSocket /ws      │                              │
 │ useRealtime ◀──────────────▶ │ ◀──────────────────▶ │ ws handler ─▶ threads.ts     │
 └──────────────────────────────┘   JSON messages      │              (rules)         │
