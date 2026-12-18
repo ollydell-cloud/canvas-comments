@@ -21,7 +21,7 @@ sidebar_label: Project structure
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
 │   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
-│   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, temperature, surface), the grid's points and bounds, sampleField(), sampleWind(), simulatedWeather()
+│   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, air: temperature and cloud, surface), the grid's points and bounds, sampleField(), sampleWind(), simulatedWeather()
 │   │   ├── weather.test.ts    Tests for the weather's maths
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links

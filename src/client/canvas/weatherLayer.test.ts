@@ -29,10 +29,11 @@ function seeded(seed = 1) {
 }
 
 describe("LAYERS", () => {
-  it("has winds and temperature at a level, precipitation and pressure at the surface", () => {
+  it("has winds, temperature and clouds at a level, precipitation and pressure at the surface", () => {
     expect(LAYERS.map((l) => [l.id, l.set, l.byLevel])).toEqual([
       ["winds", "winds", true],
-      ["temperature", "temperature", true],
+      ["temperature", "air", true],
+      ["clouds", "air", true],
       ["precipitation", "surface", false],
       ["pressure", "surface", false],
     ]);
@@ -56,6 +57,12 @@ describe("layerColor", () => {
     expect(layerColor("temperature", usual, 250, false)).toEqual({ r: 0xef, g: 0xef, b: 0xef, a: 0.08 });
     expect(layerColor("temperature", usual - 40, 250, false)).toMatchObject({ r: 0x17, g: 0x57, b: 0xac, a: 0.5 });
     expect(layerColor("temperature", usual + 40, 250, false)).toMatchObject({ r: 0xc4, g: 0x2e, b: 0x2f, a: 0.5 });
+  });
+  it("draws nothing for clear sky, the darkest grey, strongest, for overcast", () => {
+    expect(layerColor("clouds", 5, 250, false)).toBeNull();
+    expect(layerColor("clouds", 10, 250, false)).toMatchObject({ r: 0xc4, a: 0.2 });
+    expect(layerColor("clouds", 100, 250, false)).toEqual({ r: 0x3d, g: 0x3d, b: 0x3d, a: 0.6 });
+    expect(layerColor("clouds", 100, 250, true)).toMatchObject({ r: 0xe8 });
   });
   it("is grey at 1013 hPa, blue low, red high", () => {
     expect(layerShare("pressure", 1013, 0)).toBe(0.5);
