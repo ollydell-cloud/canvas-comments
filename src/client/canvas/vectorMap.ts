@@ -67,10 +67,12 @@ function start(key: string) {
   renderer ??= (async () => {
     const [maplibre, worker] = await Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl-worker.mjs?url")]);
     maplibre.setWorkerUrl(worker.default);
-    // In the page, so it has a size, but out of sight and out of the way.
+    // In the page, so it has a size, but out of sight and out of the way: moved left by its own
+    // width (plus a margin), not the screen's, as a 3D view's ground picture (up to 2048 px) is
+    // wider than a phone's screen several times over and would otherwise cover the page.
     const box = document.createElement("div");
     box.setAttribute("aria-hidden", "true");
-    box.style.cssText = "position:fixed;left:0;top:0;width:256px;height:256px;transform:translateX(-300vw);pointer-events:none;";
+    box.style.cssText = "position:fixed;left:0;top:0;width:256px;height:256px;transform:translateX(calc(-100% - 100px));pointer-events:none;";
     document.body.append(box);
     const current = { current: key };
     const map = new maplibre.Map({
