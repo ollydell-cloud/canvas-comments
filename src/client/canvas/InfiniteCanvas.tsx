@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, zoomAt } from "./camera.js";
+import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, revealBounds, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
@@ -140,6 +140,8 @@ export interface CanvasHandle {
   focus(x: number, y: number, zoom?: number | null): void;
   /** Pans just enough to bring a screen rectangle fully into view; doesn't move if it already is. */
   revealRect(rect: DOMRect): void;
+  /** Brings a world rectangle fully into view: doesn't move if it already is, pans if it fits, else zooms out to fit it (revealBounds()). */
+  reveal(bounds: Rect): void;
   /** A picture of the items, without comments, as a data URL (see thumbnail.ts). Null on a blank canvas, or if it fails. */
   captureItems(): Promise<string | null>;
   /** The world point in the centre of the view, and the zoom. */
@@ -536,6 +538,11 @@ export function InfiniteCanvas({
         const { dx, dy } = revealShift(rect.left - v.left, rect.top - v.top, rect.width, rect.height, v);
         const c = camera.current;
         if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
+      },
+      reveal(bounds) {
+        const { w, h } = sizeOf(viewRect.current);
+        const to = w && h ? revealBounds(camera.current, bounds, w, h) : null;
+        if (to) animateTo(to);
       },
       async captureItems() {
         return itemsRef.current ? captureItems(itemsRef.current, items) : null;
