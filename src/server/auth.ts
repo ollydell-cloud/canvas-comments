@@ -1,7 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { textFileFor, type TextFile } from "./persistence.js";
 import { LIMITS, type AccountInfo, type Accounts, type AuthProvider } from "../shared/protocol.js";
 import { CONTROL_CHARS } from "./threads.js";
 
@@ -169,12 +168,16 @@ export class AccountStore {
   private byId = new Map<string, Account>();
   private writing: Promise<void> = Promise.resolve();
 
-  constructor(private readonly file: string) {}
+  private readonly file: TextFile;
+
+  constructor(file: string) {
+    this.file = textFileFor(file);
+  }
 
   async load(): Promise<void> {
-    await mkdir(path.dirname(this.file), { recursive: true });
     try {
-      const data = JSON.parse(await readFile(this.file, "utf8")) as unknown;
+      const text = await this.file.read();
+      const data = text === null ? null : (JSON.parse(text) as unknown);
       if (Array.isArray(data)) {
         for (const a of data as Account[]) {
           if (a && typeof a.id === "string" && typeof a.name === "string" && (a.provider === "google" || a.provider === "github")) {
@@ -183,7 +186,7 @@ export class AccountStore {
         }
       }
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`Skipping unreadable ${this.file}:`, err);
+      console.warn("Skipping unreadable accounts:", err);
     }
   }
 
@@ -230,12 +233,7 @@ export class AccountStore {
 
   private save(): void {
     const data = JSON.stringify([...this.byId.values()], null, 2);
-    this.writing = this.writing
-      .then(async () => {
-        await writeFile(`${this.file}.tmp`, data, "utf8");
-        await rename(`${this.file}.tmp`, this.file);
-      })
-      .catch((err) => console.error("Failed to save accounts:", err));
+    this.writing = this.writing.then(() => this.file.write(data)).catch((err) => console.error("Failed to save accounts:", err));
   }
 
   flush(): Promise<void> {

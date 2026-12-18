@@ -1,7 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { textFileFor, type TextFile } from "./persistence.js";
 import { AI_PROVIDER_INFO, API_KEY_MAX, type AiProvider, type ApiKeyInfo, isAiProvider } from "../shared/ai.js";
 
 /**
@@ -67,11 +66,10 @@ export class ApiKeyStore {
   private keys = new Map<string, StoredKey>();
   private writing: Promise<void> = Promise.resolve();
   private readonly cipherKey: Buffer;
+  private readonly file: TextFile;
 
-  constructor(
-    private readonly file: string,
-    secret: string,
-  ) {
+  constructor(file: string, secret: string) {
+    this.file = textFileFor(file, { secret: true, mode: 0o600 });
     if (secret.length < MIN_SECRET_LENGTH) throw new Error(`KEYS_SECRET must be at least ${MIN_SECRET_LENGTH} characters.`);
     this.cipherKey = Buffer.from(hkdfSync("sha256", secret, "canvas-comments", "api-keys v1", 32));
   }
@@ -79,12 +77,12 @@ export class ApiKeyStore {
   private static id = (accountId: string, provider: AiProvider) => `${accountId}\n${provider}`;
 
   async load(): Promise<void> {
-    await mkdir(path.dirname(this.file), { recursive: true });
     try {
-      const data = JSON.parse(await readFile(this.file, "utf8")) as unknown;
+      const text = await this.file.read();
+      const data = text === null ? null : (JSON.parse(text) as unknown);
       if (Array.isArray(data)) for (const k of data) if (isStored(k)) this.keys.set(ApiKeyStore.id(k.accountId, k.provider), k);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`Skipping unreadable ${this.file}:`, err);
+      console.warn("Skipping unreadable API keys:", err);
     }
   }
 
@@ -151,12 +149,7 @@ export class ApiKeyStore {
 
   private save(): void {
     const data = JSON.stringify([...this.keys.values()], null, 2);
-    this.writing = this.writing
-      .then(async () => {
-        await writeFile(`${this.file}.tmp`, data, { encoding: "utf8", mode: 0o600 });
-        await rename(`${this.file}.tmp`, this.file);
-      })
-      .catch((err) => console.error("Failed to save API keys:", err));
+    this.writing = this.writing.then(() => this.file.write(data)).catch((err) => console.error("Failed to save API keys:", err));
   }
 
   flush(): Promise<void> {

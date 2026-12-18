@@ -99,6 +99,48 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       CREATE INDEX history_canvas_idx ON history (canvas_id, at);
     `,
   },
+  {
+    id: 2,
+    name: "document storage for the stores, thumbnails, history order and secrets",
+    sql: `
+      -- One row per saved item of the JSON stores (threads, canvases, trash, notes, diagrams, ...),
+      -- by collection (the old folder's name). Whole-file stores (accounts, avatars, tokens) are
+      -- one row each in the 'state' collection.
+      CREATE TABLE documents (
+        collection  text NOT NULL,
+        id          text NOT NULL,
+        data        jsonb NOT NULL,
+        updated_at  timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (collection, id)
+      );
+
+      -- Canvas thumbnails (the old thumbnails folder).
+      CREATE TABLE thumbnails (
+        canvas_id   text NOT NULL,
+        type        text NOT NULL,
+        data        bytea NOT NULL,
+        PRIMARY KEY (canvas_id, type)
+      );
+
+      -- Entries of a canvas's history keep the order they were added in.
+      ALTER TABLE history ADD COLUMN seq bigserial;
+
+      -- Canvases live in documents, so the items tables don't point at the canvases table; items
+      -- are unique per canvas and kind, and keep the order they were added in.
+      ALTER TABLE items DROP CONSTRAINT items_canvas_id_fkey;
+      ALTER TABLE items DROP CONSTRAINT items_pkey;
+      ALTER TABLE items ADD PRIMARY KEY (canvas_id, kind, id);
+      ALTER TABLE items ADD COLUMN position integer NOT NULL DEFAULT 0;
+      ALTER TABLE canvas_meta DROP CONSTRAINT canvas_meta_canvas_id_fkey;
+
+      -- The old secrets folder: encrypted API keys. Never part of GET /api/export.
+      CREATE TABLE secrets (
+        name        text PRIMARY KEY,
+        data        jsonb NOT NULL,
+        updated_at  timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];
 
 /** Applies the migrations not yet recorded in `schema_migrations`. Returns the ids it applied. */

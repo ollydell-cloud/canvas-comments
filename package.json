@@ -13,6 +13,7 @@
     "dev:server": "tsx watch --env-file-if-exists=.env src/server/index.ts",
     "dev:client": "vite",
     "build": "vite build && tsc -p tsconfig.server.json && npm run docs:build && npm run site:build",
+    "migrate:postgres": "node --env-file-if-exists=.env scripts/migrate-to-postgres.mjs",
     "start": "node --env-file-if-exists=.env dist/node/server/index.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.test.json",
     "lint": "oxlint --deny-warnings",

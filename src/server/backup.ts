@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { Pool } from "pg";
+import { ITEM_KINDS, ItemsBackend } from "./persistence.js";
 
 /**
  * Backups of the whole data folder: `GET /api/export` sends every file as one gzipped JSON bundle,
@@ -89,4 +91,29 @@ export async function restoreData(backup: Backup, root: string): Promise<number>
     await rename(`${target}.tmp`, target);
   }
   return backup.files.length;
+}
+
+/**
+ * The same bundle from Postgres: each document as `<collection>/<id>.json` (whole-file stores as
+ * `<name>.json`), each canvas's history as `history/<canvasId>.jsonl` and thumbnails as
+ * `thumbnails/<canvasId>.<type>`. The `secrets` table is left out, as the secrets folder is.
+ */
+export async function exportDatabase(pool: Pick<Pool, "query" | "connect">, now = new Date()): Promise<Backup> {
+  const files: BackupFile[] = [];
+  const json = (data: unknown) => JSON.stringify(data, null, 2);
+  const docs = await pool.query<{ collection: string; id: string; data: unknown }>("SELECT collection, id, data FROM documents ORDER BY collection, id");
+  for (const d of docs.rows) {
+    files.push({ path: d.collection === "state" ? `${d.id}.json` : `${d.collection}/${d.id}.json`, encoding: "utf8", data: json(d.data) });
+  }
+  for (const kind of ITEM_KINDS) {
+    const entries = await new ItemsBackend<{ id: string }>(pool, kind).readAll((_v): _v is { id: string } => true);
+    for (const e of entries) files.push({ path: `${kind}/${e.id}.json`, encoding: "utf8", data: json(e) });
+  }
+  const history = await pool.query<{ canvas_id: string; data: unknown }>("SELECT canvas_id, data FROM history ORDER BY canvas_id, seq");
+  const logs = new Map<string, string>();
+  for (const h of history.rows) logs.set(h.canvas_id, `${logs.get(h.canvas_id) ?? ""}${JSON.stringify(h.data)}\n`);
+  for (const [canvasId, text] of logs) files.push({ path: `history/${canvasId}.jsonl`, encoding: "utf8", data: text });
+  const pictures = await pool.query<{ canvas_id: string; type: string; data: Buffer }>("SELECT canvas_id, type, data FROM thumbnails ORDER BY canvas_id, type");
+  for (const t of pictures.rows) files.push({ path: `thumbnails/${t.canvas_id}.${t.type}`, encoding: "base64", data: t.data.toString("base64") });
+  return { format: "canvas-comments-backup", version: 1, exportedAt: now.toISOString(), files };
 }

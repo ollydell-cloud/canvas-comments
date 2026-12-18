@@ -114,7 +114,7 @@ How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state 
 2. Optionally, set `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI` or `AI_MODEL_GEMINI` to change a provider's model without a release.
 3. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` includes `"apiKeys":true`, and the dashboard shows **API keys** once signed in.
 
-The keys are in `/data/secrets/api-keys.json`, which the nightly backup leaves out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.
+The keys are in `/data/secrets/api-keys.json`, or with `STORAGE=postgres` in the `secrets` table, still encrypted under `KEYS_SECRET`; the nightly backup leaves either out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.
 
 ## Maps
 
@@ -175,6 +175,8 @@ The volume holds the only copy of the data. There are two kinds of backup, but o
 
 1. **Railway volume backups** need Railway's **Pro** plan. On other plans, the volume's **Backups** tab says "Upgrade to Pro to create new backups, set up automated schedules, or enable point-in-time recovery", and can only show backups made before. On Pro: open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Nothing in the repository controls it.
 2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export` (except `cache/`, which the server downloads again by itself, and `secrets/`, people's encrypted API keys, which are kept out of copies on purpose: after a restore, people add their keys again), encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
+
+With `STORAGE=postgres`, `GET /api/export` builds the same bundle from the database (`exportDatabase()` in `backup.ts`), so the workflow is unchanged; the Postgres service's own backups are a further layer. Before switching production, run `npm run migrate:postgres` against a copy of the data folder and compare a fresh export with the last nightly one.
 
 **Setting up the nightly copy**, once:
 

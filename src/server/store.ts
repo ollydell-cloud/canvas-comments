@@ -25,7 +25,7 @@ import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assis
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
-import { type Backend, FileBackend } from "./persistence.js";
+import { type Backend, backendFor } from "./persistence.js";
 
 /**
  * Where threads saved before every thread needed a position are placed: just left of the
@@ -85,7 +85,7 @@ class JsonStore<T extends { id: string }> {
     private readonly validId: (id: string) => boolean,
     backend?: Backend<T>,
   ) {
-    this.backend = backend ?? new FileBackend<T>(dir, kind, validId);
+    this.backend = backend ?? backendFor<T>(dir, kind, validId);
   }
 
   /** Reads every saved item that `accept` takes; others are skipped with a warning. */

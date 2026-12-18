@@ -3,6 +3,8 @@ import { appendFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/
 import path from "node:path";
 import { type Canvas, type HistoryEntry, type HistoryType, LIMITS, type PersonEntry, type Thread } from "../shared/protocol.js";
 import { currentName } from "./robots.js";
+import type { Pool } from "pg";
+import { database } from "./persistence.js";
 
 /** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
 const VALID_ID = /^(?:[0-9a-f-]{36}|demo)$/;
@@ -40,6 +42,7 @@ export class HistoryStore {
   constructor(private readonly dir: string) {}
 
   async init(): Promise<void> {
+    if (database()) return;
     await mkdir(this.dir, { recursive: true });
   }
 
@@ -48,11 +51,53 @@ export class HistoryStore {
     return path.join(this.dir, `${canvasId}.jsonl`);
   }
 
+  /** The log's text, one JSON entry per line: the file, or the canvas's rows in Postgres. */
+  private load(canvasId: string): Promise<string> {
+    const file = this.file(canvasId); // refuses a bad id at once
+    const db = database();
+    if (!db) return readFile(file, "utf8");
+    return db
+      .query<{ data: unknown }>("SELECT data FROM history WHERE canvas_id = $1 ORDER BY seq", [canvasId])
+      .then((r) => r.rows.map((x) => JSON.stringify(x.data)).join("\n"));
+  }
+
+  /** Replaces the whole log. */
+  private async rewrite(canvasId: string, entries: HistoryEntry[]): Promise<void> {
+    const db = database();
+    if (db) {
+      const client = await db.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("DELETE FROM history WHERE canvas_id = $1", [canvasId]);
+        for (const e of entries) await this.insert(client, canvasId, e);
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK");
+        throw err;
+      } finally {
+        client.release();
+      }
+      return;
+    }
+    const file = this.file(canvasId);
+    await writeFile(`${file}.tmp`, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
+    await rename(`${file}.tmp`, file);
+  }
+
+  private insert(db: Pick<Pool, "query">, canvasId: string, e: HistoryEntry) {
+    return db.query("INSERT INTO history (id, canvas_id, at, data) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data", [
+      e.id,
+      canvasId,
+      e.at,
+      JSON.stringify(e),
+    ]);
+  }
+
   /** The canvas's recorded entries, oldest first. Unreadable lines are skipped. */
   read(canvasId: string): Promise<HistoryEntry[]> {
     let log = this.logs.get(canvasId);
     if (!log) {
-      log = readFile(this.file(canvasId), "utf8").then(
+      log = this.load(canvasId).then(
         (text) =>
           text
             .split("\n")
@@ -88,12 +133,8 @@ export class HistoryStore {
       }
     }
     if (changed) {
-      const file = this.file(canvasId);
-      const text = entries.map((e) => `${JSON.stringify(e)}\n`).join("");
-      void this.enqueue(canvasId, async () => {
-        await writeFile(`${file}.tmp`, text);
-        await rename(`${file}.tmp`, file);
-      });
+      const copy = structuredClone(entries);
+      void this.enqueue(canvasId, () => this.rewrite(canvasId, copy));
     }
     return entries;
   }
@@ -105,10 +146,12 @@ export class HistoryStore {
     const file = this.file(canvasId);
     const compact = entries.length > COMPACT_AT;
     if (compact) entries.splice(0, entries.length - LIMITS.historyMax);
+    const kept = compact ? structuredClone(entries) : [];
     await this.enqueue(canvasId, async () => {
-      if (!compact) return appendFile(file, `${JSON.stringify(entry)}\n`);
-      await writeFile(`${file}.tmp`, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
-      await rename(`${file}.tmp`, file);
+      if (compact) return this.rewrite(canvasId, kept);
+      const db = database();
+      if (db) await this.insert(db, canvasId, entry);
+      else await appendFile(file, `${JSON.stringify(entry)}\n`);
     });
   }
 
@@ -116,6 +159,11 @@ export class HistoryStore {
   async remove(canvasId: string): Promise<void> {
     this.logs.delete(canvasId);
     await this.enqueue(canvasId, async () => {
+      const db = database();
+      if (db) {
+        await db.query("DELETE FROM history WHERE canvas_id = $1", [canvasId]);
+        return;
+      }
       try {
         await unlink(this.file(canvasId));
       } catch (err) {

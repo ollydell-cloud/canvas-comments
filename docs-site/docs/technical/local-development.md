@@ -37,13 +37,13 @@ Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their t
 
 ## Run a local Postgres
 
-The server still saves to JSON files. Work on the Postgres storage backend (see DECISIONS.md, 108) uses a local database:
+The server saves to JSON files unless `STORAGE=postgres` is set (then `DATABASE_URL` is required). Put both in `.env` to develop against a local database (see DECISIONS.md, 108):
 
 ```bash
 docker compose up -d        # Postgres 17 on localhost:5432, user, password and database "canvas"
 ```
 
-The connection string is `postgres://canvas:canvas@localhost:5432/canvas`. `migrate()` in `src/server/migrations.ts` creates the tables; its migrations are listed in `MIGRATIONS` and are never edited once shipped.
+The connection string is `postgres://canvas:canvas@localhost:5432/canvas`. To move an existing data folder in, including `secrets/`, run `npm run build` then `DATABASE_URL=… npm run migrate:postgres -- <data folder>` with the server stopped (`scripts/migrate-to-postgres.mjs`, `importData()`); it can be repeated and never changes the folder. Keep the same `KEYS_SECRET`: API keys are copied encrypted. `migrate()` in `src/server/migrations.ts` creates the tables; its migrations are listed in `MIGRATIONS` and are never edited once shipped.
 
 ## Run the documentation site
 

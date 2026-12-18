@@ -1247,4 +1247,6 @@ These were left out deliberately for the demo. Each is the next step if its trig
 
 **Cost:** Two backends to keep until files are dropped. `/api/export` and the nightly backup must change before the switch.
 
+**Update:** Built. `STORAGE=postgres` with `DATABASE_URL` selects `PgBackend` (documents: threads, canvases, trash), `ItemsBackend` (the `items` table, per canvas and kind, including assistants; extra fields such as `seeded` in `canvas_meta`), the `thumbnails` and `history` tables, and `state` documents for accounts, avatars and tokens. People's encrypted API keys (`secrets/`, decision 119) go to their own `secrets` table, still encrypted under `KEYS_SECRET`. `/api/export` reads the database and builds the same bundle, so the nightly backup workflow needs no change; it leaves out `secrets`, as it left out the folder. `npm run migrate:postgres` copies a data folder in.
+
 **Revisit when:** More than one instance is needed (memory as the read path then breaks).
