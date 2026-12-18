@@ -14,6 +14,7 @@ import {
   type SceneArea,
   HOME_ORBIT,
   aheadOrbit,
+  headingChange,
   frameOn,
   groundKm,
   sceneHeight,
@@ -100,6 +101,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   useEffect(() => tellPick(picked), [picked]);
   // The open aircraft's route or track the view is turned to take in, from its summary's maps; another aircraft clears it
   // (worked out while rendering, React's way to adjust state to a change).
+  // The orbit's last turn came from following the open aircraft, so it's eased into (FlightScene.glideTurn), not a person's own.
+  const [turnGlides, setTurnGlides] = useState(false);
   const [fit, setFit] = useState<{ kind: "route" | "track"; key: string } | null>(null);
   const [fitPicked, setFitPicked] = useState(picked);
   if (fitPicked !== picked) {
@@ -174,6 +177,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       })),
       picked,
     );
+    view.glideTurn = turnGlides;
     placed.current = view.draw(w, h, resolution(), orbit, hoverKey);
     const moving = view.moving;
     const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
@@ -313,7 +317,10 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit]);
 
+  // A person's own turn is drawn at once; following an aircraft's turn glides (FlightScene.glideTurn).
+  const steer = () => setTurnGlides(false);
   const change = (next: Partial<Orbit>) => {
+    steer();
     setOrbit((o) => clampOrbit({ ...o, ...next }, area.current?.radiusKm));
     setTurned(true);
   };
@@ -350,6 +357,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       const dy = (m.clientY - last.y) / zoom;
       last = { x: m.clientX, y: m.clientY };
       setHover(null);
+      steer();
       setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }, area.current?.radiusKm));
     };
     const up = (u: PointerEvent) => {
@@ -389,6 +397,18 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   // The aircraft in the table's order: the summary's previous and next go through them. Only while one is open.
   const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
   const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  // The view turns with the open aircraft: when its heading changes, the camera turns by as much, so it
+  // keeps the angle it had to it (worked out while rendering, React's way to adjust state to a change).
+  const heading = pickedEvent?.payload.heading ?? null;
+  const [followed, setFollowed] = useState<{ key: string | null; heading: number | null }>({ key: null, heading: null });
+  if (followed.key !== picked || followed.heading !== heading) {
+    setFollowed({ key: picked, heading });
+    if (followed.key === picked && followed.heading !== null && heading !== null) {
+      const by = headingChange(followed.heading, heading);
+      setTurnGlides(true);
+      setOrbit((o) => clampOrbit({ ...o, turn: o.turn + by }, area.current?.radiusKm));
+    }
+  }
   // The view's own long trails (extendLongTrail()), read when the summary renders.
   const trailOf = (key: string) => trails.current.get(key);
   const neighbour = (by: 1 | -1) => {

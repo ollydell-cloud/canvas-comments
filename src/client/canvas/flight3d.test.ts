@@ -4,6 +4,8 @@ import {
   DISTANCE_MAX,
   DISTANCE_MIN,
   frameOn,
+  headingChange,
+  glideTurn,
   distanceMax,
   worldPicture,
   WORLD_VIEW_KM,
@@ -248,5 +250,20 @@ describe("the world beyond the ground", () => {
     const north = pictureUv(frame, { lat: WORLD_LAT, lon: -0.45 }).v;
     expect(north).toBeGreaterThan(0.85);
     expect(north).toBeLessThan(1);
+  });
+});
+
+describe("following an aircraft's turns", () => {
+  it("takes the short way round", () => {
+    expect(headingChange(350, 10)).toBe(20);
+    expect(headingChange(10, 350)).toBe(-20);
+    expect(headingChange(90, 270)).toBe(-180);
+    expect(headingChange(45, 45)).toBe(0);
+  });
+  it("eases the camera round, and settles exactly", () => {
+    const step = glideTurn(350, 10, 0.25);
+    expect(step.turn).toBeCloseTo(355);
+    expect(step.moving).toBe(true);
+    expect(glideTurn(9.97, 10, 0.25)).toEqual({ turn: 10, moving: false });
   });
 });

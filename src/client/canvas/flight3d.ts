@@ -227,6 +227,20 @@ export function pictureUv(picture: GroundPicture, p: { lat: number; lon: number 
   return { u: 0.5 + dx / picture.size, v: 0.5 - dy / picture.size };
 }
 
+/** The smaller turn from heading `from` to `to`, degrees: −180 to 180, positive clockwise. */
+export function headingChange(from: number, to: number): number {
+  return ((((to - from) % 360) + 540) % 360) - 180;
+}
+
+/**
+ * A turn `share` of the way from `shown` to `want`, degrees, the short way round, and whether it's still
+ * on its way: how the camera eases round after the aircraft it follows (`want` exactly once within 0.05°).
+ */
+export function glideTurn(shown: number, want: number, share: number): { turn: number; moving: boolean } {
+  const left = headingChange(shown, want);
+  return Math.abs(left) < 0.05 ? { turn: want, moving: false } : { turn: shown + left * share, moving: true };
+}
+
 /** How far above the horizon the camera looks back along an aircraft's track (aheadOrbit()), degrees: low, as from a chase plane. */
 export const AHEAD_TILT = 16;
 /** How far to one side of straight ahead it is, degrees, so the track opens out behind the aircraft rather than hiding behind it. */
