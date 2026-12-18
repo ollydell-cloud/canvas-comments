@@ -1,0 +1,14 @@
+# Local Postgres for developing the Postgres storage backend (see docs: Local development).
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: canvas
+      POSTGRES_PASSWORD: canvas
+      POSTGRES_DB: canvas
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
