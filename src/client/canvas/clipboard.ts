@@ -18,6 +18,8 @@ export type CopiedItem =
       assetId: string;
       /** The one part it shows, or null for the whole model. */
       part: string | null;
+      /** The one piece of that part it shows, or null for the whole part. */
+      piece: number | null;
       color: string;
       finish: Finish;
       materials: Record<string, string>;

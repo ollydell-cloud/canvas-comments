@@ -391,6 +391,7 @@ describe("3D models", () => {
     h: 280,
     assetId: "cube",
     part: null,
+    piece: null,
     color: "#f59f00",
     finish: "matte",
     materials: {},

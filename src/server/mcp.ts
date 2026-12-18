@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod";
 import type { CanvasModel, CanvasSummary, Checklist, Diagram, Note, Thread, Video, Widget } from "../shared/protocol.js";
+import { modelName } from "../shared/modelLibrary.js";
 
 /**
  * The MCP endpoint at /mcp: read-only tools for AI assistants (Claude, ChatGPT, Cursor, VS Code…)
@@ -103,7 +104,7 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     diagrams: data.diagrams(canvasId).map((d) => ({ id: d.id, ...at(d), mermaid: d.source })),
     videos: data.videos(canvasId).map((v) => ({ id: v.id, ...at(v), url: v.url })),
     widgets: data.widgets(canvasId).map((w) => ({ id: w.id, ...at(w), feed: w.feedId, view: w.view, key: w.key })),
-    models: data.models(canvasId).map((m) => ({ id: m.id, ...at(m), model: m.assetId })),
+    models: data.models(canvasId).map((m) => ({ id: m.id, ...at(m), model: m.assetId, name: modelName(m) })),
   };
 }
 

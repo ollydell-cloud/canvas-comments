@@ -19,6 +19,7 @@ import {
   modelAsset,
   modelMaterial,
   modelName,
+  modelPart,
 } from "../shared/modelLibrary.js";
 import type { CanvasModel } from "../shared/protocol.js";
 import { CloseButton } from "./CloseButton.js";
@@ -99,7 +100,7 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
   const materials = draft.materials ?? model.materials;
   const wireframe = draft.wireframe ?? model.wireframe;
   const explode = draft.explode ?? model.explode;
-  const pieces = usePieceCount(model.assetId, model.part);
+  const pieces = usePieceCount(model.assetId, model.part, model.piece);
   const [extracting, setExtracting] = useState(false);
   const shape = draft.shape ?? model.shape;
   const orientation = draft.orientation ?? model.orientation;
@@ -138,7 +139,18 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
   const name = asset ? modelName(model) : "Model";
   // A part taken out of a model has only its own material to choose.
   const parts = asset?.parts?.filter((p) => model.part === null || p.id === model.part);
-  const extractable = model.part === null && (asset?.parts?.length ?? 0) > 1;
+  // A whole model comes apart into its parts; a part made of several pieces (a stool's legs) into its pieces.
+  const shownPart = model.part !== null && model.piece === null ? modelPart(model.assetId, model.part) : undefined;
+  const extraction =
+    model.part === null && asset?.parts && asset.parts.length > 1
+      ? {
+          heading: "Parts",
+          button: "Extract parts",
+          text: `Split it into a separate model for each part: ${listOf(asset.parts.map((p) => p.name.toLowerCase()))}.`,
+        }
+      : shownPart && shownPart.pieces > 1
+        ? { heading: "Pieces", button: "Extract pieces", text: `Split it into a separate model for each of its ${shownPart.pieces} pieces.` }
+        : null;
   const label = "text-xs font-semibold tracking-wide text-muted uppercase";
 
   const extract = () => {
@@ -182,13 +194,13 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
         <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
       )}
 
-      {extractable && asset?.parts && (
+      {extraction && (
         <>
-          <h3 className={`${label} mt-3`}>Parts</h3>
+          <h3 className={`${label} mt-3`}>{extraction.heading}</h3>
           <div className="mt-1 flex items-center justify-between gap-3">
-            <p className="text-xs text-muted">Split it into a separate model for each part: {listOf(asset.parts.map((p) => p.name.toLowerCase()))}.</p>
+            <p className="text-xs text-muted">{extraction.text}</p>
             <button className={`${btnSecondary} h-8 shrink-0 py-0 text-xs`} disabled={extracting} onClick={extract}>
-              {extracting ? "Extracting…" : "Extract parts"}
+              {extracting ? "Extracting…" : extraction.button}
             </button>
           </div>
         </>
@@ -415,23 +427,23 @@ function PartMaterials({
   );
 }
 
-/** How many pieces a library model, or the one part of it shown, comes apart into, and whether they're its faces, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
-function usePieceCount(assetId: string, part: string | null): { count: number; faces: boolean } | null {
-  const key = `${assetId}#${part ?? ""}`;
+/** How many pieces what a model shows (a library model, one part of it, or one piece) comes apart into, and whether they're its faces, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
+function usePieceCount(assetId: string, part: string | null, piece: number | null): { count: number; faces: boolean } | null {
+  const key = `${assetId}#${part ?? ""}#${piece ?? ""}`;
   const [found, setFound] = useState<{ key: string; pieces: { count: number; faces: boolean } } | null>(null);
   useEffect(() => {
     let live = true;
     // Loaded lazily, as the canvas's models are: three.js stays out of the main bundle.
     import("./canvas/modelScene.js")
-      .then((scene) => scene.pieceCount(assetId, part))
+      .then((scene) => scene.pieceCount({ assetId, part, piece }))
       .then(
-        (pieces) => live && setFound({ key: `${assetId}#${part ?? ""}`, pieces }),
+        (pieces) => live && setFound({ key: `${assetId}#${part ?? ""}#${piece ?? ""}`, pieces }),
         () => {},
       );
     return () => {
       live = false;
     };
-  }, [assetId, part]);
+  }, [assetId, part, piece]);
   return found?.key === key ? found.pieces : null;
 }
 

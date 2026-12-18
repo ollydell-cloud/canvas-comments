@@ -1299,6 +1299,7 @@ components:
           w: { $ref: "#/components/schemas/ModelSize" }
           h: { $ref: "#/components/schemas/ModelSize" }
           part: { $ref: "#/components/schemas/ModelPart" }
+          piece: { $ref: "#/components/schemas/ModelPiece" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     modelUpdate:
       name: model.update
@@ -1307,7 +1308,7 @@ components:
         Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
         named; the others keep theirs, or take the library's when assetId changes), wireframe, explosion (explode), reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
-        it (threads.upsert). A new assetId shows the whole of the new model (part null). A change that changes nothing is answered with ok.
+        it (threads.upsert). A new assetId shows the whole of the new model (part and piece null). A change that changes nothing is answered with ok.
       payload:
         type: object
         additionalProperties: false
@@ -1358,10 +1359,12 @@ components:
       name: model.extract
       title: model.extract
       summary: >-
-        Take a whole 3D model with parts (furniture) apart: a new model for each of its parts, in the
-        frame given for it (size wide and high, top left corner at x, y), with the model's colour,
-        finish, materials, wireframe, explosion, reshaping and orientation, on top; the model itself is
-        deleted (kept a day, for models.swap). Every part of the model, once each. Answered with models.change.
+        Take a 3D model apart: a whole model with parts (furniture) into a new model for each of its
+        parts, or a part model whose part has several pieces (piece null) into a new model for each
+        piece (each entry with piece), in the frame given for it (size wide and high, top left corner
+        at x, y), with the model's colour, finish, materials, wireframe, explosion, reshaping and
+        orientation, on top; the model itself is deleted (kept a day, for models.swap). Every part, or
+        every piece, once each. Answered with models.change.
       payload:
         type: object
         additionalProperties: false
@@ -1376,7 +1379,8 @@ components:
               additionalProperties: false
               required: [part, x, y, size]
               properties:
-                part: { type: string, maxLength: 64, description: "A part id of the model's (the library's parts for it)." }
+                part: { type: string, maxLength: 64, description: "A part id of the model's (the library's parts for it); for pieces, the model's own part." }
+                piece: { type: integer, minimum: 0, description: "Only when taking a part apart: which of its pieces." }
                 x: { $ref: "#/components/schemas/Coordinate" }
                 y: { $ref: "#/components/schemas/Coordinate" }
                 size: { $ref: "#/components/schemas/ModelSize" }
@@ -2344,6 +2348,13 @@ components:
         The one part of a model with parts it shows, on its own and fitted to its frame (a part id of
         the library's for it: a bar stool's seat), taken out of a whole one with model.extract; null
         for the whole model.
+    ModelPiece:
+      type: [integer, "null"]
+      minimum: 0
+      description: >-
+        The one piece of its part a model shows (a stool's legs' third), numbered from 0 in the order
+        the app finds a part's separate pieces (the library lists how many each part has), taken out
+        of a part model with model.extract; null for the whole part, and always null without a part.
     ModelMaterials:
       type: object
       description: >-
@@ -2393,7 +2404,7 @@ components:
     CanvasModel:
       type: object
       description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, part, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -2403,6 +2414,7 @@ components:
         h: { $ref: "#/components/schemas/ModelSize" }
         assetId: { $ref: "#/components/schemas/ModelAssetId" }
         part: { $ref: "#/components/schemas/ModelPart" }
+        piece: { $ref: "#/components/schemas/ModelPiece" }
         color: { $ref: "#/components/schemas/ModelColor" }
         finish: { $ref: "#/components/schemas/ModelFinish" }
         materials: { $ref: "#/components/schemas/ModelMaterials" }

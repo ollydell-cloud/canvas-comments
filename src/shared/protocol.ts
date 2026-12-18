@@ -644,6 +644,12 @@ export interface CanvasModel {
    * own, fitted to its frame, and reshaped and pulled apart on its own.
    */
   part: string | null;
+  /**
+   * The one piece of its part it shows (a stool's legs' third), numbered from 0 as findPieces() finds
+   * them (the library's `pieces` for the part), taken out of a part model with model.extract; null
+   * for the whole part (or a whole model).
+   */
+  piece: number | null;
   /** "#rrggbb". Not used for a model with parts (furniture), which has `materials` instead. */
   color: string;
   finish: Finish;
@@ -1247,6 +1253,8 @@ export type ClientMessage =
       h?: number;
       /** Only this part of the library model (a pasted copy of an extracted part); none or null for the whole. */
       part?: string | null;
+      /** Only this piece of that part (a pasted copy of an extracted piece); none or null for the whole part. */
+      piece?: number | null;
       requestId?: string;
     }
   /**
@@ -1278,12 +1286,13 @@ export type ClientMessage =
   /** Brings back a model deleted in the last LIMITS.trashTtlMs (undo). Answered with model.upsert. */
   | { type: "model.restore"; modelId: string; requestId?: string }
   /**
-   * Takes a whole model with parts (furniture) apart: a new model for each of its parts, in its frame
-   * (`size` wide and high, top left at x, y), with the model's look, shape, explosion and
-   * orientation, and deletes the model (kept for LIMITS.trashTtlMs, for models.swap). Every part,
-   * once each. Answered with models.change.
+   * Takes a model apart: a whole model with parts (furniture) into a new model for each of its
+   * parts, or a part model whose part has several pieces into a new model for each piece (`piece`
+   * given), each in its frame (`size` wide and high, top left at x, y), with the model's look, shape,
+   * explosion and orientation, and deletes the model (kept for LIMITS.trashTtlMs, for models.swap).
+   * Every part, or every piece, once each. Answered with models.change.
    */
-  | { type: "model.extract"; modelId: string; parts: { part: string; x: number; y: number; size: number }[]; requestId?: string }
+  | { type: "model.extract"; modelId: string; parts: { part: string; piece?: number; x: number; y: number; size: number }[]; requestId?: string }
   /**
    * Brings back the models `restore` (deleted in the last LIMITS.trashTtlMs) and deletes the models
    * `remove`, together: undoing an extraction, and redoing it. Ids already so, or gone, are skipped.

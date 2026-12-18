@@ -1937,7 +1937,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await models.putAll(canvas.id, []);
       publishModel(ws, { type: "models.change", models: back.map(publicModel), removed: away.map((m) => m.id), by: author }, cleanRequestId(msg.requestId));
       // Undoing an extraction brings the whole model back; redoing it takes the model apart again.
-      const whole = [...back, ...away].find((m) => m.part === null);
+      // The model taken apart is the one nearest whole: a whole model, else a whole part, among what changed.
+      const depth = (m: StoredModel) => (m.part === null ? 0 : m.piece === null ? 1 : 2);
+      const changed = [...back, ...away].sort((a, b) => depth(a) - depth(b));
+      const whole = changed.length > 1 && depth(changed[0]!) < depth(changed[1]!) ? changed[0] : undefined;
       if (whole && back.includes(whole)) await record(canvas.id, "model.restored", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
       else if (whole) await record(canvas.id, "model.extracted", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
       else if (back.length > 0) await record(canvas.id, "model.restored", author, { modelId: back[0]!.id, subject: modelSubject(back[0]!) }, at);
