@@ -4,6 +4,8 @@ import {
   DISTANCE_MAX,
   DISTANCE_MIN,
   frameOn,
+  routePath,
+  typicalCruise,
   headingChange,
   glideTurn,
   distanceMax,
@@ -265,5 +267,46 @@ describe("following an aircraft's turns", () => {
     expect(step.turn).toBeCloseTo(355);
     expect(step.moving).toBe(true);
     expect(glideTurn(9.97, 10, 0.25)).toEqual({ turn: 10, moving: false });
+  });
+});
+
+describe("a route through the air", () => {
+  const jfk = { lat: 40.64, lon: -73.78 };
+  const lhr = { lat: 51.47, lon: -0.45 };
+  const fra = { lat: 50.03, lon: 8.56 };
+  it("cruises lower on a short hop than a long one", () => {
+    expect(typicalCruise(300)).toBeCloseTo(6_100);
+    expect(typicalCruise(5_000)).toBe(11_000);
+  });
+  it("leaves and reaches each airport on the ground, and passes through a cruising aircraft", () => {
+    const mid = { lat: 53.5, lon: -40, altitude: 11_600 };
+    const { behind, ahead } = routePath([jfk, lhr], mid);
+    expect(behind[0]!.altitude).toBe(0);
+    expect(ahead.at(-1)!.altitude).toBe(0);
+    expect(behind.at(-1)!.altitude).toBe(11_600);
+    expect(ahead[0]!.altitude).toBe(11_600);
+    expect(Math.max(...behind.map((p) => p.altitude))).toBe(11_600);
+  });
+  it("descends to meet an aircraft coming in to land", () => {
+    // About 100 km out of Heathrow at 3,000 m.
+    const coming = { lat: 51.6, lon: -1.9, altitude: 3_000 };
+    const { ahead } = routePath([jfk, lhr], coming, 20);
+    expect(ahead[0]!.altitude).toBe(3_000);
+    for (let i = 1; i < ahead.length; i++) expect(ahead[i]!.altitude).toBeLessThanOrEqual(ahead[i - 1]!.altitude + 1e-6);
+    expect(ahead.at(-1)!.altitude).toBe(0);
+  });
+  it("lands at a stop and climbs again", () => {
+    const at = { lat: 40.5, lon: -60, altitude: 11_000 };
+    const { ahead } = routePath([jfk, lhr, fra], at, 50);
+    const stop = ahead.findIndex((p) => Math.abs(p.lat - lhr.lat) < 1e-6 && Math.abs(p.lon - lhr.lon) < 1e-6);
+    expect(stop).toBeGreaterThan(0);
+    expect(ahead[stop]!.altitude).toBe(0);
+    expect(Math.max(...ahead.slice(stop).map((p) => p.altitude))).toBeGreaterThan(5_000);
+    expect(ahead.at(-1)!.altitude).toBe(0);
+  });
+  it("stays on the ground for an aircraft on the ground", () => {
+    const { behind, ahead } = routePath([lhr, fra], { ...lhr, altitude: 0, ground: true });
+    expect(behind.at(-1)!.altitude).toBe(0);
+    expect(ahead[0]!.altitude).toBe(0);
   });
 });

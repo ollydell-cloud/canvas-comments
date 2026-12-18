@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AIRPORTS } from "../../shared/airports.js";
 import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
-import { greatCircle, routeKm, splitRoute } from "../../shared/geo.js";
+import { routeKm } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
@@ -24,6 +24,8 @@ import {
   type GroundPicture,
   groundLatLon,
   groundReachKm,
+  routePath,
+  type RoutePoint,
   glideTurn,
   WORLD_LAT,
   WORLD_VIEW_KM,
@@ -339,7 +341,7 @@ export class FlightScene {
    * routeNear()), with the aircraft at `at`, in its colour: a faint line the way it came and a dashed
    * one the way it's going, along great circles, and its airports marked. Null takes it away.
    */
-  setRoute(route: readonly RouteAirport[] | null, at: { lat: number; lon: number } | null, color: string): void {
+  setRoute(route: readonly RouteAirport[] | null, at: { lat: number; lon: number; altitude: number | null; ground?: boolean } | null, color: string): void {
     if (this.route) {
       disposeGroup(this.route.lines);
       this.scene.remove(this.route.lines);
@@ -353,17 +355,23 @@ export class FlightScene {
     const lengthKm = routeKm(route);
     const step = Math.max(area.radiusKm / 40, lengthKm / 400);
     const dash = Math.max(area.radiusKm * 0.03, lengthKm / 120);
-    const path = (stops: readonly { lat: number; lon: number }[]) =>
-      stops.slice(1).flatMap((to, i) => greatCircle(stops[i]!, to, step).map((p) => groundKm(area, p)));
-    const { behind, ahead } = splitRoute(route, at);
-    const line = (stops: readonly { lat: number; lon: number }[], material: THREE.LineBasicMaterial) => {
-      const geometry = new THREE.BufferGeometry().setFromPoints(path(stops).map((p) => new THREE.Vector3(p.x, lift, p.z)));
+    // Through the air: climbing from each airport, cruising, and descending to the next, through the
+    // aircraft (routePath()), drawn at the scene's exaggerated heights; and its track on the ground, faint.
+    const { behind, ahead } = routePath(route, at, step);
+    const line = (points: readonly RoutePoint[], material: THREE.LineBasicMaterial, onGround = false) => {
+      const geometry = new THREE.BufferGeometry().setFromPoints(
+        points.map((p) => {
+          const { x, z } = groundKm(area, p);
+          return new THREE.Vector3(x, onGround ? lift : Math.max(lift, sceneHeight(p.altitude, area.exaggeration)), z);
+        }),
+      );
       const object = new THREE.Line(geometry, material);
       object.computeLineDistances();
       lines.add(object);
     };
     line(behind, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5 }));
     line(ahead, new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.66 }));
+    line([...behind, ...ahead.slice(1)], new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.2 }), true);
     this.scene.add(lines);
     this.route = { lines, airports: route };
   }

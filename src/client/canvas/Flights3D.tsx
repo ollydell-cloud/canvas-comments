@@ -210,7 +210,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     const p = event?.kind === "geo_point" ? event.payload : null;
     const route = f?.kind === "route" && p?.aircraft?.route ? routeNear(p.aircraft.route, p) : null;
     const color = p && colors.current ? groupDrawColor(groupFor(widget.feedId, p.label), colors.current.series) : "#888888";
-    view.setRoute(route, p, color);
+    view.setRoute(route, p && { lat: p.lat, lon: p.lon, altitude: p.aircraft?.altitude ?? null, ground: p.aircraft?.ground }, color);
     // Airports on the ground; the aircraft and its track at their drawn heights.
     const height = (altitude: number | null | undefined, ground = false) => sceneHeight(altitude ?? null, a.exaggeration, ground);
     const places = !p
