@@ -390,6 +390,7 @@ describe("3D models", () => {
     w: 280,
     h: 280,
     assetId: "cube",
+    part: null,
     color: "#f59f00",
     finish: "matte",
     materials: {},
@@ -452,6 +453,25 @@ describe("3D models", () => {
     expect(inverse({ kind: "modelRestore", modelId: "m1" }, withModel(null))).toEqual({ kind: "modelDelete", modelId: "m1" });
     expect(messageFor({ kind: "modelRestore", modelId: "m1" }, withModel(m1))).toBe("unchanged");
     expect(messageFor({ kind: "modelDelete", modelId: "m1" }, withModel(null))).toBe("unchanged");
+  });
+
+  it("undoes taking a model apart by swapping its parts back for it, and redoes it the other way", () => {
+    const step = { kind: "modelSwap" as const, restore: ["m1"], remove: ["p1", "p2"] };
+    const parts = (...ids: string[]) =>
+      state(
+        [],
+        CANVAS,
+        "Ann",
+        [],
+        [],
+        [],
+        ids.map((id) => ({ ...m1, id, part: "seat" })),
+      );
+    expect(messageFor(step, parts("p1", "p2"))).toEqual({ type: "models.swap", restore: ["m1"], remove: ["p1", "p2"] });
+    // Someone deleted a part since: only the other goes.
+    expect(messageFor(step, parts("p2"))).toEqual({ type: "models.swap", restore: ["m1"], remove: ["p2"] });
+    expect(messageFor(step, withModel(m1))).toBe("unchanged");
+    expect(inverse(step, parts("p1", "p2"))).toEqual({ kind: "modelSwap", restore: ["p1", "p2"], remove: ["m1"] });
   });
 });
 

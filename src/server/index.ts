@@ -77,7 +77,18 @@ import {
   updateChecklist,
 } from "./checklists.js";
 import { STARTING_CHECKLISTS } from "../shared/checklist.js";
-import { type ModelChange, type StoredModel, cleanModelFields, createModel, modelSubject, publicModel, updateModel } from "./models.js";
+import {
+  type ModelChange,
+  type StoredModel,
+  cleanExtractParts,
+  cleanModelFields,
+  cleanModelIds,
+  createModel,
+  extractModel,
+  modelSubject,
+  publicModel,
+  updateModel,
+} from "./models.js";
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
@@ -533,6 +544,8 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "model.update": "notes", // the editor sends a change when a slider or colour is let go, not while dragging
   "model.delete": "notes",
   "model.restore": "notes",
+  "model.extract": "notes",
+  "models.swap": "notes",
   "checklist.create": "notes",
   "checklist.update": "notes", // typing in a checklist saves it about once a second
   "checklist.tick": "notes",
@@ -794,7 +807,7 @@ async function recordWidgetChange(widget: StoredWidget, change: WidgetChange, au
 }
 
 /** Sends a model change to the canvas's clients; the sender's copy carries the request id. */
-function publishModel(ws: WebSocket, msg: Extract<ServerMessage, { type: "model.upsert" | "model.remove" }>, requestId?: string): void {
+function publishModel(ws: WebSocket, msg: Extract<ServerMessage, { type: "model.upsert" | "model.remove" | "models.change" }>, requestId?: string): void {
   const canvasId = rooms.get(ws)!;
   broadcast(msg, canvasId, requestId ? ws : undefined);
   if (requestId) send(ws, { ...msg, requestId });
@@ -1881,6 +1894,54 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await models.put(model);
       publishModel(ws, { type: "model.upsert", model: publicModel(model) }, requestId);
       await record(canvas.id, "model.restored", author, { modelId: model.id, subject: modelSubject(model) });
+      return;
+    }
+    case "model.extract": {
+      const model = requireModel(ws, msg.modelId);
+      const parts = extractModel(model, cleanExtractParts(msg.parts), author);
+      if (models.count(model.canvasId) - 1 + parts.length > LIMITS.modelsMax)
+        throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models: there's no room for this one's parts.`);
+      const top = topZ(model.canvasId);
+      parts.forEach((p, i) => (p.z = top + i));
+      model.deletedAt = parts[0]!.createdAt;
+      model.deletedBy = author;
+      await models.putAll(model.canvasId, [model, ...parts]);
+      publishModel(ws, { type: "models.change", models: parts.map(publicModel), removed: [model.id], by: author }, cleanRequestId(msg.requestId));
+      await record(model.canvasId, "model.extracted", author, { modelId: model.id, subject: modelSubject(model) }, model.deletedAt);
+      return;
+    }
+    case "models.swap": {
+      const canvas = currentCanvas(ws);
+      const restore = cleanModelIds(msg.restore);
+      const remove = cleanModelIds(msg.remove);
+      const back = restore.map((id) => models.find(canvas.id, id)).filter((m): m is StoredModel => !!m && m.deletedAt !== null && restorable(m));
+      const away = remove.map((id) => models.find(canvas.id, id)).filter((m): m is StoredModel => !!m && m.deletedAt === null);
+      const tooOld = restore.some((id) => {
+        const m = models.find(canvas.id, id);
+        return !m || (m.deletedAt !== null && !restorable(m));
+      });
+      if (tooOld && back.length === 0) throw new UserError("Those models were deleted too long ago to bring back.");
+      if (back.length === 0 && away.length === 0) return; // already so: answered with ok
+      if (models.count(canvas.id) + back.length - away.length > LIMITS.modelsMax) {
+        throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
+      }
+      const at = new Date().toISOString();
+      for (const m of back) {
+        m.deletedAt = null;
+        m.deletedBy = null;
+      }
+      for (const m of away) {
+        m.deletedAt = at;
+        m.deletedBy = author;
+      }
+      await models.putAll(canvas.id, []);
+      publishModel(ws, { type: "models.change", models: back.map(publicModel), removed: away.map((m) => m.id), by: author }, cleanRequestId(msg.requestId));
+      // Undoing an extraction brings the whole model back; redoing it takes the model apart again.
+      const whole = [...back, ...away].find((m) => m.part === null);
+      if (whole && back.includes(whole)) await record(canvas.id, "model.restored", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
+      else if (whole) await record(canvas.id, "model.extracted", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
+      else if (back.length > 0) await record(canvas.id, "model.restored", author, { modelId: back[0]!.id, subject: modelSubject(back[0]!) }, at);
+      else await record(canvas.id, "model.deleted", author, { modelId: away[0]!.id, subject: modelSubject(away[0]!) }, at);
       return;
     }
     case "feed.watch": {

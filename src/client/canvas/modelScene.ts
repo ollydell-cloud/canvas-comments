@@ -6,8 +6,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
 import { type Pieces, explodePositions, findFaces, findPieces } from "./explode.js";
-import { reshapePositions } from "./reshape.js";
+import { FIT_RADIUS, fitted, reshapePositions } from "./reshape.js";
 import { MAX_DRAW_SIDE, renderInto, sharedRenderer } from "./glRenderer.js";
+import type { PartPlace } from "./extractLayout.js";
 
 /** How each finish looks, as in the .glb files (scripts/model-assets.mjs, FINISH_PBR). */
 function materialFor(color: string, finish: Finish, doubleSided: boolean): THREE.MeshStandardMaterial {
@@ -62,9 +63,9 @@ function piecesOf(source: Source): Pieces {
   return source.pieces;
 }
 
-/** How many pieces a library model comes apart into, and whether they're its faces (it's made in one piece): loads its file if it isn't yet. */
-export async function pieceCount(assetId: string): Promise<{ count: number; faces: boolean }> {
-  const pieces = piecesOf(await load(assetId));
+/** How many pieces a library model, or one of its parts, comes apart into, and whether they're its faces (it's made in one piece): loads its file if it isn't yet. */
+export async function pieceCount(assetId: string, part: string | null = null): Promise<{ count: number; faces: boolean }> {
+  const pieces = piecesOf(partOf(await load(assetId), part));
   return { count: pieces.count, faces: pieces.split !== null };
 }
 
@@ -108,6 +109,53 @@ function joined(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometry; parts: 
 }
 const sources = new Map<string, Promise<Source>>();
 let loader: GLTFLoader | null = null;
+
+/** Each library model's parts on their own, by part id: made once, from its geometry (partOf()). */
+const partSources = new WeakMap<Source, Map<string, Source>>();
+
+/**
+ * One part of a model on its own (a bar stool's seat): that group's triangles only, centred and
+ * scaled to fit FIT_RADIUS, as a whole model is, so it fills its frame. The whole model for a null
+ * part, or a part it doesn't have.
+ */
+function partOf(source: Source, part: string | null): Source {
+  const g = part === null ? -1 : source.parts.indexOf(part);
+  if (g === -1) return source;
+  let made = partSources.get(source);
+  if (!made) partSources.set(source, (made = new Map()));
+  const cached = made.get(part!);
+  if (cached) return cached;
+  const { start, count } = source.geometry.groups[g]!;
+  const fromIndex = source.geometry.index!.array;
+  const fromPositions = source.geometry.getAttribute("position").array;
+  const fromNormals = source.geometry.getAttribute("normal").array;
+  // Only the vertices its triangles use, numbered in the order they're first used.
+  const remap = new Map<number, number>();
+  const index = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
+    const v = fromIndex[start + i]!;
+    let n = remap.get(v);
+    if (n === undefined) remap.set(v, (n = remap.size));
+    index[i] = n;
+  }
+  const positions = new Float32Array(remap.size * 3);
+  const normals = new Float32Array(remap.size * 3);
+  for (const [v, n] of remap) {
+    for (let a = 0; a < 3; a++) {
+      positions[n * 3 + a] = fromPositions[v * 3 + a]!;
+      normals[n * 3 + a] = fromNormals[v * 3 + a]!;
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  // Moved and scaled evenly: the normals still point the same way.
+  geometry.setAttribute("position", new THREE.BufferAttribute(fitted(positions), 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  geometry.addGroup(0, count, 0);
+  const own: Source = { geometry, parts: [part!], doubleSided: source.doubleSided };
+  made.set(part!, own);
+  return own;
+}
 
 /** A library model's geometry, loaded once per page. */
 function load(assetId: string): Promise<Source> {
@@ -178,14 +226,84 @@ function modelScene() {
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
   key.position.set(3, 4, 5);
   scene.add(key);
-  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-  camera.position.set(0, 0, 6);
-  shared = { scene, camera };
+  shared = { scene, camera: newCamera() };
   return shared;
+}
+
+/** The camera every model is drawn with: looking along −z at the centre, from CAMERA_DISTANCE away. */
+const CAMERA_DISTANCE = 6;
+function newCamera(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+  camera.position.set(0, 0, CAMERA_DISTANCE);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+/**
+ * A model's geometry as drawn: reshaped as a whole, so its parts stay joined, then pulled apart, the
+ * pieces keeping their reshaped forms; with how many times bigger than its frame it's drawn
+ * (exploded()), and whether both sides of its triangles show.
+ */
+function geometryFor(source: Source, look: ModelLook): { geometry: THREE.BufferGeometry; grow: number; doubleSided: boolean } {
+  const reshaped = shaped(source.geometry, look.shape);
+  if (look.explode <= 0) return { geometry: reshaped, grow: 1, doubleSided: source.doubleSided };
+  const pieces = piecesOf(source);
+  // By faces: their shared vertices copied first, so they can part.
+  const whole = pieces.split ? splitGeometry(reshaped, pieces.split) : reshaped;
+  const { geometry, grow } = exploded(whole, pieces, look.explode);
+  // In-between copies, never drawn, are let go.
+  for (const g of new Set([reshaped, whole])) if (g !== geometry && g !== source.geometry) g.dispose();
+  // Faces pulled apart are thin shells: their insides show through the gaps.
+  return { geometry, grow, doubleSided: source.doubleSided || pieces.split !== null };
+}
+
+/**
+ * Where each part of a whole model with parts is drawn in its frame, as it looks now (reshaped,
+ * pulled apart and turned): for taking it apart (model.extract), so each part, drawn on its own in a
+ * frame `side` wide, is the size it was. A part on its own is fitted to its frame (partOf()), so its
+ * frame is as much smaller than the model's as its reach is than the model's, and nearer or further
+ * as it's nearer the camera or further. Empty for a model without parts.
+ */
+export async function partPlaces(look: ModelLook): Promise<PartPlace[]> {
+  const source = await load(look.assetId);
+  if (source.parts.length < 2) return [];
+  const { geometry, grow } = geometryFor(source, look);
+  const positions = geometry.getAttribute("position").array;
+  const index = geometry.index!.array;
+  const o = look.orientation;
+  const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(o.x * DEGREES, o.y * DEGREES, o.z * DEGREES));
+  const camera = newCamera();
+  const places = geometry.groups.map((group, g) => {
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const v = index[i]!;
+      for (let a = 0; a < 3; a++) {
+        min[a] = Math.min(min[a]!, positions[v * 3 + a]!);
+        max[a] = Math.max(max[a]!, positions[v * 3 + a]!);
+      }
+    }
+    const centre = new THREE.Vector3((min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2);
+    // Its reach from its centre, as fitted() measures it.
+    let reach = 0;
+    for (let i = group.start; i < group.start + group.count; i++) {
+      const v = index[i]!;
+      reach = Math.max(reach, Math.hypot(positions[v * 3]! - centre.x, positions[v * 3 + 1]! - centre.y, positions[v * 3 + 2]! - centre.z));
+    }
+    const turned = centre.clone().applyMatrix4(turn);
+    const depth = CAMERA_DISTANCE / (CAMERA_DISTANCE - turned.z);
+    const at = turned.project(camera);
+    // The drawing is `grow` times the frame, centred on it (ModelView.fit()).
+    return { part: source.parts[g]!, x: 0.5 + (at.x * grow) / 2, y: 0.5 - (at.y * grow) / 2, side: (reach / FIT_RADIUS) * grow * depth || 0 };
+  });
+  if (geometry !== source.geometry) geometry.dispose();
+  return places;
 }
 
 export interface ModelLook {
   assetId: string;
+  /** The one part it shows, on its own (partOf()), or null for the whole model. */
+  part: string | null;
   color: string;
   finish: Finish;
   /** Each part's material, for a model with parts: then colour and finish aren't used. */
@@ -224,12 +342,12 @@ export class ModelView {
   set(look: ModelLook): void {
     const was = this.look;
     this.look = look;
-    if (was?.assetId !== look.assetId) {
+    if (was?.assetId !== look.assetId || was.part !== look.part) {
       this.source = null;
       load(look.assetId).then(
         (source) => {
-          if (this.disposed || this.look?.assetId !== look.assetId) return;
-          this.source = source;
+          if (this.disposed || this.look?.assetId !== look.assetId || this.look.part !== look.part) return;
+          this.source = partOf(source, look.part);
           this.build();
           this.onReady();
         },
@@ -288,21 +406,7 @@ export class ModelView {
   private build(): void {
     const { source, look } = this;
     if (!source || !look) return;
-    // Reshaped as a whole, so the parts stay joined, then pulled apart: the pieces keep their reshaped forms.
-    const reshaped = shaped(source.geometry, look.shape);
-    let geometry = reshaped;
-    let doubleSided = source.doubleSided;
-    let grow = 1;
-    if (look.explode > 0) {
-      const pieces = piecesOf(source);
-      // By faces: their shared vertices copied first, so they can part.
-      const whole = pieces.split ? splitGeometry(reshaped, pieces.split) : reshaped;
-      ({ geometry, grow } = exploded(whole, pieces, look.explode));
-      // In-between copies, never drawn, are let go.
-      for (const g of new Set([reshaped, whole])) if (g !== geometry && g !== source.geometry) g.dispose();
-      // Faces pulled apart are thin shells: their insides show through the gaps.
-      if (pieces.split) doubleSided = true;
-    }
+    const { geometry, grow, doubleSided } = geometryFor(source, look);
     // A model with parts: a material for each group; a part without a known material is drawn in its colour and finish.
     const material =
       source.parts.length > 0

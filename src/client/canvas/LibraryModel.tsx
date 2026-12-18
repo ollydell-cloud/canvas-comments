@@ -10,10 +10,10 @@ interface Props extends ModelLook {
 }
 
 /**
- * A library model (public/models/<id>.glb) in its colour and finish (or its parts' materials), shape, explosion and orientation. It
+ * A library model (public/models/<id>.glb), or one of its parts, in its colour and finish (or its parts' materials), shape, explosion and orientation. It
  * stands still: it's drawn again only when one of those, or its size, changes. Loaded lazily, so three.js stays out of the main bundle.
  */
-export default function LibraryModel({ assetId, color, finish, materials, wireframe, explode, shape, orientation, size, zoom }: Props) {
+export default function LibraryModel({ assetId, part, color, finish, materials, wireframe, explode, shape, orientation, size, zoom }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<ModelView | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -32,8 +32,8 @@ export default function LibraryModel({ assetId, color, finish, materials, wirefr
   }, []);
 
   useEffect(
-    () => view?.set({ assetId, color, finish, materials, wireframe, explode, shape, orientation }),
-    [view, assetId, color, finish, materials, wireframe, explode, shape, orientation],
+    () => view?.set({ assetId, part, color, finish, materials, wireframe, explode, shape, orientation }),
+    [view, assetId, part, color, finish, materials, wireframe, explode, shape, orientation],
   );
 
   // Sharp when zoomed in: the drawing grows in steps of √2, so small zoom changes reuse it.

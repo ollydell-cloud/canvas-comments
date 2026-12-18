@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS, SHAPE_LIMITS } from "../shared/modelLibrary.js";
 import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
+  cleanExtractParts,
+  cleanModelIds,
+  extractModel,
   cleanAssetId,
   cleanFinish,
   cleanMaterials,
@@ -179,7 +182,11 @@ describe("createModel and updateModel", () => {
     expect(old.materials).toEqual({});
     expect(old.wireframe).toBe(false);
     expect(old.explode).toBe(0);
+    expect(old.part).toBe(null);
     expect(upgradeModel(old)).toBe(false);
+    const lostPart = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool" }), part: "cushion" } as StoredModel;
+    expect(upgradeModel(lostPart)).toBe(true);
+    expect(lostPart.part).toBe(null);
     const sofa = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "sofa" }), materials: { legs: "brass", arms: "oak" } } as StoredModel;
     expect(upgradeModel(sofa)).toBe(true);
     expect(sofa.materials).toEqual({ frame: "charcoal", cushions: "charcoal", legs: "brass" });
@@ -187,8 +194,68 @@ describe("createModel and updateModel", () => {
 
   it("names it by its library model, and leaves the deleted fields out of what clients see", () => {
     expect(modelSubject(make())).toBe("Trefoil knot");
+    expect(modelSubject(createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "footrest" }))).toBe("Bar stool footrest");
     const shown = publicModel(make());
     expect(shown).not.toHaveProperty("deletedAt");
     expect(shown).not.toHaveProperty("deletedBy");
+  });
+});
+
+describe("taking a model apart", () => {
+  const stool = () => ({ ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", explode: 0.3, materials: { seat: "black-leather" } }), z: 5 });
+  const frames = [
+    { part: "legs", x: 0, y: 0, size: 280 },
+    { part: "seat", x: 300, y: 10, size: 120 },
+    { part: "footrest", x: 440, y: 80, size: 150 },
+  ];
+
+  it("makes a model of each part, in its frame, looking as the whole did, stacked in the order given", () => {
+    const whole = stool();
+    const parts = extractModel(whole, frames, "Bo", new Date("2026-12-18T10:00:00Z"));
+    expect(parts.map((p) => [p.part, p.x, p.y, p.w, p.h])).toEqual([
+      ["legs", 0, 0, 280, 280],
+      ["seat", 300, 10, 120, 120],
+      ["footrest", 440, 80, 150, 150],
+    ]);
+    for (const p of parts) {
+      expect(p.assetId).toBe("bar-stool");
+      expect(p.materials).toEqual(whole.materials);
+      expect(p.materials).not.toBe(whole.materials);
+      expect(p.explode).toBe(0.3);
+      expect(p.orientation).toEqual(whole.orientation);
+      expect(p.createdBy).toBe("Bo");
+      expect(p.id).not.toBe(whole.id);
+    }
+    expect(parts.map((p) => p.z)).toEqual([5, 6, 7]);
+    expect(whole.deletedAt).toBe(null); // deleting it is the caller's
+  });
+
+  it("needs every part, once each, of a whole model with parts", () => {
+    expect(() => extractModel(stool(), frames.slice(0, 2), "Bo")).toThrow(/every part/);
+    expect(() => extractModel(stool(), [...frames.slice(0, 2), { ...frames[0]!, x: 9 }], "Bo")).toThrow(/every part/);
+    expect(() => extractModel(stool(), [...frames.slice(0, 2), { ...frames[2]!, part: "cushion" }], "Bo")).toThrow(/every part/);
+    expect(() => extractModel(createModel("c1", "Ann", { x: 0, y: 0, assetId: "trefoil" }), [], "Bo")).toThrow(/no parts/);
+    const seat = createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" });
+    expect(() => extractModel(seat, frames, "Bo")).toThrow(/no parts/);
+  });
+
+  it("cleans where each part goes", () => {
+    expect(cleanExtractParts([{ part: "seat", x: 1.234, y: -5, size: 120.6 }])).toEqual([{ part: "seat", x: 1.2, y: -5, size: 121 }]);
+    expect(() => cleanExtractParts("seat")).toThrow(/each part/);
+    expect(() => cleanExtractParts([{ part: 3, x: 0, y: 0, size: 100 }])).toThrow(/part/);
+    expect(() => cleanExtractParts([{ part: "seat", x: 0, y: 0, size: LIMITS.modelSizeMax + 1 }])).toThrow(/size/);
+    expect(cleanModelIds(["a", "b", "a"])).toEqual(["a", "b"]);
+    expect(() => cleanModelIds("a")).toThrow(/models/);
+  });
+
+  it("shows a part only of a model that has it, and a swapped model whole", () => {
+    expect(cleanModelFields({ part: "seat" })).toEqual({ part: "seat" });
+    expect(cleanModelFields({ part: null })).toEqual({ part: null });
+    expect(() => cleanModelFields({ part: 3 })).toThrow(/part/);
+    expect(() => createModel("c1", "Ann", { x: 0, y: 0, assetId: "sofa", part: "seat" })).toThrow(/no part called "seat"/);
+    expect(createModel("c1", "Ann", { x: 0, y: 0, assetId: "trefoil" }).part).toBe(null);
+    const seat = createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" });
+    expect(updateModel(seat, { assetId: "sofa" }, "Bo")).toEqual(["look"]);
+    expect(seat.part).toBe(null);
   });
 });

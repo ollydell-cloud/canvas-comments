@@ -638,6 +638,12 @@ export interface CanvasModel {
   h: number;
   /** Its shape in the library (modelAsset()). */
   assetId: string;
+  /**
+   * The one part of the library model it shows (a part id in the library's `parts`: a bar stool's
+   * seat), taken out of a whole one with model.extract; null for the whole model. It's drawn on its
+   * own, fitted to its frame, and reshaped and pulled apart on its own.
+   */
+  part: string | null;
   /** "#rrggbb". Not used for a model with parts (furniture), which has `materials` instead. */
   color: string;
   finish: Finish;
@@ -1044,6 +1050,7 @@ export type HistoryType =
   | "model.resized"
   | "model.deleted"
   | "model.restored"
+  | "model.extracted"
   | "checklist.added"
   | "checklist.edited"
   | "checklist.ticked"
@@ -1238,6 +1245,8 @@ export type ClientMessage =
       orientation?: ModelOrientation;
       w?: number;
       h?: number;
+      /** Only this part of the library model (a pasted copy of an extracted part); none or null for the whole. */
+      part?: string | null;
       requestId?: string;
     }
   /**
@@ -1268,6 +1277,19 @@ export type ClientMessage =
   | { type: "model.delete"; modelId: string; requestId?: string }
   /** Brings back a model deleted in the last LIMITS.trashTtlMs (undo). Answered with model.upsert. */
   | { type: "model.restore"; modelId: string; requestId?: string }
+  /**
+   * Takes a whole model with parts (furniture) apart: a new model for each of its parts, in its frame
+   * (`size` wide and high, top left at x, y), with the model's look, shape, explosion and
+   * orientation, and deletes the model (kept for LIMITS.trashTtlMs, for models.swap). Every part,
+   * once each. Answered with models.change.
+   */
+  | { type: "model.extract"; modelId: string; parts: { part: string; x: number; y: number; size: number }[]; requestId?: string }
+  /**
+   * Brings back the models `restore` (deleted in the last LIMITS.trashTtlMs) and deletes the models
+   * `remove`, together: undoing an extraction, and redoing it. Ids already so, or gone, are skipped.
+   * At most LIMITS.batchMax ids each. Answered with models.change, or `ok` if there was nothing to do.
+   */
+  | { type: "models.swap"; restore: string[]; remove: string[]; requestId?: string }
   /**
    * A new checklist, top left at (x, y), `w` wide (CHECKLIST_DEFAULT_WIDTH if left out). `title`
    * defaults to "Checklist"; `tasks` (a pasted copy's) to none: the server gives them ids. Answered with checklist.upsert.
@@ -1369,6 +1391,8 @@ export type ServerMessage =
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
   /** A 3D model was deleted, by `by`. */
   | { type: "model.remove"; modelId: string; by: string; requestId?: string }
+  /** A model was taken apart, or that was undone or redone (model.extract, models.swap), by `by`: the models added or back, and the ids removed, together. */
+  | { type: "models.change"; models: CanvasModel[]; removed: string[]; by: string; requestId?: string }
   /** A widget was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "widget.upsert"; widget: Widget; requestId?: string }
   /** A widget was deleted, by `by`. */

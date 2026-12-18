@@ -34,6 +34,8 @@ export type Step =
   | { kind: "model"; modelId: string; fields: ModelFields }
   | { kind: "modelDelete"; modelId: string }
   | { kind: "modelRestore"; modelId: string }
+  /** Bring back the models `restore` and delete the models `remove`, together: undoing taking a model apart, and redoing it. */
+  | { kind: "modelSwap"; restore: string[]; remove: string[] }
   | { kind: "checklist"; checklistId: string; fields: ChecklistFields }
   | { kind: "checklistTick"; checklistId: string; taskId: string; done: boolean }
   | { kind: "checklistDelete"; checklistId: string }
@@ -252,6 +254,12 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "modelRestore":
       if (state.models.has(step.modelId)) return "unchanged";
       return { type: "model.restore", modelId: step.modelId };
+    case "modelSwap": {
+      const restore = step.restore.filter((id) => !state.models.has(id));
+      const remove = step.remove.filter((id) => state.models.has(id));
+      if (restore.length === 0 && remove.length === 0) return "unchanged";
+      return { type: "models.swap", restore, remove };
+    }
     case "checklist": {
       const checklist = state.checklists.get(step.checklistId);
       if (!checklist) return { type: "checklist.update", checklistId: step.checklistId, ...step.fields }; // gone: the server says so
@@ -365,6 +373,8 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "modelRestore", modelId: step.modelId };
     case "modelRestore":
       return { kind: "modelDelete", modelId: step.modelId };
+    case "modelSwap":
+      return { kind: "modelSwap", restore: step.remove, remove: step.restore };
     case "checklist": {
       const checklist = state.checklists.get(step.checklistId);
       return checklist ? { ...step, fields: currentOf(checklist, checklistPairs(checklist, step.fields)) } : null;

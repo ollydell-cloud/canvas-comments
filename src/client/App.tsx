@@ -19,6 +19,7 @@ import {
   VIDEO_DEFAULT_SIZE,
   WIDGET_DEFAULT_SIZE,
   MODEL_DEFAULT_SIZE,
+  type CanvasModel,
   type WidgetView,
 } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } from "./CommentsPanel.js";
@@ -623,7 +624,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- 3D models ----------
-  const { createModel, updateModel, deleteModel } = changes;
+  const { createModel, updateModel, deleteModel, extractModel } = changes;
   /** Adds a library model centred on a world point, and selects it. */
   const addModel = useCallback(
     (x: number, y: number, assetId: string) => {
@@ -662,6 +663,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     deleteModel(id);
     setSelectedModelId(null);
     setEditingModel(false);
+  };
+  /** Takes a model with parts apart, as it looks in the editor: each part where it was drawn, side by side; selects the first part. */
+  const extractParts = async (model: CanvasModel) => {
+    const [{ partPlaces }, { layoutParts }] = await Promise.all([import("./canvas/modelScene.js"), import("./canvas/extractLayout.js")]);
+    const sent = extractModel(model.id, layoutParts(model, await partPlaces(model)));
+    if (!sent) throw new Error("Not connected"); // shown as an error
+    const change = await sent;
+    setEditingModel(false);
+    if (change.models[0]) selectModel(change.models[0].id);
   };
 
   // ---------- Checklists ----------
@@ -1107,6 +1117,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     y: selectedModel.y,
                     size: selectedModel.w,
                     assetId: selectedModel.assetId,
+                    part: selectedModel.part,
                     color: selectedModel.color,
                     finish: selectedModel.finish,
                     materials: selectedModel.materials,
@@ -1127,8 +1138,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
     if (item.kind === "model") {
-      const { x, y, size, assetId, color, finish, materials, wireframe, explode, shape, orientation } = item;
-      createModel({ x, y, w: size, h: size, assetId, color, finish, materials, wireframe, explode, shape, orientation })?.then(
+      const { x, y, size, assetId, part, color, finish, materials, wireframe, explode, shape, orientation } = item;
+      createModel({ x, y, w: size, h: size, assetId, part, color, finish, materials, wireframe, explode, shape, orientation })?.then(
         (model) => selectModel(model.id),
         () => {},
       );
@@ -1700,6 +1711,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       onPreview={setModelPreview}
                       onChange={updateModel}
                       onChangeModel={() => setBrowsing({ place: null })}
+                      onExtract={extractParts}
                       onClose={() => setEditingModel(false)}
                     />
                   </div>

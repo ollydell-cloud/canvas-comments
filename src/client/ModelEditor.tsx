@@ -18,6 +18,7 @@ import {
   isDefaultShape,
   modelAsset,
   modelMaterial,
+  modelName,
 } from "../shared/modelLibrary.js";
 import type { CanvasModel } from "../shared/protocol.js";
 import { CloseButton } from "./CloseButton.js";
@@ -73,6 +74,11 @@ interface Props {
   onChange: (id: string, fields: Fields, merge: string) => Promise<unknown> | null;
   /** Opens the library, to change the model's shape for another. */
   onChangeModel: () => void;
+  /**
+   * Takes a whole model with parts apart, into a model for each part, as it looks in the editor
+   * (changes not yet sent included). Resolves once it's done; rejects if it couldn't be.
+   */
+  onExtract: (model: CanvasModel) => Promise<void>;
   onClose: () => void;
 }
 
@@ -83,7 +89,7 @@ let sessions = 0;
  * twisted. Changes show at once and are sent when they rest; a run of changes to the same thing
  * is one undo step.
  */
-export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose }: Props) {
+export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtract, onClose }: Props) {
   const titleId = useId();
   const [draft, setDraft] = useState<Fields>({});
   const pending = useRef<{ fields: Fields; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -93,7 +99,8 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
   const materials = draft.materials ?? model.materials;
   const wireframe = draft.wireframe ?? model.wireframe;
   const explode = draft.explode ?? model.explode;
-  const pieces = usePieceCount(model.assetId);
+  const pieces = usePieceCount(model.assetId, model.part);
+  const [extracting, setExtracting] = useState(false);
   const shape = draft.shape ?? model.shape;
   const orientation = draft.orientation ?? model.orientation;
 
@@ -128,8 +135,20 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
 
   const setShape = (key: keyof ModelShape, value: number) => change({ shape: { ...shape, [key]: value } });
   const asset = modelAsset(model.assetId);
-  const name = asset?.name ?? "Model";
+  const name = asset ? modelName(model) : "Model";
+  // A part taken out of a model has only its own material to choose.
+  const parts = asset?.parts?.filter((p) => model.part === null || p.id === model.part);
+  const extractable = model.part === null && (asset?.parts?.length ?? 0) > 1;
   const label = "text-xs font-semibold tracking-wide text-muted uppercase";
+
+  const extract = () => {
+    // What's shown, sent first: the server has the changes before it takes the model apart.
+    const look = { ...model, ...draft };
+    send();
+    setExtracting(true);
+    // Done, the model's gone and the editor with it.
+    onExtract(look).catch(() => setExtracting(false));
+  };
 
   return (
     <section
@@ -151,9 +170,9 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
         <CloseButton label="Close the model editor" onClick={onClose} className="-mr-1" />
       </div>
 
-      {asset?.parts ? (
+      {parts ? (
         <PartMaterials
-          parts={asset.parts}
+          parts={parts}
           materials={materials}
           labelClass={label}
           // The whole set, so undo brings back every part as it was.
@@ -161,6 +180,18 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
         />
       ) : (
         <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
+      )}
+
+      {extractable && asset?.parts && (
+        <>
+          <h3 className={`${label} mt-3`}>Parts</h3>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <p className="text-xs text-muted">Split it into a separate model for each part: {listOf(asset.parts.map((p) => p.name.toLowerCase()))}.</p>
+            <button className={`${btnSecondary} h-8 shrink-0 py-0 text-xs`} disabled={extracting} onClick={extract}>
+              {extracting ? "Extracting…" : "Extract parts"}
+            </button>
+          </div>
+        </>
       )}
 
       <div className="mt-3 flex items-center justify-between gap-3">
@@ -237,6 +268,9 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onClose
     </section>
   );
 }
+
+/** Words as a list: "seat, legs and footrest". */
+const listOf = (words: string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`);
 
 /** A model's colour and finish: for library models without parts. */
 function ColourAndFinish({
@@ -381,23 +415,24 @@ function PartMaterials({
   );
 }
 
-/** How many pieces a library model comes apart into, and whether they're its faces, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
-function usePieceCount(assetId: string): { count: number; faces: boolean } | null {
-  const [found, setFound] = useState<{ assetId: string; pieces: { count: number; faces: boolean } } | null>(null);
+/** How many pieces a library model, or the one part of it shown, comes apart into, and whether they're its faces, once its file has loaded (it has, if it's on the canvas); null until then, or if it can't load. */
+function usePieceCount(assetId: string, part: string | null): { count: number; faces: boolean } | null {
+  const key = `${assetId}#${part ?? ""}`;
+  const [found, setFound] = useState<{ key: string; pieces: { count: number; faces: boolean } } | null>(null);
   useEffect(() => {
     let live = true;
     // Loaded lazily, as the canvas's models are: three.js stays out of the main bundle.
     import("./canvas/modelScene.js")
-      .then((scene) => scene.pieceCount(assetId))
+      .then((scene) => scene.pieceCount(assetId, part))
       .then(
-        (pieces) => live && setFound({ assetId, pieces }),
+        (pieces) => live && setFound({ key: `${assetId}#${part ?? ""}`, pieces }),
         () => {},
       );
     return () => {
       live = false;
     };
-  }, [assetId]);
-  return found?.assetId === assetId ? found.pieces : null;
+  }, [assetId, part]);
+  return found?.key === key ? found.pieces : null;
 }
 
 function SliderRow({

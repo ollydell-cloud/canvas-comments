@@ -16,7 +16,7 @@ import {
   type Widget,
   type WidgetView,
 } from "../shared/protocol.js";
-import type { Answer, Realtime, StrokesChange } from "./useRealtime.js";
+import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
 import {
   type Change,
   type ChecklistFields,
@@ -60,6 +60,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "model.create",
   "model.update",
   "model.delete",
+  "model.extract",
   "checklist.create",
   "checklist.update",
   "checklist.tick",
@@ -113,6 +114,8 @@ export interface Undo {
   /** Changes a model; changes with the same `merge` key in a row are undone together. Resolves once the server has answered. */
   updateModel: (modelId: string, fields: ModelFields, merge?: string) => Promise<Answer> | null;
   deleteModel: (modelId: string) => boolean;
+  /** Takes a model with parts apart: a model for each part, in the frame given for it. Resolves with the new models. */
+  extractModel: (modelId: string, parts: { part: string; x: number; y: number; size: number }[]) => Promise<ModelsChange> | null;
   /** Adds a checklist; resolves with it. `tasks` only for a pasted copy. */
   createChecklist: (fields: NewChecklist) => Promise<Checklist> | null;
   /** Changes a checklist; changes with the same `merge` key in a row are undone together (typing in it). */
@@ -161,7 +164,7 @@ export interface NewChecklist {
 }
 
 /** What a new model needs: a place and a library model; the rest defaults to the library's. */
-export type NewModel = { x: number; y: number; assetId: string } & ModelFields;
+export type NewModel = { x: number; y: number; assetId: string; part?: string | null } & ModelFields;
 
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
@@ -172,6 +175,7 @@ const isChecklist = (answer: Answer): answer is Checklist => answer !== null && 
 const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
 const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
 const isVideo = (answer: Answer): answer is Video => answer !== null && !Array.isArray(answer) && "url" in answer && "w" in answer;
+const isModelsChange = (answer: Answer): answer is ModelsChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "models" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
 
 /**
@@ -221,6 +225,10 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isWidget(answer)) record({ step: { kind: "widgetDelete", widgetId: answer.id }, label: "new widget" });
           } else if (msg.type === "model.create") {
             if (isModel(answer)) record({ step: { kind: "modelDelete", modelId: answer.id }, label: "new model" });
+          } else if (msg.type === "model.extract") {
+            // Undo brings back the whole model and takes away its parts.
+            if (isModelsChange(answer))
+              record({ step: { kind: "modelSwap", restore: answer.removed, remove: answer.models.map((m) => m.id) }, label: "extract parts" });
           } else if (msg.type === "checklist.create") {
             if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
           } else if (msg.type === "stroke.create") {
@@ -298,6 +306,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteModel = useCallback((modelId: string) => change({ type: "model.delete", modelId }) !== null, [change]);
+  const extractModel = useCallback(
+    (modelId: string, parts: { part: string; x: number; y: number; size: number }[]) =>
+      change({ type: "model.extract", modelId, parts }) as Promise<ModelsChange> | null,
+    [change],
+  );
   const createChecklist = useCallback((fields: NewChecklist) => change({ type: "checklist.create", ...fields }) as Promise<Checklist> | null, [change]);
   const updateChecklist = useCallback(
     (checklistId: string, fields: ChecklistFields, merge?: string) => change({ type: "checklist.update", checklistId, ...fields }, merge),
@@ -394,6 +407,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createModel,
     updateModel,
     deleteModel,
+    extractModel,
     createChecklist,
     updateChecklist,
     tickTask,

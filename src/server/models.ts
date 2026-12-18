@@ -13,6 +13,8 @@ import {
   materialsFor,
   modelAsset,
   modelMaterial,
+  modelName,
+  modelPart,
   sameMaterials,
 } from "../shared/modelLibrary.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
@@ -40,6 +42,8 @@ export interface ModelFields {
   w?: number;
   h?: number;
   z?: number;
+  /** Only this part of the library model (a pasted extracted part), or null for the whole; checked against the model's parts when it's created. */
+  part?: string | null;
 }
 
 export function cleanAssetId(value: unknown): string {
@@ -132,6 +136,7 @@ export function cleanModelFields(msg: {
   w?: unknown;
   h?: unknown;
   z?: unknown;
+  part?: unknown;
 }): ModelFields {
   const fields: ModelFields = {};
   if (msg.assetId !== undefined) fields.assetId = cleanAssetId(msg.assetId);
@@ -146,6 +151,10 @@ export function cleanModelFields(msg: {
   if (msg.shape !== undefined) fields.shape = cleanShape(msg.shape);
   if (msg.orientation !== undefined) fields.orientation = cleanOrientation(msg.orientation);
   if (msg.z !== undefined) fields.z = cleanZ(msg.z);
+  if (msg.part !== undefined) {
+    if (msg.part !== null && (typeof msg.part !== "string" || msg.part.length > 64)) throw new UserError("A model's part must be a part's id.");
+    fields.part = msg.part;
+  }
   if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a model with both x and y.");
   if (msg.x !== undefined) {
     fields.x = cleanNoteCoordinate(msg.x);
@@ -164,6 +173,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     throw new UserError("A new model needs a place and a shape from the library.");
   const asset = modelAsset(fields.assetId)!;
   if (fields.materials) checkParts(fields.assetId, fields.materials);
+  if (fields.part && !modelPart(fields.assetId, fields.part)) throw new UserError(`This model has no part called "${fields.part}".`);
   const at = now.toISOString();
   return {
     id: randomUUID(),
@@ -173,6 +183,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     w: fields.w ?? MODEL_DEFAULT_SIZE,
     h: fields.h ?? MODEL_DEFAULT_SIZE,
     assetId: fields.assetId,
+    part: fields.part ?? null,
     color: fields.color ?? asset.color,
     finish: fields.finish ?? asset.finish,
     materials: materialsFor(fields.assetId, fields.materials),
@@ -206,6 +217,8 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
     !sameMaterials(materials, model.materials) ||
     (fields.wireframe !== undefined && fields.wireframe !== model.wireframe)
   ) {
+    // Another library model is a whole one: the part shown was the old model's.
+    if (assetId !== model.assetId) model.part = null;
     model.assetId = assetId;
     model.color = fields.color ?? model.color;
     model.finish = fields.finish ?? model.finish;
@@ -280,6 +293,11 @@ export function upgradeModel(model: StoredModel): boolean {
     model.explode = 0;
     changed = true;
   }
+  // Saved before parts could be taken out (null), or a part the library model no longer has.
+  if (model.part === undefined || (model.part !== null && !modelPart(model.assetId, model.part))) {
+    model.part = null;
+    changed = true;
+  }
   if (!FINISHES.includes(model.finish)) {
     model.finish = modelAsset(model.assetId)?.finish ?? "glossy";
     changed = true;
@@ -292,5 +310,70 @@ export function publicModel({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...m
   return model;
 }
 
-/** A model's name in the library, for History ("Torus knot"). */
-export const modelSubject = (model: { assetId: string }) => modelAsset(model.assetId)?.name ?? "3D model";
+/** A model's name in the library, for History ("Torus knot", "Bar stool seat"). */
+export const modelSubject = (model: { assetId: string; part: string | null }) => modelName(model);
+
+/** Where one part goes when a model is taken apart (model.extract): its frame, cleaned. */
+export interface ExtractedPart {
+  part: string;
+  x: number;
+  y: number;
+  size: number;
+}
+
+/** A model.extract's parts: a list of { part, x, y, size }, each cleaned; which parts are checked with the model (extractModel()). */
+export function cleanExtractParts(value: unknown): ExtractedPart[] {
+  if (!Array.isArray(value) || value.length > LIMITS.batchMax) throw new UserError("Say where each part goes.");
+  return value.map((p: unknown) => {
+    if (typeof p !== "object" || p === null) throw new UserError("Say where each part goes.");
+    const { part, x, y, size } = p as Record<string, unknown>;
+    if (typeof part !== "string" || part.length > 64) throw new UserError("A part must be a part's id.");
+    return { part, x: cleanNoteCoordinate(x), y: cleanNoteCoordinate(y), size: cleanModelSize(size) };
+  });
+}
+
+/**
+ * A whole model with parts (furniture) taken apart: a new model for each part, in the frame given
+ * for it, with the model's colour, finish, materials, wireframe, explosion, shape and orientation,
+ * stacked in the order given. Every part of the library model must be given, once each. The model
+ * itself isn't changed: deleting it is the caller's.
+ */
+export function extractModel(model: StoredModel, parts: readonly ExtractedPart[], author: string, now = new Date()): StoredModel[] {
+  const own = modelAsset(model.assetId)?.parts ?? [];
+  if (model.part !== null || own.length < 2) throw new UserError("This model has no parts to take out.");
+  const given = new Set(parts.map((p) => p.part));
+  if (given.size !== parts.length || parts.length !== own.length || own.some((p) => !given.has(p.id)))
+    throw new UserError("Say where every part of the model goes, once each.");
+  return parts.map((p, i) => {
+    const extracted = createModel(
+      model.canvasId,
+      author,
+      {
+        assetId: model.assetId,
+        part: p.part,
+        color: model.color,
+        finish: model.finish,
+        materials: { ...model.materials },
+        wireframe: model.wireframe,
+        explode: model.explode,
+        shape: { ...model.shape },
+        orientation: { ...model.orientation },
+        x: p.x,
+        y: p.y,
+        w: p.size,
+        h: p.size,
+      },
+      now,
+    );
+    extracted.z = model.z + i; // the caller puts them on top (topZ in index.ts)
+    return extracted;
+  });
+}
+
+/** A models.swap's ids: a list of up to LIMITS.batchMax strings, without repeats. */
+export function cleanModelIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > LIMITS.batchMax || !value.every((id) => typeof id === "string" && id.length <= 64)) {
+    throw new UserError("Invalid list of models.");
+  }
+  return [...new Set(value as string[])];
+}

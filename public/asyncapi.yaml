@@ -116,6 +116,8 @@ channels:
       modelUpdate: { $ref: "#/components/messages/modelUpdate" }
       modelDelete: { $ref: "#/components/messages/modelDelete" }
       modelRestore: { $ref: "#/components/messages/modelRestore" }
+      modelExtract: { $ref: "#/components/messages/modelExtract" }
+      modelsSwap: { $ref: "#/components/messages/modelsSwap" }
       checklistCreate: { $ref: "#/components/messages/checklistCreate" }
       checklistUpdate: { $ref: "#/components/messages/checklistUpdate" }
       checklistTick: { $ref: "#/components/messages/checklistTick" }
@@ -154,6 +156,7 @@ channels:
       widgetRemove: { $ref: "#/components/messages/widgetRemove" }
       modelUpsert: { $ref: "#/components/messages/modelUpsert" }
       modelRemove: { $ref: "#/components/messages/modelRemove" }
+      modelsChange: { $ref: "#/components/messages/modelsChange" }
       checklistUpsert: { $ref: "#/components/messages/checklistUpsert" }
       checklistRemove: { $ref: "#/components/messages/checklistRemove" }
       strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
@@ -453,6 +456,23 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *modelAnswers }
+  receiveModelExtract:
+    action: receive
+    title: Take a 3D model with parts apart, into a model for each part (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelExtract" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &modelsChangeAnswers
+        - $ref: "#/channels/socket/messages/modelsChange"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveModelsSwap:
+    action: receive
+    title: Bring back a model taken apart and remove its parts, or the other way round (undo and redo taking it apart)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelsSwap" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *modelsChangeAnswers }
   receiveChecklistCreate:
     action: receive
     title: Add a checklist
@@ -711,6 +731,11 @@ operations:
     title: A 3D model was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/modelRemove" }]
+  sendModelsChange:
+    action: send
+    title: A 3D model was taken apart into its parts, or that was undone or redone
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/modelsChange" }]
   sendChecklistUpsert:
     action: send
     title: A checklist was added or changed
@@ -1273,6 +1298,7 @@ components:
           orientation: { $ref: "#/components/schemas/ModelOrientation" }
           w: { $ref: "#/components/schemas/ModelSize" }
           h: { $ref: "#/components/schemas/ModelSize" }
+          part: { $ref: "#/components/schemas/ModelPart" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     modelUpdate:
       name: model.update
@@ -1281,7 +1307,7 @@ components:
         Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
         named; the others keep theirs, or take the library's when assetId changes), wireframe, explosion (explode), reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
-        it (threads.upsert). A change that changes nothing is answered with ok.
+        it (threads.upsert). A new assetId shows the whole of the new model (part null). A change that changes nothing is answered with ok.
       payload:
         type: object
         additionalProperties: false
@@ -1327,6 +1353,49 @@ components:
         properties:
           type: { const: model.restore }
           modelId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelExtract:
+      name: model.extract
+      title: model.extract
+      summary: >-
+        Take a whole 3D model with parts (furniture) apart: a new model for each of its parts, in the
+        frame given for it (size wide and high, top left corner at x, y), with the model's colour,
+        finish, materials, wireframe, explosion, reshaping and orientation, on top; the model itself is
+        deleted (kept a day, for models.swap). Every part of the model, once each. Answered with models.change.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, modelId, parts]
+        properties:
+          type: { const: model.extract }
+          modelId: { $ref: "#/components/schemas/Id" }
+          parts:
+            type: array
+            items:
+              type: object
+              additionalProperties: false
+              required: [part, x, y, size]
+              properties:
+                part: { type: string, maxLength: 64, description: "A part id of the model's (the library's parts for it)." }
+                x: { $ref: "#/components/schemas/Coordinate" }
+                y: { $ref: "#/components/schemas/Coordinate" }
+                size: { $ref: "#/components/schemas/ModelSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    modelsSwap:
+      name: models.swap
+      title: models.swap
+      summary: >-
+        Bring back the models restore (deleted within the last day) and delete the models remove,
+        together: undoing taking a model apart, and redoing it. Ids already so are skipped. Answered
+        with models.change, or ok if there was nothing to do.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, restore, remove]
+        properties:
+          type: { const: models.swap }
+          restore: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Id" } }
+          remove: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Id" } }
           requestId: { $ref: "#/components/schemas/RequestId" }
     checklistCreate:
       name: checklist.create
@@ -1854,6 +1923,19 @@ components:
           modelId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    modelsChange:
+      name: models.change
+      title: models.change
+      summary: A 3D model was taken apart into its parts (or that was undone or redone) by. The models removed go; the models given are added or back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, models, removed, by]
+        properties:
+          type: { const: models.change }
+          models: { type: array, items: { $ref: "#/components/schemas/CanvasModel" } }
+          removed: { type: array, items: { $ref: "#/components/schemas/Id" } }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     checklistUpsert:
       name: checklist.upsert
       title: checklist.upsert
@@ -2255,6 +2337,13 @@ components:
         binary file at /models/<id>.glb, with a picture at /models/<id>.webp.
     ModelColor: { type: string, pattern: "^#[0-9a-fA-F]{6}$", description: "#rrggbb; stored in lower case." }
     ModelFinish: { type: string, enum: [glossy, matte, faceted, metal, glow] }
+    ModelPart:
+      type: [string, "null"]
+      maxLength: 64
+      description: >-
+        The one part of a model with parts it shows, on its own and fitted to its frame (a part id of
+        the library's for it: a bar stool's seat), taken out of a whole one with model.extract; null
+        for the whole model.
     ModelMaterials:
       type: object
       description: >-
@@ -2304,7 +2393,7 @@ components:
     CanvasModel:
       type: object
       description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, x, y, w, h, assetId, part, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -2313,6 +2402,7 @@ components:
         w: { $ref: "#/components/schemas/ModelSize" }
         h: { $ref: "#/components/schemas/ModelSize" }
         assetId: { $ref: "#/components/schemas/ModelAssetId" }
+        part: { $ref: "#/components/schemas/ModelPart" }
         color: { $ref: "#/components/schemas/ModelColor" }
         finish: { $ref: "#/components/schemas/ModelFinish" }
         materials: { $ref: "#/components/schemas/ModelMaterials" }
@@ -2644,6 +2734,7 @@ components:
         - model.resized
         - model.deleted
         - model.restored
+        - model.extracted
         - checklist.added
         - checklist.edited
         - checklist.ticked

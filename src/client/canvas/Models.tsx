@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, use, useRef, useState } from "react";
 import { LIMITS, type CanvasModel } from "../../shared/protocol.js";
-import { modelAsset, modelMaterial } from "../../shared/modelLibrary.js";
+import { modelAsset, modelMaterial, modelName } from "../../shared/modelLibrary.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -8,8 +8,8 @@ import { SettledZoomContext, WorldContext } from "./world.js";
 
 const LibraryModel = lazy(() => import("./LibraryModel.js"));
 
-/** "3D model · Torus knot": a model's name, above it and for screen readers. */
-export const modelLabel = (model: Pick<CanvasModel, "assetId">) => `3D model · ${modelAsset(model.assetId)?.name ?? "Unknown"}`;
+/** "3D model · Torus knot", "3D model · Bar stool seat": a model's name, above it and for screen readers. */
+export const modelLabel = (model: Pick<CanvasModel, "assetId" | "part">) => `3D model · ${modelName(model)}`;
 
 /** Models as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
@@ -29,10 +29,10 @@ export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
   }));
 }
 
-/** A model's main colour, for the map: its colour, or its first part's material's (a sofa's frame). */
-export function modelColor(model: Pick<CanvasModel, "assetId" | "color" | "materials">): string {
-  const first = modelAsset(model.assetId)?.parts?.[0];
-  return (first && modelMaterial(model.materials[first.id] ?? "")?.color) ?? model.color;
+/** A model's main colour, for the map: its colour, or its first part's material's (a sofa's frame), or the material of the one part it shows. */
+export function modelColor(model: Pick<CanvasModel, "assetId" | "part" | "color" | "materials">): string {
+  const first = model.part ?? modelAsset(model.assetId)?.parts?.[0]?.id;
+  return (first && modelMaterial(model.materials[first] ?? "")?.color) ?? model.color;
 }
 
 /** A change being tried out in the model editor, shown before it's sent. */
@@ -194,6 +194,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
       >
         <LibraryModel
           assetId={model.assetId}
+          part={model.part}
           color={preview?.color ?? model.color}
           finish={preview?.finish ?? model.finish}
           materials={preview?.materials ?? model.materials}

@@ -82,9 +82,17 @@ To change one, open the model's editor (double-click it). Under **Materials**, e
 
 Any part can be any material: velvet legs are allowed. Changes show at once, for everyone, and trying several materials in a row is undone in one go.
 
+## Take furniture apart
+
+You can split a piece of furniture into a separate model for each of its parts: a bar stool into its seat, its legs and its footrest. Open its editor (double-click it), and under **Parts** select **Extract parts**.
+
+The furniture is replaced by its parts, side by side where it was. Each part keeps the size and height it had, and its material, shape and the way it was turned. They're models like any other: move, resize, turn, reshape or explode each on its own. A part's name says what it came from, such as **Bar stool seat**, and its editor shows only its own material.
+
+Changed your mind? **Undo** puts the whole piece back together in one step.
+
 ## Good to know
 
 - **Models don't turn by themselves.** They stay the way you've turned them, for everyone.
 - **A model has no background**, so what's behind it shows through around it. Its name shows above it when you point at it or select it.
-- **At most 100 models** fit on one canvas.
+- **At most 100 models** fit on one canvas. Taking furniture apart adds one model for each of its parts, so it needs room for them.
 - **On a locked canvas**, only the canvas's owner can change them.
