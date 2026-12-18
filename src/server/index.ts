@@ -121,8 +121,8 @@ import { handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
-import { WindBook } from "./winds.js";
-import { WIND_REACH_MAX_KM, WIND_REACH_MIN_KM } from "../shared/winds.js";
+import { WeatherBook } from "./weather.js";
+import { REACH_MAX_KM, REACH_MIN_KM, WEATHER_SETS, type WeatherSet } from "../shared/weather.js";
 import {
   UserError,
   addComment,
@@ -409,23 +409,31 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
     }
   }
-  // Winds aloft over an aircraft feed's 3D view (WindBook): `reach` km each way from `lat`, `lon`; made up for the simulated aircraft.
-  if (url.pathname === "/api/winds") {
+  // Weather over an aircraft feed's map or 3D view (WeatherBook): one set (`set`: winds, temperature or surface),
+  // `reach` km each way from `lat`, `lon`; made up for the simulated aircraft.
+  if (url.pathname === "/api/weather") {
+    const set = url.searchParams.get("set") as WeatherSet;
     const lat = Number(url.searchParams.get("lat"));
     const lon = Number(url.searchParams.get("lon"));
     const reach = Number(url.searchParams.get("reach"));
     const feed = url.searchParams.get("feed") ?? "";
-    if (!isAircraftFeed(feed) || !(Math.abs(lat) <= 85) || !(Math.abs(lon) <= 180) || !(reach >= WIND_REACH_MIN_KM && reach <= WIND_REACH_MAX_KM))
-      return sendJson(res, 400, { error: "Not an area this server can give winds for." });
+    if (
+      !WEATHER_SETS.includes(set) ||
+      !isAircraftFeed(feed) ||
+      !(Math.abs(lat) <= 85) ||
+      !(Math.abs(lon) <= 180) ||
+      !(reach >= REACH_MIN_KM && reach <= REACH_MAX_KM)
+    )
+      return sendJson(res, 400, { error: "Not weather this server can give." });
     const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
     if (!allowed.ok) {
       res.setHeader("retry-after", String(allowed.retryAfterS));
       return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
     }
-    const grid = await windBook.get(lat, lon, Math.round(reach), feed === SIM_AIRCRAFT_FEED);
+    const grid = await weatherBook.get(set, lat, lon, Math.round(reach), feed === SIM_AIRCRAFT_FEED);
     if (grid === "busy" || grid === null) {
       res.setHeader("retry-after", grid === "busy" ? "600" : "60");
-      return sendJson(res, 503, { error: "Winds aren't available just now. Try again later." });
+      return sendJson(res, 503, { error: "The weather isn't available just now. Try again later." });
     }
     res.setHeader("cache-control", "public, max-age=600");
     return sendJson(res, 200, grid);
@@ -1155,8 +1163,8 @@ function presence(): Presence {
   };
 }
 
-/** Winds aloft for aircraft feeds' 3D view, from Open-Meteo, kept an hour (winds.ts). */
-const windBook = new WindBook({ log: logFeed });
+/** Weather for aircraft feeds' maps and 3D views, from Open-Meteo, kept an hour (weather.ts). */
+const weatherBook = new WeatherBook({ log: logFeed });
 
 /** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
 // Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.

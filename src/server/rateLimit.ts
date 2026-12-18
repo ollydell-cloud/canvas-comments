@@ -52,7 +52,7 @@ export const RATE_LIMITS = {
   notes: { capacity: 60, perMinute: 120 },
   /** Connection checks: a client sends one every 25 s, and when its tab or network comes back. */
   pings: { capacity: 10, perMinute: 10 },
-  /** Flight searches (GET /api/flight, one per pause in typing; each may fetch route files from GitHub), location lookups (GET /api/locate) and winds (GET /api/winds). */
+  /** Flight searches (GET /api/flight, one per pause in typing; each may fetch route files from GitHub), location lookups (GET /api/locate) and weather (GET /api/weather). */
   lookups: { capacity: 20, perMinute: 20 },
   /** Requests to the MCP endpoint (POST /mcp): an AI assistant lists its tools, then calls a few in a row. */
   mcp: { capacity: 60, perMinute: 60 },

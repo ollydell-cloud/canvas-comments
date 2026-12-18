@@ -8,8 +8,8 @@ import { AIRPORTS } from "../../shared/airports.js";
 import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
 import { routeKm } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
-import { WIND_LEVELS, type WindGrid, sampleWind } from "../../shared/winds.js";
-import { STREAK_TAIL, WIND_STREAKS, WindStreaks, windColor, windEdge } from "./windLayer.js";
+import { type WeatherGrid, levelOf } from "../../shared/weather.js";
+import { ISOBAR_STEP, type LayerId, STREAKS, STREAK_TAIL, WindStreaks, contours, layerColor, layerEdge, layerInfo, layerValue } from "./weatherLayer.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
   LONG_TRAIL_POINTS,
@@ -92,8 +92,10 @@ const GLIDE = 0.15;
 const NARROW = 1.4;
 const LABEL_FONT = "11px system-ui, sans-serif";
 
-/** The winds layer's squares along each side: fine enough that its colours change smoothly between the grid's points. */
-const WIND_MESH = 48;
+/** A weather layer's squares along each side: fine enough that its colours change smoothly between the grid's points. */
+const WEATHER_MESH = 48;
+/** Isobars' opacity on the ground. */
+const ISOBAR_ALPHA = 0.55;
 
 /**
  * A simple aircraft, one unit long, nose towards −z: a fuselage with a pointed nose, wings, a
@@ -179,11 +181,22 @@ export class FlightScene {
   private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture; sea: string | null } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
-  /** The winds layer, while shown: its grid, the level shown, the slab and the streaks blowing over it. */
-  private winds: { grid: WindGrid; hPa: number; slab: THREE.Mesh; lines: THREE.LineSegments; streaks: WindStreaks; drawnAt: number | null } | null = null;
+  /**
+   * The weather layer, while shown: its grid, which layer and level, the slab (at the level, or on the
+   * ground), and its lines: the streaks blowing over winds, or pressure's isobars.
+   */
+  private weather: {
+    grid: WeatherGrid;
+    layer: LayerId;
+    hPa: number;
+    slab: THREE.Mesh;
+    lines: THREE.LineSegments | null;
+    streaks: WindStreaks | null;
+    drawnAt: number | null;
+  } | null = null;
   /** The winds are blowing: draw again next frame. */
   get blowing(): boolean {
-    return this.winds !== null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return this.weather?.streaks != null && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -223,71 +236,102 @@ export class FlightScene {
     this.buildGrid();
     this.stalkColor.set(colors.muted);
     (this.shadows.material as THREE.MeshBasicMaterial).opacity = colors.dark ? 0.5 : 0.22;
-    if (this.winds) this.setWinds(this.winds.grid, this.winds.hPa);
+    if (this.weather) this.setWeather(this.weather.grid, this.weather.layer, this.weather.hPa);
+  }
+
+  /** How high a layer is drawn: its level's height, or just above the ground for one at the surface. */
+  private weatherHeight(layer: LayerId, hPa: number): number {
+    const area = this.area!;
+    const level = levelOf(hPa);
+    return layerInfo(layer).byLevel && level ? sceneHeight(level.altitudeM, area.exaggeration) : area.radiusKm * 0.003;
   }
 
   /**
-   * The winds at one level (`hPa`, one of `grid`'s), or null for none: a slab at the level's height,
-   * coloured by the wind's speed (windColor()) and fading out across the scene's circle (windEdge()),
-   * with streaks blowing across it with the wind (WindStreaks), each living a few seconds. With
-   * reduced motion they stand still.
+   * A weather layer (`layer`, from `grid`, at `hPa` for one at a level), or null for none: a slab at
+   * the level's height, or on the ground, coloured by the layer's value there (layerColor()) and
+   * fading out across the scene's circle (layerEdge()); over winds, streaks blowing with the wind
+   * (WindStreaks), each living a few seconds, still with reduced motion; over pressure, its isobars.
    */
-  setWinds(grid: WindGrid | null, hPa: number): void {
+  setWeather(grid: WeatherGrid | null, layer: LayerId | null, hPa: number): void {
     const { area, colors } = this;
-    const was = this.winds;
+    const was = this.weather;
     if (was) {
-      this.scene.remove(was.slab, was.lines);
       for (const object of [was.slab, was.lines]) {
+        if (!object) continue;
+        this.scene.remove(object);
         object.geometry.dispose();
         (object.material as THREE.Material).dispose();
       }
-      this.winds = null;
+      this.weather = null;
     }
-    const level = grid?.levels.find((l) => l.hPa === hPa);
-    const height = WIND_LEVELS.find((l) => l.hPa === hPa)?.altitudeM;
-    if (!grid || !level || height === undefined || !area || !colors) return;
+    if (!grid || !layer || !area || !colors || grid.set !== layerInfo(layer).set) return;
     const r = area.radiusKm;
-    const y = sceneHeight(height, area.exaggeration);
-    // The slab: a square over the grid, each vertex's colour and opacity from the wind there.
+    const y = this.weatherHeight(layer, hPa);
+    // The slab: a square over the grid, each vertex's colour and opacity from the layer's value there.
     const reach = Math.max(r, ((grid.north - grid.south) * 111.2) / 2);
-    const slab = new THREE.PlaneGeometry(reach * 2, reach * 2, WIND_MESH, WIND_MESH).rotateX(-Math.PI / 2).translate(0, y, 0);
+    const slab = new THREE.PlaneGeometry(reach * 2, reach * 2, WEATHER_MESH, WEATHER_MESH).rotateX(-Math.PI / 2).translate(0, y, 0);
     const positions = slab.getAttribute("position");
     const colours = new Float32Array(positions.count * 4);
+    // The values at the vertices, row by row from the north-west (PlaneGeometry's order once turned flat), for isobars.
+    const values = new Float32Array(positions.count).fill(Number.NaN);
     for (let i = 0; i < positions.count; i++) {
       const x = positions.getX(i);
       const z = positions.getZ(i);
-      const wind = sampleWind(grid, level, groundLatLon(area, x, z));
-      const c = windColor(wind ? Math.hypot(wind.east, wind.north) : 0, colors.dark);
+      const value = layerValue(grid, layer, hPa, groundLatLon(area, x, z));
+      if (value === null) continue;
+      const edge = layerEdge(Math.hypot(x, z), r);
+      if (edge > 0.5) values[i] = value;
+      const c = layerColor(layer, value, hPa, colors.dark);
+      if (!c) continue;
       this.color.setRGB(c.r / 255, c.g / 255, c.b / 255, THREE.SRGBColorSpace);
-      colours.set([this.color.r, this.color.g, this.color.b, wind ? c.a * windEdge(Math.hypot(x, z), r) : 0], i * 4);
+      colours.set([this.color.r, this.color.g, this.color.b, c.a * edge], i * 4);
     }
     slab.setAttribute("color", new THREE.Float32BufferAttribute(colours, 4));
     const slabMesh = new THREE.Mesh(slab, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     slabMesh.renderOrder = 1;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(WIND_STREAKS * 6), 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(WIND_STREAKS * 8), 4));
-    const lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
-    lines.frustumCulled = false;
-    lines.renderOrder = 2;
-    this.winds = { grid, hPa, slab: slabMesh, lines, streaks: new WindStreaks(grid, level, area), drawnAt: null };
-    this.scene.add(slabMesh, lines);
+    this.scene.add(slabMesh);
+    let lines: THREE.LineSegments | null = null;
+    let streaks: WindStreaks | null = null;
+    if (layer === "winds") {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(STREAKS * 6), 3));
+      geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(STREAKS * 8), 4));
+      lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+      streaks = new WindStreaks(grid, hPa, area);
+    } else if (layer === "pressure") {
+      // Isobars across the vertices' values, from their columns and rows back to km.
+      const side = WEATHER_MESH + 1;
+      const km = (v: number) => -reach + (v * 2 * reach) / WEATHER_MESH;
+      const points = contours(values, side, side, ISOBAR_STEP).flatMap((c) => [
+        new THREE.Vector3(km(c.x1), y + r * 0.001, km(c.y1)),
+        new THREE.Vector3(km(c.x2), y + r * 0.001, km(c.y2)),
+      ]);
+      lines = new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({ color: colors.text, transparent: true, opacity: ISOBAR_ALPHA, depthWrite: false }),
+      );
+    }
+    if (lines) {
+      lines.frustumCulled = false;
+      lines.renderOrder = 2;
+      this.scene.add(lines);
+    }
+    this.weather = { grid, layer, hPa, slab: slabMesh, lines, streaks, drawnAt: null };
     this.blow(0);
   }
 
   /** Moves the streaks on by `dt` seconds with the wind where each is, and lays out their lines: brightest at the head, gone at the tail. */
   private blow(dt: number): void {
-    const winds = this.winds;
+    const weather = this.weather;
     const { area, colors } = this;
-    if (!winds || !area || !colors) return;
-    if (dt > 0) winds.streaks.step(dt);
-    const r = area.radiusKm;
-    const y = sceneHeight(WIND_LEVELS.find((l) => l.hPa === winds.hPa)!.altitudeM, area.exaggeration) + r * 0.002;
+    if (!weather?.streaks || !weather.lines || !area || !colors) return;
+    if (dt > 0) weather.streaks.step(dt);
+    const y = this.weatherHeight(weather.layer, weather.hPa) + area.radiusKm * 0.002;
     const ink = new THREE.Color(colors.text);
-    const positions = winds.lines.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const colours = winds.lines.geometry.getAttribute("color") as THREE.BufferAttribute;
-    const { x, z, vx, vz, alpha } = winds.streaks;
-    for (let i = 0; i < WIND_STREAKS; i++) {
+    const positions = weather.lines.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const colours = weather.lines.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const { x, z, vx, vz, alpha } = weather.streaks;
+    for (let i = 0; i < STREAKS; i++) {
       positions.setXYZ(i * 2, x[i]!, y, z[i]!);
       positions.setXYZ(i * 2 + 1, x[i]! - vx[i]! * STREAK_TAIL, y, z[i]! - vz[i]! * STREAK_TAIL);
       colours.setXYZW(i * 2, ink.r, ink.g, ink.b, alpha[i]!);
@@ -630,10 +674,10 @@ export class FlightScene {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     // The winds' streaks move on by the time since the last frame (none with reduced motion; a long pause doesn't make them jump).
-    if (this.winds) {
+    if (this.weather) {
       const now = performance.now();
-      if (this.blowing && this.winds.drawnAt !== null) this.blow(Math.min(0.1, (now - this.winds.drawnAt) / 1000));
-      this.winds.drawnAt = now;
+      if (this.blowing && this.weather.drawnAt !== null) this.blow(Math.min(0.1, (now - this.weather.drawnAt) / 1000));
+      this.weather.drawnAt = now;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     renderInto(ctx, this.scene, camera, w, h);
@@ -703,13 +747,14 @@ export class FlightScene {
       if (p.x - 2 - ctx.measureText(label).width >= 2) text(label, p.x - 2, p.y, colors.muted, "right");
       else text(label, p.x + 4, p.y, colors.muted);
     }
-    // The winds' level, on the scale's far side.
-    const windLevel = this.winds && WIND_LEVELS.find((l) => l.hPa === this.winds!.hPa);
+    // A layer's level, on the scale's far side ("FL340 winds").
+    const shownLayer = this.weather && layerInfo(this.weather.layer);
+    const windLevel = shownLayer?.byLevel ? levelOf(this.weather!.hPa) : undefined;
     if (windLevel) {
       const p = toScreen(-r * 0.96, sceneHeight(windLevel.altitudeM, area.exaggeration), 0);
       if (p) {
         ctx.font = `600 ${LABEL_FONT}`;
-        text(`FL${windLevel.flightLevel} winds`, p.x + 2, p.y, colors.text);
+        text(`FL${windLevel.flightLevel} ${shownLayer!.name.toLowerCase()}`, p.x + 2, p.y, colors.text);
         ctx.font = LABEL_FONT;
       }
     }
@@ -745,7 +790,7 @@ export class FlightScene {
   }
 
   dispose(): void {
-    this.setWinds(null, 0);
+    this.setWeather(null, null, 0);
     this.groundMap?.texture.dispose();
     this.worldMap?.texture.dispose();
     if (this.route) disposeGroup(this.route.lines);

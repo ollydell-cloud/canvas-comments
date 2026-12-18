@@ -32,8 +32,9 @@ import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { TailFin } from "./TailFin.js";
 import { MapCredit, MapTiles } from "./MapTiles.js";
-import { MapWinds } from "./MapWinds.js";
-import { NO_WINDS, type WindsChoice, WindsControls, WindsLegend, useWinds } from "./Winds.js";
+import { MapWeather } from "./MapWeather.js";
+import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, useWeather } from "./Weather.js";
+import { layerInfo } from "./weatherLayer.js";
 import { type SceneArea, sceneArea } from "./flight3d.js";
 import { type SpeedUnit, UNIT_LABELS, UNIT_NAMES, formatSpeed, nextUnit, shownUnit, useSpeedUnit } from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
@@ -189,8 +190,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     setPick(key);
     onSetup(widget.id, { view: "map" });
   };
-  // Winds on an aircraft map or 3D view: this person's, kept when the view changes, so both show them.
-  const [winds, setWinds] = useState<WindsChoice>(NO_WINDS);
+  // A weather layer on an aircraft map or 3D view: this person's, kept when the view changes, so both show it.
+  const [layers, setLayers] = useState<LayersChoice>(NO_LAYER);
   // The table's search: this person's, not saved. Kept when the view changes; another feed clears it.
   const [search, setSearch] = useState("");
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
@@ -299,8 +300,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
             onShowOnMap={readOnly || tool === "comment" ? undefined : showOnMap}
             pick={pick}
             onPick={setPick}
-            winds={winds}
-            onWinds={setWinds}
+            layers={layers}
+            onLayers={setLayers}
             search={search}
             onSearch={setSearch}
           />
@@ -364,7 +365,7 @@ export function StandaloneWidget({
     setPick(key);
     onSetup("page", { view: "map" });
   };
-  const [winds, setWinds] = useState<WindsChoice>(NO_WINDS);
+  const [layers, setLayers] = useState<LayersChoice>(NO_LAYER);
   const [search, setSearch] = useState("");
   // Kept when the view changes, as on a canvas (WidgetFrame); another airport is another page.
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
@@ -408,8 +409,8 @@ export function StandaloneWidget({
               onShowOnMap={showOnMap}
               pick={pick}
               onPick={setPick}
-              winds={winds}
-              onWinds={setWinds}
+              layers={layers}
+              onLayers={setLayers}
               openFirst={Boolean(feedInfo(feedId)?.flight)}
               search={search}
               onSearch={setSearch}
@@ -569,9 +570,9 @@ interface BodyProps {
   pick?: string | null;
   /** Told the key whose summary is open (or null), so the next view opens with it. */
   onPick?: (key: string | null) => void;
-  /** Whether an aircraft feed's map or 3D view shows the winds, and at which level: kept by the frame, so both views share it. */
-  winds?: WindsChoice;
-  onWinds?: (choice: WindsChoice) => void;
+  /** The weather layer an aircraft feed's map or 3D view shows, if any, and its level: kept by the frame, so both views share it. */
+  layers?: LayersChoice;
+  onLayers?: (choice: LayersChoice) => void;
   /** A flight's own page: its summary opens once its aircraft appears (and stays closed once closed). */
   openFirst?: boolean;
   /** The table's search, kept by the frame so it stays when the view changes. */
@@ -592,8 +593,8 @@ const WHEEL_ZOOM = 1 / 300;
 const PINCH_ZOOM = 1 / 100;
 /** The zoom buttons show on a map at least this tall. */
 const ZOOM_CONTROLS_MIN_H = 90;
-/** A map narrower than this (CSS px) stacks **Winds** above the zoom buttons, clear of the map's credit. */
-const WINDS_BESIDE_MIN_W = 560;
+/** A map narrower than this (CSS px) stacks **Layers** above the zoom buttons, clear of the map's credit. */
+const LAYERS_BESIDE_MIN_W = 560;
 
 function WidgetBody(props: BodyProps) {
   switch (props.widget.view) {
@@ -735,7 +736,7 @@ function ZoomControls({
   canZoomOut: boolean;
   onZoom: (by: number) => void;
   onFit: () => void;
-  /** More buttons beside them (an aircraft map's **Winds**), or above them when `stacked`, on a narrow map. */
+  /** More buttons beside them (an aircraft map's **Layers**), or above them when `stacked`, on a narrow map. */
   stacked?: boolean;
   children?: React.ReactNode;
 }) {
@@ -823,8 +824,8 @@ function MapArea({
   commenting = false,
   pick = null,
   onPick,
-  winds: windsChoice = NO_WINDS,
-  onWinds,
+  layers = NO_LAYER,
+  onLayers,
   openFirst = false,
   search = "",
   onSearch,
@@ -946,16 +947,17 @@ function MapArea({
     offset = inside ? kept.offset : Math.round(Math.max(0, Math.min(most, pickedAt.y - h / 2)));
     if (!inside && (kept.key !== picked || kept.offset !== offset)) setKept({ key: picked, offset });
   }
-  // Winds over an aircraft map (not a flight's: it has no area): the same area and grid as its 3D view
+  // A weather layer over an aircraft map (not a flight's: it has no area): the same area and grid as its 3D view
   // (sceneArea(): an airport's or a point's circle, or round the simulated aircraft), kept while it's the
   // same (worked out while rendering, React's way to adjust state to a change).
-  const windy = isAircraftFeed(widget.feedId);
-  const [windArea, setWindArea] = useState<SceneArea | null>(null);
-  if (windy && windsChoice.on) {
-    const next = sceneArea(info, feed ? mapPoints(feed).map((e) => e.payload) : [], windArea);
-    if (next && (!windArea || next.lat !== windArea.lat || next.lon !== windArea.lon || next.radiusKm !== windArea.radiusKm)) setWindArea(next);
+  const layered = isAircraftFeed(widget.feedId);
+  const layer = layered ? layers.layer : null;
+  const [layerArea, setLayerArea] = useState<SceneArea | null>(null);
+  if (layer) {
+    const next = sceneArea(info, feed ? mapPoints(feed).map((e) => e.payload) : [], layerArea);
+    if (next && (!layerArea || next.lat !== layerArea.lat || next.lon !== layerArea.lon || next.radiusKm !== layerArea.radiusKm)) setLayerArea(next);
   }
-  const winds = useWinds(widget.feedId, windy && windsChoice.on ? windArea : null);
+  const weather = useWeather(widget.feedId, layer && layerInfo(layer).set, layer ? layerArea : null);
   const theme = useTheme();
   // Whether the map's tiles have loaded: until then (or if they can't), the drawing has a grid.
   const [tiled, setTiled] = useState(false);
@@ -1172,16 +1174,18 @@ function MapArea({
           style={{ height: bodyH, transform: offset ? `translateY(${-offset}px)` : undefined }}
         >
           {shownArea && <MapTiles view={shownArea} w={w} h={bodyH} onReady={setTiled} />}
-          {shownArea && winds.grid && windArea && (
-            <MapWinds
-              grid={winds.grid}
-              hPa={windsChoice.hPa}
+          {shownArea && layer && weather.grid && layerArea && (
+            <MapWeather
+              grid={weather.grid}
+              layer={layer}
+              hPa={layers.hPa}
               view={shownArea}
               w={w}
               h={bodyH}
-              area={windArea}
+              area={layerArea}
               dark={theme === "dark"}
               ink={widgetColors().text}
+              halo={widgetColors().card}
             />
           )}
           <canvas
@@ -1277,12 +1281,12 @@ function MapArea({
           canZoomOut={(chosen ?? shownArea).zoom > MIN_USER_ZOOM}
           onZoom={(by) => zoom(by, pickedAt ? { x: pickedAt.x, y: pickedAt.y } : undefined)}
           onFit={fit}
-          stacked={w < WINDS_BESIDE_MIN_W}
+          stacked={w < LAYERS_BESIDE_MIN_W}
         >
-          {windy && onWinds && <WindsControls choice={windsChoice} onChange={onWinds} />}
+          {layered && onLayers && <LayersControl choice={layers} onChange={onLayers} />}
         </ZoomControls>
       )}
-      {/* At the top: the map's credit is at the bottom right. The winds' key, when shown, under it. */}
+      {/* At the top: the map's credit is at the bottom right. A weather layer's key, when shown, under it. */}
       <div className="pointer-events-none absolute top-1 left-2 flex flex-col items-start gap-1" style={{ maxWidth: w - 16 }}>
         <div className="rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
           <p className="flex items-center gap-1.5 whitespace-nowrap">
@@ -1342,7 +1346,7 @@ function MapArea({
             </ul>
           )}
         </div>
-        {windy && windsChoice.on && <WindsLegend grid={winds.grid} failed={winds.failed} level={windsChoice.hPa} dark={theme === "dark"} className="" />}
+        {layer && <LayerKey layer={layer} grid={weather.grid} failed={weather.failed} hPa={layers.hPa} dark={theme === "dark"} className="" />}
       </div>
       <VisuallyHiddenTable widget={widget} feed={feed} query={search} />
     </>
