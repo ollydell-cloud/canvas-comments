@@ -724,10 +724,14 @@ export class FlightScene {
       text(airport.iata ?? airport.code, p.x + 7, p.y, colors.text);
       ctx.font = LABEL_FONT;
     }
-    // The altitude scale's ticks.
+    // The altitude scale's ticks: labelled on the pole's left, or its right where the frame's edge
+    // would cut that off (a narrow frame, where the ground's circle takes nearly the whole width).
     for (let ft = SCALE_STEP_FT; ft <= SCALE_TOP_FT; ft += SCALE_STEP_FT) {
       const p = toScreen(-r * 1.04, feetHeight(ft, area.exaggeration), 0);
-      if (p) text(`${(ft / 1000).toLocaleString("en")}k ft`, p.x - 2, p.y, colors.muted, "right");
+      if (!p) continue;
+      const label = `${(ft / 1000).toLocaleString("en")}k ft`;
+      if (p.x - 2 - ctx.measureText(label).width >= 2) text(label, p.x - 2, p.y, colors.muted, "right");
+      else text(label, p.x + 4, p.y, colors.muted);
     }
     // The winds' level, on the scale's far side.
     const windLevel = this.winds && WIND_LEVELS.find((l) => l.hPa === this.winds!.hPa);
