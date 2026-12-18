@@ -500,7 +500,7 @@ function WidgetHeader({
               ))}
             </div>
           )}
-          {kind === "geo_point" && wide && <UnitSwitch />}
+          {kind === "geo_point" && <UnitSwitch short={!wide} />}
           {(info?.airport || info?.centre) && <AirportButton feedId={widget.feedId} onPick={(feedId) => onSetup(widget.id, { feedId })} />}
           {keys.length > 1 && (
             <select aria-label="Which one" className={control} value={shownKey ?? ""} onChange={(e) => onSetup(widget.id, { key: e.target.value || null })}>
@@ -542,9 +542,10 @@ function WidgetHeader({
 /**
  * Metric or imperial for distances, altitudes and the speed column (useUnitSystem()), as a switch
  * between the two words: one choice for every widget, kept in this browser. In a position widget's
- * header, after its views.
+ * header, after its views. `short` (on a phone): the switch, then only the unit chosen, "km" or "mi", to
+ * keep the header on one row on the narrowest phones.
  */
-function UnitSwitch() {
+function UnitSwitch({ short }: { short: boolean }) {
   const [system, setSystem] = useUnitSystem();
   const imperial = system === "imperial";
   return (
@@ -554,16 +555,22 @@ function UnitSwitch() {
         role="switch"
         aria-checked={imperial}
         aria-label="Imperial units"
-        className="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs"
+        className={`flex h-6 shrink-0 cursor-pointer items-center rounded-md px-1 text-xs ${short ? "gap-1" : "gap-1.5"}`}
         onClick={() => setSystem(imperial ? "metric" : "imperial")}
       >
-        <span className={imperial ? "text-muted" : "text-fg"}>Metric</span>
+        {!short && <span className={imperial ? "text-muted" : "text-fg"}>Metric</span>}
         <span className={`relative h-3.5 w-6 rounded-full transition-colors ${imperial ? "bg-accent" : "bg-muted/50"}`} aria-hidden="true">
           <span
             className={`absolute top-0.5 left-0.5 size-2.5 rounded-full bg-card shadow-sm transition-transform motion-reduce:transition-none ${imperial ? "translate-x-2.5" : ""}`}
           />
         </span>
-        <span className={imperial ? "text-fg" : "text-muted"}>Imperial</span>
+        {short ? (
+          <span className="w-3.5 text-left text-fg" aria-hidden="true">
+            {imperial ? "mi" : "km"}
+          </span>
+        ) : (
+          <span className={imperial ? "text-fg" : "text-muted"}>Imperial</span>
+        )}
       </button>
     </Tooltip>
   );
