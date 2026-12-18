@@ -88,7 +88,7 @@ You can split a piece of furniture into a separate model for each of its parts: 
 
 The furniture is replaced by its parts, side by side where it was. Each part keeps the size and height it had, and its material, shape and the way it was turned. They're models like any other: move, resize, turn, reshape or explode each on its own. A part's name says what it came from, such as **Bar stool seat**, and its editor shows only its own material.
 
-Some parts are made of several separate pieces: a stool's legs, a sofa's cushions. Open the part's editor and, under **Pieces**, select **Extract pieces** to split it again, into a separate model for each piece: the bar stool's legs into its four legs and the round plate under the seat. Pieces are named by number, such as **Bar stool legs, piece 2**. If the row of pieces would land on other models, it goes below them instead.
+Some parts are made of several separate pieces: a stool's legs, a sofa's cushions. Open the part's editor and, under **Pieces**, select **Extract pieces** to split it again, into a separate model for each piece: the bar stool's legs into its four legs and the round plate under the seat. Pieces are named by number, such as **Bar stool legs, piece 2**. If the row of pieces would land on other models, it goes below them instead. Wherever they land, the canvas moves to show all the new parts or pieces, zooming out if it needs to.
 
 Changed your mind? **Undo** puts things back together, one step at a time.
 

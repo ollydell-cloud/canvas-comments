@@ -40,6 +40,26 @@ export function fitBounds(bounds: Rect, viewW: number, viewH: number, padding = 
 }
 
 /**
+ * The camera that brings `bounds` (world units) fully into a viewport of the given size, `padding`
+ * screen pixels in from its edges, moving as little as it can: null if it's already in view; else
+ * a pan at the same zoom, just far enough, if it fits at that zoom; else zoomed out to fit it, as
+ * fitBounds() does, centred on it. It never zooms in.
+ */
+export function revealBounds(cam: Camera, bounds: Rect, viewW: number, viewH: number, padding = 64): Camera | null {
+  const left = bounds.x * cam.zoom + cam.x;
+  const top = bounds.y * cam.zoom + cam.y;
+  const right = left + bounds.w * cam.zoom;
+  const bottom = top + bounds.h * cam.zoom;
+  if (left >= padding && top >= padding && right <= viewW - padding && bottom <= viewH - padding) return null;
+  // Too big at this zoom: fitting it zooms out.
+  if (right - left > viewW - padding * 2 || bottom - top > viewH - padding * 2) return fitBounds(bounds, viewW, viewH, padding);
+  // Just far enough on each axis: whichever edge is out comes to the padding.
+  const dx = left < padding ? padding - left : right > viewW - padding ? viewW - padding - right : 0;
+  const dy = top < padding ? padding - top : bottom > viewH - padding ? viewH - padding - bottom : 0;
+  return { ...cam, x: cam.x + dx, y: cam.y + dy };
+}
+
+/**
  * Interpolates between two cameras so the motion looks like one smooth zoom:
  * the zoom changes at a constant rate (in log space) about the single screen
  * point both cameras agree on. Falls back to a straight pan when the zoom is unchanged.

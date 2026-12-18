@@ -34,6 +34,7 @@ import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, type DrawHandler, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { boundsOf } from "./canvas/camera.js";
 import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
@@ -664,7 +665,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedModelId(null);
     setEditingModel(false);
   };
-  /** Takes a model apart (into its parts, or a part into its pieces), as it looks in the editor: each where it was drawn, side by side; selects the first. */
+  /** Takes a model apart (into its parts, or a part into its pieces), as it looks in the editor: each where it was drawn, side by side; selects the first, and brings them all into view. */
   const extractParts = async (model: CanvasModel) => {
     const [{ partPlaces }, { layoutParts }] = await Promise.all([import("./canvas/modelScene.js"), import("./canvas/extractLayout.js")]);
     const others = rt.models.filter((m) => m.id !== model.id);
@@ -673,6 +674,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     const change = await sent;
     setEditingModel(false);
     if (change.models[0]) selectModel(change.models[0].id);
+    // They may have gone beyond the view (moved down past other models, or a long row): show them all.
+    if (change.models.length > 0) canvas.current?.reveal(boundsOf(change.models));
   };
 
   // ---------- Checklists ----------
