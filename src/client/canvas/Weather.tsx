@@ -92,7 +92,7 @@ export function LayersControl({ choice, onChange }: { choice: LayersChoice; onCh
   return (
     <div ref={root} className="relative" data-no-pan>
       <div className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
-        <Tooltip label="Layers" detail="Show winds, temperature, precipitation or pressure">
+        <Tooltip label="Layers" detail="Show winds, temperature, clouds, precipitation or pressure">
           <button
             ref={trigger}
             type="button"

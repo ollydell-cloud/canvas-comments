@@ -3,7 +3,7 @@ import { boundedBody } from "./feeds/poll.js";
 
 /**
  * Weather for aircraft maps and 3D views (GET /api/weather): a grid of GRID_SIDE × GRID_SIDE points
- * over an area, each with one set's values (SET_VARIABLES: winds, temperatures, or the surface's
+ * over an area, each with one set's values (SET_VARIABLES: winds, the air's temperature and cloud, or the surface's
  * precipitation and pressure), from Open-Meteo's forecast API (free for non-commercial use, no key;
  * CC BY 4.0, credited in each layer's key). One request per set and grid, asked only when a layer
  * needs it and kept for the model hour, so every viewer of an airport shares it; browsers never ask
@@ -133,6 +133,8 @@ export function parseWeather(body: unknown, set: WeatherSet, bounds: GridBounds,
   const time = (points[0]?.hourly?.time as unknown[] | undefined)?.[0];
   const fields: Record<string, number[]> = {};
   for (const name of SET_VARIABLES[set])
-    fields[name] = points.map((p) => (name.startsWith("wind_speed") || name === "precipitation" ? Math.max(0, value(p, name)) : value(p, name)));
+    fields[name] = points.map((p) =>
+      name.startsWith("wind_speed") || name.startsWith("cloud_cover") || name === "precipitation" ? Math.max(0, value(p, name)) : value(p, name),
+    );
   return { ...bounds, set, side: Math.round(Math.sqrt(count)), time: typeof time === "string" ? `${time}Z` : new Date().toISOString(), fields };
 }

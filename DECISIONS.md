@@ -1167,6 +1167,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want two layers at once (pressure's lines over another layer's colours would be the first), the budget is reached often, radar is wanted for rain (a tile source on the ground, not a grid), or clouds are asked for (cloud cover by level is in Open-Meteo, one more set).
 
+### 115. A clouds layer, from cloud cover at the flight levels, sharing the temperature's grid
+
+**Decision:** The layers menu has **Clouds**: the share of the sky that's cloud at the chosen flight level, from Open-Meteo's `cloud_cover_<level>hPa`, in grey, not drawn under 10%. The temperature set becomes `air`: temperature and cloud cover at the five levels, ten variables, fetched together.
+
+**Why:** What pilots and passengers care about is cloud at their height, and Open-Meteo has it by level, so it fits the same slab as winds and temperature, among the aircraft at that height, rather than a ground layer. Ten variables are still one call a point, so adding clouds costs no budget and switching between Temperature and Clouds needs no new fetch. Grey is how clouds look, and as a single-hue scale it reads as "more" without suggesting a temperature or rain.
+
+**Cost:** Cloud cover at a pressure level is the model's estimate from humidity, not an observation: it can show cloud where a satellite picture has none, and it says nothing about cloud type, tops or bases. On the light theme grey is close to the basemap's land, so thin cloud is faint.
+
+**Revisit when:** people want satellite pictures (a tile source on the ground), cloud tops or bases, or low, middle and high cloud together.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

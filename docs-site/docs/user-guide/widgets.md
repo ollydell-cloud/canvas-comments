@@ -109,11 +109,12 @@ Aircraft maps around an airport, around your location or simulated can show the 
 
 - **Winds**: the wind at one height. The map turns blue, darker where the wind is stronger (lighter in the dark theme), and thin streaks blow across it the way the wind blows, faster where it's stronger.
 - **Temperature**: the air at one height, red where it's warmer than usual for that height and blue where it's colder. Grey is about usual. High up it's always well below freezing: at FL340, around −52 °C.
+- **Clouds**: how much of the sky is cloud at one height, in grey, darker where it's thicker (lighter in the dark theme). Clear sky (under 10%) isn't drawn. Low down you'll see the clouds round a storm; at cruise height, thin high cloud along the jet stream.
 - **Precipitation**: rain and snow at the ground in the last hour, in green, darker where it's heavier. Where it's dry, nothing is drawn.
 - **Pressure**: the air pressure at sea level, blue for low and red for high, with lines (isobars) every 4 hPa, labelled with their pressure. Lows and highs drive the winds.
 - **None** hides the weather.
 
-For **Winds** and **Temperature**, choose the height in the menu next to the layers button: **FL390**, **FL340** (the first shown, where most airliners cruise), **FL300**, **FL180** or **FL100**. These are flight levels, in hundreds of feet: FL340 is about 34,000 feet.
+For **Winds**, **Temperature** and **Clouds**, choose the height in the menu next to the layers button: **FL390**, **FL340** (the first shown, where most airliners cruise), **FL300**, **FL180** or **FL100**. These are flight levels, in hundreds of feet: FL340 is about 34,000 feet.
 
 The key under the aircraft count shows what the colours stand for and the hour the weather is for. The weather comes from a weather forecast model (Open-Meteo), not from the aircraft. It's updated every hour, so it shows the general picture, such as the jet stream or a band of rain, rather than gusts or single showers. The **Aircraft (simulated)** widget shows made-up weather.
 
@@ -186,7 +187,7 @@ The ground shows the same street map as the **Map** view, in light or dark to ma
 - **Point at an aircraft** to see its flight, airline, type and route, its speed and its height in feet.
 - **Click an aircraft** to open [its summary](#a-vehicles-or-aircrafts-summary), as on the map. The view glides round to it and follows it as it flies, turning as it turns so you keep looking at it from the same side, and the other aircraft, their trails and their names fade, so the one you chose stands out. Click away from the aircraft to close it, and the view glides back to the middle.
 - **See its route or track:** click the small route map in its summary to turn the view to take in its route, drawn through the air as a flight goes: climbing from the airport it left, cruising, and coming down to land, through the aircraft at its height, solid where it has flown and dashed where it's going, with a faint line under it on the ground and its airports marked. The climbs and descents are worked out from the distance, not reported by the aircraft. Click the small **Track** map to move the view ahead of the aircraft, low and a little to one side, looking back over it along where it has been, at the heights it flew. Click either again, or **Reset**, to go back.
-- **See the weather:** select the layers button at the bottom left, as on the map (see [Weather on an aircraft map](#weather-on-an-aircraft-map)). In 3D, winds and temperature are a see-through layer at their height, among the aircraft, and the height is marked on the scale at the left, such as **FL340 winds**. Precipitation and pressure lie just above the ground.
+- **See the weather:** select the layers button at the bottom left, as on the map (see [Weather on an aircraft map](#weather-on-an-aircraft-map)). In 3D, winds, temperature and clouds are a see-through layer at their height, among the aircraft, and the height is marked on the scale at the left, such as **FL340 winds**. Precipitation and pressure lie just above the ground.
 - **Switch views and keep your aircraft:** an aircraft you've chosen on the **Map**, in **3D** or in the **Table** stays chosen when you switch between them, with its summary open and the view on it. Switching to **3D** with one chosen starts closer in, round it.
 
 ## Change a widget

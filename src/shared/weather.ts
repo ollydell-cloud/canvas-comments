@@ -26,22 +26,25 @@ export const levelOf = (hPa: number): WeatherLevel | undefined => WEATHER_LEVELS
 
 /**
  * What's fetched together, each only while a layer needs it: winds (speed and direction at every
- * level, ten variables, the most Open-Meteo counts as one call a point), temperatures at every level,
- * and the surface's precipitation and pressure. Each is one request for the grid.
+ * level, ten variables, the most Open-Meteo counts as one call a point), the air's temperature and
+ * cloud cover at every level (ten too), and the surface's precipitation and pressure. Each is one
+ * request for the grid.
  */
-export type WeatherSet = "winds" | "temperature" | "surface";
-export const WEATHER_SETS: readonly WeatherSet[] = ["winds", "temperature", "surface"];
+export type WeatherSet = "winds" | "air" | "surface";
+export const WEATHER_SETS: readonly WeatherSet[] = ["winds", "air", "surface"];
 
 /** Each set's variables, by Open-Meteo's names, which are also the grid's field names. */
 export const SET_VARIABLES: Record<WeatherSet, readonly string[]> = {
   winds: WEATHER_LEVELS.flatMap(({ hPa }) => [`wind_speed_${hPa}hPa`, `wind_direction_${hPa}hPa`]),
-  temperature: WEATHER_LEVELS.map(({ hPa }) => `temperature_${hPa}hPa`),
+  air: WEATHER_LEVELS.flatMap(({ hPa }) => [`temperature_${hPa}hPa`, `cloud_cover_${hPa}hPa`]),
   surface: ["precipitation", "pressure_msl"],
 };
 
 export const windSpeedField = (hPa: number) => `wind_speed_${hPa}hPa`;
 export const windDirectionField = (hPa: number) => `wind_direction_${hPa}hPa`;
 export const temperatureField = (hPa: number) => `temperature_${hPa}hPa`;
+/** The share of the sky covered by cloud at a level, %. */
+export const cloudField = (hPa: number) => `cloud_cover_${hPa}hPa`;
 /** The precipitation over the hour before, mm (so mm/h), and the pressure reduced to sea level, hPa. */
 export const PRECIPITATION_FIELD = "precipitation";
 export const PRESSURE_FIELD = "pressure_msl";
@@ -156,8 +159,9 @@ const round = (v: number, step = 0.1) => Math.round(v / step) * step;
  * Made-up weather for the simulated aircraft, the same every time for the same place, enough to show
  * each layer from one end of its colours to the other without the network: a westerly strengthening
  * with height, with a jet stream meandering at about 50° N; warmer air south of the jet and colder
- * north of it; a deep low west of Scotland and a high off Portugal; and rain along a front near the low,
- * over Ireland and Scotland.
+ * north of it; cloud thick round the low and its front lower down, and thin cirrus along the jet at cruise; a deep
+ * low west of Scotland and a high off Portugal; and rain along a front near the low, over Ireland and
+ * Scotland.
  */
 export function simulatedWeather(set: WeatherSet, lat: number, lon: number, reach: number, time: string, side = GRID_SIDE): WeatherGrid {
   const bounds = gridBounds(lat, lon, reach);
@@ -172,12 +176,25 @@ export function simulatedWeather(set: WeatherSet, lat: number, lon: number, reac
       // West-south-west where the core bends north, west-north-west where it bends south.
       fields[windDirectionField(hPa)] = points.map((p) => Math.round(270 - 25 * Math.cos((p.lon * Math.PI) / 9)));
     }
-  if (set === "temperature")
-    for (const { hPa, altitudeM } of WEATHER_LEVELS)
+  if (set === "air") {
+    const low = { lat: 59, lon: -12 };
+    for (const { hPa, altitudeM, flightLevel } of WEATHER_LEVELS) {
       // Up to 9 °C warmer than usual south of the jet, as much colder north of it.
       fields[temperatureField(hPa)] = points.map((p) =>
         round(standardTemperature(altitudeM) + 9 * Math.tanh((jetCore(p) - p.lat) / 4) + 2 * Math.sin(p.lon / 7)),
       );
+      // Low and middle cloud round the low and along its front, across Britain to the North Sea, thinning
+      // with height; cirrus along the jet's north side at cruise.
+      const lowCloud = Math.max(0, 1 - (flightLevel - 100) / 250);
+      const cirrus = flightLevel >= 300 ? 1 : 0;
+      fields[cloudField(hPa)] = points.map((p) => {
+        const nearLow = Math.exp(-(((p.lat - low.lat) / 6) ** 2 + ((p.lon - low.lon) / 14) ** 2));
+        const front = Math.exp(-(((p.lat - (57 - 0.45 * (p.lon + 12))) / 1.8) ** 2) - ((p.lon - 2) / 14) ** 2);
+        const alongJet = Math.exp(-(((p.lat - jetCore(p) - 2) / 2) ** 2));
+        return Math.round(Math.min(100, 100 * Math.max(nearLow, front) * lowCloud + 85 * alongJet * cirrus));
+      });
+    }
+  }
   if (set === "surface") {
     const km = (p: { lat: number; lon: number }, c: { lat: number; lon: number }) =>
       Math.hypot((p.lon - c.lon) * KM_PER_DEGREE * Math.cos((((p.lat + c.lat) / 2) * Math.PI) / 180), (p.lat - c.lat) * KM_PER_DEGREE);

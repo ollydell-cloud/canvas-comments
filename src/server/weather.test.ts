@@ -29,7 +29,10 @@ describe("parseWeather", () => {
     expect(grid.fields.pressure_msl![0]).toBe(1013.25);
   });
   it("keeps temperatures below zero", () => {
-    expect(parseWeather(answer("temperature", -52), "temperature", bounds, COUNT).fields.temperature_250hPa![0]).toBe(-52);
+    expect(parseWeather(answer("air", -52), "air", bounds, COUNT).fields.temperature_250hPa![0]).toBe(-52);
+  });
+  it("never has less than no cloud", () => {
+    expect(parseWeather(answer("air", -3), "air", bounds, COUNT).fields.cloud_cover_250hPa![0]).toBe(0);
   });
   it("refuses an answer with the wrong number of points", () => {
     expect(() => parseWeather(answer("winds").slice(1), "winds", bounds, COUNT)).toThrow();
@@ -76,20 +79,20 @@ describe("WeatherBook", () => {
   it("keeps the last good grid when a later fetch fails, and gives null with none", async () => {
     let now = start;
     let ok = true;
-    const fetch = vi.fn(() => (ok ? respond(answer("temperature")) : respond({ error: true }, 500)));
+    const fetch = vi.fn(() => (ok ? respond(answer("air")) : respond({ error: true }, 500)));
     const book = new WeatherBook({ fetch, now: () => now, log: () => {} });
-    const first = await book.get("temperature", 40, 0, 140);
+    const first = await book.get("air", 40, 0, 140);
     ok = false;
     now += 2 * 60 * 60_000;
-    expect(await book.get("temperature", 40, 0, 140)).toBe(first);
-    expect(await book.get("temperature", 10, 0, 140)).toBeNull();
+    expect(await book.get("air", 40, 0, 140)).toBe(first);
+    expect(await book.get("air", 10, 0, 140)).toBeNull();
   });
 
   it("refuses once the hour's budget is spent, whatever the set", async () => {
-    const fetch = vi.fn((url: string | URL | Request) => respond(answer(String(url).includes("temperature") ? "temperature" : "winds")));
+    const fetch = vi.fn((url: string | URL | Request) => respond(answer(String(url).includes("temperature") ? "air" : "winds")));
     const book = new WeatherBook({ fetch, now: () => start });
     const results = [];
-    for (let i = 0; i < 45; i++) results.push(await book.get("winds", i - 45, 0, 140), await book.get("temperature", i - 45, 0, 140));
+    for (let i = 0; i < 45; i++) results.push(await book.get("winds", i - 45, 0, 140), await book.get("air", i - 45, 0, 140));
     expect(results).toContain("busy");
     expect(fetch.mock.calls.length).toBeLessThanOrEqual(Math.floor(4_000 / COUNT));
   });

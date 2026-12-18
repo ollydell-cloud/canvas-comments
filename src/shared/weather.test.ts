@@ -14,6 +14,7 @@ import {
   sampleWind,
   simulatedWeather,
   standardTemperature,
+  cloudField,
   temperatureField,
   windSpeedField,
   windVector,
@@ -110,11 +111,21 @@ describe("simulatedWeather", () => {
     expect(Math.max(...winds[windSpeedField(700)]!)).toBeLessThan(Math.max(...winds[windSpeedField(250)]!));
   });
   it("has warmer and colder air than usual at each level", () => {
-    const temperature = at("temperature").fields;
+    const temperature = at("air").fields;
     for (const { hPa, altitudeM } of WEATHER_LEVELS) {
       const values = temperature[temperatureField(hPa)]!;
       expect(Math.min(...values)).toBeLessThan(standardTemperature(altitudeM) - 4);
       expect(Math.max(...values)).toBeGreaterThan(standardTemperature(altitudeM) + 4);
+    }
+  });
+  it("has thick cloud somewhere, clear sky elsewhere, at each level", () => {
+    const air = at("air").fields;
+    for (const { hPa } of WEATHER_LEVELS) {
+      const values = air[cloudField(hPa)]!;
+      expect(Math.max(...values)).toBeGreaterThan(50);
+      expect(values.filter((v) => v < 10).length).toBeGreaterThan(5);
+      expect(Math.min(...values)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...values)).toBeLessThanOrEqual(100);
     }
   });
   it("has a low and a high, and rain somewhere but not everywhere", () => {

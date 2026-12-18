@@ -409,7 +409,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
     }
   }
-  // Weather over an aircraft feed's map or 3D view (WeatherBook): one set (`set`: winds, temperature or surface),
+  // Weather over an aircraft feed's map or 3D view (WeatherBook): one set (`set`: winds, air or surface),
   // `reach` km each way from `lat`, `lon`; made up for the simulated aircraft.
   if (url.pathname === "/api/weather") {
     const set = url.searchParams.get("set") as WeatherSet;
