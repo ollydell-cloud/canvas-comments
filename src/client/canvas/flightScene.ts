@@ -24,6 +24,7 @@ import {
   type GroundPicture,
   groundLatLon,
   groundReachKm,
+  glideTurn,
   WORLD_LAT,
   WORLD_VIEW_KM,
   pictureUv,
@@ -139,6 +140,12 @@ export class FlightScene {
   private target: THREE.Vector3 | null = null;
   /** The camera's target is still gliding: draw again next frame. */
   moving = false;
+  /**
+   * The camera's turn as drawn, degrees: eased towards the orbit's while `glideTurn` is set (the view
+   * turning after the aircraft it follows), else the orbit's at once (a drag or a button). Null before the first frame.
+   */
+  private shownTurn: number | null = null;
+  glideTurn = false;
   /** The open aircraft's route on the ground, shown from its summary's route map: its lines, airports, and the middle the camera turns round. */
   private route: { lines: THREE.Group; airports: readonly RouteAirport[] } | null = null;
   /** What the camera orbits instead of the open aircraft, on the ground: the middle of its route or track, while shown. */
@@ -485,7 +492,13 @@ export class FlightScene {
     this.moving = this.target.distanceTo(desired) > r * 0.001;
     if (!this.moving) this.target.copy(desired);
     const target = this.target;
-    const offset = cameraPosition({ ...orbit, distance }, r, 0);
+    if (this.shownTurn === null || !this.glideTurn || matchMedia("(prefers-reduced-motion: reduce)").matches) this.shownTurn = orbit.turn;
+    else {
+      const turning = glideTurn(this.shownTurn, orbit.turn, GLIDE);
+      this.shownTurn = turning.turn;
+      if (turning.moving) this.moving = true;
+    }
+    const offset = cameraPosition({ ...orbit, turn: this.shownTurn, distance }, r, 0);
     const at = { x: target.x + offset.x, y: target.y + offset.y, z: target.z + offset.z };
     const size = distance * r * PLANE_LENGTH;
     if (this.placedAt !== size) this.place(size);
