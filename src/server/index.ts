@@ -355,7 +355,19 @@ const server = http.createServer(async (req, res) => {
     }
     const match = await routeBook.resolve(q);
     if (!match) return sendJson(res, 404, { error: "Not a flight number." });
-    return sendJson(res, 200, { ...match, status: await flightStatusFor(match.callsign) });
+    return sendJson(res, 200, match);
+  }
+  // A flight's status now (airborne, on the ground, not seen), asked after the search card is shown: it waits on adsb.lol.
+  if (url.pathname === "/api/flight/status") {
+    const callsign = (url.searchParams.get("callsign") ?? "").toUpperCase();
+    if (!/^[A-Z0-9]{2,8}$/.test(callsign)) return sendJson(res, 400, { error: "Not a callsign." });
+    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many searches. Try again in a moment." });
+    }
+    res.setHeader("cache-control", "no-store");
+    return sendJson(res, 200, { status: await flightStatusFor(callsign) });
   }
   // Where the visitor roughly is, from their address (DB-IP's database, on this server), for "Use my location" when the device can't say.
   if (url.pathname === "/api/locate") {
