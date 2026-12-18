@@ -9,7 +9,7 @@ import { SettledZoomContext, WorldContext } from "./world.js";
 const LibraryModel = lazy(() => import("./LibraryModel.js"));
 
 /** "3D model · Torus knot", "3D model · Bar stool seat": a model's name, above it and for screen readers. */
-export const modelLabel = (model: Pick<CanvasModel, "assetId" | "part">) => `3D model · ${modelName(model)}`;
+export const modelLabel = (model: Pick<CanvasModel, "assetId" | "part" | "piece">) => `3D model · ${modelName(model)}`;
 
 /** Models as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
@@ -195,6 +195,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
         <LibraryModel
           assetId={model.assetId}
           part={model.part}
+          piece={model.piece}
           color={preview?.color ?? model.color}
           finish={preview?.finish ?? model.finish}
           materials={preview?.materials ?? model.materials}

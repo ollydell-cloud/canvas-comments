@@ -313,7 +313,7 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
     case "model.restored":
       return <>brought back a 3D model{subject && <>:{subject}</>}</>;
     case "model.extracted":
-      return <>took a 3D model apart into its parts{subject && <>:{subject}</>}</>;
+      return <>took a 3D model apart{subject && <>:{subject}</>}</>;
     case "checklist.added":
       return <>added a checklist{subject && <>:{subject}</>}</>;
     case "checklist.edited":

@@ -44,6 +44,15 @@ export interface ModelFields {
   z?: number;
   /** Only this part of the library model (a pasted extracted part), or null for the whole; checked against the model's parts when it's created. */
   part?: string | null;
+  /** Only this piece of that part, or null for the whole part; checked against the part's pieces when it's created. */
+  piece?: number | null;
+}
+
+/** A piece's number: a whole number from 0; checked against the part's pieces with the model. */
+export function cleanPiece(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value >= LIMITS.batchMax)
+    throw new UserError("A model's piece must be a piece's number.");
+  return value;
 }
 
 export function cleanAssetId(value: unknown): string {
@@ -137,6 +146,7 @@ export function cleanModelFields(msg: {
   h?: unknown;
   z?: unknown;
   part?: unknown;
+  piece?: unknown;
 }): ModelFields {
   const fields: ModelFields = {};
   if (msg.assetId !== undefined) fields.assetId = cleanAssetId(msg.assetId);
@@ -155,6 +165,7 @@ export function cleanModelFields(msg: {
     if (msg.part !== null && (typeof msg.part !== "string" || msg.part.length > 64)) throw new UserError("A model's part must be a part's id.");
     fields.part = msg.part;
   }
+  if (msg.piece !== undefined) fields.piece = msg.piece === null ? null : cleanPiece(msg.piece);
   if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a model with both x and y.");
   if (msg.x !== undefined) {
     fields.x = cleanNoteCoordinate(msg.x);
@@ -174,6 +185,8 @@ export function createModel(canvasId: string, author: string, fields: ModelField
   const asset = modelAsset(fields.assetId)!;
   if (fields.materials) checkParts(fields.assetId, fields.materials);
   if (fields.part && !modelPart(fields.assetId, fields.part)) throw new UserError(`This model has no part called "${fields.part}".`);
+  if (typeof fields.piece === "number" && (!fields.part || fields.piece >= modelPart(fields.assetId, fields.part)!.pieces))
+    throw new UserError("That part has no such piece.");
   const at = now.toISOString();
   return {
     id: randomUUID(),
@@ -184,6 +197,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     h: fields.h ?? MODEL_DEFAULT_SIZE,
     assetId: fields.assetId,
     part: fields.part ?? null,
+    piece: fields.part ? (fields.piece ?? null) : null,
     color: fields.color ?? asset.color,
     finish: fields.finish ?? asset.finish,
     materials: materialsFor(fields.assetId, fields.materials),
@@ -218,7 +232,10 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
     (fields.wireframe !== undefined && fields.wireframe !== model.wireframe)
   ) {
     // Another library model is a whole one: the part shown was the old model's.
-    if (assetId !== model.assetId) model.part = null;
+    if (assetId !== model.assetId) {
+      model.part = null;
+      model.piece = null;
+    }
     model.assetId = assetId;
     model.color = fields.color ?? model.color;
     model.finish = fields.finish ?? model.finish;
@@ -298,6 +315,11 @@ export function upgradeModel(model: StoredModel): boolean {
     model.part = null;
     changed = true;
   }
+  // Saved before pieces could be taken out (null), or a piece the part no longer has.
+  if (model.piece === undefined || (model.piece !== null && (model.part === null || model.piece >= modelPart(model.assetId, model.part)!.pieces))) {
+    model.piece = null;
+    changed = true;
+  }
   if (!FINISHES.includes(model.finish)) {
     model.finish = modelAsset(model.assetId)?.finish ?? "glossy";
     changed = true;
@@ -310,12 +332,14 @@ export function publicModel({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...m
   return model;
 }
 
-/** A model's name in the library, for History ("Torus knot", "Bar stool seat"). */
-export const modelSubject = (model: { assetId: string; part: string | null }) => modelName(model);
+/** A model's name in the library, for History ("Torus knot", "Bar stool seat", "Bar stool legs, piece 2"). */
+export const modelSubject = (model: { assetId: string; part: string | null; piece: number | null }) => modelName(model);
 
-/** Where one part goes when a model is taken apart (model.extract): its frame, cleaned. */
+/** Where one part, or one piece of a part, goes when a model is taken apart (model.extract): its frame, cleaned. */
 export interface ExtractedPart {
   part: string;
+  /** The piece, when a part model is taken apart into its pieces. */
+  piece?: number;
   x: number;
   y: number;
   size: number;
@@ -326,24 +350,35 @@ export function cleanExtractParts(value: unknown): ExtractedPart[] {
   if (!Array.isArray(value) || value.length > LIMITS.batchMax) throw new UserError("Say where each part goes.");
   return value.map((p: unknown) => {
     if (typeof p !== "object" || p === null) throw new UserError("Say where each part goes.");
-    const { part, x, y, size } = p as Record<string, unknown>;
+    const { part, piece, x, y, size } = p as Record<string, unknown>;
     if (typeof part !== "string" || part.length > 64) throw new UserError("A part must be a part's id.");
-    return { part, x: cleanNoteCoordinate(x), y: cleanNoteCoordinate(y), size: cleanModelSize(size) };
+    const frame = { part, x: cleanNoteCoordinate(x), y: cleanNoteCoordinate(y), size: cleanModelSize(size) };
+    return piece === undefined ? frame : { ...frame, piece: cleanPiece(piece) };
   });
 }
 
 /**
- * A whole model with parts (furniture) taken apart: a new model for each part, in the frame given
- * for it, with the model's colour, finish, materials, wireframe, explosion, shape and orientation,
- * stacked in the order given. Every part of the library model must be given, once each. The model
- * itself isn't changed: deleting it is the caller's.
+ * A model taken apart, into a new model for each of what it's made of, in the frame given for it,
+ * with the model's colour, finish, materials, wireframe, explosion, shape and orientation, stacked
+ * in the order given: a whole model with parts (furniture) into its parts, every part given once
+ * each; a part model whose part has several pieces into its pieces, every piece (0 to the part's
+ * `pieces` − 1) given once each, with the model's part. The model itself isn't changed: deleting it
+ * is the caller's.
  */
 export function extractModel(model: StoredModel, parts: readonly ExtractedPart[], author: string, now = new Date()): StoredModel[] {
-  const own = modelAsset(model.assetId)?.parts ?? [];
-  if (model.part !== null || own.length < 2) throw new UserError("This model has no parts to take out.");
-  const given = new Set(parts.map((p) => p.part));
-  if (given.size !== parts.length || parts.length !== own.length || own.some((p) => !given.has(p.id)))
-    throw new UserError("Say where every part of the model goes, once each.");
+  if (model.part === null) {
+    const own = modelAsset(model.assetId)?.parts ?? [];
+    if (own.length < 2) throw new UserError("This model has no parts to take out.");
+    const given = new Set(parts.map((p) => p.part));
+    if (given.size !== parts.length || parts.length !== own.length || own.some((p) => !given.has(p.id)) || parts.some((p) => p.piece !== undefined))
+      throw new UserError("Say where every part of the model goes, once each.");
+  } else {
+    const count = model.piece === null ? (modelPart(model.assetId, model.part)?.pieces ?? 1) : 1;
+    if (count < 2) throw new UserError("This part is in one piece: there's nothing to take out.");
+    const given = new Set(parts.map((p) => p.piece));
+    if (given.size !== parts.length || parts.length !== count || parts.some((p) => p.part !== model.part || p.piece === undefined || p.piece >= count))
+      throw new UserError("Say where every piece of the part goes, once each.");
+  }
   return parts.map((p, i) => {
     const extracted = createModel(
       model.canvasId,
@@ -351,6 +386,7 @@ export function extractModel(model: StoredModel, parts: readonly ExtractedPart[]
       {
         assetId: model.assetId,
         part: p.part,
+        piece: p.piece ?? null,
         color: model.color,
         finish: model.finish,
         materials: { ...model.materials },

@@ -236,7 +236,7 @@ describe("taking a model apart", () => {
     expect(() => extractModel(stool(), [...frames.slice(0, 2), { ...frames[2]!, part: "cushion" }], "Bo")).toThrow(/every part/);
     expect(() => extractModel(createModel("c1", "Ann", { x: 0, y: 0, assetId: "trefoil" }), [], "Bo")).toThrow(/no parts/);
     const seat = createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" });
-    expect(() => extractModel(seat, frames, "Bo")).toThrow(/no parts/);
+    expect(() => extractModel(seat, frames, "Bo")).toThrow(/one piece/);
   });
 
   it("cleans where each part goes", () => {
@@ -246,6 +246,42 @@ describe("taking a model apart", () => {
     expect(() => cleanExtractParts([{ part: "seat", x: 0, y: 0, size: LIMITS.modelSizeMax + 1 }])).toThrow(/size/);
     expect(cleanModelIds(["a", "b", "a"])).toEqual(["a", "b"]);
     expect(() => cleanModelIds("a")).toThrow(/models/);
+  });
+
+  it("takes a part with several pieces apart into its pieces, every one once each", () => {
+    const legs = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "legs", explode: 0.2 }), z: 9 };
+    const frames = [0, 1, 2, 3, 4].map((piece) => ({ part: "legs", piece, x: piece * 100, y: 0, size: 80 }));
+    const pieces = extractModel(legs, frames, "Bo");
+    expect(pieces.map((p) => [p.part, p.piece, p.x])).toEqual([0, 1, 2, 3, 4].map((n) => ["legs", n, n * 100]));
+    expect(pieces.every((p) => p.explode === 0.2)).toBe(true);
+    expect(modelSubject(pieces[2]!)).toBe("Bar stool legs, piece 3");
+    expect(() => extractModel(legs, frames.slice(1), "Bo")).toThrow(/every piece/);
+    expect(() => extractModel(legs, [...frames.slice(1), { ...frames[1]! }], "Bo")).toThrow(/every piece/);
+    expect(() => extractModel(legs, [...frames.slice(1), { ...frames[0]!, piece: 5 }], "Bo")).toThrow(/every piece/);
+    expect(() => extractModel(legs, [...frames.slice(1), { ...frames[0]!, part: "seat" }], "Bo")).toThrow(/every piece/);
+    // A whole model's parts carry no piece; one piece, or a part in one piece, has nothing to take out.
+    expect(() => extractModel(stool(), [{ part: "legs", piece: 0, x: 0, y: 0, size: 99 }, ...frames.slice(1, 3)], "Bo")).toThrow(/every part/);
+    expect(() => extractModel(pieces[0]!, frames, "Bo")).toThrow(/one piece/);
+    expect(() => extractModel(createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" }), frames, "Bo")).toThrow(/one piece/);
+  });
+
+  it("shows a piece only of a part that has it, and keeps it until the library model changes", () => {
+    expect(cleanModelFields({ piece: 2 })).toEqual({ piece: 2 });
+    expect(cleanModelFields({ piece: null })).toEqual({ piece: null });
+    for (const bad of [-1, 1.5, "2", LIMITS.batchMax]) expect(() => cleanModelFields({ piece: bad })).toThrow(/piece/);
+    expect(cleanExtractParts([{ part: "legs", piece: 3, x: 0, y: 0, size: 100 }])).toEqual([{ part: "legs", piece: 3, x: 0, y: 0, size: 100 }]);
+    expect(() => createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "legs", piece: 5 })).toThrow(/no such piece/);
+    expect(() => createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", piece: 1 })).toThrow(/no such piece/);
+    const leg = createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "legs", piece: 1 });
+    expect(leg.piece).toBe(1);
+    updateModel(leg, { assetId: "sofa" }, "Bo");
+    expect([leg.part, leg.piece]).toEqual([null, null]);
+    const old = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" }), piece: undefined } as unknown as StoredModel;
+    expect(upgradeModel(old)).toBe(true);
+    expect(old.piece).toBe(null);
+    const lost = { ...createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "legs" }), piece: 7 } as StoredModel;
+    expect(upgradeModel(lost)).toBe(true);
+    expect(lost.piece).toBe(null);
   });
 
   it("shows a part only of a model that has it, and a swapped model whole", () => {

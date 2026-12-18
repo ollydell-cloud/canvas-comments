@@ -115,7 +115,7 @@ export interface Undo {
   updateModel: (modelId: string, fields: ModelFields, merge?: string) => Promise<Answer> | null;
   deleteModel: (modelId: string) => boolean;
   /** Takes a model with parts apart: a model for each part, in the frame given for it. Resolves with the new models. */
-  extractModel: (modelId: string, parts: { part: string; x: number; y: number; size: number }[]) => Promise<ModelsChange> | null;
+  extractModel: (modelId: string, parts: { part: string; piece?: number; x: number; y: number; size: number }[]) => Promise<ModelsChange> | null;
   /** Adds a checklist; resolves with it. `tasks` only for a pasted copy. */
   createChecklist: (fields: NewChecklist) => Promise<Checklist> | null;
   /** Changes a checklist; changes with the same `merge` key in a row are undone together (typing in it). */
@@ -164,7 +164,7 @@ export interface NewChecklist {
 }
 
 /** What a new model needs: a place and a library model; the rest defaults to the library's. */
-export type NewModel = { x: number; y: number; assetId: string; part?: string | null } & ModelFields;
+export type NewModel = { x: number; y: number; assetId: string; part?: string | null; piece?: number | null } & ModelFields;
 
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;
@@ -228,7 +228,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
           } else if (msg.type === "model.extract") {
             // Undo brings back the whole model and takes away its parts.
             if (isModelsChange(answer))
-              record({ step: { kind: "modelSwap", restore: answer.removed, remove: answer.models.map((m) => m.id) }, label: "extract parts" });
+              record({ step: { kind: "modelSwap", restore: answer.removed, remove: answer.models.map((m) => m.id) }, label: "extract" });
           } else if (msg.type === "checklist.create") {
             if (isChecklist(answer)) record({ step: { kind: "checklistDelete", checklistId: answer.id }, label: "new checklist" });
           } else if (msg.type === "stroke.create") {
@@ -307,7 +307,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const deleteModel = useCallback((modelId: string) => change({ type: "model.delete", modelId }) !== null, [change]);
   const extractModel = useCallback(
-    (modelId: string, parts: { part: string; x: number; y: number; size: number }[]) =>
+    (modelId: string, parts: { part: string; piece?: number; x: number; y: number; size: number }[]) =>
       change({ type: "model.extract", modelId, parts }) as Promise<ModelsChange> | null,
     [change],
   );

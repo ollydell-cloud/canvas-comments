@@ -10,7 +10,10 @@ import {
   isDefaultShape,
   materialsFor,
   modelAsset,
+  modelName,
 } from "../shared/modelLibrary.js";
+import { findPieces } from "../client/canvas/explode.js";
+import { fitted } from "../client/canvas/reshape.js";
 
 const dir = new URL("../../public/models/", import.meta.url);
 
@@ -57,6 +60,50 @@ describe("the 3D model library", () => {
       const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString("utf8")) as { materials: { name: string }[] };
       expect(json.materials.map((m) => m.name)).toEqual(a.parts!.map((p) => p.id));
     }
+  });
+
+  it("says how many pieces each part is made of, as the browser finds them in the glTF file", () => {
+    type Gltf = {
+      meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
+      accessors: { bufferView: number; byteOffset?: number; count: number; type: string; componentType: number }[];
+      bufferViews: { byteOffset?: number }[];
+    };
+    for (const a of MODEL_ASSETS.filter((a) => a.parts)) {
+      const glb = readFileSync(new URL(`${a.id}.glb`, dir));
+      const length = glb.readUInt32LE(12);
+      const json = JSON.parse(glb.subarray(20, 20 + length).toString("utf8")) as Gltf;
+      const bin = glb.subarray(20 + length + 8);
+      const read = (i: number) => {
+        const acc = json.accessors[i]!;
+        const start = (json.bufferViews[acc.bufferView]!.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+        const n = acc.count * (acc.type === "VEC3" ? 3 : 1);
+        const Type = acc.componentType === 5126 ? Float32Array : acc.componentType === 5125 ? Uint32Array : Uint16Array;
+        return new Type(bin.buffer.slice(bin.byteOffset + start, bin.byteOffset + start + n * Type.BYTES_PER_ELEMENT));
+      };
+      const found = json.meshes[0]!.primitives.map((p) => findPieces(read(p.attributes.POSITION), read(p.indices)).count);
+      expect(found, a.id).toEqual(a.parts!.map((p) => p.pieces));
+      // The same once a part is fitted to its frame on its own, as the browser finds them (pieceOf()).
+      const alone = json.meshes[0]!.primitives.map((p) => {
+        const index = read(p.indices);
+        const positions = read(p.attributes.POSITION) as Float32Array;
+        const used = [...new Set(index)];
+        const own = new Float32Array(used.length * 3);
+        used.forEach((v, n) => own.set(positions.subarray(v * 3, v * 3 + 3), n * 3));
+        const renumber = new Map(used.map((v, n) => [v, n]));
+        return findPieces(
+          fitted(own),
+          Uint32Array.from(index, (v) => renumber.get(v)!),
+        ).count;
+      });
+      expect(alone, a.id).toEqual(found);
+    }
+  });
+
+  it("names a model by its library model, part and piece", () => {
+    expect(modelName({ assetId: "bar-stool" })).toBe("Bar stool");
+    expect(modelName({ assetId: "bar-stool", part: "legs" })).toBe("Bar stool legs");
+    expect(modelName({ assetId: "bar-stool", part: "legs", piece: 0 })).toBe("Bar stool legs, piece 1");
+    expect(modelName({ assetId: "teapot" })).toBe("3D model");
   });
 
   it("fills in each part's material, ignoring unknown ones", () => {

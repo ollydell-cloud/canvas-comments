@@ -63,9 +63,9 @@ function piecesOf(source: Source): Pieces {
   return source.pieces;
 }
 
-/** How many pieces a library model, or one of its parts, comes apart into, and whether they're its faces (it's made in one piece): loads its file if it isn't yet. */
-export async function pieceCount(assetId: string, part: string | null = null): Promise<{ count: number; faces: boolean }> {
-  const pieces = piecesOf(partOf(await load(assetId), part));
+/** How many pieces what a model shows (the whole library model, a part or a piece) comes apart into, and whether they're its faces (it's made in one piece): loads its file if it isn't yet. */
+export async function pieceCount(look: { assetId: string; part: string | null; piece: number | null }): Promise<{ count: number; faces: boolean }> {
+  const pieces = piecesOf(shownOf(await load(look.assetId), look));
   return { count: pieces.count, faces: pieces.split !== null };
 }
 
@@ -110,34 +110,31 @@ function joined(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometry; parts: 
 const sources = new Map<string, Promise<Source>>();
 let loader: GLTFLoader | null = null;
 
-/** Each library model's parts on their own, by part id: made once, from its geometry (partOf()). */
-const partSources = new WeakMap<Source, Map<string, Source>>();
+/** Each library model's parts, and each part's pieces, on their own, by part id or piece number: made once, from its geometry (partOf(), pieceOf()). */
+const subsets = new WeakMap<Source, Map<string, Source>>();
 
 /**
- * One part of a model on its own (a bar stool's seat): that group's triangles only, centred and
- * scaled to fit FIT_RADIUS, as a whole model is, so it fills its frame. The whole model for a null
- * part, or a part it doesn't have.
+ * Some of a source's triangles on their own (`corners`: their positions in its index, three for
+ * each), as one part `part`: their vertices only, renumbered, centred and scaled to fit FIT_RADIUS,
+ * as a whole model is, so they fill a frame. Made once for each `key`.
  */
-function partOf(source: Source, part: string | null): Source {
-  const g = part === null ? -1 : source.parts.indexOf(part);
-  if (g === -1) return source;
-  let made = partSources.get(source);
-  if (!made) partSources.set(source, (made = new Map()));
-  const cached = made.get(part!);
+function subsetOf(source: Source, key: string, corners: readonly number[], part: string): Source {
+  let made = subsets.get(source);
+  if (!made) subsets.set(source, (made = new Map()));
+  const cached = made.get(key);
   if (cached) return cached;
-  const { start, count } = source.geometry.groups[g]!;
   const fromIndex = source.geometry.index!.array;
   const fromPositions = source.geometry.getAttribute("position").array;
   const fromNormals = source.geometry.getAttribute("normal").array;
   // Only the vertices its triangles use, numbered in the order they're first used.
   const remap = new Map<number, number>();
-  const index = new Uint32Array(count);
-  for (let i = 0; i < count; i++) {
-    const v = fromIndex[start + i]!;
+  const index = new Uint32Array(corners.length);
+  corners.forEach((c, i) => {
+    const v = fromIndex[c]!;
     let n = remap.get(v);
     if (n === undefined) remap.set(v, (n = remap.size));
     index[i] = n;
-  }
+  });
   const positions = new Float32Array(remap.size * 3);
   const normals = new Float32Array(remap.size * 3);
   for (const [v, n] of remap) {
@@ -151,11 +148,48 @@ function partOf(source: Source, part: string | null): Source {
   geometry.setAttribute("position", new THREE.BufferAttribute(fitted(positions), 3));
   geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  geometry.addGroup(0, count, 0);
-  const own: Source = { geometry, parts: [part!], doubleSided: source.doubleSided };
-  made.set(part!, own);
+  geometry.addGroup(0, corners.length, 0);
+  const own: Source = { geometry, parts: [part], doubleSided: source.doubleSided };
+  made.set(key, own);
   return own;
 }
+
+/** Index positions from `start`, `count` of them. */
+const range = (start: number, count: number) => Array.from({ length: count }, (_, i) => start + i);
+
+/**
+ * One part of a model on its own (a bar stool's seat): that group's triangles only, fitted to its
+ * frame (subsetOf()). The whole model for a null part, or a part it doesn't have.
+ */
+function partOf(source: Source, part: string | null): Source {
+  const g = part === null ? -1 : source.parts.indexOf(part);
+  if (g === -1) return source;
+  const { start, count } = source.geometry.groups[g]!;
+  return subsetOf(source, `part:${part}`, range(start, count), part!);
+}
+
+/**
+ * Each piece's triangles in a part on its own (partOf()), as index positions: the pieces that don't
+ * touch (findPieces()), in the order it finds them, which the library's `pieces` counts.
+ */
+function pieceCorners(part: Source): number[][] {
+  const g = part.geometry;
+  const index = g.index!.array;
+  const pieces = findPieces(g.getAttribute("position").array, index);
+  const corners: number[][] = Array.from({ length: pieces.count }, () => []);
+  for (let i = 0; i + 2 < index.length; i += 3) corners[pieces.of[index[i]!]!]!.push(i, i + 1, i + 2);
+  return corners;
+}
+
+/** One piece of a part on its own (a stool's third leg), fitted to its frame; the whole part for a null piece, or one it doesn't have. */
+function pieceOf(part: Source, piece: number | null): Source {
+  if (piece === null) return part;
+  const corners = pieceCorners(part)[piece];
+  return corners ? subsetOf(part, `piece:${piece}`, corners, part.parts[0]!) : part;
+}
+
+/** What a model shows: the whole library model, one part of it, or one piece of a part. */
+const shownOf = (source: Source, look: { part: string | null; piece: number | null }) => pieceOf(partOf(source, look.part), look.part ? look.piece : null);
 
 /** A library model's geometry, loaded once per page. */
 function load(assetId: string): Promise<Source> {
@@ -258,25 +292,35 @@ function geometryFor(source: Source, look: ModelLook): { geometry: THREE.BufferG
 }
 
 /**
- * Where each part of a whole model with parts is drawn in its frame, as it looks now (reshaped,
- * pulled apart and turned): for taking it apart (model.extract), so each part, drawn on its own in a
- * frame `side` wide, is the size it was. A part on its own is fitted to its frame (partOf()), so its
- * frame is as much smaller than the model's as its reach is than the model's, and nearer or further
- * as it's nearer the camera or further. Empty for a model without parts.
+ * Where each of what a model is made of is drawn in its frame, as it looks now (reshaped, pulled
+ * apart and turned): each part of a whole model with parts, or each piece of a part model, for taking
+ * it apart (model.extract), so each, drawn on its own in a frame `side` wide, is the size it was. On
+ * its own it's fitted to its frame (subsetOf()), so its frame is as much smaller than the model's as
+ * its reach is than the model's, and nearer or further as it's nearer the camera or further. Empty
+ * when there's nothing to take apart.
  */
 export async function partPlaces(look: ModelLook): Promise<PartPlace[]> {
-  const source = await load(look.assetId);
-  if (source.parts.length < 2) return [];
+  const library = await load(look.assetId);
+  const source = shownOf(library, look);
+  // What it's made of: its parts (groups), or, for a part, its pieces.
+  const units: { part: string; piece?: number; corners: number[] }[] =
+    look.part === null
+      ? source.geometry.groups.map((g, i) => ({ part: source.parts[i]!, corners: range(g.start, g.count) }))
+      : look.piece === null
+        ? pieceCorners(source).map((corners, piece) => ({ part: look.part!, piece, corners }))
+        : [];
+  if (units.length < 2) return [];
   const { geometry, grow } = geometryFor(source, look);
   const positions = geometry.getAttribute("position").array;
   const index = geometry.index!.array;
   const o = look.orientation;
   const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(o.x * DEGREES, o.y * DEGREES, o.z * DEGREES));
   const camera = newCamera();
-  const places = geometry.groups.map((group, g) => {
+  // Reshaping and pulling apart move vertices but keep their numbers, so the corners still find them.
+  const places = units.map(({ part, piece, corners }) => {
     const min = [Infinity, Infinity, Infinity];
     const max = [-Infinity, -Infinity, -Infinity];
-    for (let i = group.start; i < group.start + group.count; i++) {
+    for (const i of corners) {
       const v = index[i]!;
       for (let a = 0; a < 3; a++) {
         min[a] = Math.min(min[a]!, positions[v * 3 + a]!);
@@ -286,7 +330,7 @@ export async function partPlaces(look: ModelLook): Promise<PartPlace[]> {
     const centre = new THREE.Vector3((min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2);
     // Its reach from its centre, as fitted() measures it.
     let reach = 0;
-    for (let i = group.start; i < group.start + group.count; i++) {
+    for (const i of corners) {
       const v = index[i]!;
       reach = Math.max(reach, Math.hypot(positions[v * 3]! - centre.x, positions[v * 3 + 1]! - centre.y, positions[v * 3 + 2]! - centre.z));
     }
@@ -294,7 +338,13 @@ export async function partPlaces(look: ModelLook): Promise<PartPlace[]> {
     const depth = CAMERA_DISTANCE / (CAMERA_DISTANCE - turned.z);
     const at = turned.project(camera);
     // The drawing is `grow` times the frame, centred on it (ModelView.fit()).
-    return { part: source.parts[g]!, x: 0.5 + (at.x * grow) / 2, y: 0.5 - (at.y * grow) / 2, side: (reach / FIT_RADIUS) * grow * depth || 0 };
+    return {
+      part,
+      ...(piece !== undefined && { piece }),
+      x: 0.5 + (at.x * grow) / 2,
+      y: 0.5 - (at.y * grow) / 2,
+      side: (reach / FIT_RADIUS) * grow * depth || 0,
+    };
   });
   if (geometry !== source.geometry) geometry.dispose();
   return places;
@@ -304,6 +354,8 @@ export interface ModelLook {
   assetId: string;
   /** The one part it shows, on its own (partOf()), or null for the whole model. */
   part: string | null;
+  /** The one piece of that part it shows (pieceOf()), or null for the whole part. */
+  piece: number | null;
   color: string;
   finish: Finish;
   /** Each part's material, for a model with parts: then colour and finish aren't used. */
@@ -342,12 +394,12 @@ export class ModelView {
   set(look: ModelLook): void {
     const was = this.look;
     this.look = look;
-    if (was?.assetId !== look.assetId || was.part !== look.part) {
+    if (was?.assetId !== look.assetId || was.part !== look.part || was.piece !== look.piece) {
       this.source = null;
       load(look.assetId).then(
         (source) => {
-          if (this.disposed || this.look?.assetId !== look.assetId || this.look.part !== look.part) return;
-          this.source = partOf(source, look.part);
+          if (this.disposed || this.look?.assetId !== look.assetId || this.look.part !== look.part || this.look.piece !== look.piece) return;
+          this.source = shownOf(source, look);
           this.build();
           this.onReady();
         },

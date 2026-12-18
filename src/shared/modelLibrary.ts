@@ -92,6 +92,12 @@ export interface ModelPart {
   name: string;
   /** A new model's material for it: an id in MODEL_MATERIALS. */
   material: string;
+  /**
+   * How many separate pieces it's made of (a stool's legs: four legs and the plate under the seat),
+   * as findPieces() finds them in its glTF primitive, in that order; 1 for one piece. A part with more
+   * than one can be taken apart into them (model.extract). modelLibrary.test.ts checks it against the file.
+   */
+  pieces: number;
 }
 
 export interface ModelAsset {
@@ -123,7 +129,7 @@ const asset = (id: string, name: string, category: ModelCategory, about: string,
   finish,
 });
 
-const part = (id: string, name: string, material: string): ModelPart => ({ id, name, material });
+const part = (id: string, name: string, material: string, pieces = 1): ModelPart => ({ id, name, material, pieces });
 
 /** A piece of furniture: its parts in materials, the first part's colour shown where one colour is needed. */
 const furniture = (id: string, name: string, about: string, tags: string[], parts: ModelPart[]): ModelAsset => ({
@@ -173,35 +179,35 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
     "Armchair",
     "A deep, upholstered armchair with wooden legs",
     ["chair", "seat", "sofa", "lounge"],
-    [part("frame", "Frame", "sage"), part("cushions", "Cushions", "linen"), part("legs", "Legs", "walnut")],
+    [part("frame", "Frame", "sage", 2), part("cushions", "Cushions", "linen", 2), part("legs", "Legs", "walnut", 4)],
   ),
   furniture(
     "sofa",
     "Sofa",
     "A three-seater sofa with loose cushions",
     ["couch", "settee", "seat", "lounge"],
-    [part("frame", "Frame", "charcoal"), part("cushions", "Cushions", "charcoal"), part("legs", "Legs", "black-steel")],
+    [part("frame", "Frame", "charcoal", 2), part("cushions", "Cushions", "charcoal", 6), part("legs", "Legs", "black-steel", 6)],
   ),
   furniture(
     "dining-chair",
     "Dining chair",
     "A wooden chair with a padded seat",
     ["chair", "seat", "kitchen"],
-    [part("frame", "Frame", "oak"), part("legs", "Legs", "oak"), part("seat", "Seat cushion", "mustard")],
+    [part("frame", "Frame", "oak", 5), part("legs", "Legs", "oak", 4), part("seat", "Seat cushion", "mustard")],
   ),
   furniture(
     "bar-stool",
     "Bar stool",
     "A tall stool with a round seat and a footrest",
     ["stool", "seat", "kitchen", "counter"],
-    [part("seat", "Seat", "tan-leather"), part("legs", "Legs", "black-steel"), part("footrest", "Footrest", "brass")],
+    [part("seat", "Seat", "tan-leather"), part("legs", "Legs", "black-steel", 5), part("footrest", "Footrest", "brass")],
   ),
   furniture(
     "dining-table",
     "Dining table",
     "A table for six",
     ["table", "desk", "kitchen"],
-    [part("top", "Top", "walnut"), part("legs", "Legs", "black-steel")],
+    [part("top", "Top", "walnut", 2), part("legs", "Legs", "black-steel", 4)],
   ),
   furniture(
     "coffee-table",
@@ -215,14 +221,14 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
     "Floor lamp",
     "A lamp with a fabric shade on a tall stand",
     ["lamp", "light", "standard lamp"],
-    [part("shade", "Shade", "linen"), part("stand", "Stand", "brass"), part("base", "Base", "marble")],
+    [part("shade", "Shade", "linen"), part("stand", "Stand", "brass", 2), part("base", "Base", "marble")],
   ),
   furniture(
     "bed",
     "Bed",
     "A double bed with a headboard, bedding and pillows",
     ["bed", "bedroom", "mattress", "sleep"],
-    [part("frame", "Frame", "ash"), part("bedding", "Bedding", "linen"), part("pillows", "Pillows", "blush")],
+    [part("frame", "Frame", "ash", 6), part("bedding", "Bedding", "linen", 2), part("pillows", "Pillows", "blush", 2)],
   ),
   asset("ringed-planet", "Ringed planet", "Objects", "A planet with a flat ring around it", "#d8b47a", "matte", ["saturn", "space"]),
   asset("seashell", "Seashell", "Organic", "A shell spiralling out from its tip", "#ffa8a8", "glossy", ["shell", "spiral", "snail"]),
@@ -240,13 +246,16 @@ export const modelPart = (assetId: string, part: string): ModelPart | undefined 
 
 /**
  * A model's name: its library name ("Bar stool"), or, for a part taken out of one (extracted), the
- * library name and the part's ("Bar stool seat").
+ * library name and the part's ("Bar stool seat"), and for one of a part's pieces, its number from 1
+ * ("Bar stool legs, piece 2").
  */
-export function modelName(model: { assetId: string; part?: string | null }): string {
+export function modelName(model: { assetId: string; part?: string | null; piece?: number | null }): string {
   const asset = modelAsset(model.assetId);
   const part = model.part ? modelPart(model.assetId, model.part) : undefined;
   if (!asset) return "3D model";
-  return part ? `${asset.name} ${part.name.toLowerCase()}` : asset.name;
+  if (!part) return asset.name;
+  const name = `${asset.name} ${part.name.toLowerCase()}`;
+  return typeof model.piece === "number" ? `${name}, piece ${model.piece + 1}` : name;
 }
 
 /** A model's materials, part id to material id: what it's given, for its parts, else each part's default. Empty for a model without parts. */

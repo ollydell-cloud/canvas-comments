@@ -664,10 +664,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedModelId(null);
     setEditingModel(false);
   };
-  /** Takes a model with parts apart, as it looks in the editor: each part where it was drawn, side by side; selects the first part. */
+  /** Takes a model apart (into its parts, or a part into its pieces), as it looks in the editor: each where it was drawn, side by side; selects the first. */
   const extractParts = async (model: CanvasModel) => {
     const [{ partPlaces }, { layoutParts }] = await Promise.all([import("./canvas/modelScene.js"), import("./canvas/extractLayout.js")]);
-    const sent = extractModel(model.id, layoutParts(model, await partPlaces(model)));
+    const others = rt.models.filter((m) => m.id !== model.id);
+    const sent = extractModel(model.id, layoutParts(model, await partPlaces(model), others));
     if (!sent) throw new Error("Not connected"); // shown as an error
     const change = await sent;
     setEditingModel(false);
@@ -1118,6 +1119,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     size: selectedModel.w,
                     assetId: selectedModel.assetId,
                     part: selectedModel.part,
+                    piece: selectedModel.piece,
                     color: selectedModel.color,
                     finish: selectedModel.finish,
                     materials: selectedModel.materials,
@@ -1138,8 +1140,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
     if (item.kind === "model") {
-      const { x, y, size, assetId, part, color, finish, materials, wireframe, explode, shape, orientation } = item;
-      createModel({ x, y, w: size, h: size, assetId, part, color, finish, materials, wireframe, explode, shape, orientation })?.then(
+      const { x, y, size, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = item;
+      createModel({ x, y, w: size, h: size, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation })?.then(
         (model) => selectModel(model.id),
         () => {},
       );
