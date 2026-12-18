@@ -21,6 +21,7 @@ import {
   clampOrbit,
   extendLongTrail,
   groundPicture,
+  worldPicture,
   sceneArea,
 } from "./flight3d.js";
 import { useConfig } from "../config.js";
@@ -223,7 +224,9 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       const framed = frameOn(places, a.radiusKm);
       view.frameCentre = framed.centre;
       // A track is seen from ahead of the aircraft, looking back over it; a route from where the camera is.
-      setOrbit((o) => (f?.kind === "track" ? aheadOrbit(p?.heading ?? null, framed.distance, o) : clampOrbit({ ...o, distance: framed.distance })));
+      setOrbit((o) =>
+        f?.kind === "track" ? aheadOrbit(p?.heading ?? null, framed.distance, o, a.radiusKm) : clampOrbit({ ...o, distance: framed.distance }, a.radiusKm),
+      );
     } else view.frameCentre = null;
   });
   // Again when the area changes: its ground km move.
@@ -261,6 +264,36 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, [shownArea, dark, mapKey]);
 
+  // The whole world's map under it, for what's beyond the ground's own: long-haul routes, and the view
+  // zoomed right out. Drawn once per scene longitude and theme, after the ground's (one renderer queue, keyed by target).
+  const worldTarget = useRef({});
+  const worldLon = shownArea ? Math.round(shownArea.lon) : null;
+  useEffect(() => {
+    const view = scene.current;
+    const target = worldTarget.current;
+    if (!view || worldLon === null || !mapKey) return;
+    const frame = worldPicture({ lon: worldLon });
+    renderMap(target, {
+      style: styleUrl(dark, mapKey),
+      key: mapKey,
+      view: { lat: frame.lat, lon: frame.lon, zoom: frame.zoom },
+      w: frame.size,
+      h: frame.size,
+      ratio: 1,
+      draw: (picture) => {
+        const copy = document.createElement("canvas");
+        copy.width = copy.height = frame.size;
+        copy.getContext("2d")?.drawImage(picture, 0, 0, copy.width, copy.height);
+        view.setWorld(copy, frame);
+        setGroundDrawn((n) => n + 1);
+      },
+    });
+    return () => {
+      cancelMap(target);
+      if (scene.current === view) view.setWorld(null, null);
+    };
+  }, [worldLon, dark, mapKey]);
+
   // Drawn again on the next frame when the feed, the size, the theme, the view, the hovered aircraft or the ground's map changes.
   useEffect(() => {
     let frame = 0;
@@ -281,7 +314,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit]);
 
   const change = (next: Partial<Orbit>) => {
-    setOrbit((o) => clampOrbit({ ...o, ...next }));
+    setOrbit((o) => clampOrbit({ ...o, ...next }, area.current?.radiusKm));
     setTurned(true);
   };
   const orbits = alone || turned;
@@ -317,7 +350,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       const dy = (m.clientY - last.y) / zoom;
       last = { x: m.clientX, y: m.clientY };
       setHover(null);
-      setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }));
+      setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }, area.current?.radiusKm));
     };
     const up = (u: PointerEvent) => {
       if (u.type === "pointerup" && !dragged) setPicked(nearest(at)?.key ?? null);
@@ -341,7 +374,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     e.preventDefault();
     const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? h : 1;
     const dy = Math.max(-100, Math.min(100, e.deltaY * unit));
-    setOrbit((o) => clampOrbit({ ...o, distance: o.distance * Math.exp(dy * (e.ctrlKey ? 0.01 : 0.002)) }));
+    setOrbit((o) => clampOrbit({ ...o, distance: o.distance * Math.exp(dy * (e.ctrlKey ? 0.01 : 0.002)) }, area.current?.radiusKm));
   });
   useEffect(() => {
     const el = canvas.current;

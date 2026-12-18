@@ -4,6 +4,10 @@ import {
   DISTANCE_MAX,
   DISTANCE_MIN,
   frameOn,
+  distanceMax,
+  worldPicture,
+  WORLD_VIEW_KM,
+  WORLD_LAT,
   aheadOrbit,
   AHEAD_TILT,
   AHEAD_SIDE,
@@ -221,5 +225,28 @@ describe("frameOn", () => {
         1000,
       ).distance,
     ).toBe(DISTANCE_MIN);
+  });
+});
+
+describe("the world beyond the ground", () => {
+  it("lets the camera go back far enough for a long-haul route in a small scene", () => {
+    expect(distanceMax(111) * 111).toBeCloseTo(WORLD_VIEW_KM);
+    expect(distanceMax(10_000)).toBe(DISTANCE_MAX);
+    expect(clampOrbit({ ...HOME_ORBIT, distance: 1000 }, 111).distance).toBeCloseTo(WORLD_VIEW_KM / 111);
+  });
+  it("frames a transatlantic route from London within that", () => {
+    const lhr = { lat: 51.47, lon: -0.45, radiusKm: 111, exaggeration: 4 };
+    const { distance } = frameOn([groundKm(lhr, lhr), groundKm(lhr, { lat: 40.64, lon: -73.78 })], lhr.radiusKm);
+    expect(distance).toBeGreaterThan(DISTANCE_MAX);
+    expect(distance).toBeLessThan(distanceMax(lhr.radiusKm));
+  });
+  it("draws the whole world across its picture, centred on the scene's longitude", () => {
+    const frame = worldPicture({ lon: -0.45 });
+    expect(frame.zoom).toBe(3);
+    expect(pictureUv(frame, { lat: 0, lon: -0.45 })).toEqual({ u: 0.5, v: 0.5 });
+    expect(pictureUv(frame, { lat: 0, lon: 179.55 }).u).toBeCloseTo(1);
+    const north = pictureUv(frame, { lat: WORLD_LAT, lon: -0.45 }).v;
+    expect(north).toBeGreaterThan(0.85);
+    expect(north).toBeLessThan(1);
   });
 });

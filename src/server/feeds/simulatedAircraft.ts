@@ -37,10 +37,12 @@ export interface SimFlight {
 const JET = { cruise: 840, altitude: 11_000 };
 const REGIONAL = { cruise: 760, altitude: 10_000 };
 const PROP = { cruise: 500, altitude: 7_500 };
+const LONG_HAUL = { cruise: 900, altitude: 11_600 };
 
 /**
  * The flights. Between them they cover: an aircraft at its gate, climbing, cruising and descending;
- * a route with a stop (THY1A); a flight whose route isn't known (WZZ1QA); short and long legs;
+ * a route with a stop (THY1A); a flight whose route isn't known (WZZ1QA); short and long legs, and a
+ * long-haul one across the Atlantic (AAL100), whose route reaches far beyond the others;
  * more than eight airlines, so the map's airline colours have something to rank, and Other; jets,
  * regional jets and a turboprop.
  */
@@ -59,6 +61,7 @@ export const SIM_FLIGHTS: readonly SimFlight[] = [
   { callsign: "EIN154", type: "A320", reg: "EI-SIN", category: "A3", route: ["DUB", "LHR"], start: 0.5, ...JET },
   { callsign: "BEL7FX", type: "DH8D", reg: "OO-SIM", category: "A2", route: ["BRU", "MAN"], start: 0.3, ...PROP },
   { callsign: "TAP1366", type: "A20N", reg: "CS-SIM", category: "A3", route: ["LIS", "LHR"], start: 0.75, ...JET },
+  { callsign: "AAL100", type: "B77W", reg: "N77SIM", category: "A5", route: ["JFK", "LHR"], start: 0.93, ...LONG_HAUL },
   { callsign: "WZZ1QA", type: "A21N", reg: "HA-SIM", category: "A3", route: ["BUD", "WAW"], start: 0.4, unknownRoute: true, ...JET },
 ];
 
