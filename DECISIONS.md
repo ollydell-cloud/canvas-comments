@@ -1215,7 +1215,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Losing or changing `KEYS_SECRET`, or restoring a backup, means everyone adds their key again. The server holds decrypted keys briefly, for each request, so a compromised server could use them: people are told to use a personal key with a spending limit. Each question sends the canvas's content to the provider, which people are told before they add a key. Answers come whole, not word by word. One question is answered at a time per assistant. Only signed-in people can ask, since a typed name could be anyone's.
 
-**Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request.
+**Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request. When storage moves to Postgres (108), assistants go in `items` like the other canvas items, but keys need their own table, still encrypted under `KEYS_SECRET` and still left out of exports.
 
 ## Not done yet
 
@@ -1238,3 +1238,13 @@ These were left out deliberately for the demo. Each is the next step if its trig
 **Cost:** The marks are their airlines' trademarks, not covered by the collection's MIT licence (its DISCLAIMER.md). Only 28 airlines have a tail, so the two styles mix. The side view (`AircraftSide`) still paints the fin in colours.
 
 **Revisit when:** The collection adds more tails, or an owner asks for removal.
+
+### 108. Move storage from JSON files to Postgres, in steps
+
+**Decision:** Stores save through a `Backend` (`src/server/persistence.ts`); the JSON files are the first implementation. A Postgres backend and a one-time import follow, behind `STORAGE=files|postgres`. The schema (`src/server/migrations.ts`) has real tables for canvases, threads, comments and events, and one `items` table with a `jsonb` `data` column for notes, diagrams, widgets, models, checklists, strokes and videos. Memory stays the read path.
+
+**Why:** The railway project has a Postgres service; backups, queries and a second instance need it. Stepwise keeps files working until the import is proven on a production export.
+
+**Cost:** Two backends to keep until files are dropped. `/api/export` and the nightly backup must change before the switch.
+
+**Revisit when:** More than one instance is needed (memory as the read path then breaks).

@@ -77,7 +77,7 @@ sidebar_label: Project structure
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
 │   │   │   ├── gtfsVehicles.ts  A GTFS-Realtime vehicles source: polling with ETags, sending only what moved
 │   │   │   └── *.test.ts      Tests for each, with a fake clock
-│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore, WidgetStore, ModelStore, ChecklistStore and StrokeStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, JSON file persistence, upgrades on load
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore, WidgetStore, ModelStore, ChecklistStore and StrokeStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, writes through a Backend (JSON files), upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)
 │   │   ├── range.test.ts      Tests for Range headers
@@ -87,6 +87,8 @@ sidebar_label: Project structure
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
 │   │   ├── mcp.ts             The MCP endpoint at /mcp: tools for AI assistants (list, read and search; with a token, comment, reply, resolve, add notes)
 │   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client, with and without a token
+│   │   ├── persistence.ts     Backend interface (readAll, write, delete) the stores save through, and FileBackend, the one-JSON-file-per-item implementation
+│   │   ├── migrations.ts      Postgres schema migrations (MIGRATIONS) and migrate(), which applies the new ones at startup; not wired into the server yet
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
 │   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
 │   │   ├── cursors.test.ts    Tests for the cursor positions

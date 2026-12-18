@@ -35,6 +35,16 @@ Open http://localhost:5173. To see realtime behaviour, open a second window, and
 
 Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their thumbnails to `./data/thumbnails/`, their history to `./data/history/` and deleted comments (kept a day, for undo) to `./data/trash/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
 
+## Run a local Postgres
+
+The server still saves to JSON files. Work on the Postgres storage backend (see DECISIONS.md, 108) uses a local database:
+
+```bash
+docker compose up -d        # Postgres 17 on localhost:5432, user, password and database "canvas"
+```
+
+The connection string is `postgres://canvas:canvas@localhost:5432/canvas`. `migrate()` in `src/server/migrations.ts` creates the tables; its migrations are listed in `MIGRATIONS` and are never edited once shipped.
+
 ## Run the documentation site
 
 ```bash

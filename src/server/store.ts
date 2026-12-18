@@ -1,5 +1,3 @@
-import { mkdir, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
 import {
   type Anchor,
   type Canvas,
@@ -27,6 +25,7 @@ import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assis
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import type { TrashEntry } from "./threads.js";
+import { type Backend, FileBackend } from "./persistence.js";
 
 /**
  * Where threads saved before every thread needed a position are placed: just left of the
@@ -69,38 +68,29 @@ function upgrade(thread: Thread): Thread {
 }
 
 /**
- * Keeps every item in memory and persists each one to `<dir>/<id>.json`. Writes for the same
- * item are queued so they land in order, and each write goes to a temp file first and is
- * renamed into place, so a crash never leaves a half-written file.
+ * Keeps every item in memory and writes each change through to its `Backend` (one JSON file per
+ * item, `<dir>/<id>.json`, unless another is given). Writes for the same item are queued so they
+ * land in order.
  */
 class JsonStore<T extends { id: string }> {
   protected readonly items = new Map<string, T>();
   private readonly queues = new Map<string, Promise<void>>();
+  private readonly backend: Backend<T>;
 
   constructor(
-    protected readonly dir: string,
+    dir: string,
     /** For messages: "thread", "canvas" or "deleted comment". */
     private readonly kind: string,
     /** Ids that may name a file; anything else is refused, so a name can never leave the folder. */
     private readonly validId: (id: string) => boolean,
-  ) {}
+    backend?: Backend<T>,
+  ) {
+    this.backend = backend ?? new FileBackend<T>(dir, kind, validId);
+  }
 
-  /** Reads every `.json` file that `accept` takes; others are skipped with a warning. */
-  protected async readAll(accept: (value: unknown) => value is T): Promise<T[]> {
-    await mkdir(this.dir, { recursive: true });
-    const loaded: T[] = [];
-    for (const name of await readdir(this.dir)) {
-      if (!name.endsWith(".json")) continue;
-      const file = path.join(this.dir, name);
-      try {
-        const value: unknown = JSON.parse(await readFile(file, "utf8"));
-        if (!accept(value)) throw new Error(`not a ${this.kind}`);
-        loaded.push(value);
-      } catch (err) {
-        console.warn(`Skipping unreadable ${this.kind} file ${file}:`, err);
-      }
-    }
-    return loaded;
+  /** Reads every saved item that `accept` takes; others are skipped with a warning. */
+  protected readAll(accept: (value: unknown) => value is T): Promise<T[]> {
+    return this.backend.readAll(accept);
   }
 
   get size(): number {
@@ -112,25 +102,17 @@ class JsonStore<T extends { id: string }> {
   }
 
   save(item: T): Promise<void> {
+    this.requireValid(item.id);
     this.items.set(item.id, item);
-    const data = JSON.stringify(item, null, 2);
-    const file = this.fileFor(item.id);
-    return this.enqueue(item.id, async () => {
-      const tmp = `${file}.tmp`;
-      await writeFile(tmp, data, "utf8");
-      await rename(tmp, file);
-    });
+    // Items are changed in place, so write what they are now, not what they are when the write runs.
+    const snapshot = structuredClone(item);
+    return this.enqueue(item.id, () => this.backend.write(snapshot));
   }
 
   remove(id: string): Promise<void> {
+    this.requireValid(id);
     this.items.delete(id);
-    return this.enqueue(id, async () => {
-      try {
-        await unlink(this.fileFor(id));
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      }
-    });
+    return this.enqueue(id, () => this.backend.delete(id));
   }
 
   /** Resolves once every queued write has finished. */
@@ -138,9 +120,9 @@ class JsonStore<T extends { id: string }> {
     await Promise.all(this.queues.values());
   }
 
-  private fileFor(id: string): string {
+  /** Refuses, at once, an id that isn't valid, whichever backend saves it. */
+  private requireValid(id: string): void {
     if (!this.validId(id)) throw new Error(`Invalid ${this.kind} id: ${id}`);
-    return path.join(this.dir, `${id}.json`);
   }
 
   private enqueue(id: string, task: () => Promise<void>): Promise<void> {
