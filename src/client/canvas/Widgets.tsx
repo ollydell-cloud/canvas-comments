@@ -32,6 +32,9 @@ import { airlineFor, aircraftType } from "../aircraft.js";
 import { MARKERS, type MarkerKind, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { TailFin } from "./TailFin.js";
 import { MapCredit, MapTiles } from "./MapTiles.js";
+import { MapWinds } from "./MapWinds.js";
+import { NO_WINDS, type WindsChoice, WindsControls, WindsLegend, useWinds } from "./Winds.js";
+import { type SceneArea, sceneArea } from "./flight3d.js";
 import { type SpeedUnit, UNIT_LABELS, UNIT_NAMES, formatSpeed, nextUnit, shownUnit, useSpeedUnit } from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
@@ -186,6 +189,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
     setPick(key);
     onSetup(widget.id, { view: "map" });
   };
+  // Winds on an aircraft map or 3D view: this person's, kept when the view changes, so both show them.
+  const [winds, setWinds] = useState<WindsChoice>(NO_WINDS);
   // The table's search: this person's, not saved. Kept when the view changes; another feed clears it.
   const [search, setSearch] = useState("");
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
@@ -294,6 +299,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
             onShowOnMap={readOnly || tool === "comment" ? undefined : showOnMap}
             pick={pick}
             onPick={setPick}
+            winds={winds}
+            onWinds={setWinds}
             search={search}
             onSearch={setSearch}
           />
@@ -357,6 +364,7 @@ export function StandaloneWidget({
     setPick(key);
     onSetup("page", { view: "map" });
   };
+  const [winds, setWinds] = useState<WindsChoice>(NO_WINDS);
   const [search, setSearch] = useState("");
   // Kept when the view changes, as on a canvas (WidgetFrame); another airport is another page.
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
@@ -400,6 +408,8 @@ export function StandaloneWidget({
               onShowOnMap={showOnMap}
               pick={pick}
               onPick={setPick}
+              winds={winds}
+              onWinds={setWinds}
               openFirst={Boolean(feedInfo(feedId)?.flight)}
               search={search}
               onSearch={setSearch}
@@ -559,6 +569,9 @@ interface BodyProps {
   pick?: string | null;
   /** Told the key whose summary is open (or null), so the next view opens with it. */
   onPick?: (key: string | null) => void;
+  /** Whether an aircraft feed's map or 3D view shows the winds, and at which level: kept by the frame, so both views share it. */
+  winds?: WindsChoice;
+  onWinds?: (choice: WindsChoice) => void;
   /** A flight's own page: its summary opens once its aircraft appears (and stays closed once closed). */
   openFirst?: boolean;
   /** The table's search, kept by the frame so it stays when the view changes. */
@@ -579,6 +592,8 @@ const WHEEL_ZOOM = 1 / 300;
 const PINCH_ZOOM = 1 / 100;
 /** The zoom buttons show on a map at least this tall. */
 const ZOOM_CONTROLS_MIN_H = 90;
+/** A map narrower than this (CSS px) stacks **Winds** above the zoom buttons, clear of the map's credit. */
+const WINDS_BESIDE_MIN_W = 560;
 
 function WidgetBody(props: BodyProps) {
   switch (props.widget.view) {
@@ -710,6 +725,8 @@ function ZoomControls({
   canZoomOut,
   onZoom,
   onFit,
+  stacked = false,
+  children,
 }: {
   bottom: number;
   zoomed: boolean;
@@ -718,38 +735,42 @@ function ZoomControls({
   canZoomOut: boolean;
   onZoom: (by: number) => void;
   onFit: () => void;
+  /** More buttons beside them (an aircraft map's **Winds**), or above them when `stacked`, on a narrow map. */
+  stacked?: boolean;
+  children?: React.ReactNode;
 }) {
   const button =
     "flex h-7 min-w-7 cursor-pointer items-center justify-center px-1.5 text-sm text-muted hover:bg-accent/10 hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   const how = alone ? "Or scroll, pinch or double-click the map" : "Then drag the map to move around it";
   return (
     <div
-      role="group"
-      aria-label="Zoom"
-      className="absolute left-2 z-10 flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm motion-safe:transition-[bottom] motion-safe:duration-200"
+      className={`absolute left-2 z-10 flex gap-2 motion-safe:transition-[bottom] motion-safe:duration-200 ${stacked ? "flex-col-reverse items-start" : "items-end"}`}
       style={{ bottom }}
     >
-      <Tooltip label="Zoom out" detail={how}>
-        <button type="button" aria-label="Zoom out" className={button} disabled={!canZoomOut} onClick={() => onZoom(-ZOOM_STEP)}>
-          <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-            <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        </button>
-      </Tooltip>
-      <Tooltip label="Zoom in" detail={how}>
-        <button type="button" aria-label="Zoom in" className={button} disabled={!canZoomIn} onClick={() => onZoom(ZOOM_STEP)}>
-          <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-            <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-        </button>
-      </Tooltip>
-      {zoomed && (
-        <Tooltip label="Fit" detail="Show everything again, and follow it as it moves">
-          <button type="button" className={`${button} text-xs`} onClick={onFit}>
-            Fit
+      <div role="group" aria-label="Zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
+        <Tooltip label="Zoom out" detail={how}>
+          <button type="button" aria-label="Zoom out" className={button} disabled={!canZoomOut} onClick={() => onZoom(-ZOOM_STEP)}>
+            <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+              <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
           </button>
         </Tooltip>
-      )}
+        <Tooltip label="Zoom in" detail={how}>
+          <button type="button" aria-label="Zoom in" className={button} disabled={!canZoomIn} onClick={() => onZoom(ZOOM_STEP)}>
+            <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+              <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+          </button>
+        </Tooltip>
+        {zoomed && (
+          <Tooltip label="Fit" detail="Show everything again, and follow it as it moves">
+            <button type="button" className={`${button} text-xs`} onClick={onFit}>
+              Fit
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      {children}
     </div>
   );
 }
@@ -802,6 +823,8 @@ function MapArea({
   commenting = false,
   pick = null,
   onPick,
+  winds: windsChoice = NO_WINDS,
+  onWinds,
   openFirst = false,
   search = "",
   onSearch,
@@ -923,6 +946,17 @@ function MapArea({
     offset = inside ? kept.offset : Math.round(Math.max(0, Math.min(most, pickedAt.y - h / 2)));
     if (!inside && (kept.key !== picked || kept.offset !== offset)) setKept({ key: picked, offset });
   }
+  // Winds over an aircraft map (not a flight's: it has no area): the same area and grid as its 3D view
+  // (sceneArea(): an airport's or a point's circle, or round the simulated aircraft), kept while it's the
+  // same (worked out while rendering, React's way to adjust state to a change).
+  const windy = isAircraftFeed(widget.feedId);
+  const [windArea, setWindArea] = useState<SceneArea | null>(null);
+  if (windy && windsChoice.on) {
+    const next = sceneArea(info, feed ? mapPoints(feed).map((e) => e.payload) : [], windArea);
+    if (next && (!windArea || next.lat !== windArea.lat || next.lon !== windArea.lon || next.radiusKm !== windArea.radiusKm)) setWindArea(next);
+  }
+  const winds = useWinds(widget.feedId, windy && windsChoice.on ? windArea : null);
+  const theme = useTheme();
   // Whether the map's tiles have loaded: until then (or if they can't), the drawing has a grid.
   const [tiled, setTiled] = useState(false);
   const canvas = useDrawing(
@@ -1138,6 +1172,18 @@ function MapArea({
           style={{ height: bodyH, transform: offset ? `translateY(${-offset}px)` : undefined }}
         >
           {shownArea && <MapTiles view={shownArea} w={w} h={bodyH} onReady={setTiled} />}
+          {shownArea && winds.grid && windArea && (
+            <MapWinds
+              grid={winds.grid}
+              hPa={windsChoice.hPa}
+              view={shownArea}
+              w={w}
+              h={bodyH}
+              area={windArea}
+              dark={theme === "dark"}
+              ink={widgetColors().text}
+            />
+          )}
           <canvas
             ref={canvas}
             aria-hidden="true"
@@ -1231,66 +1277,72 @@ function MapArea({
           canZoomOut={(chosen ?? shownArea).zoom > MIN_USER_ZOOM}
           onZoom={(by) => zoom(by, pickedAt ? { x: pickedAt.x, y: pickedAt.y } : undefined)}
           onFit={fit}
-        />
+          stacked={w < WINDS_BESIDE_MIN_W}
+        >
+          {windy && onWinds && <WindsControls choice={windsChoice} onChange={onWinds} />}
+        </ZoomControls>
       )}
-      {/* At the top: the map's credit is at the bottom right. */}
-      <div className="pointer-events-none absolute top-1 left-2 rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
-        <p className="flex items-center gap-1.5 whitespace-nowrap">
-          {searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped
-          {keyFolds && key.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={keyOpen}
-              className="pointer-events-auto -my-0.5 ml-auto flex cursor-pointer items-center gap-0.5 rounded px-1 hover:bg-accent/10 hover:text-fg"
-              onClick={() => setKeyOpen((open) => !open)}
+      {/* At the top: the map's credit is at the bottom right. The winds' key, when shown, under it. */}
+      <div className="pointer-events-none absolute top-1 left-2 flex flex-col items-start gap-1" style={{ maxWidth: w - 16 }}>
+        <div className="rounded bg-card px-1.5 py-0.5 text-xs text-muted shadow-sm" style={{ maxWidth: w - 16 }}>
+          <p className="flex items-center gap-1.5 whitespace-nowrap">
+            {searching ? `${found} of ${total} ${words.many}` : `${found} ${found === 1 ? words.one : words.many}`} · hollow: stopped
+            {keyFolds && key.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={keyOpen}
+                className="pointer-events-auto -my-0.5 ml-auto flex cursor-pointer items-center gap-0.5 rounded px-1 hover:bg-accent/10 hover:text-fg"
+                onClick={() => setKeyOpen((open) => !open)}
+              >
+                Colours
+                <svg viewBox="0 0 10 10" className={`size-2.5 transition-transform ${keyOpen ? "rotate-180" : ""}`} aria-hidden="true">
+                  <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            )}
+          </p>
+          {keyShown && (
+            <ul
+              aria-label="Colours"
+              className={`flex flex-col gap-y-0.5 pt-0.5 pb-0.5 ${keyFolds ? "pointer-events-auto overflow-y-auto" : ""}`}
+              style={keyFolds ? { maxHeight: h - KEY_CAPTION } : undefined}
             >
-              Colours
-              <svg viewBox="0 0 10 10" className={`size-2.5 transition-transform ${keyOpen ? "rotate-180" : ""}`} aria-hidden="true">
-                <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          )}
-        </p>
-        {keyShown && (
-          <ul
-            aria-label="Colours"
-            className={`flex flex-col gap-y-0.5 pt-0.5 pb-0.5 ${keyFolds ? "pointer-events-auto overflow-y-auto" : ""}`}
-            style={keyFolds ? { maxHeight: h - KEY_CAPTION } : undefined}
-          >
-            {key.map(({ group, count: n }) => {
-              const entry = (
-                <>
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
-                  {group.name} <span className="ml-auto pl-3 tabular-nums">{n}</span>
-                </>
-              );
-              // With the widget's search: a button that searches for the group, or clears the search when it already is.
-              const chosen = search.trim().toLowerCase() === group.name.toLowerCase();
-              return (
-                <li key={group.name} className="flex whitespace-nowrap">
-                  {onSearch ? (
-                    <Tooltip
-                      side="bottom"
-                      label={chosen ? "Show all" : `Show only ${group.name}`}
-                      detail={chosen ? "Clears the search" : `Searches for “${group.name}”`}
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={chosen}
-                        className={`pointer-events-auto -mx-1 flex flex-1 cursor-pointer items-center gap-1 rounded px-1 hover:bg-accent/10 hover:text-fg ${chosen ? "bg-accent/15 font-medium text-fg" : ""}`}
-                        onClick={() => onSearch(chosen ? "" : group.name)}
+              {key.map(({ group, count: n }) => {
+                const entry = (
+                  <>
+                    <span className="size-2 shrink-0 rounded-full" style={{ background: groupColor(group) }} aria-hidden="true" />
+                    {group.name} <span className="ml-auto pl-3 tabular-nums">{n}</span>
+                  </>
+                );
+                // With the widget's search: a button that searches for the group, or clears the search when it already is.
+                const chosen = search.trim().toLowerCase() === group.name.toLowerCase();
+                return (
+                  <li key={group.name} className="flex whitespace-nowrap">
+                    {onSearch ? (
+                      <Tooltip
+                        side="bottom"
+                        label={chosen ? "Show all" : `Show only ${group.name}`}
+                        detail={chosen ? "Clears the search" : `Searches for “${group.name}”`}
                       >
-                        {entry}
-                      </button>
-                    </Tooltip>
-                  ) : (
-                    <span className="flex flex-1 items-center gap-1">{entry}</span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                        <button
+                          type="button"
+                          aria-pressed={chosen}
+                          className={`pointer-events-auto -mx-1 flex flex-1 cursor-pointer items-center gap-1 rounded px-1 hover:bg-accent/10 hover:text-fg ${chosen ? "bg-accent/15 font-medium text-fg" : ""}`}
+                          onClick={() => onSearch(chosen ? "" : group.name)}
+                        >
+                          {entry}
+                        </button>
+                      </Tooltip>
+                    ) : (
+                      <span className="flex flex-1 items-center gap-1">{entry}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+        {windy && windsChoice.on && <WindsLegend grid={winds.grid} failed={winds.failed} level={windsChoice.hPa} dark={theme === "dark"} className="" />}
       </div>
       <VisuallyHiddenTable widget={widget} feed={feed} query={search} />
     </>
