@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AIRPORTS } from "../../shared/airports.js";
 import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
-import { greatCircle, splitRoute } from "../../shared/geo.js";
+import { greatCircle, routeKm, splitRoute } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
@@ -24,6 +24,8 @@ import {
   type GroundPicture,
   groundLatLon,
   groundReachKm,
+  WORLD_LAT,
+  WORLD_VIEW_KM,
   pictureUv,
 } from "./flight3d.js";
 
@@ -143,6 +145,7 @@ export class FlightScene {
   frameCentre: { x: number; y: number; z: number } | null = null;
   /** The basemap on the ground, and where it is (groundPicture()), once drawn: else the ground is plain. */
   private groundMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
+  private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
 
@@ -203,6 +206,12 @@ export class FlightScene {
     }
     ground.renderOrder = -2;
     this.grid.add(ground);
+    // The whole world's map beneath, for what's beyond the ground's own (the ground's covers it near the centre).
+    if (this.worldMap) {
+      const world = new THREE.Mesh(this.worldGeometry(this.worldMap.frame), new THREE.MeshBasicMaterial({ map: this.worldMap.texture, depthWrite: false }));
+      world.renderOrder = -3;
+      this.grid.add(world);
+    }
     // The range the feed watches: tinted in the accent, edged in it.
     if (area.range) {
       const tint = new THREE.Mesh(
@@ -255,6 +264,54 @@ export class FlightScene {
   }
 
   /**
+   * The world under the ground: a grid of latitudes and longitudes, WORLD_LAT north and south and half
+   * round the world either side of the centre, each vertex placed by groundKm() as aircraft and routes
+   * are (so a long-haul route lies on its own cities, however stretched far from the centre) and
+   * mapped onto the world's picture by pictureUv().
+   */
+  private worldGeometry(frame: GroundPicture): THREE.BufferGeometry {
+    const area = this.area!;
+    const columns = 144;
+    const rows = 64;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (let j = 0; j <= rows; j++) {
+      const lat = WORLD_LAT - (j / rows) * WORLD_LAT * 2;
+      for (let i = 0; i <= columns; i++) {
+        const lon = area.lon - 180 + (i / columns) * 360;
+        const { x, z } = groundKm(area, { lat, lon });
+        positions.push(x, 0, z);
+        const { u, v } = pictureUv(frame, { lat, lon });
+        uvs.push(u, v);
+        if (i < columns && j < rows) {
+          const a = j * (columns + 1) + i;
+          const b = a + columns + 1;
+          indices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    return geometry;
+  }
+
+  /** The whole world's picture (`picture`, drawn for `frame`, worldPicture()), or null for none: the ground is rebuilt with it. */
+  setWorld(picture: HTMLCanvasElement | null, frame: GroundPicture | null): void {
+    this.worldMap?.texture.dispose();
+    this.worldMap = null;
+    if (picture && frame) {
+      const texture = new THREE.CanvasTexture(picture);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 8;
+      this.worldMap = { texture, frame };
+    }
+    this.buildGrid();
+  }
+
+  /**
    * The basemap picture for the ground (`picture`, a canvas of its own, drawn for `frame`), or null
    * for a plain ground: the ground is rebuilt with it.
    */
@@ -285,8 +342,12 @@ export class FlightScene {
     if (!route || !at || route.length < 2 || !area) return;
     const lines = new THREE.Group();
     const lift = area.radiusKm * 0.002;
+    // Points and dashes spaced by the route's length, so a long-haul route is a few hundred points with dashes that show.
+    const lengthKm = routeKm(route);
+    const step = Math.max(area.radiusKm / 40, lengthKm / 400);
+    const dash = Math.max(area.radiusKm * 0.03, lengthKm / 120);
     const path = (stops: readonly { lat: number; lon: number }[]) =>
-      stops.slice(1).flatMap((to, i) => greatCircle(stops[i]!, to, area.radiusKm / 40).map((p) => groundKm(area, p)));
+      stops.slice(1).flatMap((to, i) => greatCircle(stops[i]!, to, step).map((p) => groundKm(area, p)));
     const { behind, ahead } = splitRoute(route, at);
     const line = (stops: readonly { lat: number; lon: number }[], material: THREE.LineBasicMaterial) => {
       const geometry = new THREE.BufferGeometry().setFromPoints(path(stops).map((p) => new THREE.Vector3(p.x, lift, p.z)));
@@ -295,7 +356,7 @@ export class FlightScene {
       lines.add(object);
     };
     line(behind, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5 }));
-    line(ahead, new THREE.LineDashedMaterial({ color, dashSize: area.radiusKm * 0.03, gapSize: area.radiusKm * 0.02 }));
+    line(ahead, new THREE.LineDashedMaterial({ color, dashSize: dash, gapSize: dash * 0.66 }));
     this.scene.add(lines);
     this.route = { lines, airports: route };
   }
@@ -431,7 +492,8 @@ export class FlightScene {
     const camera = this.camera;
     camera.aspect = width / height;
     camera.near = Math.min(r * 0.02, distance * r * 0.05);
-    camera.far = r * 20;
+    // Far enough for the world's map when zoomed out or framing a long route.
+    camera.far = Math.max(r * 20, distance * r * 4, WORLD_VIEW_KM * 2);
     camera.position.set(at.x, at.y, at.z);
     camera.lookAt(target);
     camera.updateProjectionMatrix();
@@ -533,6 +595,7 @@ export class FlightScene {
 
   dispose(): void {
     this.groundMap?.texture.dispose();
+    this.worldMap?.texture.dispose();
     if (this.route) disposeGroup(this.route.lines);
     disposeGroup(this.grid);
     for (const object of [this.planes, this.shadows, this.stalks, this.trails]) {

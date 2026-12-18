@@ -106,13 +106,20 @@ export const TILT_MIN = 5;
 export const TILT_MAX = 89;
 export const DISTANCE_MIN = 0.03;
 export const DISTANCE_MAX = 5;
+/** How far back the camera can go, km, however small the scene: far enough to see a long-haul route, or most of the world's map. */
+export const WORLD_VIEW_KM = 20_000;
 
-/** An orbit kept within its limits, its turn between 0 and 360. */
-export function clampOrbit(o: Orbit): Orbit {
+/** The farthest the camera goes in a scene reaching `radiusKm`, in scene radii: DISTANCE_MAX, or WORLD_VIEW_KM if that's further. */
+export function distanceMax(radiusKm?: number): number {
+  return radiusKm ? Math.max(DISTANCE_MAX, WORLD_VIEW_KM / radiusKm) : DISTANCE_MAX;
+}
+
+/** An orbit kept within its limits (its distance within distanceMax() of a scene reaching `radiusKm`), its turn between 0 and 360. */
+export function clampOrbit(o: Orbit, radiusKm?: number): Orbit {
   return {
     turn: ((o.turn % 360) + 360) % 360,
     tilt: Math.min(TILT_MAX, Math.max(TILT_MIN, o.tilt)),
-    distance: Math.min(DISTANCE_MAX, Math.max(DISTANCE_MIN, o.distance)),
+    distance: Math.min(distanceMax(radiusKm), Math.max(DISTANCE_MIN, o.distance)),
   };
 }
 
@@ -198,6 +205,20 @@ export function groundPicture(area: SceneArea, size = GROUND_PICTURE_SIZE): Grou
   return { ...first, zoom: first.zoom - Math.log2(reach / 0.49) };
 }
 
+/** How far north and south the world's map reaches, degrees: Web Mercator's own limit is about 85°. */
+export const WORLD_LAT = 80;
+/** The side of the world's map picture, CSS pixels, drawn at 1×: the whole world at zoom 3. */
+export const WORLD_PICTURE_SIZE = 2048;
+
+/**
+ * The picture of the whole world laid under the ground's own (groundPicture()), for what's beyond it:
+ * Web Mercator at the zoom where the world is the picture's width, centred on the equator at the
+ * scene's longitude, so the scene's side of the world is in the middle.
+ */
+export function worldPicture(area: Pick<SceneArea, "lon">, size = WORLD_PICTURE_SIZE): GroundPicture {
+  return { lat: 0, lon: area.lon, zoom: Math.log2(size / 256), size };
+}
+
 /** Where a position falls on the ground's picture, 0 to 1 across from its left and up from its bottom (a texture's u and v). */
 export function pictureUv(picture: GroundPicture, p: { lat: number; lon: number }): { u: number; v: number } {
   const scale = 2 ** picture.zoom;
@@ -216,8 +237,8 @@ export const AHEAD_SIDE = 30;
  * a little to its right and low, looking back over it along its track, `distance` away; null heading
  * keeps the turn it has. cameraPosition() puts the camera towards turn + 180°, so ahead is the heading less 180°.
  */
-export function aheadOrbit(heading: number | null, distance: number, current: Orbit): Orbit {
-  return clampOrbit({ turn: heading === null ? current.turn : heading - 180 + AHEAD_SIDE, tilt: AHEAD_TILT, distance });
+export function aheadOrbit(heading: number | null, distance: number, current: Orbit, radiusKm?: number): Orbit {
+  return clampOrbit({ turn: heading === null ? current.turn : heading - 180 + AHEAD_SIDE, tilt: AHEAD_TILT, distance }, radiusKm);
 }
 
 /**
@@ -233,6 +254,6 @@ export function frameOn(
   const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
   const centre = { x: middle(points.map((p) => p.x)), y: middle(points.map((p) => p.y ?? 0)), z: middle(points.map((p) => p.z)) };
   const reach = Math.max(...points.map((p) => Math.hypot(p.x - centre.x, ((p.y ?? 0) - centre.y) * 2, p.z - centre.z)));
-  const distance = Math.min(DISTANCE_MAX, Math.max(DISTANCE_MIN, (HOME_ORBIT.distance * reach * 1.25) / radiusKm));
+  const distance = Math.min(distanceMax(radiusKm), Math.max(DISTANCE_MIN, (HOME_ORBIT.distance * reach * 1.25) / radiusKm));
   return { centre, distance };
 }
