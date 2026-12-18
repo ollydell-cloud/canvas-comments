@@ -3,6 +3,7 @@
 import { type Airport, AIRPORTS } from "./airports.js";
 import { distanceKm } from "./geo.js";
 import type { Finish, ModelOrientation, ModelShape } from "./modelLibrary.js";
+import type { AiProvider } from "./ai.js";
 
 export const LIMITS = {
   authorMax: 40,
@@ -78,6 +79,17 @@ export const LIMITS = {
   videoUrlMax: 2000,
   videoSizeMin: 160,
   videoSizeMax: 4000,
+  /**
+   * AI assistants on one canvas; a question's length; an answer's, as kept (longer ones are cut);
+   * the messages a conversation keeps (older ones are dropped); and an assistant's smallest and
+   * largest width or height, in world units.
+   */
+  assistantsMax: 20,
+  assistantQuestionMax: 2000,
+  assistantAnswerMax: 20_000,
+  assistantMessagesMax: 40,
+  assistantSizeMin: 240,
+  assistantSizeMax: 2000,
   /** A widget's `key` (the one series it shows: a symbol, a counter). */
   feedKeyMax: 64,
   /** How often the server sends a feed's new events, at most: one feed.batch per feed per interval. */
@@ -751,6 +763,51 @@ export interface Stroke {
 }
 
 /** A new video's size, in world units: a 16:9 picture under its title bar (VIDEO_HEADER in Videos.tsx). */
+/** A new AI assistant's size, in world units. */
+export const ASSISTANT_DEFAULT_SIZE = { w: 420, h: 480 } as const;
+
+/** One message in an AI assistant's conversation: a question someone asked, or the answer to it. */
+export interface AssistantMessage {
+  id: string;
+  role: "question" | "answer";
+  text: string;
+  /** Who asked: for an answer, the person whose API key paid for it. */
+  author: string;
+  /** An answer's provider and model, as the provider named it. */
+  provider?: AiProvider;
+  model?: string;
+  /** An answer that is a problem instead ("Your OpenAI key was refused…"): shown as one. */
+  error?: boolean;
+  at: string;
+}
+
+/**
+ * An AI assistant on a canvas: a conversation everyone on the canvas sees, about the canvas's
+ * comments, notes, checklists and diagrams. Each question is answered by `provider` with the API
+ * key of the signed-in person who asked it (src/server/apiKeys.ts), never the server's. One
+ * question at a time: `pending` while it's being answered.
+ */
+export interface Assistant {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  provider: AiProvider;
+  /** Oldest first, at most LIMITS.assistantMessagesMax. */
+  messages: AssistantMessage[];
+  /** Being answered: who asked, and when. */
+  pending: { by: string; at: string } | null;
+  /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 export const VIDEO_DEFAULT_SIZE = { w: 480, h: 302 } as const;
 
 /**
@@ -1098,6 +1155,14 @@ export type HistoryType =
   | "video.resized"
   | "video.deleted"
   | "video.restored"
+  | "assistant.added"
+  | "assistant.changed"
+  | "assistant.moved"
+  | "assistant.resized"
+  | "assistant.deleted"
+  | "assistant.restored"
+  | "assistant.asked"
+  | "assistant.cleared"
   | "stroke.erased";
 
 /** Which release the server runs (src/server/release.ts). */
@@ -1145,6 +1210,8 @@ export interface HistoryEntry {
   strokeId?: string;
   /** The video it's about, if any (video.*). `subject` is then its name ("YouTube video"). */
   videoId?: string;
+  /** The AI assistant it's about, if any (assistant.*). assistant.asked: the question's first words, in `to`; assistant.changed: the old and new provider. */
+  assistantId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
   /** canvas.renamed: the old and new names. canvas.background and canvas.grid: the old and new names ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
@@ -1373,6 +1440,23 @@ export type ClientMessage =
   | { type: "video.delete"; videoId: string; requestId?: string }
   /** Brings back a video deleted in the last LIMITS.trashTtlMs (undo). Answered with video.upsert. */
   | { type: "video.restore"; videoId: string; requestId?: string }
+  /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
+  | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
+  /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */
+  | { type: "assistant.update"; assistantId: string; provider?: AiProvider; x?: number; y?: number; w?: number; h?: number; z?: number; requestId?: string }
+  /** Deletes an assistant; the server keeps it for LIMITS.trashTtlMs, for assistant.restore. Answered with assistant.remove. */
+  | { type: "assistant.delete"; assistantId: string; requestId?: string }
+  /** Brings back an assistant deleted in the last LIMITS.trashTtlMs (undo). Answered with assistant.upsert. */
+  | { type: "assistant.restore"; assistantId: string; requestId?: string }
+  /**
+   * Asks an assistant a question, answered with the sender's own API key for its provider: they
+   * must be signed in and have one. Answered with assistant.upsert, the question added and
+   * `pending` set; another assistant.upsert brings the answer, or the problem, when it arrives.
+   * Not undoable.
+   */
+  | { type: "assistant.ask"; assistantId: string; question: string; requestId?: string }
+  /** Empties an assistant's conversation. Not undoable. Answered with assistant.upsert. */
+  | { type: "assistant.clear"; assistantId: string; requestId?: string }
   /**
    * The eraser moved along `path` (world coordinates, x0, y0, x1, y1, …, at most
    * LIMITS.strokePointsMax points), `radius` world units wide either side: every stroke it touched
@@ -1418,6 +1502,7 @@ export type ServerMessage =
       checklists: Checklist[];
       strokes: Stroke[];
       videos: Video[];
+      assistants: Assistant[];
     }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
@@ -1469,6 +1554,10 @@ export type ServerMessage =
   | { type: "video.upsert"; video: Video; requestId?: string }
   /** A video was deleted, by `by`. */
   | { type: "video.remove"; videoId: string; by: string; requestId?: string }
+  /** An AI assistant was added, changed, restored, asked or answered. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "assistant.upsert"; assistant: Assistant; requestId?: string }
+  /** An AI assistant was deleted, by `by`. */
+  | { type: "assistant.remove"; assistantId: string; by: string; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

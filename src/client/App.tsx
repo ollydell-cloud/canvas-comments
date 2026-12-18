@@ -17,6 +17,7 @@ import {
   type NoteColor,
   type Thread,
   VIDEO_DEFAULT_SIZE,
+  ASSISTANT_DEFAULT_SIZE,
   WIDGET_DEFAULT_SIZE,
   MODEL_DEFAULT_SIZE,
   type CanvasModel,
@@ -55,6 +56,11 @@ import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
+import { AssistantsLayer, assistantItems as assistantsAsItems } from "./canvas/Assistants.js";
+import { ApiKeysDialog } from "./ApiKeys.js";
+import { useApiKeys } from "./useApiKeys.js";
+import { useConfig } from "./config.js";
+import type { AiProvider } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
 import { parseVideoLink } from "../shared/video.js";
 import {
@@ -151,8 +157,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
   const stacked = useMemo(
-    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.strokes],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.strokes],
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.assistants, ...rt.strokes],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.assistants, rt.strokes],
   );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
@@ -165,12 +171,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         ...modelsAsItems(rt.models),
         ...widgetsAsItems(rt.widgets),
         ...videosAsItems(rt.videos),
+        ...assistantsAsItems(rt.assistants),
         ...diagramsAsItems(rt.diagrams),
         ...checklistsAsItems(rt.checklists),
         ...asItems(rt.notes),
         ...strokesAsItems(rt.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.strokes, layers],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.assistants, rt.strokes, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -240,6 +247,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [videoDialog, setVideoDialog] = useState<{ place: { x: number; y: number } | null } | null>(null);
   const selectedVideo = rt.videos.find((v) => v.id === selectedVideoId) ?? null;
+  /** The selected AI assistant, and the API keys dialog opened from one (on its provider). */
+  const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
+  const selectedAssistant = rt.assistants.find((a) => a.id === selectedAssistantId) ?? null;
+  const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
   /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
   const selectedStroke = rt.strokes.find((s) => s.id === selectedStrokeId) ?? null;
@@ -432,7 +443,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
   /** Selects one note, diagram, widget, model, checklist, video or stroke, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "stroke", id: string | null) => {
+  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "assistant" | "stroke", id: string | null) => {
+    if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
     if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
     if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
     if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
@@ -453,8 +465,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
   const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
   const selectVideo = useCallback((id: string | null) => selectOne("video", id), [selectOne]);
+  const selectAssistant = useCallback((id: string | null) => selectOne("assistant", id), [selectOne]);
   const deselectAll = () => {
     setSelectedNoteId(null);
+    setSelectedAssistantId(null);
     setSelectedVideoId(null);
     setSelectedStrokeId(null);
     setSelectedChecklistId(null);
@@ -481,6 +495,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     checklist: selectedChecklistId,
     stroke: selectedStrokeId,
     video: selectedVideoId,
+    assistant: selectedAssistantId,
   });
   useEffect(() => {
     selection.current = {
@@ -491,6 +506,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
       video: selectedVideoId,
+      assistant: selectedAssistantId,
     };
   });
   const sendThumbnail = useEffectEvent(async (key: string) => {
@@ -506,12 +522,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
       video: selectedVideoId,
+      assistant: selectedAssistantId,
       editingModel,
     };
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video]"))
+    if (
+      focused instanceof HTMLElement &&
+      focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-assistant]")
+    )
       focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video) flushSync(deselectAll);
+    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.assistant) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
@@ -521,6 +541,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedChecklistId(was.checklist);
       setSelectedStrokeId(was.stroke);
       setSelectedVideoId(was.video);
+      setSelectedAssistantId(was.assistant);
       setEditingModel(was.editingModel);
     }
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
@@ -536,6 +557,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedChecklistId ||
     selectedStrokeId ||
     selectedVideoId ||
+    selectedAssistantId ||
     editing ||
     editingChecklist
   );
@@ -746,6 +768,36 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedVideoId(null);
   };
 
+  // ---------- AI assistants ----------
+  const { createAssistant, updateAssistant, deleteAssistant } = changes;
+  const config = useConfig();
+  const apiKeys = useApiKeys(signedIn && config.apiKeys);
+  const asking = useMemo(() => ({ available: config.apiKeys, signedIn, keys: apiKeys }), [config.apiKeys, signedIn, apiKeys]);
+  /** Adds an AI assistant, centred on a world point, and selects it. */
+  const addAssistant = useCallback(
+    (x: number, y: number) => {
+      const { w, h } = ASSISTANT_DEFAULT_SIZE;
+      const created = createAssistant(place(x - w / 2, y - h / 2));
+      chooseTool("select");
+      created?.then(
+        (assistant) => selectAssistant(assistant.id),
+        () => {},
+      );
+    },
+    [createAssistant, chooseTool, selectAssistant, place],
+  );
+  const moveAssistant = useCallback((id: string, x: number, y: number) => updateAssistant(id, { x, y }), [updateAssistant]);
+  const resizeAssistant = useCallback((id: string, w: number, h: number) => updateAssistant(id, { w, h }), [updateAssistant]);
+  const setAssistantProvider = useCallback((id: string, provider: AiProvider) => void updateAssistant(id, { provider }), [updateAssistant]);
+  // Asking and clearing aren't undoable: they go straight to the server.
+  const { request } = rt;
+  const askAssistant = useCallback((id: string, question: string) => request({ type: "assistant.ask", assistantId: id, question }), [request]);
+  const clearAssistant = useCallback((id: string) => void request({ type: "assistant.clear", assistantId: id })?.catch(() => {}), [request]);
+  const removeAssistant = (id: string) => {
+    deleteAssistant(id);
+    setSelectedAssistantId(null);
+  };
+
   // ---------- Highlighter ----------
   const { createStroke, updateStroke, deleteStroke } = changes;
   const strokePreview = useRef<StrokePreviewHandle>(null);
@@ -867,7 +919,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Layer order ----------
-  const selectedItem = selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedVideo ?? selectedStroke;
+  const selectedItem =
+    selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedVideo ?? selectedAssistant ?? selectedStroke;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
@@ -883,6 +936,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedModel) void updateModel(selectedModel.id, { z });
     else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
     else if (selectedVideo) void updateVideo(selectedVideo.id, { z });
+    else if (selectedAssistant) void updateAssistant(selectedAssistant.id, { z });
     else if (selectedStroke) void updateStroke(selectedStroke.id, { z });
   };
 
@@ -890,17 +944,19 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const removeSelected = () =>
     selectedStroke
       ? removeStroke(selectedStroke.id)
-      : selectedVideo
-        ? removeVideo(selectedVideo.id)
-        : selectedChecklist
-          ? removeChecklist(selectedChecklist.id)
-          : selectedModel
-            ? removeModel(selectedModel.id)
-            : selectedWidget
-              ? removeWidget(selectedWidget.id)
-              : selectedDiagram
-                ? removeDiagram(selectedDiagram.id)
-                : removeSelectedNote();
+      : selectedAssistant
+        ? removeAssistant(selectedAssistant.id)
+        : selectedVideo
+          ? removeVideo(selectedVideo.id)
+          : selectedChecklist
+            ? removeChecklist(selectedChecklist.id)
+            : selectedModel
+              ? removeModel(selectedModel.id)
+              : selectedWidget
+                ? removeWidget(selectedWidget.id)
+                : selectedDiagram
+                  ? removeDiagram(selectedDiagram.id)
+                  : removeSelectedNote();
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -917,6 +973,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedChecklistId(null);
       setSelectedStrokeId(null);
       setSelectedVideoId(null);
+      setSelectedAssistantId(null);
       setEditingModel(false);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
@@ -946,6 +1003,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         if (!readOnly) setVideoDialog({ place: { x, y } });
         return;
       }
+      if (toolRef.current === "assistant") {
+        if (!readOnly) addAssistant(x, y);
+        return;
+      }
       // A click away from a thread card closes it. Otherwise the click starts a new comment there,
       // or moves an open new comment box (keeping its text) to the new spot.
       pausePlayback();
@@ -954,7 +1015,23 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedId(null);
       setDraft({ x, y, zoom, objectId: itemAt(allItems, x, y)?.id ?? null });
     },
-    [draft, popover, pausePlayback, allItems, readOnly, moving, moveThread, addNote, addDiagram, addWidget, widgetFeed, addModel, modelAssetId, addChecklist],
+    [
+      draft,
+      popover,
+      pausePlayback,
+      allItems,
+      readOnly,
+      moving,
+      moveThread,
+      addNote,
+      addDiagram,
+      addWidget,
+      widgetFeed,
+      addModel,
+      modelAssetId,
+      addChecklist,
+      addAssistant,
+    ],
   );
 
   // A click on a note with the comment tool comments on it: the same as a click on the canvas there.
@@ -981,6 +1058,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "model") return addModel(at.x, at.y, modelAssetId);
     if (what === "checklist") return addChecklist(at.x, at.y);
     if (what === "video") return setVideoDialog({ place: { x: at.x, y: at.y } });
+    if (what === "assistant") return addAssistant(at.x, at.y);
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -1016,6 +1094,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "y") {
       if (toolRef.current !== "video") chooseTool("video");
       else if (connected && canvas.current) setVideoDialog({ place: { x: canvas.current.centre().x, y: canvas.current.centre().y } });
+    } else if (key === "a") {
+      if (toolRef.current !== "assistant") chooseTool("assistant");
+      else if (connected && canvas.current) addAssistant(canvas.current.centre().x, canvas.current.centre().y);
     } else if (key === "h") {
       chooseTool("highlighter");
       deselectAll();
@@ -1035,9 +1116,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
     } else if (
       (key === "Delete" || key === "Backspace") &&
-      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedStroke)
+      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedAssistant || selectedStroke)
     ) {
       removeSelected();
+    } else if (key === "Enter" && selectedAssistant && !target.closest?.("button, a, select")) {
+      // Into its question box.
+      document.querySelector<HTMLTextAreaElement>(`[data-assistant="${selectedAssistant.id}"] textarea`)?.focus({ preventScroll: true });
     } else if (key === "Enter" && selectedVideo && !target.closest?.("button, a")) {
       setVideoDialog({ place: null });
     } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
@@ -1050,7 +1134,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editNote(selectedNote.id);
     } else if (
       key === "Escape" &&
-      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedStroke)
+      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedAssistant || selectedStroke)
     ) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
@@ -1492,6 +1576,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onResize={resizeVideo}
                           onComment={commentOnNote}
                         />
+                        <AssistantsLayer
+                          assistants={rt.assistants}
+                          tool={tool}
+                          selectedId={selectedAssistantId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          asking={asking}
+                          onSelect={selectAssistant}
+                          onMove={moveAssistant}
+                          onResize={resizeAssistant}
+                          onProvider={setAssistantProvider}
+                          onAsk={askAssistant}
+                          onClear={clearAssistant}
+                          onOpenKeys={setKeysFor}
+                          onComment={commentOnNote}
+                        />
                         <DiagramsLayer
                           diagrams={rt.diagrams}
                           tool={tool}
@@ -1683,6 +1783,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         selectedChecklist={selectedChecklist}
                         selectedStroke={selectedStroke}
                         selectedVideo={selectedVideo}
+                        selectedAssistant={selectedAssistant}
                         onChangeVideo={() => setVideoDialog({ place: null })}
                         highlighterColor={highlighterColor}
                         onHighlighterColor={pickHighlighterColor}
@@ -1804,6 +1905,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
               onPick={pickModel}
               onClose={() => setBrowsing(null)}
             />
+            <ApiKeysDialog open={keysFor !== null} provider={keysFor ?? undefined} onClose={() => setKeysFor(null)} />
             <VideoLinkDialog
               open={videoDialog !== null && (videoDialog.place !== null || selectedVideo !== null)}
               title={videoDialog?.place ? "Add a video" : "Change the video's link"}

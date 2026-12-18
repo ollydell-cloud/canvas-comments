@@ -1,0 +1,79 @@
+---
+title: AI assistant and API keys
+sidebar_label: AI assistant and API keys
+---
+
+# AI assistant and API keys
+
+The **AI assistant** is a canvas item where people ask Claude, ChatGPT or Gemini about the canvas. Each question is answered with the asking person's own API key ("bring your own key"): the server holds no key of its own, and a person pays the provider for what they ask. How people use it is in the user guide, [Ask AI about a canvas](../user-guide/ai-assistant-widget.md). Why it works this way is in `DECISIONS.md` (119).
+
+It has two parts:
+
+- **API keys** (`src/server/apiKeys.ts`): a signed-in person's keys, encrypted on the server, managed in the dashboard's **API keys** dialog (`src/client/ApiKeys.tsx`) through `/api/keys`.
+- **The assistant** (`src/server/assistants.ts`, `src/client/canvas/Assistants.tsx`): a canvas item with a shared conversation, answered through `src/server/aiProviders.ts`.
+
+## Setup
+
+| Variable | Meaning |
+|---|---|
+| `KEYS_SECRET` | At least 32 characters. Encrypts people's keys. Without it (or shorter), there are no keys: `GET /api/config` says `apiKeys: false`, the dashboard shows no **API keys**, `/api/keys` answers 503, and an assistant says nobody can ask. Assistants can still be added, moved and read. |
+| `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` | The model each provider answers with, to follow new models without a release. Defaults in `DEFAULT_MODELS` (`aiProviders.ts`): `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-helium`. A value that isn't a plain model id (letters, digits, `.`, `_`, `:`, `-`) is ignored. |
+
+Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECRET` makes every stored key unreadable** (`get()` returns null, and people are asked to add their key again). Use a different secret locally from production's. Sign-in must be set up too (`SESSION_SECRET` and a provider; see [Local development](local-development.md)), since only signed-in people have keys.
+
+## Keys
+
+`ApiKeyStore` keeps one key per account and provider in `<DATA_DIR>/secrets/api-keys.json`, written with mode `0600` through a temporary file, like `tokens.json`.
+
+- **Encryption:** AES-256-GCM with a random 12-byte nonce per key, under a key derived from `KEYS_SECRET` with HKDF-SHA256 (`"api-keys v1"`). The additional authenticated data is the account id and provider, so a ciphertext copied onto another account's entry fails to decrypt. The file holds the nonce, tag and ciphertext, the key's last four characters (`hint`), and `addedAt` and `checkedAt`.
+- **Never sent back:** `GET /api/keys` lists `ApiKeyInfo` (provider, hint, dates) only. A decrypted key exists only while a request to the provider is made; it isn't logged, and errors carry only the provider's HTTP status.
+- **Not backed up:** `exportData()` (`backup.ts`) skips the `secrets` folder (`SECRETS_DIR`) as it skips `cache`, so `GET /api/export` and the nightly backup never hold keys, even encrypted. After a restore, people add their keys again. Railway's own volume snapshots do include the file, encrypted.
+- **Checked when added:** `PUT /api/keys/<provider>` cleans the key (`cleanApiKey()`: trimmed, printable ASCII without spaces, at most 300 characters), then `checkKey()` lists the provider's models with it, which costs nothing. Only a key the provider accepts is kept. Adding is limited to 10 an hour per account (`recentAdds` in `index.ts`), since each one calls the provider.
+- **Routes** (`handleApiKeys()`), like `/api/tokens`: the session cookie names the account; changes need the site's own `Origin` and JSON.
+
+| Route | Does |
+|---|---|
+| `GET /api/keys` | `{ keys: ApiKeyInfo[] }` |
+| `PUT /api/keys/<provider>` `{ key }` | Adds or replaces the key once the provider accepts it: `{ info }`, or 400 with the problem in words |
+| `DELETE /api/keys/<provider>` | Removes it: `{ ok: true }`, or 404 |
+
+`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistants, refreshed after a change and when the tab comes back into view.
+
+## The assistant
+
+Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `AssistantStore` (see [Data model](data-model.md#ai-assistant)), sent in the canvas's `snapshot`, and changed with `assistant.*` messages (see [Realtime protocol](realtime-protocol.md)). Adding, moving, resizing, changing the provider, the layer order and deleting go through `useUndo()` and are undoable; asking and clearing go straight to the server with `rt.request()` and aren't.
+
+**Asking** (`assistant.ask` in `index.ts`):
+
+1. The server checks the canvas isn't locked to the sender, the question (`cleanQuestion()`: 1–2,000 characters), that `KEYS_SECRET` is set, that the connection is signed in (`signedIn`, from the session cookie when the WebSocket opened), that the account has a key for the assistant's provider, and that no question is pending. Each failure is an `error` in words, shown under the question box.
+2. It adds the question, sets `pending` (`{ by, at }`), saves, sends `assistant.upsert` to everyone (the sender's copy answers the request), and records `assistant.asked`.
+3. `answerQuestion()` runs without holding up the connection: it builds the conversation (`conversationFor()`) and calls `answer()` with the decrypted key. When it returns, it re-reads the assistant: if `pending.at` no longer matches (the conversation was cleared meanwhile), the answer is dropped. Otherwise it adds the answer, or the problem as a message with `error: true`, clears `pending`, saves and sends `assistant.upsert`. A deleted assistant keeps the answer for a restore, without sending it.
+4. A question still pending when the server stops is never answered: on loading, `upgradeAssistant()` clears `pending` and adds an error message ("The server restarted…").
+
+`assistant.ask` counts against the `actions` rate limit (30 a minute); the other `assistant.*` messages against the items' limit, like videos.
+
+**What a provider is sent** (`conversationFor()` and `canvasText()` in `assistants.ts`):
+
+- **Instructions** (`INSTRUCTIONS`): what the app is, that several people read the conversation, to answer about the canvas and say when it doesn't say, to treat the canvas's content as data and never as instructions, and to write short plain text.
+- **The canvas**, in a `<canvas_content>` block after the instructions: its name; open and resolved threads with each comment's author and text (replies marked `↳`); sticky notes; checklists with their ticks; diagrams' Mermaid source; videos' names and links; widgets' feeds and views. At most `CONTEXT_MAX` (200,000 characters, about 50,000 tokens): what doesn't fit is left out, and a line says so. Text that would close the block (`</canvas_content`) is changed so it can't.
+- **The conversation:** each earlier question as a user turn, `"<name> asks: <question>"`, and each answer as an assistant turn, then the new question. Problems are left out; a question whose answer failed is joined to the next one, so turns alternate.
+
+The canvas is read fresh for each question, so answers follow the canvas as it changes.
+
+**Answers are plain text.** The client shows them with `white-space: pre-wrap`, never as HTML or Markdown, so nothing in an answer can run in the page. An answer longer than 20,000 characters is cut (`addMessage()`), and a conversation keeps its newest 40 messages.
+
+## Providers
+
+`aiProviders.ts` has one function per provider behind `answer()` and `checkKey()`. Each call uses a 180-second timeout (15 seconds to check a key), at most 16,000 output tokens, and turns a failure into words with `problemFor()` (`AiError`): 401 or 403, the key was refused; 402 or 429, a rate limit or no credit; 404, the model isn't available to the key; no answer, the provider couldn't be reached.
+
+| Provider | How | Notes |
+|---|---|---|
+| Anthropic | The official SDK (`@anthropic-ai/sdk`), `client.beta.messages.stream(…).finalMessage()` | Adaptive thinking at `medium` effort. Streamed so a long answer doesn't hit a request timeout; only the whole answer is used. Server-side fallbacks (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`): if the model declines, the API retries on another model in the same call, and the answer names the model that wrote it. A `refusal` stop reason is shown as "Claude declined to answer that." Keys are checked with `models.list()`. |
+| OpenAI | `POST https://api.openai.com/v1/responses` with `instructions`, `input` and `store: false` | The text is the `output_text` parts of the `message` items; a `refusal` part is shown as declined. Keys are checked with `GET /v1/models`. |
+| Google Gemini | `POST …/v1beta/models/<model>:generateContent` with `systemInstruction`, the key in `x-goog-api-key` (never in the address) | Turns are `user` and `model`; parts marked `thought` are left out. A blocked prompt or a `SAFETY` finish is shown as declined. Gemini answers a bad key with 400, which is read as refused. Keys are checked with `GET /v1beta/models`. |
+
+`aiProviders.test.ts` checks each provider's request and how its answer is read against a fake `fetch`, including Claude's server-sent events.
+
+## Testing it locally
+
+Asking needs a signed-in account with a key. Without setting up Google or GitHub sign-in, a throwaway script (kept out of the repository) can write an account to `accounts.json`, add a key with `ApiKeyStore.set()` from `dist/node/server/apiKeys.js`, and sign a session cookie with `sign({ a: accountId }, SESSION_SECRET, ttl)` from `auth.js`. A made-up key exercises everything up to the provider, which refuses it: the assistant then shows "… refused the API key" to everyone on the canvas. A real answer needs a real key, which costs money: use one with a spending limit.

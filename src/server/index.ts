@@ -51,7 +51,19 @@ import {
   setOptions,
   cleanOptions,
 } from "./canvases.js";
-import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, StrokeStore, ThreadStore, TrashStore, VideoStore, WidgetStore } from "./store.js";
+import {
+  AssistantStore,
+  CanvasStore,
+  ChecklistStore,
+  DiagramStore,
+  ModelStore,
+  NoteStore,
+  StrokeStore,
+  ThreadStore,
+  TrashStore,
+  VideoStore,
+  WidgetStore,
+} from "./store.js";
 import {
   cleanStrokeColor,
   cleanStrokeFields,
@@ -115,6 +127,22 @@ import {
 } from "./notes.js";
 import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, updateVideo, type VideoChange, videoSubject } from "./videos.js";
+import {
+  type AssistantChange,
+  addMessage,
+  assistantSubject,
+  cleanAssistantFields,
+  cleanQuestion,
+  conversationFor,
+  createAssistant,
+  publicAssistant,
+  type StoredAssistant,
+  updateAssistant,
+} from "./assistants.js";
+import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
+import { AiError, answer, checkKey } from "./aiProviders.js";
+import { AI_PROVIDER_INFO } from "../shared/ai.js";
+import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import { handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
@@ -157,6 +185,7 @@ const MODELS_DIR = path.resolve(DATA_ROOT, "models");
 const CHECKLISTS_DIR = path.resolve(DATA_ROOT, "checklists");
 const STROKES_DIR = path.resolve(DATA_ROOT, "strokes");
 const VIDEOS_DIR = path.resolve(DATA_ROOT, "videos");
+const ASSISTANTS_DIR = path.resolve(DATA_ROOT, "assistants");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -200,6 +229,9 @@ await strokes.load();
 /** Videos (their links), per canvas; deleted ones kept for a day, for undo. */
 const videos = new VideoStore(VIDEOS_DIR);
 await videos.load();
+/** AI assistants and their conversations, per canvas; deleted ones kept for a day, for undo. */
+const assistants = new AssistantStore(ASSISTANTS_DIR);
+await assistants.load();
 
 /**
  * Adds a canvas's starting checklists (STARTING_CHECKLISTS), once: a new canvas when it's made,
@@ -235,10 +267,22 @@ const avatars = new AvatarStore(path.resolve(DATA_ROOT, "avatars.json"));
 const accounts = new AccountStore(path.resolve(DATA_ROOT, "accounts.json"));
 const SESSION_SECRET = process.env.SESSION_SECRET;
 /** What the browser may know of the environment (`GET /api/config`): public by nature. */
-const CLIENT_CONFIG: ClientConfig = { keyedFeeds: keyedFeeds(process.env), mapKey: process.env.CARTO_API_KEY?.trim() || null };
+const KEYS_SECRET = process.env.KEYS_SECRET?.trim() ?? "";
+if (KEYS_SECRET && KEYS_SECRET.length < MIN_SECRET_LENGTH) console.warn(`KEYS_SECRET is shorter than ${MIN_SECRET_LENGTH} characters: API keys are off.`);
+// People's own AI API keys, encrypted, outside backups (apiKeys.ts); none without KEYS_SECRET.
+const apiKeys = KEYS_SECRET.length >= MIN_SECRET_LENGTH ? new ApiKeyStore(path.resolve(DATA_ROOT, SECRETS_DIR, "api-keys.json"), KEYS_SECRET) : null;
+await apiKeys?.load();
+/** Times each account added an API key in the last hour (handleApiKeys). */
+const recentKeyAdds = new Map<string, number[]>();
+const CLIENT_CONFIG: ClientConfig = {
+  keyedFeeds: keyedFeeds(process.env),
+  mapKey: process.env.CARTO_API_KEY?.trim() || null,
+  apiKeys: apiKeys !== null,
+};
 // Personal access tokens for the MCP endpoint's write tools: hashes only (tokens.ts).
 const tokens = new TokenStore(path.resolve(DATA_ROOT, "tokens.json"));
-const flushAll = () => Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), tokens.flush(), history.flush(), trash.flush()]);
+const flushAll = () =>
+  Promise.all([store.flush(), canvases.flush(), avatars.flush(), accounts.flush(), tokens.flush(), apiKeys?.flush(), history.flush(), trash.flush()]);
 await avatars.load();
 await accounts.load();
 await tokens.load();
@@ -458,6 +502,17 @@ const server = http.createServer(async (req, res) => {
   }
   // The signed-in person's access tokens for the MCP endpoint (tokens.ts).
   if (await handleTokens(req, res, url, { tokens, accountId: signedInAccountId(req), origin: originOf(req.headers) })) return;
+  // The signed-in person's own AI API keys (apiKeys.ts).
+  if (
+    await handleApiKeys(req, res, url, {
+      keys: apiKeys,
+      accountId: signedInAccountId(req),
+      origin: originOf(req.headers),
+      check: (provider, key) => checkKey(provider, key),
+      recentAdds: recentKeyAdds,
+    })
+  )
+    return;
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
     accounts,
@@ -623,6 +678,12 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "video.update": "notes",
   "video.delete": "notes",
   "video.restore": "notes",
+  "assistant.create": "notes",
+  "assistant.update": "notes",
+  "assistant.delete": "notes",
+  "assistant.restore": "notes",
+  "assistant.clear": "notes",
+  "assistant.ask": "actions",
   "feed.watch": "actions",
 };
 const authors = new Map<WebSocket, string>();
@@ -844,6 +905,7 @@ function topZ(canvasId: string): number {
     ...checklists.live(canvasId).map((c) => c.z + 1),
     ...strokes.live(canvasId).map((s) => s.z + 1),
     ...videos.live(canvasId).map((v) => v.z + 1),
+    ...assistants.live(canvasId).map((a) => a.z + 1),
   );
 }
 
@@ -941,6 +1003,75 @@ async function recordVideoChange(video: StoredVideo, change: VideoChange, author
   if (change === "order") return;
   const type = change === "url" ? "video.changed" : change === "position" ? "video.moved" : "video.resized";
   await record(video.canvasId, type, author, { videoId: video.id, subject: videoSubject(video) }, video.updatedAt);
+}
+
+/** Sends an AI assistant change to the canvas's clients; the sender's copy carries the request id. */
+function publishAssistant(ws: WebSocket, msg: Extract<ServerMessage, { type: "assistant.upsert" | "assistant.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** An AI assistant on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireAssistant(ws: WebSocket, assistantId: unknown): StoredAssistant {
+  const canvas = currentCanvas(ws);
+  const assistant = typeof assistantId === "string" ? assistants.find(canvas.id, assistantId) : undefined;
+  if (!assistant || assistant.deletedAt !== null) throw new UserError("That assistant no longer exists.");
+  return assistant;
+}
+
+/** Records a change to an AI assistant. A new layer order isn't recorded, as for notes and diagrams. */
+async function recordAssistantChange(assistant: StoredAssistant, change: AssistantChange, author: string, from: StoredAssistant["provider"]): Promise<void> {
+  if (change === "order") return;
+  const fields = { assistantId: assistant.id, subject: assistantSubject(assistant) };
+  if (change === "provider") {
+    const to = AI_PROVIDER_INFO[assistant.provider].assistant;
+    await record(assistant.canvasId, "assistant.changed", author, { ...fields, from: AI_PROVIDER_INFO[from].assistant, to }, assistant.updatedAt);
+    return;
+  }
+  await record(assistant.canvasId, change === "position" ? "assistant.moved" : "assistant.resized", author, fields, assistant.updatedAt);
+}
+
+/**
+ * Answers an assistant's pending question with the asker's key, then adds the answer (or the
+ * problem) to the conversation and sends it to the canvas. If the conversation was cleared while
+ * waiting, the answer is dropped; if the assistant was deleted, it's kept for a restore.
+ */
+async function answerQuestion(assistant: StoredAssistant, accountId: string, key: string, author: string): Promise<void> {
+  const { canvasId, provider } = assistant;
+  const askedAt = assistant.pending?.at;
+  const canvas = canvases.get(canvasId);
+  let reply: Parameters<typeof addMessage>[1];
+  try {
+    if (!canvas) throw new AiError("The canvas no longer exists.");
+    const content = {
+      canvas,
+      threads: store.list(canvasId),
+      notes: notes.live(canvasId),
+      checklists: checklists.live(canvasId),
+      diagrams: diagrams.live(canvasId),
+      videos: videos.live(canvasId),
+      widgets: widgets.live(canvasId),
+    };
+    const got = await answer(provider, key, conversationFor(assistant, content));
+    apiKeys?.checked(accountId, provider);
+    reply = { role: "answer", text: got.text, author, provider, model: got.model };
+  } catch (err) {
+    if (!(err instanceof AiError)) console.error("Answering an assistant's question failed:", err instanceof Error ? err.name : "unknown");
+    reply = {
+      role: "answer",
+      text: err instanceof AiError ? err.message : "Something went wrong getting an answer. Try again.",
+      author,
+      provider,
+      error: true,
+    };
+  }
+  const current = assistants.find(canvasId, assistant.id);
+  if (!current || !current.pending || current.pending.at !== askedAt) return; // cleared meanwhile
+  addMessage(current, reply);
+  current.pending = null;
+  await assistants.put(current);
+  if (current.deletedAt === null) broadcast({ type: "assistant.upsert", assistant: publicAssistant(current) }, canvasId);
 }
 
 /** Sends a widget change to the canvas's clients; the sender's copy carries the request id. */
@@ -1394,6 +1525,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         checklists: checklists.live(canvas.id),
         strokes: strokes.live(canvas.id),
         videos: videos.live(canvas.id),
+        assistants: assistants.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -1443,6 +1575,16 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const video of videos.live(from.id)) await videos.put({ ...video, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const assistant of assistants.live(from.id))
+        await assistants.put({
+          ...assistant,
+          messages: [...assistant.messages],
+          pending: null,
+          id: randomUUID(),
+          canvasId: canvas.id,
+          deletedAt: null,
+          deletedBy: null,
+        });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const model of models.live(from.id))
         await models.put({
@@ -1504,6 +1646,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await checklists.remove(canvas.id);
       await strokes.remove(canvas.id);
       await videos.remove(canvas.id);
+      await assistants.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -1828,6 +1971,102 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await videos.put(video);
       publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
       await record(canvas.id, "video.restored", author, { videoId: video.id, subject: videoSubject(video) });
+      return;
+    }
+    case "assistant.create": {
+      const canvas = currentCanvas(ws);
+      if (assistants.count(canvas.id) >= LIMITS.assistantsMax) throw new UserError(`A canvas can hold at most ${LIMITS.assistantsMax} AI assistants.`);
+      const assistant = createAssistant(canvas.id, author, cleanAssistantFields(msg));
+      assistant.z = topZ(canvas.id);
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "assistant.added", author, { assistantId: assistant.id, subject: assistantSubject(assistant) }, assistant.createdAt);
+      return;
+    }
+    case "assistant.update": {
+      const assistant = requireAssistant(ws, msg.assistantId);
+      const fields = cleanAssistantFields(msg);
+      const from = { x: assistant.x, y: assistant.y, provider: assistant.provider };
+      const changes = updateAssistant(assistant, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant), requestId });
+        return;
+      }
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the assistant go with it.
+        const moved = moveNoteThreads(store.list(assistant.canvasId), assistant.id, assistant.x - from.x, assistant.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, assistant.canvasId);
+      }
+      for (const change of changes) await recordAssistantChange(assistant, change, author, from.provider);
+      return;
+    }
+    case "assistant.delete": {
+      const assistant = requireAssistant(ws, msg.assistantId);
+      assistant.deletedAt = new Date().toISOString();
+      assistant.deletedBy = author;
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.remove", assistantId: assistant.id, by: author }, cleanRequestId(msg.requestId));
+      await record(assistant.canvasId, "assistant.deleted", author, { assistantId: assistant.id, subject: assistantSubject(assistant) }, assistant.deletedAt);
+      return;
+    }
+    case "assistant.restore": {
+      const canvas = currentCanvas(ws);
+      const assistant = typeof msg.assistantId === "string" ? assistants.find(canvas.id, msg.assistantId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (assistant && assistant.deletedAt === null) {
+        if (requestId) send(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant), requestId }); // already back
+        return;
+      }
+      if (!assistant || !restorable(assistant)) throw new UserError("That assistant was deleted too long ago to bring back.");
+      if (assistants.count(canvas.id) >= LIMITS.assistantsMax) throw new UserError(`A canvas can hold at most ${LIMITS.assistantsMax} AI assistants.`);
+      assistant.deletedAt = null;
+      assistant.deletedBy = null;
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, requestId);
+      await record(canvas.id, "assistant.restored", author, { assistantId: assistant.id, subject: assistantSubject(assistant) });
+      return;
+    }
+    case "assistant.ask": {
+      const assistant = requireAssistant(ws, msg.assistantId);
+      const question = cleanQuestion(msg.question);
+      const { company, assistant: name } = AI_PROVIDER_INFO[assistant.provider];
+      if (!apiKeys) throw new UserError("This server can't use API keys, so the assistant can't answer.");
+      const account = signedIn.get(ws);
+      if (!account) throw new UserError(`Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`);
+      const key = apiKeys.get(account.id, assistant.provider);
+      if (!key) throw new UserError(`Add your ${company} API key under API keys on the dashboard to ask ${name}.`);
+      if (assistant.pending) throw new UserError(`${name} is still answering ${assistant.pending.by}. Ask when it's done.`);
+      const at = new Date();
+      addMessage(assistant, { role: "question", text: question, author }, at);
+      assistant.pending = { by: author, at: at.toISOString() };
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, cleanRequestId(msg.requestId));
+      await record(assistant.canvasId, "assistant.asked", author, {
+        assistantId: assistant.id,
+        subject: assistantSubject(assistant),
+        to: question.length > 80 ? `${question.slice(0, 79)}…` : question,
+      });
+      void answerQuestion(assistant, account.id, key, author);
+      return;
+    }
+    case "assistant.clear": {
+      const assistant = requireAssistant(ws, msg.assistantId);
+      const requestId = cleanRequestId(msg.requestId);
+      if (assistant.messages.length === 0 && !assistant.pending) {
+        if (requestId) send(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant), requestId });
+        return;
+      }
+      assistant.messages = [];
+      assistant.pending = null; // an answer still coming is dropped
+      assistant.updatedBy = author;
+      assistant.updatedAt = new Date().toISOString();
+      await assistants.put(assistant);
+      publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, requestId);
+      await record(assistant.canvasId, "assistant.cleared", author, { assistantId: assistant.id, subject: assistantSubject(assistant) });
       return;
     }
     case "stroke.erase": {
@@ -2307,6 +2546,7 @@ const heartbeat = setInterval(() => {
   void checklists.prune();
   void strokes.prune();
   void videos.prune();
+  void assistants.prune();
 }, 30_000);
 
 server.listen(PORT, () => {

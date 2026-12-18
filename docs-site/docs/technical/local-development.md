@@ -194,7 +194,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | HTTP port. Railway sets it. |
-| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `avatars.json`, `accounts.json` and `tokens.json` |
+| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `assistants/*.json`, `avatars.json`, `accounts.json`, `tokens.json` and `secrets/api-keys.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |
@@ -209,6 +209,8 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | `OXYFI_API_KEY` | Not set | A Trafiklab key for Oxyfi's train positions: turns on the **Trains in Sweden (Oxyfi)** feed (see [Deployment](deployment.md#trains-in-sweden-oxyfi)). A key serves one connection at a time, so don't use production's key on your own computer: it would cut production off. Without it the feed isn't listed |
 | `TRAFIKVERKET_API_KEY` | Not set | A [Trafikverket](https://data.trafikverket.se/) open API key: Swedish trains' timetables, for Oxyfi's trains' routes, stops and times (see [Deployment](deployment.md#swedish-trains-timetables-trafikverket)). Without it Oxyfi's trains show without their trip |
 | `SESSION_SECRET` | Not set | At least 32 random characters: signs the sign-in cookies. Without it no sign-in button shows. Changing it signs everyone out |
+| `KEYS_SECRET` | Not set | At least 32 random characters: encrypts people's own AI API keys and turns on **API keys** and asking [AI assistants](ai-assistant.md). Needs sign-in set up. Use a different one from production's; changing it makes the stored keys unreadable |
+| `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` | `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-helium` | The model each provider answers AI assistants with (see [AI assistant and API keys](ai-assistant.md#setup)) |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
 | `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |

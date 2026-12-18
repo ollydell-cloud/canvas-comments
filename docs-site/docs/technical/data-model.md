@@ -126,6 +126,50 @@ A video is a link, not a file: nothing is uploaded, and each browser plays it fr
 - **Its name:** `videoName()` (`src/shared/video.ts`): the site's ("YouTube video"), or a file's name ("Video file · demo.mp4"). The canvas shows it in the title bar; History uses it (`videoSubject()`).
 - **Playing** is the browser's alone: nothing about it is sent or saved (see [Canvas](canvas.md#videos)).
 
+## AI assistant
+
+```ts
+interface Assistant {
+  id: string;              // UUID
+  canvasId: string;
+  x: number;               // top left corner of its frame, in world coordinates
+  y: number;
+  w: number;               // the frame's size, 240–2,000 (LIMITS.assistantSizeMin/Max); new ones 420 × 480 (ASSISTANT_DEFAULT_SIZE)
+  h: number;
+  provider: "anthropic" | "openai" | "gemini"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
+  messages: AssistantMessage[]; // the conversation, oldest first, at most 40
+  pending: { by: string; at: string } | null; // a question being answered: who asked, and when
+  z: number;               // layer order, shared with the other items (see Sticky note)
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+interface AssistantMessage {
+  id: string;
+  role: "question" | "answer";
+  text: string;            // plain text: a question up to 2,000 characters, an answer up to 20,000
+  author: string;          // who asked; for an answer, whose question it answers
+  provider?: AiProvider;   // an answer's provider
+  model?: string;          // the model that wrote it, as the provider reports it
+  error?: true;            // a problem shown in place of an answer, not sent to the provider again
+  at: string;
+}
+```
+
+A shared conversation with an AI model about the canvas, answered with the asking person's own API key (see [AI assistant and API keys](ai-assistant.md)). Rules, in `src/server/assistants.ts` and `assistant.*` in `index.ts`:
+
+- **Anyone** who can comment can add, move, resize, change the provider of, clear or delete any assistant; on a locked canvas, only the owner.
+- **Asking** needs a signed-in person with a key for the assistant's provider, `KEYS_SECRET` set on the server, and no question pending. A question is 1–2,000 characters (`cleanQuestion()`).
+- **Answers** are plain text, cut at 20,000 characters (`addMessage()`); the newest 40 messages are kept. A failure is kept as a message with `error: true`, in words.
+- **Pending:** one question at a time. Clearing while it's pending drops the answer when it comes. On loading, `upgradeAssistant()` turns a question left pending by a restart into an error message.
+- **Coordinates and size:** as a video's (`cleanAssistantFields()`, sizes within 240–2,000).
+- **Deleting** keeps the assistant for a day for `assistant.restore`, like notes.
+- **Copying a canvas** copies its assistants with their conversations, none pending.
+- **Limit:** 20 assistants a canvas (`LIMITS.assistantsMax`), not counting deleted ones.
+- **Its name:** the provider's assistant, "Claude assistant" (`assistantSubject()`), in History.
+
 ## Widget
 
 A live data widget: a feed, shown one way. The widget is saved; its feed's data isn't (see [Live data](live-data.md)).
@@ -373,6 +417,8 @@ interface StoredToken {
 
 Expired tokens are dropped when the file loads. The browser sees `AccessToken` (`src/shared/protocol.ts`): the same without `accountId` and `hash`.
 
+**API keys:** a signed-in person's own keys for AI providers are stored by `ApiKeyStore` (`src/server/apiKeys.ts`) in `<DATA_DIR>/secrets/api-keys.json` (mode 600), encrypted with AES-256-GCM under `KEYS_SECRET`: one entry per account and provider with the nonce, tag and ciphertext, the key's last 4 characters (`hint`), `addedAt` and `checkedAt`. The `secrets` folder is left out of `GET /api/export`, so backups never hold keys. The browser sees `ApiKeyInfo` (`src/shared/ai.ts`): provider, hint and dates. See [AI assistant and API keys](ai-assistant.md#keys).
+
 Names without a stored colour, such as authors from before avatars, get `fallbackColor(name)`: a palette colour picked from a hash of the name, so it's the same on every screen.
 
 ## Rules
@@ -418,6 +464,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Widgets | 50 a canvas (`widgetsMax`); size 160–2,000 (`widgetSizeMin`, `widgetSizeMax`); `key` up to 64 characters (`feedKeyMax`); coordinates as notes |
 | Checklists | 200 a canvas (`checklistsMax`); 50 tasks each (`checklistTasksMax`); a task up to 200 characters (`checklistTaskMax`), a title up to 100 (`checklistTitleMax`); width 200–1,200 (`checklistWidthMin`, `checklistWidthMax`); coordinates as notes |
 | Highlighter strokes | 2,000 a canvas (`strokesMax`); 1,000 points each (`strokePointsMax`), within ±1,000,000, rounded to 0.01; thickness 0.01–4,000 (`strokeWidthMin`, `strokeWidthMax`); moves as notes |
+| AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
 | 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
 | Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |
@@ -426,7 +473,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`), `StrokeStore` highlighter strokes, in `<DATA_DIR>/strokes/<canvasId>.json`, and `VideoStore` videos (their links), in `<DATA_DIR>/videos/<canvasId>.json` (`{ id, videos: [...] }`); all of them are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`), `StrokeStore` highlighter strokes, in `<DATA_DIR>/strokes/<canvasId>.json`, `VideoStore` videos (their links), in `<DATA_DIR>/videos/<canvasId>.json` (`{ id, videos: [...] }`), and `AssistantStore` AI assistants with their conversations, in `<DATA_DIR>/assistants/<canvasId>.json` (`{ id, assistants: [...] }`); all of them are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -484,7 +531,9 @@ interface HistoryEntry {
                        // model.resized, model.deleted, model.restored, model.extracted, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
                        // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased,
-                       // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored
+                       // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored,
+                       // assistant.added, assistant.changed (a new provider), assistant.moved, assistant.resized, assistant.deleted,
+                       // assistant.restored, assistant.asked, assistant.cleared
   at: string;
   by: string | null;   // null: the default canvas's creation
   threadId?: string;   // the thread it's about (it may since be deleted)
@@ -495,7 +544,8 @@ interface HistoryEntry {
   checklistId?: string; // the checklist it's about
   strokeId?: string;   // the highlighter stroke it's about (stroke.added: the first of a run)
   videoId?: string;    // the video it's about
-  subject?: string;    // the thread's or note's first words, the diagram's title, the widget's feed and view ("Prices (simulated) · Chart"), the model's library name ("Torus knot"), the checklist's title, or the video's name ("YouTube video"), at the time (none for note.edited)
+  assistantId?: string; // the AI assistant it's about
+  subject?: string;    // the thread's or note's first words, the diagram's title, the widget's feed and view ("Prices (simulated) · Chart"), the model's library name ("Torus knot"), the checklist's title, the video's name ("YouTube video"), or the assistant's ("Claude assistant"), at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name
   to?: string;         // canvas.renamed: the new name; comment.added and .edited: the comment's first words; checklist.ticked and .unticked: the task
   count?: number;      // threads.resolved and threads.reopened
@@ -503,7 +553,7 @@ interface HistoryEntry {
 }
 ```
 
-- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, reshapings, and turns (`model.turned`), by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Checklists (`recordChecklistChange()`, named by their title) group writing in them like notes; each tick or untick is its own entry, naming the task; a new width or layer order isn't recorded. Highlighter strokes (`recordStrokeChange()`, named by nothing: a line has no words) group strokes drawn by the same person within 2 minutes into one `stroke.added` entry, and recolourings or moves of the same stroke the same way; a layer order isn't recorded. Videos record each change on its own (`recordVideoChange()`, named by `videoSubject()`); `video.changed` names the video as it is after the change, and a layer order isn't recorded. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
+- **Recording:** `record()` in `index.ts` runs after each change is saved: it appends the entry and sends `history.add` to everyone on the canvas. Entries use the change's own time where it has one (a comment's `createdAt`, an event's `at`). Likes and thumbnails aren't recorded. A **Resolve all** of several threads is one `threads.resolved` entry, and undoing it one `threads.reopened`. Typing in a note is saved as it goes, so text changes by the same person to the same note within 2 minutes are one `note.edited` entry (`recordNoteChange()`), with no text, since it would be half written. Diagram edits are grouped the same way (`recordDiagramChange()`), named by the diagram's title; a new size alone isn't recorded, since it follows the drawing, and neither is a new layer order. Widgets record each change on its own (`recordWidgetChange()`), named by `widgetSubject()`; `widget.edited` names the widget as it is after the change, and a layer order isn't recorded. Models (`recordModelChange()`, named by their library name, `modelSubject()`) group new looks, reshapings, and turns (`model.turned`), by the same person to the same model within 2 minutes into one entry, since trying colours or dragging a slider is one change; moves and resizes are recorded each time, and a layer order isn't. Checklists (`recordChecklistChange()`, named by their title) group writing in them like notes; each tick or untick is its own entry, naming the task; a new width or layer order isn't recorded. Highlighter strokes (`recordStrokeChange()`, named by nothing: a line has no words) group strokes drawn by the same person within 2 minutes into one `stroke.added` entry, and recolourings or moves of the same stroke the same way; a layer order isn't recorded. Videos record each change on its own (`recordVideoChange()`, named by `videoSubject()`); `video.changed` names the video as it is after the change, and a layer order isn't recorded. AI assistants (`recordAssistantChange()`, named by `assistantSubject()`) record each change on its own; `assistant.changed` has the old and new assistant in `from` and `to`, `assistant.asked` the question's first 80 characters in `to`; answers and a layer order aren't recorded. Undo and redo are recorded like any change: a restore is `comment.restored`, or `thread.restored` when the whole thread comes back. **A new kind of change needs a `record()` call and a `HistoryType`.**
 - **Storage:** `HistoryStore` in `src/server/history.ts` keeps one append-only file per canvas, `<DATA_DIR>/history/<canvasId>.jsonl`, one JSON entry per line, written in order through a queue per canvas and flushed on shutdown. A log is read the first time it's asked for and kept in memory. When it passes 2,000 entries, it's rewritten with the latest 500 (`LIMITS.historyMax`). Unreadable lines are skipped. Deleting a canvas deletes its history.
 - **Before recording began:** `rebuiltHistory()` turns what the canvas and its threads keep into entries (`recorded: false`): the canvas's creation, each thread's start, replies, edits, and `resolved`, `reopened` and `moved` events. Only those before the first recorded entry are used (`since`), so nothing appears twice. Renames, locks, likes and deleted comments or threads from then left no trace.
 - **Sent:** `historyOf()` merges both, latest first, and sends at most `LIMITS.historyMax` (500).

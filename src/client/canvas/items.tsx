@@ -20,6 +20,8 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "widget"; feedId: string; view: string }
     /** A video, by its link (Videos.tsx). */
     | { kind: "video"; url: string }
+    /** An AI assistant (Assistants.tsx). */
+    | { kind: "assistant" }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
     | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape; orientation: ModelOrientation }
   );
@@ -199,6 +201,8 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return null; // drawn by WidgetsLayer
     case "video":
       return null; // drawn by VideosLayer
+    case "assistant":
+      return null; // drawn by AssistantsLayer
     case "asset":
       return null; // drawn by ModelsLayer
   }

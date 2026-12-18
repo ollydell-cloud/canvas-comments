@@ -133,6 +133,12 @@ channels:
       videoUpdate: { $ref: "#/components/messages/videoUpdate" }
       videoDelete: { $ref: "#/components/messages/videoDelete" }
       videoRestore: { $ref: "#/components/messages/videoRestore" }
+      assistantCreate: { $ref: "#/components/messages/assistantCreate" }
+      assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
+      assistantDelete: { $ref: "#/components/messages/assistantDelete" }
+      assistantRestore: { $ref: "#/components/messages/assistantRestore" }
+      assistantAsk: { $ref: "#/components/messages/assistantAsk" }
+      assistantClear: { $ref: "#/components/messages/assistantClear" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -164,6 +170,8 @@ channels:
       strokesChange: { $ref: "#/components/messages/strokesChange" }
       videoUpsert: { $ref: "#/components/messages/videoUpsert" }
       videoRemove: { $ref: "#/components/messages/videoRemove" }
+      assistantUpsert: { $ref: "#/components/messages/assistantUpsert" }
+      assistantRemove: { $ref: "#/components/messages/assistantRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
       feedBatch: { $ref: "#/components/messages/feedBatch" }
       history: { $ref: "#/components/messages/history" }
@@ -598,6 +606,52 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/videoRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *videoAnswers }
+  receiveAssistantCreate:
+    action: receive
+    title: Add an AI assistant
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &assistantAnswers
+        - $ref: "#/channels/socket/messages/assistantUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveAssistantUpdate:
+    action: receive
+    title: Change an AI assistant's service, position, size or layer (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *assistantAnswers }
+  receiveAssistantDelete:
+    action: receive
+    title: Delete an AI assistant (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/assistantRemove"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveAssistantRestore:
+    action: receive
+    title: Bring back a deleted AI assistant (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *assistantAnswers }
+  receiveAssistantAsk:
+    action: receive
+    title: Ask an AI assistant a question, with your own API key (signed in)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantAsk" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *assistantAnswers }
+  receiveAssistantClear:
+    action: receive
+    title: Empty an AI assistant's conversation (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantClear" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *assistantAnswers }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -771,6 +825,16 @@ operations:
     title: A video was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/videoRemove" }]
+  sendAssistantUpsert:
+    action: send
+    title: An AI assistant was added, changed, asked or answered
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantUpsert" }]
+  sendAssistantRemove:
+    action: send
+    title: An AI assistant was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/assistantRemove" }]
   sendFeedSnapshot:
     action: send
     title: Everything a feed has now
@@ -1625,6 +1689,102 @@ components:
           type: { const: video.restore }
           videoId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantCreate:
+      name: assistant.create
+      title: assistant.create
+      summary: >-
+        Add an AI assistant with its top left corner at a world point. provider defaults to
+        anthropic; w and h to 420 by 480. At most 20 assistants a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y]
+        dependentRequired: { w: [h], h: [w] }
+        properties:
+          type: { const: assistant.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          provider: { $ref: "#/components/schemas/AiProvider" }
+          w: { $ref: "#/components/schemas/AssistantSize" }
+          h: { $ref: "#/components/schemas/AssistantSize" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantUpdate:
+      name: assistant.update
+      title: assistant.update
+      summary: >-
+        Change any of an AI assistant's provider, position, size or layer order (z); x with y, w
+        with h. Comments pinned to it move with it (threads.upsert). A change that changes nothing
+        is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, assistantId]
+        dependentRequired: { x: [y], y: [x], w: [h], h: [w] }
+        properties:
+          type: { const: assistant.update }
+          assistantId: { $ref: "#/components/schemas/Id" }
+          provider: { $ref: "#/components/schemas/AiProvider" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/AssistantSize" }
+          h: { $ref: "#/components/schemas/AssistantSize" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantDelete:
+      name: assistant.delete
+      title: assistant.delete
+      summary: Delete an AI assistant. The server keeps it for a day for assistant.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, assistantId]
+        properties:
+          type: { const: assistant.delete }
+          assistantId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantRestore:
+      name: assistant.restore
+      title: assistant.restore
+      summary: Bring back an AI assistant deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, assistantId]
+        properties:
+          type: { const: assistant.restore }
+          assistantId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantAsk:
+      name: assistant.ask
+      title: assistant.ask
+      summary: >-
+        Ask an AI assistant a question (at most 2,000 characters). The sender must be signed in and
+        have an API key for the assistant's provider (/api/keys), which pays for the answer; one
+        question at a time. Answered with assistant.upsert, the question added and pending set;
+        another assistant.upsert, to everyone on the canvas, brings the answer or the problem.
+        The provider is sent the canvas's comments, sticky notes, checklists, diagrams, videos'
+        links and widgets' feeds. Not undoable.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, assistantId, question]
+        properties:
+          type: { const: assistant.ask }
+          assistantId: { $ref: "#/components/schemas/Id" }
+          question: { type: string, minLength: 1, maxLength: 2000 }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantClear:
+      name: assistant.clear
+      title: assistant.clear
+      summary: Empty an AI assistant's conversation, dropping an answer still to come. Not undoable.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, assistantId]
+        properties:
+          type: { const: assistant.clear }
+          assistantId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     strokeErase:
       name: stroke.erase
       title: stroke.erase
@@ -1757,7 +1917,7 @@ components:
       summary: After a hello with a canvas, that canvas and all its threads.
       payload:
         type: object
-        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists, strokes, videos]
+        required: [type, canvas, threads, notes, diagrams, widgets, models, checklists, strokes, videos, assistants]
         properties:
           type: { const: snapshot }
           canvas: { $ref: "#/components/schemas/Canvas" }
@@ -1769,6 +1929,7 @@ components:
           checklists: { type: array, items: { $ref: "#/components/schemas/Checklist" } }
           strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
           videos: { type: array, items: { $ref: "#/components/schemas/Video" } }
+          assistants: { type: array, items: { $ref: "#/components/schemas/Assistant" } }
     canvases:
       name: canvases
       title: canvases
@@ -2007,6 +2168,29 @@ components:
         properties:
           type: { const: video.remove }
           videoId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantUpsert:
+      name: assistant.upsert
+      title: assistant.upsert
+      summary: An AI assistant was added, changed, brought back, asked, answered or cleared. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, assistant]
+        properties:
+          type: { const: assistant.upsert }
+          assistant: { $ref: "#/components/schemas/Assistant" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    assistantRemove:
+      name: assistant.remove
+      title: assistant.remove
+      summary: An AI assistant was deleted.
+      payload:
+        type: object
+        required: [type, assistantId, by]
+        properties:
+          type: { const: assistant.remove }
+          assistantId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     strokesChange:
@@ -2257,7 +2441,7 @@ components:
       minimum: -1000000000000000
       maximum: 1000000000000000
       description: >-
-        Stacking order among a canvas's notes, diagrams, widgets, 3D models, checklists, strokes and videos: higher is drawn on top; ties go by
+        Stacking order among a canvas's notes, diagrams, widgets, 3D models, checklists, strokes, videos and AI assistants: higher is drawn on top; ties go by
         createdAt, then id. Only the order matters, not the values, so gaps are fine. New items
         go on top; Bring forward picks a value between the next two items.
     DiagramSize: { type: number, minimum: 80, maximum: 4000, description: World units, rounded. }
@@ -2500,6 +2684,49 @@ components:
         w: { $ref: "#/components/schemas/VideoSize" }
         h: { $ref: "#/components/schemas/VideoSize" }
         url: { $ref: "#/components/schemas/VideoUrl" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    AiProvider: { type: string, enum: [anthropic, openai, gemini], description: "The AI service: Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini)." }
+    AssistantSize: { type: number, minimum: 240, maximum: 2000, description: World units, rounded. }
+    AssistantMessage:
+      type: object
+      required: [id, role, text, author, at]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        role: { type: string, enum: [question, answer] }
+        text: { type: string, maxLength: 20000, description: Plain text. Answers longer than 20,000 characters are cut. }
+        author: { $ref: "#/components/schemas/Author", description: "Who asked; for an answer, whose API key paid for it." }
+        provider: { $ref: "#/components/schemas/AiProvider" }
+        model: { type: string, description: "An answer's model, as the provider named it." }
+        error: { type: boolean, description: "An answer that is a problem instead (a refused key, a rate limit)." }
+        at: { $ref: "#/components/schemas/Timestamp" }
+    Assistant:
+      type: object
+      description: >-
+        An AI assistant in a frame w by h world units, its top left corner at x, y: a conversation
+        everyone on the canvas sees, at most 40 messages (older ones are dropped). pending while a
+        question is being answered.
+      required: [id, canvasId, x, y, w, h, provider, messages, pending, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/AssistantSize" }
+        h: { $ref: "#/components/schemas/AssistantSize" }
+        provider: { $ref: "#/components/schemas/AiProvider" }
+        messages: { type: array, maxItems: 40, items: { $ref: "#/components/schemas/AssistantMessage" } }
+        pending:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [by, at]
+              properties:
+                by: { $ref: "#/components/schemas/Author" }
+                at: { $ref: "#/components/schemas/Timestamp" }
         z: { $ref: "#/components/schemas/LayerOrder" }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { $ref: "#/components/schemas/Timestamp" }
@@ -2774,6 +3001,14 @@ components:
         - video.resized
         - video.deleted
         - video.restored
+        - assistant.added
+        - assistant.changed
+        - assistant.moved
+        - assistant.resized
+        - assistant.deleted
+        - assistant.restored
+        - assistant.asked
+        - assistant.cleared
     HistoryEntry:
       type: object
       required: [id, type, at, by, recorded]
@@ -2790,9 +3025,10 @@ components:
         checklistId: { $ref: "#/components/schemas/Id" }
         strokeId: { $ref: "#/components/schemas/Id", description: "stroke.*: strokes one person draws in a row are one stroke.added entry, about the first." }
         videoId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, or the video's site (YouTube video), when it happened." }
-        from: { type: string, description: "canvas.renamed: the old name. canvas.background and canvas.grid: the old one's name." }
-        to: { type: string, description: "canvas.renamed: the new name; canvas.background and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task." }
+        assistantId: { $ref: "#/components/schemas/Id" }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), or the AI assistant's name (Claude assistant), when it happened." }
+        from: { type: string, description: "canvas.renamed: the old name. canvas.background and canvas.grid: the old one's name. assistant.changed: the old service (Claude)." }
+        to: { type: string, description: "canvas.renamed: the new name; canvas.background and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:

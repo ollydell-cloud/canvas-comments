@@ -1,4 +1,5 @@
 import { Suspense, lazy, memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { useWheelScroll } from "./wheelScroll.js";
 import {
   type FeedEvent,
   type FeedKind,
@@ -1568,26 +1569,6 @@ const ZoneLabel = () => <span className="font-normal text-muted">{zoneName()}</s
 
 /** Rows drawn above and below those in view, so a quick scroll doesn't show blank ones. */
 const OVERSCAN = 10;
-
-/**
- * Over a scrolling box on the canvas, where the wheel pans: while the box can still scroll the way
- * the wheel goes, the wheel scrolls it (the canvas doesn't hear it); at either end it pans the canvas
- * again. ⌘ or Ctrl with the wheel still zooms. Off a canvas the browser does this by itself.
- */
-function useWheelScroll(box: React.RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
-      const up = e.deltaY < 0;
-      const canScroll = up ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-      if (canScroll) e.stopPropagation();
-    };
-    el.addEventListener("wheel", onWheel, { passive: true });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [box]);
-}
 
 /**
  * The latest of each key as rows (alerts newest first, ranked feeds largest first, others by key).

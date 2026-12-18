@@ -106,6 +106,16 @@ For your own computer, make a second OAuth app of each kind with `http://localho
 
 How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state in a signed cookie for 10 minutes and goes to the provider; `/auth/<provider>/callback` checks the state, swaps the code for a token, reads the profile, saves the account in `accounts.json`, and sets `cc_session`: the account id and an expiry, signed with HMAC-SHA256, `HttpOnly`, `SameSite=Lax`, `Secure` on https, for 30 days. The WebSocket reads it when it connects. `GET /auth/me` says who's signed in and which providers are on; `GET /auth/check?name=` whether a name is an account's; `POST /auth/signout` clears the cookie. Tokens are used once and not kept; neither are emails.
 
+## AI assistants (API keys)
+
+[AI assistants](ai-assistant.md) answer with each person's own API key, kept encrypted on the volume. They're off until `KEYS_SECRET` is set on the service, and need sign-in (above):
+
+1. Run `openssl rand -base64 48` and set the result as `KEYS_SECRET` in Railway (the service's **Variables**). Keep a copy in a password manager: **changing or losing it makes every stored key unreadable**, and people have to add theirs again.
+2. Optionally, set `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI` or `AI_MODEL_GEMINI` to change a provider's model without a release.
+3. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` includes `"apiKeys":true`, and the dashboard shows **API keys** once signed in.
+
+The keys are in `/data/secrets/api-keys.json`, which the nightly backup leaves out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.
+
 ## Maps
 
 Maps are CARTO's vector basemaps of OpenStreetMap data, drawn in each browser with MapLibre GL JS and fetched with a CARTO basemaps key (see [Live data](live-data.md#basemap)). Without `CARTO_API_KEY` the maps show the app's own faint grid instead.
@@ -164,7 +174,7 @@ An anonymous key expires after 30 days: renew it on the same page and update the
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:
 
 1. **Railway volume backups** need Railway's **Pro** plan. On other plans, the volume's **Backups** tab says "Upgrade to Pro to create new backups, set up automated schedules, or enable point-in-time recovery", and can only show backups made before. On Pro: open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Nothing in the repository controls it.
-2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export` (except `cache/`, which the server downloads again by itself), encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
+2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export` (except `cache/`, which the server downloads again by itself, and `secrets/`, people's encrypted API keys, which are kept out of copies on purpose: after a restore, people add their keys again), encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
 
 **Setting up the nightly copy**, once:
 
