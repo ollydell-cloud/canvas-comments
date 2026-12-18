@@ -130,6 +130,22 @@ function planeGeometry(): THREE.BufferGeometry {
   return merged;
 }
 
+/** How far the open sea beyond the world's map reaches from the centre, km: past any far plane the camera has. */
+const SEA_REACH_KM = 1_000_000;
+/** Open ocean, far from any land in every map style: where the world's picture gives the sea's colour. */
+const OPEN_SEA = { lat: -48, lon: -130 };
+
+/** The sea's colour in the world's picture (`frame`, worldPicture()), read at OPEN_SEA; null if it can't be read. */
+function seaColor(picture: HTMLCanvasElement, frame: GroundPicture): string | null {
+  const { u, v } = pictureUv(frame, OPEN_SEA);
+  // The picture's longitudes wrap round; its rows run north to south (v is up, as a texture's).
+  const x = Math.floor((((u % 1) + 1) % 1) * picture.width);
+  const y = Math.floor((1 - v) * picture.height);
+  const pixel = picture.getContext("2d")?.getImageData(Math.min(x, picture.width - 1), Math.min(Math.max(y, 0), picture.height - 1), 1, 1).data;
+  if (!pixel || pixel[3] === 0) return null;
+  return `rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`;
+}
+
 /** Points round a circle on the ground, for a line loop. */
 function circlePoints(radius: number, segments = 128): THREE.Vector3[] {
   return Array.from({ length: segments }, (_, i) => {
@@ -178,7 +194,8 @@ export class FlightScene {
   frameCentre: { x: number; y: number; z: number } | null = null;
   /** The basemap on the ground, and where it is (groundPicture()), once drawn: else the ground is plain. */
   private groundMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
-  private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
+  /** The whole world's map, where it is, and its sea's colour (seaColor()), laid beyond it to the horizon. */
+  private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture; sea: string | null } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
   /** The winds layer, while shown: its grid, the level shown, the slab and the streaks blowing over it. */
@@ -360,6 +377,16 @@ export class FlightScene {
       const world = new THREE.Mesh(this.worldGeometry(this.worldMap.frame), new THREE.MeshBasicMaterial({ map: this.worldMap.texture, depthWrite: false }));
       world.renderOrder = -3;
       this.grid.add(world);
+      // Beyond it (past WORLD_LAT, and past half round the world), open sea in the map's own colour, out
+      // to the far plane, so the ground reaches the horizon rather than stopping at an edge.
+      if (this.worldMap.sea) {
+        const sea = new THREE.Mesh(
+          new THREE.CircleGeometry(SEA_REACH_KM, 64).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: this.worldMap.sea, depthWrite: false }),
+        );
+        sea.renderOrder = -4;
+        this.grid.add(sea);
+      }
     }
     // The range the feed watches: tinted in the accent, edged in it.
     if (area.range) {
@@ -455,7 +482,7 @@ export class FlightScene {
       const texture = new THREE.CanvasTexture(picture);
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = 8;
-      this.worldMap = { texture, frame };
+      this.worldMap = { texture, frame, sea: seaColor(picture, frame) };
     }
     this.buildGrid();
   }
