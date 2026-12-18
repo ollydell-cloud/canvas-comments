@@ -13,10 +13,11 @@ import {
   cloudField,
   standardTemperature,
   temperatureField,
+  windShear,
 } from "../../shared/weather.js";
 import { groundLatLon } from "./flight3d.js";
 
-export type LayerId = "winds" | "temperature" | "clouds" | "precipitation" | "pressure";
+export type LayerId = "winds" | "turbulence" | "temperature" | "clouds" | "precipitation" | "pressure";
 
 export interface LayerInfo {
   id: LayerId;
@@ -32,6 +33,7 @@ export interface LayerInfo {
 /** The layers, one shown at a time, in the Layers menu's order. */
 export const LAYERS: readonly LayerInfo[] = [
   { id: "winds", name: "Winds", about: "Speed and direction at a flight level", set: "winds", byLevel: true },
+  { id: "turbulence", name: "Turbulence", about: "Likely at a flight level, from wind shear: an estimate", set: "winds", byLevel: true },
   { id: "temperature", name: "Temperature", about: "At a flight level: warmer or colder than usual there", set: "air", byLevel: true },
   { id: "clouds", name: "Clouds", about: "How much of the sky is cloud at a flight level", set: "air", byLevel: true },
   { id: "precipitation", name: "Precipitation", about: "Rain and snow in the last hour", set: "surface", byLevel: false },
@@ -46,10 +48,15 @@ export const layerInfo = (id: LayerId): LayerInfo => LAYERS.find((l) => l.id ===
  * or lower than the middle to warmer or higher. The dark theme has its own steps, its strongest
  * the lightest. The middle of a diverging scale is grey, not a hue, so "usual" reads as nothing much.
  */
-const RAMPS: Record<"winds" | "clouds" | "precipitation" | "diverging", { light: readonly string[]; dark: readonly string[] }> = {
+const RAMPS: Record<"winds" | "turbulence" | "clouds" | "precipitation" | "diverging", { light: readonly string[]; dark: readonly string[] }> = {
   winds: {
     light: ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"],
     dark: ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"],
+  },
+  // Orange, light to dark (dark to light on the dark theme), from light turbulence to severe.
+  turbulence: {
+    light: ["#f9c98a", "#f4a347", "#e07b14", "#b05410", "#743108"],
+    dark: ["#8a3d0c", "#c25e12", "#e8851c", "#f6a54d", "#fcd49a"],
   },
   // Grey, as clouds look: darker on the light theme, lighter (whiter) on the dark.
   clouds: {
@@ -77,19 +84,27 @@ export const PRESSURE_SPREAD = 32;
 /** Precipitation below this is dry (nothing drawn); at and above the top, the darkest. mm/h. */
 export const PRECIPITATION_MIN = 0.1;
 export const PRECIPITATION_TOP = 10;
+/**
+ * Wind shear (kt per 1,000 ft) for light, moderate and severe turbulence, by the usual rule of thumb
+ * for clear air; under light (TURBULENCE_MIN) the air is smooth and nothing is drawn.
+ */
+export const TURBULENCE = { light: 4, moderate: 6, severe: 9 };
+export const TURBULENCE_MIN = TURBULENCE.light;
 /** Cloud cover below this is clear sky (nothing drawn), %. */
 export const CLOUD_MIN = 10;
 /** The gap between isobars, hPa. */
 export const ISOBAR_STEP = 4;
 
 /** How opaque the colours are: faint for calm, dry or usual, so the map shows through, strongest at the ends. */
-const ALPHA = { faint: 0.08, strong: 0.5, wetMin: 0.3, cloudMin: 0.2, cloudMax: 0.6 };
+const ALPHA = { faint: 0.08, strong: 0.5, wetMin: 0.3, cloudMin: 0.2, cloudMax: 0.6, bumpyMin: 0.15, bumpyMax: 0.55 };
 
 /** Where a value falls on its layer's colours, 0 to 1, or null when nothing is drawn (dry). */
 export function layerShare(layer: LayerId, value: number, hPa: number): number | null {
   switch (layer) {
     case "winds":
       return Math.min(1, Math.max(0, value / WIND_TOP_KMH));
+    case "turbulence":
+      return value < TURBULENCE_MIN ? null : Math.min(1, (value - TURBULENCE_MIN) / (TURBULENCE.severe - TURBULENCE_MIN));
     case "clouds":
       return value < CLOUD_MIN ? null : Math.min(1, (value - CLOUD_MIN) / (100 - CLOUD_MIN));
     case "precipitation":
@@ -128,7 +143,9 @@ export function layerColor(layer: LayerId, value: number, hPa: number, dark: boo
       ? ALPHA.wetMin + (ALPHA.strong - ALPHA.wetMin) * strength
       : layer === "clouds"
         ? ALPHA.cloudMin + (ALPHA.cloudMax - ALPHA.cloudMin) * strength
-        : ALPHA.faint + (ALPHA.strong - ALPHA.faint) * strength;
+        : layer === "turbulence"
+          ? ALPHA.bumpyMin + (ALPHA.bumpyMax - ALPHA.bumpyMin) * strength
+          : ALPHA.faint + (ALPHA.strong - ALPHA.faint) * strength;
   return { r: a[0] + (b[0] - a[0]) * t, g: a[1] + (b[1] - a[1]) * t, b: a[2] + (b[2] - a[2]) * t, a: alpha };
 }
 
@@ -157,6 +174,17 @@ export function layerKey(layer: LayerId, hPa: number): { ticks: { at: number; la
           { at: 1, label: `${signed(usual + TEMPERATURE_SPREAD)} °C` },
         ],
         note: "Grey: usual for this height",
+      };
+    }
+    case "turbulence": {
+      const at = (v: number) => layerShare("turbulence", v, hPa)!;
+      return {
+        ticks: [
+          { at: at(TURBULENCE.light), label: "Light" },
+          { at: at(TURBULENCE.moderate), label: "Moderate" },
+          { at: 1, label: "Severe" },
+        ],
+        note: "Estimated from wind shear, not reports",
       };
     }
     case "clouds":
@@ -191,13 +219,15 @@ export function layerKey(layer: LayerId, hPa: number): { ticks: { at: number; la
   }
 }
 
-/** A layer's value at `p`: the wind's speed, the temperature, the cloud cover, the precipitation or the pressure; null outside the grid. */
+/** A layer's value at `p`: the wind's speed, the wind shear, the temperature, the cloud cover, the precipitation or the pressure; null outside the grid. */
 export function layerValue(grid: WeatherGrid, layer: LayerId, hPa: number, p: { lat: number; lon: number }): number | null {
   switch (layer) {
     case "winds": {
       const wind = sampleWind(grid, hPa, p);
       return wind && Math.hypot(wind.east, wind.north);
     }
+    case "turbulence":
+      return windShear(grid, hPa, p);
     case "temperature":
       return sampleField(grid, temperatureField(hPa), p);
     case "clouds":

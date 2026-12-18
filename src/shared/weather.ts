@@ -150,6 +150,29 @@ export function sampleWind(grid: WeatherGrid, hPa: number, p: { lat: number; lon
   return { east, north };
 }
 
+/**
+ * The vertical wind shear at `p` at a level, in knots per 1,000 ft: how much the wind (speed and
+ * direction) changes to the level above or below, whichever is more. Strong shear is what makes most
+ * clear-air turbulence, so it stands in for it. Null outside the grid or at a level it doesn't have.
+ */
+export function windShear(grid: WeatherGrid, hPa: number, p: { lat: number; lon: number }): number | null {
+  const i = WEATHER_LEVELS.findIndex((l) => l.hPa === hPa);
+  const here = i >= 0 ? sampleWind(grid, hPa, p) : null;
+  if (!here) return null;
+  let most = 0;
+  for (const other of [WEATHER_LEVELS[i - 1], WEATHER_LEVELS[i + 1]]) {
+    const wind = other && sampleWind(grid, other.hPa, p);
+    if (!wind) continue;
+    const knots = Math.hypot(wind.east - here.east, wind.north - here.north) / KMH_PER_KNOT;
+    const thousandsOfFeet = Math.abs(other.altitudeM - WEATHER_LEVELS[i]!.altitudeM) / FEET_IN_METRES / 1000;
+    most = Math.max(most, knots / thousandsOfFeet);
+  }
+  return most;
+}
+
+const KMH_PER_KNOT = 1.852;
+const FEET_IN_METRES = 0.3048;
+
 /** The standard atmosphere's temperature at a height, °C: 15 at sea level, 6.5 less a kilometre, −56.5 above 11 km. */
 export const standardTemperature = (altitudeM: number): number => Math.max(-56.5, 15 - 6.5 * (altitudeM / 1000));
 
@@ -170,9 +193,15 @@ export function simulatedWeather(set: WeatherSet, lat: number, lon: number, reac
   const jetCore = (p: { lon: number }) => 50 + 3 * Math.sin((p.lon * Math.PI) / 9);
   if (set === "winds")
     for (const { hPa, flightLevel } of WEATHER_LEVELS) {
-      // Stronger with height, to the jet's core at FL340, a little weaker above it.
+      // Stronger with height, to the jet's core at FL340, a little weaker above it, and much weaker
+      // just above the core (the tropopause), so a band along the core, a few grid points wide, has the
+      // shear of light turbulence, moderate at the core.
       const strength = flightLevel <= 340 ? flightLevel / 340 : 1 - (flightLevel - 340) / 400;
-      fields[windSpeedField(hPa)] = points.map((p) => round((25 + 205 * Math.exp(-(((p.lat - jetCore(p)) / 3.5) ** 2))) * strength));
+      const aboveCore = flightLevel > 340 ? 65 : 0;
+      fields[windSpeedField(hPa)] = points.map((p) => {
+        const off = p.lat - jetCore(p);
+        return round((25 + 205 * Math.exp(-((off / 3.5) ** 2))) * strength - aboveCore * Math.exp(-((off / 3.5) ** 2)));
+      });
       // West-south-west where the core bends north, west-north-west where it bends south.
       fields[windDirectionField(hPa)] = points.map((p) => Math.round(270 - 25 * Math.cos((p.lon * Math.PI) / 9)));
     }

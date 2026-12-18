@@ -16,6 +16,8 @@ import {
   standardTemperature,
   cloudField,
   temperatureField,
+  windShear,
+  windDirectionField,
   windSpeedField,
   windVector,
 } from "./weather.js";
@@ -38,6 +40,26 @@ describe("reachKm", () => {
     expect(reachKm(111.12)).toBe(140);
     expect(reachKm(10)).toBe(50);
     expect(reachKm(9_000)).toBe(2_500);
+  });
+});
+
+describe("windShear", () => {
+  // Calm at every level but FL340, where a 50 kt westerly blows.
+  const fields: Record<string, number[]> = {};
+  for (const { hPa } of WEATHER_LEVELS) {
+    fields[windSpeedField(hPa)] = Array(4).fill(hPa === 250 ? 50 * 1.852 : 0);
+    fields[windDirectionField(hPa)] = Array(4).fill(270);
+  }
+  const grid = { north: 1, south: 0, west: 0, east: 1, set: "winds" as const, side: 2, time: "", fields };
+  it("is the change in wind to the nearer level above or below, whichever is more, in kt per 1,000 ft", () => {
+    // 50 kt over the 1,199 m (3,934 ft) down to FL300, more than over the 1,421 m up to FL390.
+    expect(windShear(grid, 250, { lat: 0.5, lon: 0.5 })).toBeCloseTo(50 / (1_199 / 0.3048 / 1000), 5);
+    // FL100 has only FL180 to compare with, which is as calm.
+    expect(windShear(grid, 700, { lat: 0.5, lon: 0.5 })).toBe(0);
+  });
+  it("is null outside the grid, or at a level it doesn't have", () => {
+    expect(windShear(grid, 250, { lat: 2, lon: 0.5 })).toBeNull();
+    expect(windShear(grid, 850, { lat: 0.5, lon: 0.5 })).toBeNull();
   });
 });
 
@@ -117,6 +139,12 @@ describe("simulatedWeather", () => {
       expect(Math.min(...values)).toBeLessThan(standardTemperature(altitudeM) - 4);
       expect(Math.max(...values)).toBeGreaterThan(standardTemperature(altitudeM) + 4);
     }
+  });
+  it("has moderate shear just above the jet's core, and smooth air away from it", () => {
+    const winds = at("winds");
+    const shear = gridPoints(winds).map((p) => windShear(winds, 250, p)!);
+    expect(Math.max(...shear)).toBeGreaterThan(6);
+    expect(Math.min(...shear)).toBeLessThan(4);
   });
   it("has thick cloud somewhere, clear sky elsewhere, at each level", () => {
     const air = at("air").fields;

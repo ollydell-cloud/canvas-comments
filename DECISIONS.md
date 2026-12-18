@@ -1177,6 +1177,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want satellite pictures (a tile source on the ground), cloud tops or bases, or low, middle and high cloud together.
 
+### 116. A turbulence layer, estimated from vertical wind shear in the winds grid
+
+**Decision:** The layers menu has **Turbulence** at a flight level: the vertical wind shear there (`windShear()`, the change in the wind to the level above or below, in kt per 1,000 ft), drawn in orange from light at 4 kt per 1,000 ft, moderate at 6 and severe at 9, the usual rule of thumb for clear-air turbulence. It's worked out in the browser from the winds grid the **Winds** layer already fetches. The key says it's an estimate from wind shear, not reports.
+
+**Why:** No free source forecasts turbulence: Open-Meteo has none, and the forecasts airlines use (the World Area Forecast Centres' turbulence grids, the US Graphical Turbulence Guidance) are for aviation users or in GRIB. Most turbulence at cruise is clear-air turbulence round the jet stream, which strong vertical wind shear marks well, and the winds grid has the wind at all five levels, so the layer costs no Open-Meteo calls and no server change. Saying "estimate" on the menu, in the key and in the guide keeps anyone from reading it as a forecast to fly by.
+
+**Cost:** It's a rough guide. The levels are up to 12,000 ft apart, so it averages the shear over that depth and misses thin shear layers; it leaves out the horizontal shear and deformation that better indices (Ellrod's) use, because a 7 × 7 grid is too coarse for them; and it knows nothing of convective, mountain-wave or wake turbulence. The simulated jet stream was made to weaken sharply just above its core at FL340, so the simulated aircraft show a band of light turbulence along it, moderate at its middle.
+
+**Revisit when:** a free turbulence forecast appears (an index from a model's own levels, or GTG data), people ask for Ellrod or another index (needs a finer grid), or pilot reports (PIREPs) are wanted on the map.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
