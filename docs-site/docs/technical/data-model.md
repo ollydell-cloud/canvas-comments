@@ -109,7 +109,7 @@ interface Widget {
   w: number;               // the frame's size, 160–2,000 (LIMITS.widgetSizeMin/Max); new ones WIDGET_DEFAULT_SIZE[view]
   h: number;
   feedId: string;          // a feed feedInfo() knows: one of FEEDS ("sim.vehicles", "mbta.vehicles", "app.online", "coinbase.crypto"…), "aircraft.<IATA code>" for a listed airport ("aircraft.JFK"), or "flight.<callsign>" for one airline flight ("flight.RAM270")
-  view: WidgetView;        // "map" | "chart" | "table" | "kpi" (shown as Number)
+  view: WidgetView;        // "map" | "chart" | "table" | "kpi" (shown as Number) | "3d" (aircraft feeds only: viewsFor())
   key: string | null;      // the one key it shows (a symbol, a counter), or null for all; a number with none shows the first
   z: number;               // layer order, shared with notes and diagrams (see Sticky note)
   createdBy: string;
@@ -122,7 +122,7 @@ interface Widget {
 Rules, in `src/server/widgets.ts`, the same as diagrams where they overlap:
 
 - **Anyone** who can comment can add, change, move, resize or delete any widget; on a locked canvas, only the owner.
-- **Feed and view must suit each other:** each feed has a kind (`FeedInfo.kind`), and `VIEWS_FOR_KIND` lists the views that can show it: `geo_point` map or table; `price_tick` chart, number or table; `status_event` table; `counter` number, chart or table. `requireCompatible()` refuses any other pairing, on create and on update, checking the feed and view the widget would end up with, before changing anything. Every kind can be a table.
+- **Feed and view must suit each other:** each feed has a kind (`FeedInfo.kind`), and `VIEWS_FOR_KIND` lists the views that can show it: `geo_point` map or table; `price_tick` chart, number or table; `status_event` table; `counter` number, chart or table; and aircraft feeds 3D too (`viewsFor()`, which adds `3d` for `isAircraftFeed()`). `requireCompatible()` refuses any other pairing, on create and on update, checking the feed and view the widget would end up with, before changing anything. Every kind can be a table.
 - **Cleaning:** `cleanWidgetFields()`: `feedId` must be in `FEEDS`, `view` in `WIDGET_VIEWS`; `key` is text without control characters, up to 64 characters (`LIMITS.feedKeyMax`), empty meaning `null`; coordinates as a note's, `x` with `y`, `w` with `h`, sizes rounded within 160–2,000.
 - **A new feed forgets the key:** a `widget.update` with a new `feedId` and no `key` sets `key` to `null`, since keys belong to one feed.
 - **Changes:** `updateWidget()` says what changed: `setup` (feed, view or key), `position`, `size`, `order`. Nothing changed means nothing saved and `ok`. Comments pinned to a widget move with it.

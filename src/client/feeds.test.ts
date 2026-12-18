@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FeedEvent } from "../shared/protocol.js";
-import { HISTORY_PER_KEY, TRAIL_MAX_AGE_MS, TRAIL_POINTS, TRAIL_STEP_MS, type TrailPoint, extendTrail } from "../shared/feeds.js";
+import { HISTORY_PER_KEY, TRAIL_MAX_AGE_MS, TRAIL_POINTS, TRAIL_STEP_MS, type TrailPoint, extendTrail, trailPoint } from "../shared/feeds.js";
 import { FeedStore, latestEvents, orderedKeys, sortedKeys } from "./feeds.js";
 
 const price = (key: string, ts: number, p = 1): FeedEvent => ({ feedId: "p", kind: "price_tick", key, ts, payload: { price: p } });
@@ -107,6 +107,22 @@ describe("trails", () => {
     expect(trail.at(-1)![2]).toBe((TRAIL_POINTS + 4) * TRAIL_STEP_MS);
     extendTrail(trail, at(trail.at(-1)![2] + TRAIL_MAX_AGE_MS + 1)); // after a long gap: only the new one
     expect(trail).toHaveLength(1);
+  });
+
+  it("keeps an aircraft's altitude with each place: 0 on the ground, none when unknown", () => {
+    const plane = (altitude: number | null, ground = false): FeedEvent<"geo_point"> => ({
+      feedId: "sim.aircraft",
+      kind: "geo_point",
+      key: "a",
+      ts: 5,
+      payload: { lat: 1, lon: 2, heading: null, speed: null, label: null, aircraft: { type: null, reg: null, category: null, altitude, ground } },
+    });
+    expect(trailPoint(plane(9000))).toEqual([1, 2, 5, 9000]);
+    expect(trailPoint(plane(120, true))).toEqual([1, 2, 5, 0]);
+    expect(trailPoint(plane(null))).toEqual([1, 2, 5]);
+    const bus: FeedEvent<"geo_point"> = { ...plane(null), payload: { lat: 1, lon: 2, heading: null, speed: null, label: null } };
+    expect(trailPoint(bus)).toEqual([1, 2, 5]);
+    expect(extendTrail([], [1, 2, 5, 9000])).toEqual([[1, 2, 5, 9000]]);
   });
 
   it("start from the server's in a snapshot, then grow with batches", () => {

@@ -1,11 +1,10 @@
-import { memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import {
   type FeedEvent,
   type FeedKind,
   LIMITS,
   STATUS_LEVELS,
   type StatusLevel,
-  VIEWS_FOR_KIND,
   GEO_WORDS,
   TOP_SPEED,
   type Widget,
@@ -16,6 +15,7 @@ import {
   airportFeedId,
   type GeoPoint,
   type RouteAirport,
+  viewsFor,
 } from "../../shared/protocol.js";
 import { pausedAfterMs } from "../../shared/feeds.js";
 import { Tooltip } from "../Tooltip.js";
@@ -72,7 +72,10 @@ import { navigate, widgetPath } from "../route.js";
 import { WorldContext, snapPoint, snapSize } from "./world.js";
 
 /** Each view's name, in menus and labels. */
-export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number" };
+export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number", "3d": "3D" };
+
+/** Aircraft in 3D, with three.js: loaded only when a widget shows it. */
+const Flights3D = lazy(() => import("./Flights3D.js"));
 
 /** "Prices (simulated) · Chart": the widget's name, above its frame and for screen readers. */
 export function widgetLabel(widget: Pick<Widget, "feedId" | "view" | "key">): string {
@@ -87,7 +90,7 @@ export function widgetItems(widgets: readonly Widget[]): CanvasItem[] {
 
 /** The view a widget gets on a new feed: its own if that suits the feed, or the feed's first. */
 export function viewFor(feedId: string, current: WidgetView): WidgetView {
-  const views = VIEWS_FOR_KIND[feedInfo(feedId)?.kind ?? "status_event"];
+  const views = viewsFor(feedId);
   return views.includes(current) ? current : views[0]!;
 }
 
@@ -434,7 +437,7 @@ function WidgetHeader({
     return () => clearInterval(timer);
   }, []);
   const live = feed?.receivedAt != null && now - feed.receivedAt < pausedAfterMs(info?.everyMs ?? 1000);
-  const views = VIEWS_FOR_KIND[kind];
+  const views = viewsFor(widget.feedId);
   // A key can be chosen for charts and numbers of prices and counters.
   const keys =
     feed && (widget.view === "chart" || widget.view === "kpi") && (kind === "price_tick" || kind === "counter") ? orderedKeys(feed, info?.ranked) : [];
@@ -576,6 +579,12 @@ function WidgetBody(props: BodyProps) {
       return <TableView {...props} />;
     case "kpi":
       return <KpiView {...props} />;
+    case "3d":
+      return (
+        <Suspense fallback={<Empty text="Loading 3D…" />}>
+          <Flights3D {...props} />
+        </Suspense>
+      );
   }
 }
 

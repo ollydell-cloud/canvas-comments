@@ -1,5 +1,5 @@
 import type { FeedEvent, FeedKind } from "../../shared/protocol.js";
-import { COALESCE, HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent } from "../../shared/feeds.js";
+import { COALESCE, HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent, trailPoint } from "../../shared/feeds.js";
 
 export { COALESCE, HISTORY_PER_KEY, KEYS_MAX };
 
@@ -23,8 +23,7 @@ export class FeedBuffer {
     if (list.length > keep) list.splice(0, list.length - keep);
     this.keys.set(event.key, list);
     if (event.kind === "geo_point") {
-      const { lat, lon } = (event as FeedEvent<"geo_point">).payload;
-      this.trailsByKey.set(event.key, extendTrail(this.trailsByKey.get(event.key) ?? [], [lat, lon, event.ts]));
+      this.trailsByKey.set(event.key, extendTrail(this.trailsByKey.get(event.key) ?? [], trailPoint(event as FeedEvent<"geo_point">)));
     }
     const max = KEYS_MAX[this.kind];
     for (const key of this.keys.keys()) {

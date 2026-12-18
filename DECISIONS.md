@@ -1097,6 +1097,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Trafikverket changes its schema versions (`TrainAnnouncement` 1.9, `TrainStation` 1.5), or Oxyfi's train numbers stop matching Trafikverket's.
 
+### 108. Aircraft in 3D: a widget view, drawn by the shared renderer
+
+**Decision:** Aircraft feeds (an airport's, a point's, the simulated ones) get a third view, `3d`: each aircraft as a primitive model at its position and altitude over a ground disc, with a line to its shadow and a trail. It's a widget view like Map and Table, offered by `viewsFor()` (a feed's kind's views, plus `3d` for `isAircraftFeed()`), so it works on canvases and widget pages alike. It's drawn by the page's one WebGL renderer (`glRenderer.ts`, taken out of `modelScene.ts`) into the widget's 2D canvas. Heights are exaggerated so 40,000 ft stands 40% of the scene's radius high, and the view says by how much. Trail points carry the aircraft's altitude, and the view keeps 5 minutes of trail of its own.
+
+**Why:** A view rather than a new widget kind reuses everything a widget has (its feed, header, page, saving, undo). Views were by kind only; altitude is only meaningful for aircraft, so the exception is one function. Browsers allow about 16 WebGL contexts per page, and canvases already have library models sharing one. At true scale, airliners 10 km up over a 111 km circle are indistinguishable from cruising to landing. A minute's trail (the map's) is shorter than a model at this scale.
+
+**Cost:** A feed-specific view. The trail tuple has an optional fourth element, which older clients ignore. Models are one shape for every type for now, and exaggerated heights are not to scale. The long trails are the page's own, so they start short when the view opens.
+
+**Revisit when:** models per type (from `aircraftShapes.ts`) or terrain under the ground are wanted, or another feed has heights (drones, balloons).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

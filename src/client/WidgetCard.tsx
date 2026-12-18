@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { type FeedInfo, type FeedKind, VIEWS_FOR_KIND } from "../shared/protocol.js";
+import { type FeedInfo, type FeedKind, viewsFor } from "../shared/protocol.js";
 import { Link, widgetPath } from "./route.js";
 import { VIEW_NAMES } from "./canvas/Widgets.js";
 
@@ -44,7 +44,11 @@ export function WidgetCard({ feed }: { feed: FeedInfo }) {
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="font-medium group-hover:text-accent">{feed.name}</span>
         <span className="text-[13px] text-muted">{feed.about}</span>
-        <span className="mt-1 text-xs text-muted">{VIEWS_FOR_KIND[feed.kind].map((v) => VIEW_NAMES[v]).join(" · ")}</span>
+        <span className="mt-1 text-xs text-muted">
+          {viewsFor(feed.id)
+            .map((v) => VIEW_NAMES[v])
+            .join(" · ")}
+        </span>
       </span>
     </Link>
   );

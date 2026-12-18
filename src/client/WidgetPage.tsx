@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { VIEWS_FOR_KIND, type WidgetView, feedInfo } from "../shared/protocol.js";
+import { type WidgetView, feedInfo, viewsFor } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
 import { type User, ChangeName, HelpLink, NotFound, StatusLabel } from "./CanvasIndex.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
@@ -12,7 +12,7 @@ import { StandaloneWidget, VIEW_NAMES } from "./canvas/Widgets.js";
 /** How the page is shown, from its address: `?view=` if it suits the feed (else the feed's first), and `?key=`. */
 function readQuery(feedId: string): { view: WidgetView; key: string | null } {
   const query = new URLSearchParams(location.search);
-  const views = VIEWS_FOR_KIND[feedInfo(feedId)?.kind ?? "status_event"];
+  const views = viewsFor(feedId);
   const asked = query.get("view") as WidgetView | null;
   return { view: asked && views.includes(asked) ? asked : views[0]!, key: query.get("key") || null };
 }
@@ -41,7 +41,7 @@ export function WidgetPage({ author, color, onChange, signedIn, feedId }: User &
     // The address follows, without a new history entry for each change.
     history.replaceState(null, "", widgetPath(feedId, next.view, next.key));
   };
-  const views = VIEWS_FOR_KIND[info.kind];
+  const views = viewsFor(feedId);
 
   return (
     <AvatarContext value={avatars}>
