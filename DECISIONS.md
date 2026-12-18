@@ -1107,6 +1107,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** models per type (from `aircraftShapes.ts`) or terrain under the ground are wanted, or another feed has heights (drones, balloons).
 
+### 109. Videos are links, played from their sites, not uploads
+
+**Decision:** A video on a canvas is a link to YouTube, Vimeo, Loom or Google Drive, or an https link to a video file, and nothing else (`parseVideoLink()` in `src/shared/video.ts`, checked again by the server). The server stores only the link, in a canonical form. Each browser shows the site's still picture and a play button, and loads the site's player (an iframe, or a `<video>` for a file) only when that person presses play. Playing isn't shared. Uploading videos isn't offered.
+
+**Why:** Links cost nothing to store or serve, and the sites handle formats, bandwidth and phones. Uploads would mean growing the single Railway volume without limit, a nightly backup that packs every file into one JSON bundle in memory (`GET /api/export`), quotas and moderation on an app anyone can use without signing in, and converting files so every browser can play them. A fixed list of sites lets the server refuse anything that isn't a video, so no one can embed an arbitrary page in everyone's canvas; the player's address is built by the app from the video's id, never taken from the link. Loading the player only on play keeps many videos cheap, lets the thumbnail capture a picture (a cross-origin player can't be copied), and keeps iframes, which take every click and drag over them, out of the way of panning. Playing for everyone at once would need each site's player API and a protocol for time.
+
+**Cost:** A Google Drive video plays only for people with access to the file, which the app can't check, so it says so. Vimeo, Loom and files show no picture until played (Vimeo's and Loom's need a request to their APIs). Videos a site doesn't allow on other websites show the site's own error. Iframes' `sandbox` allows scripts with same-origin storage, which the players need.
+
+**Revisit when:** people need to share videos they can't put anywhere else (then object storage with signed uploads, not the volume, and a backup of its own), want to watch together in step, or ask for another site.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

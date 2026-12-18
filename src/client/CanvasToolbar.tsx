@@ -13,6 +13,7 @@ import {
   type Note,
   type NoteColor,
   type Stroke,
+  type Video,
   type Widget,
 } from "../shared/protocol.js";
 import { modelAsset } from "../shared/modelLibrary.js";
@@ -50,6 +51,9 @@ interface ContextProps {
   selectedModel: CanvasModel | null;
   selectedChecklist: Checklist | null;
   selectedStroke: Stroke | null;
+  selectedVideo: Video | null;
+  /** Opens the link dialog for the selected video. */
+  onChangeVideo: () => void;
   /** The highlighter's colour, shown when no stroke is selected. */
   highlighterColor: HighlighterColor;
   /** Sets the colour of the selected stroke, or of the highlighter when none is. */
@@ -85,7 +89,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -101,7 +105,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models, checklists and highlights. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -173,6 +177,18 @@ const TOOLS: {
     ),
   },
   {
+    tool: "video",
+    label: "Video",
+    key: "Y",
+    title: "A video from YouTube, Vimeo, Loom, Google Drive or a video file: click where it goes, then paste its link. Or paste a link on the canvas",
+    icon: (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M10 9v6l5-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  {
     tool: "highlighter",
     label: "Highlighter",
     key: "H",
@@ -212,7 +228,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -301,7 +317,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         >
           {ghost.tool === "model" ? (
             <img src={previewUrl(modelAssetId)} alt="" className="size-16 -translate-x-1/2 -translate-y-1/2 opacity-90" />
-          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" ? (
+          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" || ghost.tool === "video" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -320,8 +336,8 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
 /**
  * What the chosen tool or the selected item can change, in a bar of its own: the colour of a note
  * (or of new notes with the Sticky note tool), the model of a 3D model, the feed of a widget, a
- * diagram's or checklist's Edit, and, for anything selected, Arrange and Delete. Nothing when there's nothing
- * to change: the Select, Diagram, Checklist and Comment tools with nothing selected.
+ * diagram's or checklist's Edit, a video's link, and, for anything selected, Arrange and Delete. Nothing when there's nothing
+ * to change: the Select, Diagram, Checklist, Video and Comment tools with nothing selected.
  */
 export function ContextToolbar({
   tool,
@@ -333,6 +349,8 @@ export function ContextToolbar({
   selectedModel,
   selectedChecklist,
   selectedStroke,
+  selectedVideo,
+  onChangeVideo,
   highlighterColor,
   onHighlighterColor,
   highlighterSize,
@@ -356,16 +374,18 @@ export function ContextToolbar({
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedStroke
     ? "Delete highlight"
-    : selectedChecklist
-      ? "Delete checklist"
-      : selectedModel
-        ? "Delete model"
-        : selectedWidget
-          ? "Delete widget"
-          : selectedDiagram
-            ? "Delete diagram"
-            : "Delete note";
-  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke);
+    : selectedVideo
+      ? "Delete video"
+      : selectedChecklist
+        ? "Delete checklist"
+        : selectedModel
+          ? "Delete model"
+          : selectedWidget
+            ? "Delete widget"
+            : selectedDiagram
+              ? "Delete diagram"
+              : "Delete note";
+  const anySelected = !!(selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedStroke || selectedVideo);
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
@@ -382,7 +402,7 @@ export function ContextToolbar({
   const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
   const forEraser = tool === "eraser" && !anySelected;
-  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !forHighlighter && !forEraser) return null;
+  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !selectedVideo && !forHighlighter && !forEraser) return null;
 
   return (
     <div
@@ -473,6 +493,21 @@ export function ContextToolbar({
             </>
           )}
         </>
+      ) : selectedVideo ? (
+        <Tooltip label="Change link" keys={["Enter"]} detail="Another video in its place, the same size">
+          <button className={BUTTON} onClick={onChangeVideo} disabled={disabled} aria-label="Change the video's link" aria-haspopup="dialog">
+            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        </Tooltip>
       ) : selectedChecklist ? (
         <Tooltip label="Edit checklist" keys={["Enter"]} detail="Its title and tasks: Enter adds a task. Or double-click it">
           <button className={BUTTON} onClick={() => onEditChecklist(selectedChecklist.id)} disabled={disabled} aria-label="Edit checklist">

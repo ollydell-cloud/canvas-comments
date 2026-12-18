@@ -300,6 +300,37 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Videos: a YouTube video (Big Buck Bunny, the Blender Foundation's open film) selected, and a video file, side by side.
+{
+  const { Maya: maya } = people;
+  const { video } = await maya.ask({ type: "video.create", x: 380, y: 340, url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" });
+  const { video: file } = await maya.ask({
+    type: "video.create",
+    x: 900,
+    y: 340,
+    w: 400,
+    h: 257,
+    url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+  });
+  const page = await onCanvas();
+  const frame = page.locator(`[data-video="${video.id}"]`);
+  await frame.waitFor();
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await frame.click({ position: { x: 120, y: 12 } });
+  await page.waitForFunction(() => [...document.querySelectorAll("[data-video] img")].every((img) => img.complete));
+  await wait(400);
+  const a = await frame.boundingBox();
+  const b = await page.locator(`[data-video="${file.id}"]`).boundingBox();
+  const m = 40;
+  const x = Math.min(a.x, b.x) - m;
+  const y = Math.min(a.y, b.y) - m - 60; // the bar above, with Change link
+  await save("videos", page, {
+    clip: { x, y, width: Math.max(a.x + a.width, b.x + b.width) + m - x, height: Math.max(a.y + a.height, b.y + b.height) + m - y },
+  });
+  for (const videoId of [video.id, file.id]) await maya.ask({ type: "video.delete", videoId });
+  await done(page);
+}
+
 // Diagrams: a flowchart with decision diamonds, open in the editor beside its drawing.
 {
   const { Maya: maya } = people;

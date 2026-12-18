@@ -346,6 +346,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return "brought back a highlight";
     case "stroke.erased":
       return "rubbed out part of a highlight";
+    case "video.added":
+      return <>added a video{subject && <>:{subject}</>}</>;
+    case "video.changed":
+      return <>changed a video's link{subject && <>, now{subject}</>}</>;
+    case "video.moved":
+      return <>moved a video{subject && <>:{subject}</>}</>;
+    case "video.resized":
+      return <>resized a video{subject && <>:{subject}</>}</>;
+    case "video.deleted":
+      return <>deleted a video{subject && <>:{subject}</>}</>;
+    case "video.restored":
+      return <>brought back a video{subject && <>:{subject}</>}</>;
   }
 }
 

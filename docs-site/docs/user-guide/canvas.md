@@ -65,6 +65,6 @@ When other people have the same canvas open, you see their mouse pointers move a
 
 ## Example items
 
-The pictures, 3D shapes and sticky notes a kind of canvas starts with are fixed examples: you can't move, change or delete them. Its checklists are real ones: tick, change, move or delete them like any [checklist](checklists.md). What you add yourself, such as [sticky notes](sticky-notes.md) and [diagrams](diagrams.md), you can change too.
+The pictures, 3D shapes and sticky notes a kind of canvas starts with are fixed examples: you can't move, change or delete them. Its checklists are real ones: tick, change, move or delete them like any [checklist](checklists.md). What you add yourself, such as [sticky notes](sticky-notes.md), [diagrams](diagrams.md) and [videos](videos.md), you can change too.
 
 See all shortcuts on one page in [Keyboard and gestures](shortcuts.md).
