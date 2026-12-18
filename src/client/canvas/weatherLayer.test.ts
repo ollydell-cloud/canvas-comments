@@ -29,9 +29,10 @@ function seeded(seed = 1) {
 }
 
 describe("LAYERS", () => {
-  it("has winds, temperature and clouds at a level, precipitation and pressure at the surface", () => {
+  it("has winds, turbulence, temperature and clouds at a level, precipitation and pressure at the surface", () => {
     expect(LAYERS.map((l) => [l.id, l.set, l.byLevel])).toEqual([
       ["winds", "winds", true],
+      ["turbulence", "winds", true],
       ["temperature", "air", true],
       ["clouds", "air", true],
       ["precipitation", "surface", false],
@@ -58,6 +59,11 @@ describe("layerColor", () => {
     expect(layerColor("temperature", usual - 40, 250, false)).toMatchObject({ r: 0x17, g: 0x57, b: 0xac, a: 0.5 });
     expect(layerColor("temperature", usual + 40, 250, false)).toMatchObject({ r: 0xc4, g: 0x2e, b: 0x2f, a: 0.5 });
   });
+  it("draws nothing for smooth air, the darkest orange for severe turbulence and beyond", () => {
+    expect(layerColor("turbulence", 3.9, 250, false)).toBeNull();
+    expect(layerColor("turbulence", 4, 250, false)).toMatchObject({ r: 0xf9, a: 0.15 });
+    expect(layerColor("turbulence", 20, 250, false)).toEqual({ r: 0x74, g: 0x31, b: 0x08, a: 0.55 });
+  });
   it("draws nothing for clear sky, the darkest grey, strongest, for overcast", () => {
     expect(layerColor("clouds", 5, 250, false)).toBeNull();
     expect(layerColor("clouds", 10, 250, false)).toMatchObject({ r: 0xc4, a: 0.2 });
@@ -74,6 +80,13 @@ describe("layerColor", () => {
 describe("layerKey", () => {
   it("labels a temperature's colours round what's usual at the level", () => {
     expect(layerKey("temperature", 250).ticks.map((t) => t.label)).toEqual(["−72", "−52", "−32 °C"]);
+  });
+  it("labels turbulence light, moderate and severe", () => {
+    expect(layerKey("turbulence", 250).ticks).toEqual([
+      { at: 0, label: "Light" },
+      { at: 0.4, label: "Moderate" },
+      { at: 1, label: "Severe" },
+    ]);
   });
   it("places precipitation's labels on its log scale", () => {
     const one = layerKey("precipitation", 0).ticks[1]!;
