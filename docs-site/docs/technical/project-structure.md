@@ -185,7 +185,11 @@ sidebar_label: Project structure
 │           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)
 │           ├── Models.tsx          3D models from the library on the canvas: frame, dragging, resizing, selecting
 │           ├── LibraryModel.tsx    One library model, drawn by modelScene.ts (lazy-loaded with three.js)
-│           ├── modelScene.ts       One shared WebGL renderer drawing every library model into its own 2D canvas; loading .glb files
+│           ├── modelScene.ts       Drawing every library model into its own 2D canvas with the shared renderer; loading .glb files
+│           ├── glRenderer.ts       The page's one WebGL renderer, shared by everything drawn in 3D (renderInto)
+│           ├── Flights3D.tsx       An aircraft feed's 3D view: turning, zooming, hover tips and summaries (lazy-loaded with three.js)
+│           ├── flightScene.ts      The 3D view's scene: ground, rings, altitude scale, aircraft, shadows and trails, and its labels
+│           ├── flight3d.ts         The 3D view's maths: the scene's area and height scale, positions, the camera's orbit, long trails
 │           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
 │           ├── explode.ts          A model's pieces (its parts, and each part's pieces that don't touch; a one-piece model's faces), pulled apart from its centre
 │           ├── explode.test.ts     Tests for exploding

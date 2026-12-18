@@ -94,7 +94,7 @@ export const FEED_KINDS = ["geo_point", "price_tick", "status_event", "counter"]
 export type FeedKind = (typeof FEED_KINDS)[number];
 
 /** How a widget shows its feed. */
-export const WIDGET_VIEWS = ["map", "chart", "table", "kpi"] as const;
+export const WIDGET_VIEWS = ["map", "chart", "table", "kpi", "3d"] as const;
 export type WidgetView = (typeof WIDGET_VIEWS)[number];
 
 /** The views that can show each kind of feed; the first is a new widget's. The server refuses any other. */
@@ -104,6 +104,15 @@ export const VIEWS_FOR_KIND: Record<FeedKind, readonly WidgetView[]> = {
   status_event: ["table"],
   counter: ["kpi", "chart", "table"],
 };
+
+/**
+ * The views that can show a feed: its kind's (VIEWS_FOR_KIND), and for aircraft in an area
+ * (isAircraftFeed()), "3d" too: their positions and altitudes in 3D. The first is a new widget's.
+ */
+export function viewsFor(feedId: string): readonly WidgetView[] {
+  const views = VIEWS_FOR_KIND[feedInfo(feedId)?.kind ?? "status_event"];
+  return isAircraftFeed(feedId) ? [...views, "3d"] : views;
+}
 
 /** A feed the server offers: live data from elsewhere, normalised into FeedEvents. */
 export interface FeedInfo {
@@ -579,6 +588,7 @@ export const WIDGET_DEFAULT_SIZE: Record<WidgetView, { w: number; h: number }> =
   chart: { w: 480, h: 280 },
   table: { w: 420, h: 300 },
   kpi: { w: 260, h: 180 },
+  "3d": { w: 480, h: 360 },
 };
 
 /**
@@ -1327,11 +1337,12 @@ export type ServerMessage =
       events: FeedEvent[];
       updatedMsAgo: number | null;
       /**
-       * A position feed's trails: each key's earlier places as [lat, lon, ts], oldest first, at
+       * A position feed's trails: each key's earlier places as [lat, lon, ts], with a fourth,
+       * altitude in metres, for an aircraft whose altitude is known (trailPoint()), oldest first, at
        * most TRAIL_POINTS, kept while the feed runs (extendTrail() in shared/feeds.ts). Left out
        * when there are none.
        */
-      trails?: Record<string, [lat: number, lon: number, ts: number][]>;
+      trails?: Record<string, [lat: number, lon: number, ts: number, altitude?: number][]>;
     }
   /** A feed's new events since the last batch, oldest first: at most one per key, except status events. Not saved. */
   | { type: "feed.batch"; feedId: string; events: FeedEvent[] }

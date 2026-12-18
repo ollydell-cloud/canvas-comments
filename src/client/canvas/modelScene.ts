@@ -1,15 +1,13 @@
-// Draws the library's 3D models (src/shared/modelLibrary.ts) placed on canvases. One WebGL
-// renderer draws every model, each into its own 2D canvas: browsers allow only about 16 WebGL
-// contexts per page, and a canvas can hold up to LIMITS.modelsMax models. Loaded lazily, with three.js.
+// Draws the library's 3D models (src/shared/modelLibrary.ts) placed on canvases. The page's one
+// WebGL renderer (glRenderer.ts) draws every model, each into its own 2D canvas: browsers allow only
+// about 16 WebGL contexts per page, and a canvas can hold up to LIMITS.modelsMax models. Loaded lazily, with three.js.
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
 import { type Pieces, explodePositions, findFaces, findPieces } from "./explode.js";
 import { reshapePositions } from "./reshape.js";
-
-/** The largest side a model is drawn at, in device pixels; beyond it, it softens rather than using more memory. */
-export const MAX_DRAW_SIDE = 2048;
+import { MAX_DRAW_SIDE, renderInto, sharedRenderer } from "./glRenderer.js";
 
 /** How each finish looks, as in the .glb files (scripts/model-assets.mjs, FINISH_PBR). */
 function materialFor(color: string, finish: Finish, doubleSided: boolean): THREE.MeshStandardMaterial {
@@ -164,11 +162,12 @@ function shaped(geometry: THREE.BufferGeometry, shape: ModelShape): THREE.Buffer
 
 // ---------- The shared renderer ----------
 
-let shared: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
+let shared: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
 
-function renderer() {
+/** The models' scene and camera, drawn by the shared renderer. */
+function modelScene() {
   if (shared) return shared;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const renderer = sharedRenderer();
   const scene = new THREE.Scene();
   // Reflections for glossy and metal surfaces, from a softly lit room.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -181,7 +180,7 @@ function renderer() {
   scene.add(key);
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
   camera.position.set(0, 0, 6);
-  shared = { renderer, scene, camera };
+  shared = { scene, camera };
   return shared;
 }
 
@@ -327,18 +326,10 @@ export class ModelView {
     const mesh = this.mesh;
     const ctx = this.canvas.getContext("2d");
     if (!mesh || !ctx || this.side === 0) return;
-    const { renderer: r, scene, camera } = renderer();
-    const side = this.side;
-    // The shared canvas grows to the largest model drawn; each draws in its bottom-left corner.
-    const size = r.getSize(new THREE.Vector2());
-    if (size.x < side || size.y < side) r.setSize(Math.max(size.x, side), Math.max(size.y, side), false);
-    const height = r.getSize(new THREE.Vector2()).y;
-    r.setViewport(0, 0, side, side);
+    const { scene, camera } = modelScene();
     scene.add(mesh);
-    r.render(scene, camera);
+    renderInto(ctx, scene, camera, this.side, this.side);
     scene.remove(mesh);
-    ctx.clearRect(0, 0, side, side);
-    ctx.drawImage(r.domElement, 0, height - side, side, side, 0, 0, side, side);
   }
 
   private release(): void {

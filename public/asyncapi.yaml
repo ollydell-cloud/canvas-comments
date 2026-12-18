@@ -1820,13 +1820,14 @@ components:
           trails:
             type: object
             description: >-
-              A position feed's trails, by key: earlier places as [lat, lon, ts], oldest first, at most 12,
+              A position feed's trails, by key: earlier places as [lat, lon, ts], with a fourth, altitude in
+              metres (0 on the ground), for an aircraft whose altitude is known; oldest first, at most 12,
               at least 5 seconds apart, none more than 10 minutes before the newest (extendTrail() in
               src/shared/feeds.ts). Only keys with two places or more; left out when there are none.
             additionalProperties:
               type: array
               maxItems: 12
-              items: { type: array, prefixItems: [{ type: number }, { type: number }, { type: integer }], minItems: 3, maxItems: 3 }
+              items: { type: array, prefixItems: [{ type: number }, { type: number }, { type: integer }, { type: number }], minItems: 3, maxItems: 4 }
     feedBatch:
       name: feed.batch
       title: feed.batch
@@ -2082,7 +2083,7 @@ components:
       description: >-
         What a feed's events hold, which decides the views that can show it: geo_point map or
         table; price_tick chart, number or table; status_event table; counter number, chart or table.
-    WidgetView: { type: string, enum: [map, chart, table, kpi], description: "kpi is shown as Number." }
+    WidgetView: { type: string, enum: [map, chart, table, kpi, 3d], description: "kpi is shown as Number. 3d (aircraft feeds only: aircraft.<IATA>, aircraft.at.<lat>,<lon> and sim.aircraft) shows each aircraft at its altitude in 3D." }
     WidgetKey:
       oneOf: [{ type: string, minLength: 1, maxLength: 64 }, { type: "null" }]
       description: The one key a widget shows (a symbol, a counter), or null for all of them. A number with no key shows the first.

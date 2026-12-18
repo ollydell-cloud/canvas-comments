@@ -1,4 +1,4 @@
-import { type FeedKind, LIMITS } from "./protocol.js";
+import { type FeedEvent, type FeedKind, LIMITS } from "./protocol.js";
 
 /**
  * How much of a feed is kept, by the server (feeds/buffer.ts, for snapshots) and by each page
@@ -43,8 +43,18 @@ export function isCurrent(event: { kind: FeedKind; ts: number }, now: number): b
 /** A widget says Paused after this long without data from a feed that usually sends every `everyMs`. */
 export const pausedAfterMs = (everyMs: number): number => Math.max(5000, everyMs * 2.5 + 1000);
 
-/** Where a moving thing was: latitude, longitude, and when (the event's ts). Compact, as feed.snapshot sends it. */
-export type TrailPoint = [lat: number, lon: number, ts: number];
+/**
+ * Where a moving thing was: latitude, longitude, when (the event's ts), and for an aircraft whose
+ * altitude is known, that (metres; 0 on the ground), for the 3D view. Compact, as feed.snapshot sends it.
+ */
+export type TrailPoint = [lat: number, lon: number, ts: number, altitude?: number];
+
+/** A position event's place on its trail (extendTrail()). */
+export function trailPoint(event: FeedEvent<"geo_point">): TrailPoint {
+  const { lat, lon, aircraft } = event.payload;
+  const altitude = aircraft ? (aircraft.ground ? 0 : aircraft.altitude) : null;
+  return altitude === null ? [lat, lon, event.ts] : [lat, lon, event.ts, altitude];
+}
 
 /**
  * Trails: each position's earlier places, kept by the server (feeds/buffer.ts, sent in
@@ -61,11 +71,12 @@ export const TRAIL_MAX_AGE_MS = 10 * 60_000;
  * The trail with a new position: added if it's at least TRAIL_STEP_MS after the last one and
  * somewhere else; started again after a gap longer than TRAIL_MAX_AGE_MS. Changes `trail` in place.
  */
-export function extendTrail(trail: TrailPoint[], [lat, lon, ts]: TrailPoint): TrailPoint[] {
+export function extendTrail(trail: TrailPoint[], point: TrailPoint): TrailPoint[] {
+  const [lat, lon, ts] = point;
   const last = trail.at(-1);
   if (last && ts - last[2] < TRAIL_STEP_MS) return trail;
   if (last && last[0] === lat && last[1] === lon) return trail;
-  trail.push([lat, lon, ts]);
+  trail.push([...point]);
   const from = trail.findIndex((p) => ts - p[2] <= TRAIL_MAX_AGE_MS);
   trail.splice(0, Math.max(from, trail.length - TRAIL_POINTS));
   return trail;

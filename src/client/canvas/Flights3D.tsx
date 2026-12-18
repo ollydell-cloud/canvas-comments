@@ -1,0 +1,375 @@
+import { use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { AIRCRAFT_TOP_SPEED, type Widget, feedInfo } from "../../shared/protocol.js";
+import { Tooltip } from "../Tooltip.js";
+import { airlineFor, aircraftType } from "../aircraft.js";
+import type { FeedStore } from "../feeds.js";
+import { type TrailPoint, trailPoint } from "../../shared/feeds.js";
+import { useTheme } from "../theme.js";
+import { TOUCH, WIDE, useMediaQuery } from "../media.js";
+import { PointSummary } from "./PointSummary.js";
+import { routeLabel } from "./FlightRoute.js";
+import { type Orbit, type SceneArea, HOME_ORBIT, altitudeLabel, clampOrbit, extendLongTrail, sceneArea } from "./flight3d.js";
+import { FlightScene, type Plane3D, type SceneColors, type ScreenPoint } from "./flightScene.js";
+import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
+import { registerSnapshot } from "./thumbnail.js";
+import { mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
+import { WorldContext } from "./world.js";
+
+interface Props {
+  widget: Widget;
+  feeds: FeedStore;
+  w: number;
+  h: number;
+  /** The body's top left corner in world coordinates: pointer positions are worked out from it. */
+  origin: { x: number; y: number };
+  /** The canvas's comment tool is on: a click comments, so a drag doesn't turn the view. */
+  commenting?: boolean;
+  /** On its own page: a drag turns the view and the wheel zooms it. On a canvas, the buttons do, and then a drag. */
+  alone?: boolean;
+}
+
+/** Degrees one press of Turn left or Turn right turns the view; how much one press of the zoom buttons zooms. */
+const TURN_STEP = 30;
+const ZOOM_STEP = 1.3;
+/** Degrees a pixel of dragging turns and tilts the view. */
+const DRAG_TURN = 0.4;
+const DRAG_TILT = 0.3;
+/** A body at least this wide (CSS pixels), on a wide screen with a mouse, shows an aircraft's summary as a panel at its right, as the map does. */
+const DOCK_MIN_WIDTH = 560;
+/** How near the pointer must come to an aircraft for its tip, px. */
+const HOVER_REACH = 18;
+/** A press that moves less than this many screen pixels is a click, not a drag. */
+const CLICK_SLOP = 4;
+const NO_TRAIL: readonly TrailPoint[] = [];
+const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
+
+/**
+ * An aircraft feed in 3D: each aircraft as a simple model at its position and altitude, over the
+ * ground round its airport (flightScene.ts), with its trail behind it. Heights are drawn taller than
+ * life (heightScale()). Turned and zoomed with its buttons, and on its own page by dragging and the
+ * wheel. A click on an aircraft opens its summary (PointSummary), as on the map.
+ * Loaded lazily, so three.js stays out of the main bundle.
+ */
+export default function Flights3D({ widget, feeds, w, h, origin, commenting = false, alone = false }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<FlightScene | null>(null);
+  const area = useRef<SceneArea | null>(null);
+  const placed = useRef<ScreenPoint[]>([]);
+  /** Each aircraft's long trail (extendLongTrail()), kept while the view is open. */
+  const trails = useRef(new Map<string, TrailPoint[]>());
+  const [orbit, setOrbit] = useState<Orbit>(HOME_ORBIT);
+  // On a canvas a drag moves the widget, until the view has been turned or zoomed with its buttons.
+  const [turned, setTurned] = useState(false);
+  const [hover, setHover] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [count, setCount] = useState<number | null>(null);
+  const [exaggeration, setExaggeration] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  /** Where the open aircraft was last drawn, for its summary beside it. */
+  const [pickedAt, setPickedAt] = useState<{ x: number; y: number } | null>(null);
+  const hoverKey = hover?.key ?? null;
+  const touch = useMediaQuery(TOUCH);
+  const wide = useMediaQuery(WIDE);
+  const docked = wide && !touch && w >= DOCK_MIN_WIDTH;
+  // Re-rendered as data arrives, so the open summary follows its aircraft.
+  useSyncExternalStore(
+    (cb) => feeds.subscribe(widget.feedId, cb),
+    () => feeds.versionOf(widget.feedId),
+  );
+  const theme = useTheme();
+  const world = use(WorldContext);
+  const info = feedInfo(widget.feedId);
+  const colors = useRef<{ theme: unknown; scene: SceneColors; series: ReturnType<typeof widgetColors> } | null>(null);
+
+  /** `_cause` names what called for the redraw: the effect's dependencies. */
+  const paint = useEffectEvent((_cause: unknown) => {
+    const view = scene.current;
+    if (!view) return;
+    if (colors.current?.theme !== theme) {
+      const c = widgetColors();
+      const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      colors.current = { theme, series: c, scene: { bg, card: c.card, text: c.text, muted: c.muted, line: c.line, dark: c.dark } };
+    }
+    const feed = feeds.get(widget.feedId);
+    const points = feed ? mapPoints(feed) : [];
+    area.current = sceneArea(
+      info,
+      points.map((e) => e.payload),
+      area.current,
+    );
+    setExaggeration(area.current?.exaggeration ?? null);
+    if (!area.current) {
+      setCount(feed ? points.length : null);
+      return;
+    }
+    view.setArea(area.current, colors.current.scene);
+    // The airlines with the most aircraft get colours, as on the map; the rest are grey.
+    rankGroups(
+      widget.feedId,
+      points.map((e) => e.payload.label),
+    );
+    const series = colors.current.series;
+    const long = trails.current;
+    for (const e of points) long.set(e.key, extendLongTrail(long.get(e.key), trailPoint(e), feed?.trails.get(e.key)));
+    // Aircraft that have gone are forgotten.
+    if (long.size > points.length * 2) {
+      const now = new Set(points.map((e) => e.key));
+      for (const key of long.keys()) if (!now.has(key)) long.delete(key);
+    }
+    view.setPlanes(
+      points.map((e): Plane3D => ({
+        key: e.key,
+        label: e.payload.label,
+        lat: e.payload.lat,
+        lon: e.payload.lon,
+        heading: e.payload.heading,
+        altitude: e.payload.aircraft?.altitude ?? null,
+        ground: e.payload.aircraft?.ground ?? false,
+        color: groupDrawColor(groupFor(e.feedId, e.payload.label), series),
+        trail: long.get(e.key) ?? NO_TRAIL,
+      })),
+      picked,
+    );
+    placed.current = view.draw(w, h, resolution(), orbit, hoverKey);
+    const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
+    setPickedAt((was) => (!at ? null : was && Math.abs(was.x - at.x) < 0.5 && Math.abs(was.y - at.y) < 0.5 ? was : { x: at.x, y: at.y }));
+    setCount(feed ? points.length : null);
+  });
+
+  useEffect(() => {
+    const el = canvas.current!;
+    const view = new FlightScene(el);
+    scene.current = view;
+    const unregister = registerSnapshot(el, () => {
+      paint(null);
+      return el.toDataURL();
+    });
+    return () => {
+      unregister();
+      view.dispose();
+      scene.current = null;
+    };
+  }, []);
+
+  // Drawn again on the next frame when the feed, the size, the theme, the view or the hovered aircraft changes.
+  useEffect(() => {
+    let frame = 0;
+    const schedule = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          paint([w, h, theme, orbit, hoverKey, picked]);
+        });
+    };
+    schedule();
+    const unsubscribe = feeds.subscribe(widget.feedId, schedule);
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+    };
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked]);
+
+  const change = (next: Partial<Orbit>) => {
+    setOrbit((o) => clampOrbit({ ...o, ...next }));
+    setTurned(true);
+  };
+  const orbits = alone || turned;
+  const toBody = (clientX: number, clientY: number) => {
+    const at = world.toWorld(clientX, clientY);
+    return { x: at.x - origin.x, y: at.y - origin.y };
+  };
+  const nearest = (at: { x: number; y: number }) => {
+    let best: ScreenPoint | null = null;
+    let bestD = HOVER_REACH;
+    for (const p of placed.current) {
+      const d = Math.hypot(p.x - at.x, p.y - at.y);
+      if (d < bestD) [best, bestD] = [p, d];
+    }
+    return best;
+  };
+
+  // A drag turns the view (sideways) and tilts it (up and down); a click (not a drag) opens the
+  // aircraft under it, or closes the open one. On a canvas the frame captures the pointer, so the
+  // moves and the release are heard on the window.
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || commenting) return;
+    const start = { x: e.clientX, y: e.clientY };
+    const at = toBody(e.clientX, e.clientY);
+    let last = start;
+    let dragged = false;
+    const move = (m: PointerEvent) => {
+      if (!dragged && Math.hypot(m.clientX - start.x, m.clientY - start.y) <= CLICK_SLOP) return;
+      dragged = true;
+      if (!orbits) return;
+      const zoom = world.zoom();
+      const dx = (m.clientX - last.x) / zoom;
+      const dy = (m.clientY - last.y) / zoom;
+      last = { x: m.clientX, y: m.clientY };
+      setHover(null);
+      setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }));
+    };
+    const up = (u: PointerEvent) => {
+      if (u.type === "pointerup" && !dragged) setPicked(nearest(at)?.key ?? null);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (e.buttons) return;
+    const at = toBody(e.clientX, e.clientY);
+    const point = nearest(at);
+    setHover(point ? { key: point.key, x: at.x, y: at.y } : null);
+  };
+
+  // On its own page the wheel (or a trackpad pinch) zooms. Not passive, so the page doesn't scroll.
+  const onWheel = useEffectEvent((e: WheelEvent) => {
+    e.preventDefault();
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? h : 1;
+    const dy = Math.max(-100, Math.min(100, e.deltaY * unit));
+    setOrbit((o) => clampOrbit({ ...o, distance: o.distance * Math.exp(dy * (e.ctrlKey ? 0.01 : 0.002)) }));
+  });
+  useEffect(() => {
+    const el = canvas.current;
+    if (!alone || !el) return;
+    const listener = (e: WheelEvent) => onWheel(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [alone]);
+
+  const feed = feeds.get(widget.feedId);
+  const hovered = hover && hover.key !== picked ? feed?.keys.get(hover.key)?.at(-1) : undefined;
+  // The aircraft in the table's order: the summary's previous and next go through them. Only while one is open.
+  const order = picked && feed ? tableOrder(feed, info?.ranked).map((e) => e.key) : [];
+  const pickedEvent = picked && feed && order.includes(picked) ? (mapPoints(feed).find((e) => e.key === picked) ?? null) : null;
+  const neighbour = (by: 1 | -1) => {
+    const key = picked && order.length > 1 ? stepKey(order, picked, by) : null;
+    return (key && feed && mapPoints(feed).find((e) => e.key === key)) || null;
+  };
+  const point = hovered?.kind === "geo_point" ? hovered.payload : null;
+  const home = orbit.turn === HOME_ORBIT.turn && orbit.tilt === HOME_ORBIT.tilt && orbit.distance === HOME_ORBIT.distance;
+  const button =
+    "flex h-7 min-w-7 cursor-pointer items-center justify-center px-1.5 text-sm text-muted hover:bg-accent/10 hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+  const how = alone ? "Or drag to turn and tilt it, and scroll to zoom" : "Then drag to turn and tilt it";
+  const words = info?.words ?? { one: "aircraft", many: "aircraft" };
+
+  return (
+    <div className="relative size-full overflow-hidden rounded-md">
+      <canvas
+        ref={canvas}
+        role="img"
+        aria-label={count === null ? "Aircraft in 3D, waiting for data" : `${count} ${count === 1 ? words.one : words.many} in 3D, at their altitudes`}
+        className={`block size-full ${alone ? "touch-none" : ""} ${orbits && !commenting ? "cursor-grab active:cursor-grabbing" : ""}`}
+        data-pans={orbits && !commenting ? "" : undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerLeave={() => setHover(null)}
+      />
+      {count === null || count === 0 ? (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted">
+          <span className="max-w-80 rounded-md bg-card/90 px-3 py-2 shadow-sm">
+            {count === 0 ? (info?.waiting ?? "No aircraft yet.") : "Waiting for aircraft…"}
+          </span>
+        </div>
+      ) : null}
+      {hover && point && (
+        <div
+          className="pointer-events-none absolute z-10 rounded-md border border-line bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md"
+          style={{ top: hover.y + 10, ...(hover.x > w / 2 ? { right: w - hover.x + 10 } : { left: hover.x + 10 }) }}
+        >
+          <div className="font-medium">{point.label ?? hover.key}</div>
+          <PlaneLine label={point.label} type={point.aircraft?.type ?? null} />
+          {point.aircraft?.route && <div>{routeLabel(point.aircraft.route)}</div>}
+          <div className="text-muted">
+            {hover.key} · {point.speed === null ? "speed unknown" : point.speed === 0 ? "stopped" : `${Math.round(point.speed)} km/h`} ·{" "}
+            {altitudeLabel(point.aircraft?.altitude ?? null, point.aircraft?.ground) ?? "altitude unknown"}
+          </div>
+        </div>
+      )}
+      {pickedEvent && pickedAt && (
+        <PointSummary
+          event={pickedEvent}
+          x={pickedAt.x}
+          y={pickedAt.y}
+          w={w}
+          h={h}
+          one={words.one}
+          topSpeed={info?.topSpeed ?? AIRCRAFT_TOP_SPEED}
+          placement={docked ? "docked" : "beside"}
+          position={{ index: order.indexOf(pickedEvent.key), count: order.length }}
+          neighbours={{ prev: neighbour(-1), next: neighbour(1) }}
+          onStep={(by) => picked && setPicked(stepKey(order, picked, by))}
+          onGo={(index) => order[index] && setPicked(order[index])}
+          onClose={() => setPicked(null)}
+        />
+      )}
+      {h >= 90 && (
+        <div
+          role="group"
+          aria-label="Turn and zoom"
+          className="absolute bottom-2 left-2 z-10 flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm"
+        >
+          <Tooltip label="Turn left" detail={how}>
+            <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>
+              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <path d="M3 4.5A4 4 0 1 1 2.5 8" />
+                <path d="M2.5 1.5v3h3" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Turn right" detail={how}>
+            <button type="button" aria-label="Turn right" className={button} onClick={() => change({ turn: orbit.turn + TURN_STEP })}>
+              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                <path d="M9 4.5A4 4 0 1 0 9.5 8" />
+                <path d="M9.5 1.5v3h-3" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Zoom out" detail={how}>
+            <button type="button" aria-label="Zoom out" className={button} onClick={() => change({ distance: orbit.distance * ZOOM_STEP })}>
+              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Zoom in" detail={how}>
+            <button type="button" aria-label="Zoom in" className={button} onClick={() => change({ distance: orbit.distance / ZOOM_STEP })}>
+              <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </button>
+          </Tooltip>
+          {!home && (
+            <Tooltip label="Reset" detail="Look from the south again, as at first">
+              <button
+                type="button"
+                className={`${button} text-xs`}
+                onClick={() => {
+                  setOrbit(HOME_ORBIT);
+                  if (!alone) setTurned(false);
+                }}
+              >
+                Reset
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      )}
+      {exaggeration !== null && exaggeration > 1 && (
+        <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">
+          <span className="absolute right-2 bottom-2 z-10 rounded bg-card/80 px-1.5 py-0.5 text-xs text-muted">Heights ×{exaggeration}</span>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+/** An aircraft's airline and type, when known ("Aegean Airlines · Airbus A320neo"). */
+function PlaneLine({ label, type }: { label: string | null; type: string | null }) {
+  const airline = airlineFor(label);
+  const known = aircraftType(type);
+  const text = [airline?.name, known ? `${known.maker} ${known.model}` : type].filter(Boolean).join(" · ");
+  return text ? <div>{text}</div> : null;
+}

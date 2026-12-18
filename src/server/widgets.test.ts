@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, VIEWS_FOR_KIND, WIDGET_DEFAULT_SIZE, FEEDS } from "../shared/protocol.js";
+import { LIMITS, VIEWS_FOR_KIND, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, FEEDS, isAircraftFeed, viewsFor } from "../shared/protocol.js";
 import { cleanWidgetFields, cleanWidgetKey, cleanWidgetSize, createWidget, publicWidget, requireCompatible, updateWidget, widgetSubject } from "./widgets.js";
 
 describe("cleanWidgetFields", () => {
@@ -18,7 +18,7 @@ describe("cleanWidgetFields", () => {
   });
   it("refuses unknown feeds and views, and half a position or size", () => {
     expect(() => cleanWidgetFields({ feedId: "upstream.secret" })).toThrow(/no such feed/);
-    expect(() => cleanWidgetFields({ view: "pie" })).toThrow(/map, chart, table or number/);
+    expect(() => cleanWidgetFields({ view: "pie" })).toThrow(/map, chart, table, number or 3D/);
     expect(() => cleanWidgetFields({ x: 1 })).toThrow(/both x and y/);
     expect(() => cleanWidgetFields({ w: 200 })).toThrow(/both w and h/);
   });
@@ -41,14 +41,22 @@ describe("cleanWidgetKey and cleanWidgetSize", () => {
 });
 
 describe("requireCompatible", () => {
-  it("accepts exactly the views listed for each feed's kind", () => {
+  it("accepts exactly the views listed for each feed's kind, and 3D only for aircraft", () => {
     for (const feed of FEEDS) {
-      for (const view of ["map", "chart", "table", "kpi"] as const) {
+      for (const view of WIDGET_VIEWS) {
         const check = () => requireCompatible(feed.id, view);
-        if (VIEWS_FOR_KIND[feed.kind].includes(view)) expect(check).not.toThrow();
+        const ok = view === "3d" ? isAircraftFeed(feed.id) : VIEWS_FOR_KIND[feed.kind].includes(view);
+        if (ok) expect(check).not.toThrow();
         else expect(check).toThrow(/can't be shown/);
       }
     }
+  });
+  it("shows an airport's, a point's and the simulated aircraft in 3D, but not one flight or buses", () => {
+    expect(viewsFor("aircraft.ATH")).toEqual(["map", "table", "3d"]);
+    expect(viewsFor("aircraft.at.37.94,23.94")).toContain("3d");
+    expect(viewsFor("sim.aircraft")).toContain("3d");
+    expect(viewsFor("flight.AEE123")).not.toContain("3d");
+    expect(() => requireCompatible("sim.vehicles", "3d")).toThrow(/can't be shown in 3D/);
   });
   it("every kind can be shown as a table", () => {
     for (const views of Object.values(VIEWS_FOR_KIND)) expect(views).toContain("table");

@@ -1,5 +1,5 @@
 import type { FeedEvent, FeedKind } from "../shared/protocol.js";
-import { HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent } from "../shared/feeds.js";
+import { HISTORY_PER_KEY, KEYS_MAX, type TrailPoint, extendTrail, isCurrent, trailPoint } from "../shared/feeds.js";
 
 /** One feed as the page has it. Mutated in place as batches arrive: read it when drawing, don't keep it. */
 export interface FeedData {
@@ -54,7 +54,12 @@ export class FeedStore {
       keys: new Map(),
       receivedAt,
       version: (this.feeds.get(feedId)?.version ?? 0) + 1,
-      trails: new Map(Object.entries(trails).map(([key, trail]) => [key, trail.map((p): TrailPoint => [p[0], p[1], p[2]])])),
+      trails: new Map(
+        Object.entries(trails).map(([key, trail]) => [
+          key,
+          trail.map((p): TrailPoint => (typeof p[3] === "number" ? [p[0], p[1], p[2], p[3]] : [p[0], p[1], p[2]])),
+        ]),
+      ),
     };
     this.feeds.set(feedId, feed);
     for (const event of events) add(feed, event);
@@ -96,10 +101,9 @@ function add(feed: Mutable, event: FeedEvent): void {
     feed.keys.delete(key);
   }
   if (event.kind === "geo_point") {
-    const { lat, lon } = (event as FeedEvent<"geo_point">).payload;
     const trail = feed.trails.get(event.key) ?? [];
     feed.trails.delete(event.key);
-    feed.trails.set(event.key, extendTrail(trail, [lat, lon, event.ts]));
+    feed.trails.set(event.key, extendTrail(trail, trailPoint(event as FeedEvent<"geo_point">)));
     for (const key of feed.trails.keys()) {
       if (feed.trails.size <= KEYS_MAX[feed.kind]) break;
       feed.trails.delete(key);

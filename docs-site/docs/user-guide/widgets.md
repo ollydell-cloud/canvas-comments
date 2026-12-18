@@ -49,7 +49,7 @@ Type a flight number in **Find a widget**, such as **AT270** or **BA 256**, as i
 - Some flights say **Route not known**: routes come from a database people add to, which doesn't have every flight. You can still follow the aircraft.
 - You can also type the callsign itself, such as **RAM270**.
 
-- Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number** or **Table**, whichever suit the feed, and **Which one** for a single price or count.
+- Choose how it's shown at its top right, as on a canvas: **Map**, **Chart**, **Number**, **Table** or, for aircraft, **3D**, whichever suit the feed, and **Which one** for a single price or count.
 - For aircraft, choose the airport with the button showing its code, such as **LHR** (see [Choose the airport](#choose-the-airport)). Each airport has its own page and address.
 - The page's address keeps your choice, so you can bookmark it or send it to someone and it opens the same way.
 - Nothing on the page is saved and there's nothing to comment on. To discuss the data, add the widget to a canvas.
@@ -65,7 +65,7 @@ Or drag **Widget** from the toolbar and drop it where it should go. To add one i
 
 The widget fills with data straight away. Its top right corner says **Live** while data is arriving, **Paused** when nothing has come for longer than usual for that feed (a few seconds for simulated and crypto feeds, about 40 seconds for the MBTA and aircraft), and **Waiting** before the first data arrives.
 
-A table or map widget's controls sit on one row: its name, the **Search** box, **Map** and **Table**, and for aircraft the airport. On a phone, to fit, the name is left out (the page's title or the canvas shows it), and **Live** is shown by its dot or timer alone.
+A table or map widget's controls sit on one row: its name, the **Search** box, **Map** and **Table** (and **3D** for aircraft), and for aircraft the airport. On a phone, to fit, the name is left out (the page's title or the canvas shows it), and **Live** is shown by its dot or timer alone.
 
 ## Ways to show a feed
 
@@ -74,6 +74,7 @@ Each feed can be shown in the ways that suit its data:
 | Feed | Shown as |
 |---|---|
 | **Buses**, **Boston buses and trains**, **Ships**, **Trains in Finland**, **Trains in Sweden**, **Aircraft** | **Map**: each vehicle is a dot on a map, with a short line showing which way it's going; each aircraft is a small plane (or helicopter) pointing the way it's flying, larger for bigger aircraft. Boston's vehicles are drawn as what they are: buses, trams, subway trains, commuter trains and ferries, each pointing the way it's going. Ships are drawn as cargo ships, tankers, ferries or boats, by the type each ship reports, and Finland's trains as trains. Other feeds can show cars and trucks the same way. A light trail behind each one shows where it has been in about the last minute, fading towards its oldest end (for ships, their last few reports). Trails are recorded while anyone is watching the map, so if someone else already has it open, you see the trails at once; if nobody had, they grow as you watch. A hollow one has stopped (an aircraft parked on the ground). Point at one to see its route or flight, and its speed. Tap or click one to open [its summary](#a-vehicles-or-aircrafts-summary). Or **Table**: one row per vehicle; tap or click a row (or its name, from the keyboard) to switch to **Map** with that one's summary open. On a canvas this changes the widget for everyone, like choosing **Map**, and you can undo it |
+| **Aircraft** (around an airport, around your location, or simulated) | Also **3D**: see [Aircraft in 3D](#aircraft-in-3d) |
 | **Prices**, **Crypto prices** | **Chart**: up to four prices as lines over the last two minutes. With more than one line, the chart shows how much each has gone up or down since the left edge, so they fit on one scale. Each line is named at its end, with its latest price. Point at the chart to see the values at that moment. Or **Number** (one price, large) or **Table** |
 | **Service alerts** | **Table**: the latest alerts first, each with its level (**Info**, **Warning** or **Critical**) |
 | **People online** | **Table**: one row per canvas with someone on it, busiest first, with who's there (robot users have 🤖 before their names). **Dashboard** counts people on the dashboard and on widget pages, and **Everyone** everyone online, each person once. Or **Chart** (the busiest four, as numbers of people) or **Number** (**Everyone** unless you choose a canvas) |
@@ -156,11 +157,22 @@ To find something, type in the **Search** box in the widget's top row, beside **
 
 A rise is shown in **green** with **▲** and a plus sign, a fall in **red** with **▼** and a minus sign: in a table's **Change** column, under a number, and when you point at a chart. No change stays grey.
 
+
+## Aircraft in 3D
+
+Aircraft widgets have a third view, **3D**: each aircraft is a small model plane at its position and its height, in its airline's colour (as on the map), pointing the way it's flying. A thin line drops from each one to its shadow on the ground, so you can see where it is over the ground as well as how high it is. A trail behind each aircraft shows where it has been in the last five minutes, climbing and descending as it did, fading towards its oldest end. The trail starts with the minute the map keeps and grows while you watch.
+
+The ground is a disc round the airport (or your location), with rings every 20 nautical miles, **N** for north, and the airports in the area. The scale at its west edge marks every 10,000 feet. Heights are drawn taller than life so climbing, cruising and descending aircraft can be told apart: the corner says by how much (**Heights ×4** round an airport). Each aircraft's flight is written beside it, unless it would cover another's.
+
+- **Turn and zoom:** use the buttons at the bottom left: **Turn left**, **Turn right**, **Zoom out** and **Zoom in**, and **Reset** to look from the south again. On the widget's own page, you can also drag to turn and tilt the view, and scroll to zoom. On a canvas, dragging moves the widget until you've used the buttons; after that it turns the view. The view is yours alone: on a canvas, others see their own.
+- **Point at an aircraft** to see its flight, airline, type and route, its speed and its height in feet.
+- **Click an aircraft** to open [its summary](#a-vehicles-or-aircrafts-summary), as on the map. The other aircraft, their trails and their names fade, so the one you chose stands out. Click away from the aircraft to close it.
+
 ## Change a widget
 
 Select it with the **Select** tool (press **V**), then:
 
-- **Show it another way:** choose **Map**, **Chart**, **Number** or **Table** at the top of the widget.
+- **Show it another way:** choose **Map**, **Chart**, **Number**, **Table** or **3D** at the top of the widget.
 - **Show one price or number:** choose it in the menu at the top of the widget. On a chart, **All** shows every line.
 - **Show another feed:** select the widget, then choose the feed in the menu in the bar that opens. The widget keeps its way of showing data if the new feed can be shown that way.
 - **Show aircraft near another airport:** select the button with the airport's code at the top of the widget (see [Choose the airport](#choose-the-airport)).

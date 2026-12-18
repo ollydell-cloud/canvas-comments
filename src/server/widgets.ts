@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import { LIMITS, VIEWS_FOR_KIND, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, type Widget, type WidgetView, feedInfo, RENAMED_FEEDS } from "../shared/protocol.js";
+import { LIMITS, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, type Widget, type WidgetView, feedInfo, RENAMED_FEEDS, viewsFor } from "../shared/protocol.js";
 
 /** A widget as saved: deleted ones are kept for LIMITS.trashTtlMs, for widget.restore (undo). */
 export type StoredWidget = Widget & { deletedAt: string | null; deletedBy: string | null };
@@ -35,7 +35,7 @@ export function cleanFeedId(value: unknown): string {
 }
 
 export function cleanView(value: unknown): WidgetView {
-  if (!WIDGET_VIEWS.includes(value as WidgetView)) throw new UserError("Choose a map, chart, table or number.");
+  if (!WIDGET_VIEWS.includes(value as WidgetView)) throw new UserError("Choose a map, chart, table, number or 3D.");
   return value as WidgetView;
 }
 
@@ -84,15 +84,17 @@ export function cleanWidgetFields(msg: {
   return fields;
 }
 
-/** Refuses a view that can't show the feed's kind of data (VIEWS_FOR_KIND): a map of prices, say. */
+/** Refuses a view that can't show the feed (viewsFor()): a map of prices, say, or prices in 3D. */
 export function requireCompatible(feedId: string, view: WidgetView): void {
   const feed = feedInfo(feedId);
   if (!feed) throw new UserError("There's no such feed.");
-  if (!VIEWS_FOR_KIND[feed.kind].includes(view)) throw new UserError(`${feed.name} can't be shown as a ${VIEW_NAMES[view].toLowerCase()}.`);
+  if (!viewsFor(feedId).includes(view)) {
+    throw new UserError(`${feed.name} can't be shown ${view === "3d" ? "in 3D" : `as a ${VIEW_NAMES[view].toLowerCase()}`}.`);
+  }
 }
 
 /** Each view's name, for messages and History. */
-export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number" };
+export const VIEW_NAMES: Record<WidgetView, string> = { map: "Map", chart: "Chart", table: "Table", kpi: "Number", "3d": "3D" };
 
 export function createWidget(canvasId: string, author: string, fields: WidgetFields, now = new Date()): StoredWidget {
   if (fields.x === undefined || fields.y === undefined || fields.feedId === undefined || fields.view === undefined) {
