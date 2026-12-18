@@ -65,6 +65,7 @@ import {
   valueOf,
   widgetColors,
   homeArea,
+  homeRange,
 } from "./widgetDraw.js";
 import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, panView, zoomView } from "./widgetDraw.js";
 import { AIRPORTS } from "../../shared/airports.js";
@@ -178,7 +179,8 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   const w = sizing?.w ?? widget.w;
   const h = sizing?.h ?? widget.h;
   const label = widgetLabel(widget);
-  // A table row chosen to show on the map: the map opens with its summary (see showOnMap()).
+  // The point chosen: a table row to show on the map (showOnMap()), or the one whose summary is open
+  // on the map or in 3D. Kept when the view changes, so the next view opens focused on it; another feed forgets it.
   const [pick, setPick] = useState<string | null>(null);
   const showOnMap = (key: string) => {
     setPick(key);
@@ -186,10 +188,11 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
   };
   // The table's search: this person's, not saved. Kept when the view changes; another feed clears it.
   const [search, setSearch] = useState("");
-  // Choosing a view in the header forgets the row, so the map doesn't open it again later.
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
-    if (fields.view) setPick(null);
-    if (fields.feedId) setSearch("");
+    if (fields.feedId) {
+      setSearch("");
+      setPick(null);
+    }
     onSetup(id, fields);
   };
 
@@ -290,6 +293,7 @@ const WidgetFrame = memo(function WidgetFrame({ widget, feeds, layer, selected, 
             // Not on a read-only canvas (the view can't change), nor with the comment tool (a click comments).
             onShowOnMap={readOnly || tool === "comment" ? undefined : showOnMap}
             pick={pick}
+            onPick={setPick}
             search={search}
             onSearch={setSearch}
           />
@@ -354,8 +358,9 @@ export function StandaloneWidget({
     onSetup("page", { view: "map" });
   };
   const [search, setSearch] = useState("");
+  // Kept when the view changes, as on a canvas (WidgetFrame); another airport is another page.
   const setup: WidgetHandlers["onSetup"] = (id, fields) => {
-    if (fields.view) setPick(null);
+    if (fields.feedId) setPick(null);
     onSetup(id, fields);
   };
   const now = new Date(0).toISOString();
@@ -394,6 +399,7 @@ export function StandaloneWidget({
               origin={{ x: 0, y: 0 }}
               onShowOnMap={showOnMap}
               pick={pick}
+              onPick={setPick}
               openFirst={Boolean(feedInfo(feedId)?.flight)}
               search={search}
               onSearch={setSearch}
@@ -546,8 +552,13 @@ interface BodyProps {
   commenting?: boolean;
   /** A position table's row was chosen: switch to the map with that key picked. Absent: rows can't be chosen. */
   onShowOnMap?: (key: string) => void;
-  /** The key the map opens with its summary open (a row chosen in the table), if any. */
+  /**
+   * The key the map or 3D view opens with its summary open and in view: a row chosen in the table, or
+   * the one open in the other view, if any.
+   */
   pick?: string | null;
+  /** Told the key whose summary is open (or null), so the next view opens with it. */
+  onPick?: (key: string | null) => void;
   /** A flight's own page: its summary opens once its aircraft appears (and stays closed once closed). */
   openFirst?: boolean;
   /** The table's search, kept by the frame so it stays when the view changes. */
@@ -782,7 +793,20 @@ function MapView(props: BodyProps) {
   return <MapArea {...props} />;
 }
 
-function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick = null, openFirst = false, search = "", onSearch, alone = false }: BodyProps) {
+function MapArea({
+  widget,
+  feeds,
+  w,
+  h: bodyH,
+  origin,
+  commenting = false,
+  pick = null,
+  onPick,
+  openFirst = false,
+  search = "",
+  onSearch,
+  alone = false,
+}: BodyProps) {
   // The area shown: worked out as positions arrive, in the drawing; state too, for the map image.
   const area = useRef<MapArea | null>(null);
   const [shownArea, setShownArea] = useState<MapArea | null>(null);
@@ -791,6 +815,9 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   const [hoverAirport, setHoverAirport] = useState<{ code: string; x: number; y: number } | null>(null);
   // The point whose summary is open, by its key: tapped or clicked.
   const [picked, setPicked] = useState<string | null>(pick);
+  // The frame keeps it, for the next view.
+  const tellPick = useEffectEvent((key: string | null) => onPick?.(key));
+  useEffect(() => tellPick(picked), [picked]);
   // A new search closes a summary whose point it no longer keeps, so clearing it later doesn't
   // reopen it: worked out while rendering, when the search has changed (React's way to adjust state to a prop).
   const [searched, setSearched] = useState(search);
@@ -811,27 +838,38 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
   // The view the person zoomed or panned to, shown instead of fitting the points until **Fit** (or
   // going to a point) gives the map back to them. This person's own: not saved, not shared.
   const [chosen, setChosen] = useState<MapArea | null>(null);
-  // The point the map is fitted to, with its route when it has one: set on going to a point (a
-  // click, the summary's ‹ ›, its slider, a table row), so the map shows where it is and where it's
-  // going. Cleared by **Fit**, or the summary's route map (**Show everything on the map**), and when
-  // the summary closes. Worked out while rendering, when the open point changes (React's way to adjust state to a prop).
+  // The point whose route the map is fitted to: set only from the summary's route map (**Show this
+  // route on the map**). Going to a point (a click, the summary's ‹ ›, its slider, a table row, or
+  // another view's choice) only brings it into view, at the same zoom. Cleared by **Fit**, the route map
+  // again (**Show everything on the map**), and going to another point. Worked out while rendering,
+  // when the open point changes (React's way to adjust state to a prop).
   const [routeFor, setRouteFor] = useState<string | null>(null);
+  // The same for its track (its stored positions), from the summary's track map: one or the other.
+  const [trackFor, setTrackFor] = useState<string | null>(null);
   const [wentTo, setWentTo] = useState<string | null>(null);
   if (wentTo !== picked) {
     setWentTo(picked);
-    setRouteFor(picked);
+    setRouteFor(null);
+    setTrackFor(null);
     if (picked) setChosen(null);
   }
   // The route's view before it's moved out from under a docked summary, kept while it still fits.
   const routeArea = useRef<MapArea | null>(null);
   const showRoute = (key: string | null) => {
     setRouteFor(key);
+    setTrackFor(null);
+    setChosen(null);
+  };
+  const showTrack = (key: string | null) => {
+    setTrackFor(key);
+    setRouteFor(null);
     setChosen(null);
   };
   // Back to fitting every point, from scratch: fitView() would otherwise keep the chosen view while it holds them all.
   const fit = () => {
     area.current = null;
     setRouteFor(null);
+    setTrackFor(null);
     setChosen(null);
   };
   // Zoom by `by` levels about `at` (in the map's pixels), or the middle, from the view shown.
@@ -900,15 +938,20 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
       const pickedNow = transitRoute ? points.find((p) => p.key === picked) : undefined;
       const trip = pickedNow?.payload.transit;
       const line = transitRoute && trip && pickedNow && trip.route === transitRoute.id ? transitLine(transitRoute, trip, pickedNow.payload) : null;
-      const focused = routeFor ? points.find((p) => p.key === routeFor) : undefined;
+      const fitFor = routeFor ?? trackFor;
+      const focused = fitFor ? points.find((p) => p.key === fitFor) : undefined;
+      const track = trackFor && focused ? (feed?.trails.get(trackFor) ?? []).map(([lat, lon]) => ({ lat, lon })) : null;
+      const goneTo = picked && !info?.flight ? points.find((p) => p.key === picked) : undefined;
       const flown = focused?.payload.aircraft?.route;
       const focusRoute = !focused
         ? []
-        : flown && flown.length > 1
-          ? routeNear(flown, focused.payload)
-          : line && focused.key === picked
-            ? [...line.behind, ...line.ahead]
-            : [];
+        : track
+          ? track
+          : flown && flown.length > 1
+            ? routeNear(flown, focused.payload)
+            : line && focused.key === picked
+              ? [...line.behind, ...line.ahead]
+              : [];
       const shown = focused
         ? [focused.payload, ...focusRoute]
         : info?.flight
@@ -922,12 +965,14 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         // Where the person zoomed or panned to.
         routeArea.current = null;
         next = chosen;
-      } else if (focused && focusRoute.length === 0) {
-        // A point without a route: the same zoom (on a new map, the one showing every point), moved
-        // only to bring it into view, not into its street.
+      } else if ((focused && focusRoute.length === 0) || (!focused && goneTo)) {
+        // The point gone to (or one asked to show its route without one): the same zoom (on a new map,
+        // the one showing every point), moved only to bring it into view, not into its street. A
+        // flight's own map, which shows its route anyway, isn't moved.
         routeArea.current = null;
         const base = area.current ?? fitView(points.length || !home ? points.map((p) => p.payload) : home, w, bodyH, null);
-        next = base && centreOn(base, focused.payload, w, bodyH, covered);
+        const it = (focused ?? goneTo)!;
+        next = base && centreOn(base, it.payload, w, bodyH, docked && pickedEvent ? dockedCover(Boolean(pickedEvent.payload.aircraft), w) : covered);
       } else if (focused || (besidePanel && shown.length)) {
         // And to the part of the map that shows above a summary below it (the window, `h`), moved up into it.
         const coveredBelow = below && pickedEvent ? bodyH - h : 0;
@@ -958,9 +1003,10 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
         line,
         airports,
         hoverAirport?.code ?? null,
+        homeRange(info),
       );
     },
-    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${docked}-${below ? h : 0}-${hoverAirport?.code}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${trackFor}-${docked}-${below ? h : 0}-${hoverAirport?.code}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
     NO_POSITIONS,
   );
   const pointer = usePointer(origin);
@@ -1171,12 +1217,15 @@ function MapArea({ widget, feeds, w, h: bodyH, origin, commenting = false, pick 
           onClose={() => setPicked(null)}
           routeShown={routeFor === pickedEvent.key}
           onShowRoute={() => showRoute(routeFor === pickedEvent.key ? null : pickedEvent.key)}
+          trackShown={trackFor === pickedEvent.key}
+          onShowTrack={() => showTrack(trackFor === pickedEvent.key ? null : pickedEvent.key)}
+          trailOf={(key) => feed?.trails.get(key)}
         />
       )}
       {shownArea && h >= ZOOM_CONTROLS_MIN_H && (
         <ZoomControls
           bottom={bodyH - h + 8}
-          zoomed={chosen !== null || routeFor !== null}
+          zoomed={chosen !== null || routeFor !== null || trackFor !== null}
           alone={alone}
           canZoomIn={(chosen ?? shownArea).zoom < MAX_MAP_ZOOM}
           canZoomOut={(chosen ?? shownArea).zoom > MIN_USER_ZOOM}

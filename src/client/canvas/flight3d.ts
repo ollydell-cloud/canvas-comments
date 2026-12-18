@@ -24,12 +24,17 @@ const SCALE_SHARE = 0.4;
 export const SCALE_TOP_FT = 40_000;
 export const SCALE_STEP_FT = 10_000;
 
-/** The area the scene shows: its centre, how far it reaches from it, km, and how many times taller than life heights are drawn (heightScale()). */
+/**
+ * The area the scene shows: its centre, how far it reaches from it, km, and how many times taller than
+ * life heights are drawn (heightScale()). `range`: the circle is the area the feed watches (an airport's
+ * or a point's, AIRCRAFT_RADIUS_NM), tinted on the ground; not for a feed drawn around its aircraft.
+ */
 export interface SceneArea {
   lat: number;
   lon: number;
   radiusKm: number;
   exaggeration: number;
+  range?: boolean;
 }
 
 /** The fewest kilometres a scene reaches, however close together its aircraft are. */
@@ -42,7 +47,7 @@ const MIN_RADIUS_KM = 40;
  */
 export function sceneArea(info: FeedInfo | undefined, points: readonly Pick<GeoPoint, "lat" | "lon">[], current: SceneArea | null): SceneArea | null {
   const centre = info?.centre ?? (info?.airport ? airportByCode(info.airport) : undefined);
-  if (centre) return withScale({ lat: centre.lat, lon: centre.lon, radiusKm: AIRCRAFT_RADIUS_NM * KM_PER_NM });
+  if (centre) return withScale({ lat: centre.lat, lon: centre.lon, radiusKm: AIRCRAFT_RADIUS_NM * KM_PER_NM, range: true });
   if (points.length === 0) return current;
   if (current && points.every((p) => distanceKm(current, p) <= current.radiusKm)) return current;
   const lat = points.reduce((sum, p) => sum + p.lat, 0) / points.length;
@@ -99,7 +104,7 @@ export interface Orbit {
 export const HOME_ORBIT: Orbit = { turn: 0, tilt: 30, distance: 2.4 };
 export const TILT_MIN = 5;
 export const TILT_MAX = 89;
-export const DISTANCE_MIN = 0.6;
+export const DISTANCE_MIN = 0.03;
 export const DISTANCE_MAX = 5;
 
 /** An orbit kept within its limits, its turn between 0 and 360. */
@@ -162,22 +167,30 @@ export interface GroundPicture {
 }
 
 /** The side of the ground's basemap picture, CSS pixels (drawn at twice that in device pixels). */
-export const GROUND_PICTURE_SIZE = 1024;
+export const GROUND_PICTURE_SIZE = 1536;
+
+/**
+ * How far the ground's map reaches from the centre, km: three times the scene's circle, so the map goes
+ * on around it, but no more than 2,500 km beyond a wide scene, where flat ground and Web Mercator part.
+ */
+export function groundReachKm(area: Pick<SceneArea, "radiusKm">): number {
+  return Math.min(area.radiusKm * 3, Math.max(area.radiusKm * 1.2, 2500));
+}
 /** The Earth's circumference at the equator, km: Web Mercator's world is this wide at the equator. */
 const EQUATOR_KM = 40_075;
 
 /**
- * The basemap picture that covers the scene's ground, a square just wider than its disc: Web Mercator
- * at the zoom where the disc's farthest edge is just inside it (the world is 256 × 2^zoom pixels
- * across, each pixel cos(latitude) shorter on the ground).
+ * The basemap picture that covers the scene's ground, a square groundReachKm() from the centre each way:
+ * Web Mercator at the zoom where the ground's farthest edge is just inside it (the world is 256 × 2^zoom
+ * pixels across, each pixel cos(latitude) shorter on the ground).
  */
 export function groundPicture(area: SceneArea, size = GROUND_PICTURE_SIZE): GroundPicture {
   const kmPerPixelAtZoom0 = (EQUATOR_KM * Math.cos((area.lat * Math.PI) / 180)) / 256;
-  const first = { lat: area.lat, lon: area.lon, zoom: Math.log2((kmPerPixelAtZoom0 * size) / (area.radiusKm * 2)), size };
-  // Mercator stretches the poleward edge: zoomed out until the disc's farthest edge is inside, with a margin.
-  const r = area.radiusKm;
+  const r = groundReachKm(area);
+  const first = { lat: area.lat, lon: area.lon, zoom: Math.log2((kmPerPixelAtZoom0 * size) / (r * 2)), size };
+  // Mercator stretches the poleward edge: zoomed out until the ground's farthest corner is inside, with a margin.
   const reach = Math.max(
-    ...[groundLatLon(area, 0, -r), groundLatLon(area, 0, r), groundLatLon(area, r, 0), groundLatLon(area, -r, 0)].map((p) => {
+    ...[groundLatLon(area, -r, -r), groundLatLon(area, r, -r), groundLatLon(area, r, r), groundLatLon(area, -r, r)].map((p) => {
       const { u, v } = pictureUv(first, p);
       return Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5));
     }),
@@ -191,4 +204,35 @@ export function pictureUv(picture: GroundPicture, p: { lat: number; lon: number 
   const dx = (worldX(p.lon) - worldX(picture.lon)) * scale;
   const dy = (worldY(p.lat) - worldY(picture.lat)) * scale;
   return { u: 0.5 + dx / picture.size, v: 0.5 - dy / picture.size };
+}
+
+/** How far above the horizon the camera looks back along an aircraft's track (aheadOrbit()), degrees: low, as from a chase plane. */
+export const AHEAD_TILT = 16;
+/** How far to one side of straight ahead it is, degrees, so the track opens out behind the aircraft rather than hiding behind it. */
+export const AHEAD_SIDE = 30;
+
+/**
+ * The orbit that puts the camera ahead of an aircraft flying `heading` (degrees clockwise from north),
+ * a little to its right and low, looking back over it along its track, `distance` away; null heading
+ * keeps the turn it has. cameraPosition() puts the camera towards turn + 180°, so ahead is the heading less 180°.
+ */
+export function aheadOrbit(heading: number | null, distance: number, current: Orbit): Orbit {
+  return clampOrbit({ turn: heading === null ? current.turn : heading - 180 + AHEAD_SIDE, tilt: AHEAD_TILT, distance });
+}
+
+/**
+ * The camera's target and distance (in scene radii) to take in `points` (km: groundKm() on the ground,
+ * `y` the drawn height, 0 when left out): the middle of their bounds, and far enough back for the
+ * farthest, as HOME_ORBIT takes in the whole scene. Heights count twice: they stand up the frame, which is
+ * shorter than it is wide.
+ */
+export function frameOn(
+  points: readonly { x: number; y?: number; z: number }[],
+  radiusKm: number,
+): { centre: { x: number; y: number; z: number }; distance: number } {
+  const middle = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
+  const centre = { x: middle(points.map((p) => p.x)), y: middle(points.map((p) => p.y ?? 0)), z: middle(points.map((p) => p.z)) };
+  const reach = Math.max(...points.map((p) => Math.hypot(p.x - centre.x, ((p.y ?? 0) - centre.y) * 2, p.z - centre.z)));
+  const distance = Math.min(DISTANCE_MAX, Math.max(DISTANCE_MIN, (HOME_ORBIT.distance * reach * 1.25) / radiusKm));
+  return { centre, distance };
 }
