@@ -2,6 +2,7 @@
 // from its position and altitude, and where the camera looks from. No three.js here, so it can be tested.
 import { AIRCRAFT_RADIUS_NM, type FeedInfo, type GeoPoint, airportByCode } from "../../shared/protocol.js";
 import { TRAIL_STEP_MS, type TrailPoint } from "../../shared/feeds.js";
+import { worldX, worldY } from "./widgetDraw.js";
 
 /** Kilometres in a nautical mile, and in a degree of latitude. */
 const KM_PER_NM = 1.852;
@@ -145,4 +146,49 @@ export function extendLongTrail(trail: TrailPoint[] | undefined, point: TrailPoi
   const from = out.findIndex((p) => point[2] - p[2] <= LONG_TRAIL_MS);
   out.splice(0, Math.max(from, out.length - LONG_TRAIL_POINTS));
   return out;
+}
+
+/** A position from its place on the scene's ground, km from its centre (groundKm()'s inverse). */
+export function groundLatLon(centre: { lat: number; lon: number }, x: number, z: number): { lat: number; lon: number } {
+  return { lat: centre.lat - z / KM_PER_DEGREE, lon: centre.lon + x / (KM_PER_DEGREE * Math.cos((centre.lat * Math.PI) / 180)) };
+}
+
+/** The basemap picture under the ground: its centre, the app's map zoom (MapView's), and its side in CSS pixels. */
+export interface GroundPicture {
+  lat: number;
+  lon: number;
+  zoom: number;
+  size: number;
+}
+
+/** The side of the ground's basemap picture, CSS pixels (drawn at twice that in device pixels). */
+export const GROUND_PICTURE_SIZE = 1024;
+/** The Earth's circumference at the equator, km: Web Mercator's world is this wide at the equator. */
+const EQUATOR_KM = 40_075;
+
+/**
+ * The basemap picture that covers the scene's ground, a square just wider than its disc: Web Mercator
+ * at the zoom where the disc's farthest edge is just inside it (the world is 256 × 2^zoom pixels
+ * across, each pixel cos(latitude) shorter on the ground).
+ */
+export function groundPicture(area: SceneArea, size = GROUND_PICTURE_SIZE): GroundPicture {
+  const kmPerPixelAtZoom0 = (EQUATOR_KM * Math.cos((area.lat * Math.PI) / 180)) / 256;
+  const first = { lat: area.lat, lon: area.lon, zoom: Math.log2((kmPerPixelAtZoom0 * size) / (area.radiusKm * 2)), size };
+  // Mercator stretches the poleward edge: zoomed out until the disc's farthest edge is inside, with a margin.
+  const r = area.radiusKm;
+  const reach = Math.max(
+    ...[groundLatLon(area, 0, -r), groundLatLon(area, 0, r), groundLatLon(area, r, 0), groundLatLon(area, -r, 0)].map((p) => {
+      const { u, v } = pictureUv(first, p);
+      return Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5));
+    }),
+  );
+  return { ...first, zoom: first.zoom - Math.log2(reach / 0.49) };
+}
+
+/** Where a position falls on the ground's picture, 0 to 1 across from its left and up from its bottom (a texture's u and v). */
+export function pictureUv(picture: GroundPicture, p: { lat: number; lon: number }): { u: number; v: number } {
+  const scale = 2 ** picture.zoom;
+  const dx = (worldX(p.lon) - worldX(picture.lon)) * scale;
+  const dy = (worldY(p.lat) - worldY(picture.lat)) * scale;
+  return { u: 0.5 + dx / picture.size, v: 0.5 - dy / picture.size };
 }
