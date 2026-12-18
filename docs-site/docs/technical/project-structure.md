@@ -88,7 +88,7 @@ sidebar_label: Project structure
 │   │   ├── mcp.ts             The MCP endpoint at /mcp: tools for AI assistants (list, read and search; with a token, comment, reply, resolve, add notes)
 │   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client, with and without a token
 │   │   ├── persistence.ts     Backend interface (readAll, write, delete) the stores save through, and FileBackend, the one-JSON-file-per-item implementation
-│   │   ├── migrations.ts      Postgres schema migrations (MIGRATIONS) and migrate(), which applies the new ones at startup; not wired into the server yet
+│   │   ├── migrations.ts      Postgres schema migrations (MIGRATIONS) and migrate(), applied at startup when STORAGE=postgres (db.ts); importData.ts copies a data folder in
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
 │   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
 │   │   ├── cursors.test.ts    Tests for the cursor positions

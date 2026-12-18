@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { database } from "./persistence.js";
 import type { CanvasTemplate, CanvasThumbnail, ThumbnailType } from "../shared/protocol.js";
 
 /** Same rule as canvas ids in store.ts: UUIDs, or the default canvas. */
@@ -14,6 +15,7 @@ export class ThumbnailStore {
   constructor(private readonly dir: string) {}
 
   async init(): Promise<void> {
+    if (database()) return;
     await mkdir(this.dir, { recursive: true });
   }
 
@@ -24,6 +26,17 @@ export class ThumbnailStore {
 
   /** Replaces the canvas's thumbnail; `previous` is the type of the one it replaces, whose file goes. */
   async save(canvasId: string, type: ThumbnailType, data: Buffer, previous?: ThumbnailType): Promise<void> {
+    const db = database();
+    if (db) {
+      if (!VALID_ID.test(canvasId)) throw new Error(`Invalid canvas id: ${canvasId}`);
+      await db.query("INSERT INTO thumbnails (canvas_id, type, data) VALUES ($1, $2, $3) ON CONFLICT (canvas_id, type) DO UPDATE SET data = EXCLUDED.data", [
+        canvasId,
+        type,
+        data,
+      ]);
+      if (previous && previous !== type) await this.remove(canvasId, previous);
+      return;
+    }
     const file = this.file(canvasId, type);
     // A temporary file of its own: two browsers can send the same canvas's thumbnail at once.
     const temp = `${file}.${randomUUID()}.tmp`;
@@ -33,10 +46,21 @@ export class ThumbnailStore {
   }
 
   read(canvasId: string, type: ThumbnailType): Promise<Buffer> {
-    return readFile(this.file(canvasId, type));
+    const file = this.file(canvasId, type); // refuses a bad id at once
+    const db = database();
+    if (!db) return readFile(file);
+    return db.query<{ data: Buffer }>("SELECT data FROM thumbnails WHERE canvas_id = $1 AND type = $2", [canvasId, type]).then(({ rows }) => {
+      if (!rows[0]) throw new Error("No thumbnail");
+      return rows[0].data;
+    });
   }
 
   async remove(canvasId: string, type: ThumbnailType): Promise<void> {
+    const db = database();
+    if (db) {
+      await db.query("DELETE FROM thumbnails WHERE canvas_id = $1 AND type = $2", [canvasId, type]);
+      return;
+    }
     try {
       await unlink(this.file(canvasId, type));
     } catch (err) {

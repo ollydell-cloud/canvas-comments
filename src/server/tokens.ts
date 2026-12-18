@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { textFileFor, type TextFile } from "./persistence.js";
 import type { AccessToken } from "../shared/protocol.js";
 import { CONTROL_CHARS } from "./threads.js";
 
@@ -58,16 +57,20 @@ export class TokenStore {
   private byHash = new Map<string, StoredToken>();
   private writing: Promise<void> = Promise.resolve();
 
-  constructor(private readonly file: string) {}
+  private readonly file: TextFile;
+
+  constructor(file: string) {
+    this.file = textFileFor(file, { mode: 0o600 });
+  }
 
   async load(now = Date.now()): Promise<void> {
-    await mkdir(path.dirname(this.file), { recursive: true });
     try {
-      const data = JSON.parse(await readFile(this.file, "utf8")) as unknown;
+      const text = await this.file.read();
+      const data = text === null ? null : (JSON.parse(text) as unknown);
       if (Array.isArray(data)) for (const t of data) if (isStored(t) && Date.parse(t.expiresAt) > now) this.byHash.set(t.hash, t);
       if (Array.isArray(data) && data.length !== this.byHash.size) this.save(); // dropped expired ones
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`Skipping unreadable ${this.file}:`, err);
+      console.warn("Skipping unreadable tokens:", err);
     }
   }
 
@@ -126,12 +129,7 @@ export class TokenStore {
 
   private save(): void {
     const data = JSON.stringify([...this.byHash.values()], null, 2);
-    this.writing = this.writing
-      .then(async () => {
-        await writeFile(`${this.file}.tmp`, data, { encoding: "utf8", mode: 0o600 });
-        await rename(`${this.file}.tmp`, this.file);
-      })
-      .catch((err) => console.error("Failed to save tokens:", err));
+    this.writing = this.writing.then(() => this.file.write(data)).catch((err) => console.error("Failed to save tokens:", err));
   }
 
   flush(): Promise<void> {

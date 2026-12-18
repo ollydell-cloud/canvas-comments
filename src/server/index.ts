@@ -26,7 +26,8 @@ import {
 } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
-import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData } from "./backup.js";
+import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
+import { connectDatabase } from "./db.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
 import { AvatarStore } from "./avatars.js";
@@ -196,6 +197,8 @@ const DOCS_DIR = path.resolve(process.env.DOCS_DIR ?? "docs-site/build");
 // Astro build of site/, the website: served at / and its pages, around the app's own addresses.
 const SITE_DIR = path.resolve(process.env.SITE_DIR ?? "site/dist");
 
+// Postgres when STORAGE=postgres (every store below then uses it), else JSON files under DATA_ROOT.
+const db = await connectDatabase();
 const store = new ThreadStore(THREADS_DIR);
 await store.load();
 const canvases = new CanvasStore(CANVASES_DIR);
@@ -529,7 +532,7 @@ const server = http.createServer(async (req, res) => {
     if (!token || token.length < MIN_TOKEN_LENGTH) return sendJson(res, 404, { error: "Not found" });
     if (!exportAuthorized(req.headers.authorization, token)) return sendJson(res, 401, { error: "Unauthorized" });
     await flushAll(); // so the files hold every change so far
-    const body = gzipSync(JSON.stringify(await exportData(DATA_ROOT)));
+    const body = gzipSync(JSON.stringify(db ? await exportDatabase(db) : await exportData(DATA_ROOT)));
     res.writeHead(200, {
       "content-type": "application/gzip",
       "content-disposition": `attachment; filename="canvas-comments-${new Date().toISOString().slice(0, 10)}.json.gz"`,
