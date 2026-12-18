@@ -92,15 +92,15 @@ function aircraftSource(
   const info = feedInfo(feedId);
   if (info?.centre) {
     const area = { lat: info.centre.lat, lon: info.centre.lon, radiusNm: AIRCRAFT_RADIUS_NM };
-    return cappedPointSource(adsbLolAircraft({ area, everyMs: 15_000, ...options }), points, options.log);
+    return cappedPointSource(adsbLolAircraft({ area, feedId, everyMs: 15_000, ...options }), points, options.log);
   }
   if (info?.flight) {
     // Starts fetching its route's files now, the answer ignored, so the route is there from its first
     // update rather than the one after (a lookup is undefined while they load).
     options.routes?.(info.flight, { lat: 0, lon: 0 });
-    return adsbLolFlight({ callsign: info.flight, everyMs: FLIGHT_EVERY_MS, ...options });
+    return adsbLolFlight({ callsign: info.flight, feedId, everyMs: FLIGHT_EVERY_MS, ...options });
   }
   const airport = info?.airport ? airportByCode(info.airport) : undefined;
   if (!airport) return undefined;
-  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, everyMs: 15_000, ...options });
+  return adsbLolAircraft({ area: { lat: airport.lat, lon: airport.lon, radiusNm: AIRCRAFT_RADIUS_NM }, feedId, everyMs: 15_000, ...options });
 }

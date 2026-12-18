@@ -27,6 +27,8 @@ export type RouteLookup = (callsign: string | null, at: { lat: number; lon: numb
 export interface AdsbLolOptions {
   area: Area;
   everyMs: number;
+  /** The feed it serves (`aircraft.ARN`, `flight.SAS123`…), named in log lines so a failure says which feed hit it. */
+  feedId?: string;
   /** Adds each aircraft's route, when known, to its facts. */
   routes?: RouteLookup;
   /** An adsb.lol API key (ADSBLOL_API_KEY), sent as `x-api-key`: its quota is the key's rather than the server's IP address's. None: the keyless allowance. */
@@ -107,10 +109,10 @@ export function adsbLolFlight({ callsign, ...options }: Omit<AdsbLolOptions, "ar
   return adsbLolSource(`${API}/callsign/${encodeURIComponent(callsign)}`, options);
 }
 
-function adsbLolSource(url: string, { everyMs, apiKey, routes, clock, fetch = globalThis.fetch, log }: Omit<AdsbLolOptions, "area">): FeedSource {
+function adsbLolSource(url: string, { feedId, everyMs, apiKey, routes, clock, fetch = globalThis.fetch, log }: Omit<AdsbLolOptions, "area">): FeedSource {
   const headers: Record<string, string> = { Accept: "application/json", ...(apiKey ? { "x-api-key": apiKey } : {}) };
   return pollingSource({
-    name: "adsb.lol",
+    name: feedId ? `adsb.lol (${feedId})` : "adsb.lol",
     everyMs,
     clock,
     log,
