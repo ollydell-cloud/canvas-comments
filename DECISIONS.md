@@ -1117,6 +1117,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people need to share videos they can't put anywhere else (then object storage with signed uploads, not the volume, and a backup of its own), want to watch together in step, or ask for another site.
 
+### 110. AI assistants read canvases through a stateless, read-only MCP endpoint
+
+**Decision:** The server answers the Model Context Protocol at `/mcp` (`src/server/mcp.ts`), with three read-only tools: `list_canvases`, `get_canvas` and `search_comments`. It uses the official SDK's Streamable HTTP transport, stateless: a new server per `POST`, JSON answers, no sessions, `GET` and `DELETE` refused. It needs no sign-in, returns nothing `/api/canvases` and `/api/threads` don't already serve (people online as a count, not names), and is rate limited per visitor (`mcp`, 60 a minute).
+
+**Why:** Claude, ChatGPT, Cursor and VS Code all connect to remote MCP servers, so one endpoint works with all of them, where a REST API with OpenAPI would need setting up for each, and none can use the WebSocket API. Stateless fits a single instance with nothing to clean up after a client goes away, and survives restarts. Read-only first because the data is already public, so it adds no new exposure, while writing needs to know who is writing: names are typed freely unless someone signs in, and an open write endpoint would let any assistant post as anyone. The SDK keeps up with the protocol's versions and checks arguments, which a hand-written JSON-RPC handler would have to track.
+
+**Cost:** The SDK brings its own dependencies (Express, Hono, Ajv and others, used by parts this server doesn't load) and `zod`. Assistants read text anyone wrote, so a comment can try to steer them; the tools say to treat it as data, which assistants may not honour. Large canvases are capped at 200 threads per answer. Live widget values aren't readable.
+
+**Revisit when:** people want assistants to comment, resolve or add notes (then personal access tokens or OAuth tied to signed-in accounts, and tools that go through the WebSocket handlers' rules, `publish()` and `record()`), canvases become private, or assistants need server-sent notifications (then sessions and `GET` streams).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

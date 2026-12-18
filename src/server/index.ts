@@ -103,6 +103,7 @@ import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, pu
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, updateVideo, type VideoChange, videoSubject } from "./videos.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
+import { handleMcp, type McpData } from "./mcp.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
 import {
@@ -375,6 +376,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
     }
   }
+  // The MCP endpoint for AI assistants: read-only tools over the same data as the two routes above (mcp.ts).
+  if (url.pathname === "/mcp") {
+    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "mcp");
+    if (!allowed.ok) {
+      res.setHeader("retry-after", String(allowed.retryAfterS));
+      return sendJson(res, 429, { error: "Too many requests. Try again in a moment." });
+    }
+    return handleMcp(req, res, MCP_DATA, originOf(req.headers) ?? "", RELEASE.version ?? "dev");
+  }
   // Optional sign-in with Google or GitHub (auth.ts).
   const handled = await handleAuth(req, res, url, {
     accounts,
@@ -617,6 +627,18 @@ function onlineByCanvas(): Map<string, string[]> {
 function summaries() {
   return canvasSummaries(canvases.list(), store.list(), onlineByCanvas());
 }
+
+/** What the MCP endpoint's tools read (mcp.ts). */
+const MCP_DATA: McpData = {
+  canvases: summaries,
+  threads: (canvasId) => store.list(canvasId),
+  notes: (id) => notes.live(id),
+  checklists: (id) => checklists.live(id),
+  diagrams: (id) => diagrams.live(id),
+  videos: (id) => videos.live(id),
+  widgets: (id) => widgets.live(id),
+  models: (id) => models.live(id),
+};
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
 /**

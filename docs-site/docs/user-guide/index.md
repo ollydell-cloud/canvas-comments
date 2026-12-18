@@ -98,3 +98,4 @@ If the app is updated while you have it open, a small bar near the bottom of the
 - [Choose where threads open](thread-views.md): in the panel or beside their pin.
 - [Play back the comments](playback.md) in the order they were written.
 - [Keyboard and gestures](shortcuts.md): every shortcut, and how to use the app without a mouse.
+- [Use it from an AI assistant](ai-assistants.md): let Claude, ChatGPT or another assistant read your canvases' comments.
