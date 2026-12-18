@@ -1228,3 +1228,13 @@ These were left out deliberately for the demo. Each is the next step if its trig
 **Cost:** The marks are their airlines' trademarks, not covered by the collection's MIT licence (its DISCLAIMER.md). Only 28 airlines have a tail, so the two styles mix. The side view (`AircraftSide`) still paints the fin in colours.
 
 **Revisit when:** The collection adds more tails, or an owner asks for removal.
+
+### 108. Move storage from JSON files to Postgres, in steps
+
+**Decision:** Stores save through a `Backend` (`src/server/persistence.ts`); the JSON files are the first implementation. A Postgres backend and a one-time import follow, behind `STORAGE=files|postgres`. The schema (`src/server/migrations.ts`) has real tables for canvases, threads, comments and events, and one `items` table with a `jsonb` `data` column for notes, diagrams, widgets, models, checklists, strokes and videos. Memory stays the read path.
+
+**Why:** The railway project has a Postgres service; backups, queries and a second instance need it. Stepwise keeps files working until the import is proven on a production export.
+
+**Cost:** Two backends to keep until files are dropped. `/api/export` and the nightly backup must change before the switch.
+
+**Revisit when:** More than one instance is needed (memory as the read path then breaks).
