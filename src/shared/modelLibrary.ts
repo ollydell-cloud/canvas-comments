@@ -235,6 +235,20 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
 /** A library model by its id, or undefined. */
 export const modelAsset = (id: string): ModelAsset | undefined => MODEL_ASSETS.find((a) => a.id === id);
 
+/** One part of a library model, by its id, or undefined (no such part, or a model without parts). */
+export const modelPart = (assetId: string, part: string): ModelPart | undefined => modelAsset(assetId)?.parts?.find((p) => p.id === part);
+
+/**
+ * A model's name: its library name ("Bar stool"), or, for a part taken out of one (extracted), the
+ * library name and the part's ("Bar stool seat").
+ */
+export function modelName(model: { assetId: string; part?: string | null }): string {
+  const asset = modelAsset(model.assetId);
+  const part = model.part ? modelPart(model.assetId, model.part) : undefined;
+  if (!asset) return "3D model";
+  return part ? `${asset.name} ${part.name.toLowerCase()}` : asset.name;
+}
+
 /** A model's materials, part id to material id: what it's given, for its parts, else each part's default. Empty for a model without parts. */
 export function materialsFor(assetId: string, given: Readonly<Record<string, string>> = {}): Record<string, string> {
   const parts = modelAsset(assetId)?.parts ?? [];

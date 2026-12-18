@@ -1126,6 +1126,15 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** The SDK brings its own dependencies (Express, Hono, Ajv and others, used by parts this server doesn't load) and `zod`. Assistants read text anyone wrote, so a comment can try to steer them; the tools say to treat it as data, which assistants may not honour. Large canvases are capped at 200 threads per answer. Live widget values aren't readable.
 
 **Revisit when:** people want assistants to comment, resolve or add notes (then personal access tokens or OAuth tied to signed-in accounts, and tools that go through the WebSocket handlers' rules, `publish()` and `record()`), canvases become private, or assistants need server-sent notifications (then sessions and `GET` streams).
+### 111. Extracted parts are the library model with one part shown, laid out by the browser
+
+**Decision:** Taking furniture apart (**Extract parts**, `model.extract`) replaces the model with one model per part, each the same library model with `part` set: drawn with only that part's triangles, fitted to its frame. No new geometry is stored. The browser works out each part's frame from how the model looks (`partPlaces()`, `layoutParts()`) and the server checks every part is there once and makes them all at once, deleting the whole one; undo is a swap (`models.swap`), as erasing highlighter strokes is. Parts come out side by side, each its size and height, not overlapping where they were.
+
+**Why:** The library's furniture already has its parts as separate glTF primitives with their own materials, so a part is a filter, not a new file: stored models stay a few numbers, copies and backups are unchanged, and a part keeps all the editing a whole model has (materials, reshaping, exploding its own pieces). Only the browser has the geometry, so it places the parts; the server keeps the rules (which parts, the canvas's limit) and makes the change atomic, so undo is one step and others never see half a model. Left where they were, the parts' square frames would overlap and be hard to pick out.
+
+**Cost:** A reshaped model's parts are reshaped on their own, so a pinch or twist applies to each part's height rather than the whole model's, and they can look a little different from before. Only models with parts can be taken apart: a one-piece model's faces, or a part's pieces (a stool's four legs), can't yet be extracted.
+
+**Revisit when:** people want to take apart pieces within a part or models without parts, or to bring parts back together.
 
 ## Not done yet
 

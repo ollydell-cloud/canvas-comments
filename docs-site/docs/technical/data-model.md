@@ -172,6 +172,7 @@ interface CanvasModel {
   w: number;               // the frame's size, 60–2,000 (LIMITS.modelSizeMin/Max); new ones MODEL_DEFAULT_SIZE (280). The app keeps w and h equal
   h: number;
   assetId: string;         // a model in MODEL_ASSETS (src/shared/modelLibrary.ts): "cube", "torus-knot", "seashell"…
+  part: string | null;     // the one part of it shown, on its own (a part id of the library's: "seat"), taken out with model.extract; null for the whole model
   color: string;           // "#rrggbb", lower case; new ones the library's colour for that model
   finish: Finish;          // "glossy" | "matte" | "faceted" | "metal" | "glow"
   materials: Record<string, string>; // furniture: each part's id to a material's id ({ frame: "oak", legs: "oak", seat: "mustard" }), every part; {} for other models, which use color and finish
@@ -196,8 +197,9 @@ Rules, in `src/server/models.ts`, the same as widgets where they overlap:
 - **Materials:** `materialsFor()` makes them whole: every part of the library model, with the material given or else the part's default. A new model starts from the library's; `materials` in an update may name some parts, the others keeping theirs, or taking the new model's defaults when `assetId` changes.
 - **Changes:** `updateModel()` says what changed: `look` (library model, colour, finish, materials or wireframe), `shape` (reshaping or explosion: once, if both change), `orientation`, `position`, `size`, `order`. Nothing changed means nothing saved and `ok`; shapes and orientations are compared by value. Comments pinned to a model move with it.
 - **Deleting** keeps the model for a day for `model.restore`, like notes, diagrams and widgets.
+- **Taking apart:** `model.extract` replaces a whole model with parts (furniture) by a model of each part. `extractModel()` needs every part of it, once each, with a frame (`cleanExtractParts()`: coordinates as a note's, `size` as a model's); each new model has `part` set and the whole one's colour, finish, `materials` (all of them, so undo and copies keep them), wireframe, explosion, shape and orientation, and goes on top. The whole model is deleted (kept a day) and all of it saved and sent at once (`models.change`), or nothing is, if the parts would take the canvas over its limit. The browser works out the frames (`partPlaces()` in `modelScene.ts`, `layoutParts()` in `extractLayout.ts`; see [Canvas](canvas.md#3d-models)). A part model is reshaped and pulled apart on its own; its `part` stays until `assetId` changes, which makes it whole. Undo is a swap, as for erased strokes: `models.swap` brings back the whole model and deletes the parts, and redo the other way round (`modelSwap` in `src/client/undo.ts`). History records `model.extracted`, named by the whole model, and part models are named with their part ("Bar stool seat", `modelName()`).
 - **Limit:** 100 models a canvas (`LIMITS.modelsMax`), not counting deleted ones.
-- **Upgrading:** `upgradeModel()` sets a missing `wireframe` to false and a missing `explode` to 0, fills in missing `materials` (`{}`, or each part's default) and drops parts the model doesn't have, fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
+- **Upgrading:** `upgradeModel()` sets a missing `part` (or one the library model no longer has) to null, a missing `wireframe` to false and a missing `explode` to 0, fills in missing `materials` (`{}`, or each part's default) and drops parts the model doesn't have, fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
 
 ## Checklist
 
@@ -460,7 +462,7 @@ interface HistoryEntry {
                        // diagram.deleted, diagram.restored, widget.added, widget.edited (feed, view or key),
                        // widget.moved, widget.resized, widget.deleted, widget.restored, model.added,
                        // model.edited (library model, colour, finish, materials or wireframe), model.reshaped (shape or explosion), model.turned, model.moved,
-                       // model.resized, model.deleted, model.restored, checklist.added, checklist.edited (title or tasks),
+                       // model.resized, model.deleted, model.restored, model.extracted, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
                        // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased,
                        // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored

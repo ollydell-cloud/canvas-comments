@@ -159,8 +159,15 @@ export interface StrokesChange {
   removed: string[];
 }
 
+/** What taking a model apart, or undoing or redoing it, changed: the models added or back, and the ids removed. */
+export interface ModelsChange {
+  models: CanvasModel[];
+  removed: string[];
+}
+
 /** What a request's answer carries: null for an answer without content ("ok", or a removed thread). */
-export type Answer = Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | Stroke | StrokesChange | Video | History | Person | null;
+export type Answer =
+  Thread | Thread[] | Canvas | Note | Diagram | Widget | CanvasModel | Checklist | Stroke | StrokesChange | ModelsChange | Video | History | Person | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
 type Waiting = Map<string, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>;
@@ -503,6 +510,15 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             latest.current.strokes = next;
             setStrokes(next);
             if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "models.change": {
+            const next = new Map(latest.current.models);
+            for (const id of msg.removed) next.delete(id);
+            for (const m of msg.models) next.set(m.id, m);
+            latest.current.models = next;
+            setModels(next);
+            if (msg.requestId) settle(msg.requestId, { models: msg.models, removed: msg.removed });
             break;
           }
           case "model.remove": {
