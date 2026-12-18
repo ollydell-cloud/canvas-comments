@@ -24,7 +24,7 @@ import { PointSummary, dockedCover } from "./PointSummary.js";
 import { searchRows } from "./tableSearch.js";
 import { minutesToArrival, routeNear, routeProgress } from "../../shared/geo.js";
 import { clock, clockSeconds, duration, zoneName } from "../time.js";
-import { airportCode, airportPlace, routeLabel } from "./FlightRoute.js";
+import { RouteBar, airportCode, airportPlace, routeLabel } from "./FlightRoute.js";
 import { transitLine } from "./transitPath.js";
 import { useTransitRoute } from "../transit.js";
 import { groupColor, groupCounts, groupFor, rankGroups } from "./markerGroups.js";
@@ -36,7 +36,19 @@ import { MapWeather } from "./MapWeather.js";
 import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, useWeather } from "./Weather.js";
 import { layerInfo } from "./weatherLayer.js";
 import { type SceneArea, sceneArea } from "./flight3d.js";
-import { type SpeedUnit, UNIT_LABELS, UNIT_NAMES, formatSpeed, nextUnit, shownUnit, useSpeedUnit } from "../speedUnits.js";
+import {
+  type SpeedUnit,
+  UNIT_LABELS,
+  UNIT_NAMES,
+  type UnitSystem,
+  formatAltitude,
+  formatDistance,
+  formatSpeed,
+  nextUnit,
+  shownUnit,
+  useSpeedUnit,
+  useUnitSystem,
+} from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
 import { TOUCH, WIDE, useMediaQuery } from "../media.js";
@@ -71,7 +83,7 @@ import {
   homeArea,
   homeRange,
 } from "./widgetDraw.js";
-import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, panView, zoomView } from "./widgetDraw.js";
+import { MAX_MAP_ZOOM, MIN_USER_ZOOM, airportNear, centreOn, compassPoint, panView, zoomView } from "./widgetDraw.js";
 import { AIRPORTS } from "../../shared/airports.js";
 import { navigate, widgetPath } from "../route.js";
 import { WorldContext, snapPoint, snapSize } from "./world.js";
@@ -488,6 +500,7 @@ function WidgetHeader({
               ))}
             </div>
           )}
+          {kind === "geo_point" && wide && <UnitSwitch />}
           {(info?.airport || info?.centre) && <AirportButton feedId={widget.feedId} onPick={(feedId) => onSetup(widget.id, { feedId })} />}
           {keys.length > 1 && (
             <select aria-label="Which one" className={control} value={shownKey ?? ""} onChange={(e) => onSetup(widget.id, { key: e.target.value || null })}>
@@ -523,6 +536,36 @@ function WidgetHeader({
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * Metric or imperial for distances, altitudes and the speed column (useUnitSystem()), as a switch
+ * between the two words: one choice for every widget, kept in this browser. In a position widget's
+ * header, after its views.
+ */
+function UnitSwitch() {
+  const [system, setSystem] = useUnitSystem();
+  const imperial = system === "imperial";
+  return (
+    <Tooltip label="Units" detail="Distances, altitudes and speeds in every widget">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={imperial}
+        aria-label="Imperial units"
+        className="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs"
+        onClick={() => setSystem(imperial ? "metric" : "imperial")}
+      >
+        <span className={imperial ? "text-muted" : "text-fg"}>Metric</span>
+        <span className={`relative h-3.5 w-6 rounded-full transition-colors ${imperial ? "bg-accent" : "bg-muted/50"}`} aria-hidden="true">
+          <span
+            className={`absolute top-0.5 left-0.5 size-2.5 rounded-full bg-card shadow-sm transition-transform motion-reduce:transition-none ${imperial ? "translate-x-2.5" : ""}`}
+          />
+        </span>
+        <span className={imperial ? "text-fg" : "text-muted"}>Imperial</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -1439,6 +1482,8 @@ function VisuallyHiddenTable({ widget, feed, query = "" }: { widget: Widget; fee
 const ROW = 26;
 /** How wide an aircraft table must be, px, on a wide screen, for its route's columns. */
 export const ROUTE_COLUMNS_MIN = 640;
+/** How wide an aircraft table must be, px, on a wide screen, for Altitude and Heading after its route, and the route's progress bar. Other position tables get Heading from ROUTE_COLUMNS_MIN. */
+export const DETAIL_COLUMNS_MIN = 1080;
 
 /**
  * The widget's search box, in its header: the same search for its table and its map (searchRows()),
@@ -1483,8 +1528,10 @@ function SearchBox({
 
 function TableView({ widget, feeds, w, h, onShowOnMap, search = "" }: BodyProps) {
   const feed = useFeed(feeds, widget.feedId);
-  // On a wide screen, an aircraft table with room shows each flight's route in columns of its own.
+  // On a wide screen, an aircraft table with room shows each flight's route in columns of its own,
+  // and with more room its altitude and heading; other position tables show the heading.
   const wide = useMediaQuery(WIDE);
+  const aircraft = isAircraftFeed(widget.feedId);
   if (!feed || feed.keys.size === 0) return <Empty text="Waiting for data…" />;
   return (
     <DataTable
@@ -1494,6 +1541,7 @@ function TableView({ widget, feeds, w, h, onShowOnMap, search = "" }: BodyProps)
       onShowOnMap={feed.kind === "geo_point" ? onShowOnMap : undefined}
       query={search}
       routeColumns={wide && w >= ROUTE_COLUMNS_MIN}
+      detailColumns={wide && w >= (aircraft ? DETAIL_COLUMNS_MIN : ROUTE_COLUMNS_MIN)}
     />
   );
 }
@@ -1549,6 +1597,7 @@ function DataTable({
   onShowOnMap,
   query = "",
   routeColumns = false,
+  detailColumns = false,
 }: {
   widget: Widget;
   feed: FeedData;
@@ -1561,6 +1610,8 @@ function DataTable({
   query?: string;
   /** An aircraft table with room: From, To, Left and Lands columns from each flight's route. */
   routeColumns?: boolean;
+  /** A position table with more room: Heading, and for aircraft Altitude, after the speed. */
+  detailColumns?: boolean;
 }) {
   const kind: FeedKind = feed.kind;
   const all = tableOrder(feed, feedInfo(widget.feedId)?.ranked);
@@ -1586,8 +1637,13 @@ function DataTable({
   const aircraft = isAircraftFeed(widget.feedId);
   const typed = TYPED_FEEDS.has(widget.feedId);
   const route = aircraft && routeColumns;
+  const details = detailColumns;
+  // The label and route columns narrow to make room for Altitude and Heading.
+  const labelWidth = route ? (details ? "w-[14%]" : "w-[16%]") : "w-[34%]";
+  const placeWidth = details ? "w-[13%]" : "w-[15%]";
   const searching = query.trim() !== "";
   const [chosenUnit, setUnit] = useSpeedUnit();
+  const [system] = useUnitSystem();
   const unit = shownUnit(chosenUnit, aircraft);
   return (
     // A second clip around the scrolling box: on a zoomed canvas Chrome can let a few pixels of the
@@ -1610,14 +1666,14 @@ function DataTable({
                   <>
                     {/* An aircraft's id (its ICAO address) and when it last reported say little: its flight names it. */}
                     {!aircraft && <th className={th}>{capitalise(words.one)}</th>}
-                    <th className={aircraft ? `${th} ${route ? "w-[16%]" : "w-[34%]"}` : th}>{words.label}</th>
+                    <th className={aircraft ? `${th} ${labelWidth}` : th}>{words.label}</th>
                     {typed && <th className={th}>Type</th>}
                     {aircraft && <th className={th}>Airline</th>}
                     {route && (
                       <>
-                        <th className={`${th} w-[15%]`}>From</th>
-                        <th className={`${th} w-[15%]`}>To</th>
-                        <th className={`${th} w-20 text-right`}>Left</th>
+                        <th className={`${th} ${placeWidth}`}>From</th>
+                        <th className={`${th} ${placeWidth}`}>To</th>
+                        <th className={`${th} ${details ? "w-36" : "w-20"} text-right`}>Left</th>
                         <th className={`${th} w-28 text-right`}>
                           Lands <ZoneLabel />
                         </th>
@@ -1626,6 +1682,8 @@ function DataTable({
                     <th className={`${th} ${aircraft ? "w-20 " : ""}text-right`}>
                       <SpeedHeader unit={unit} onChange={() => setUnit(nextUnit(unit, aircraft))} next={nextUnit(unit, aircraft)} />
                     </th>
+                    {details && aircraft && <th className={`${th} w-20 text-right`}>Altitude</th>}
+                    {details && <th className={`${th} w-24`}>Heading</th>}
                     {!aircraft && (
                       <th className={`${th} text-right`}>
                         Updated <ZoneLabel />
@@ -1675,7 +1733,9 @@ function DataTable({
                     aircraft={aircraft}
                     typed={typed}
                     route={route}
+                    details={details}
                     unit={unit}
+                    system={system}
                     onShowOnMap={onShowOnMap}
                   />
                 </tr>
@@ -1809,7 +1869,21 @@ function AirportCell({ airport, via, td }: { airport: RouteAirport; via?: readon
  * distance left and roughly when it lands (routeProgress() and minutesToArrival(), as in RouteSummary).
  * "–" in each without a route, or without an estimate.
  */
-function RouteCells({ point, at, td }: { point: GeoPoint; /** When it reported, ms: the estimate is from then. */ at: number; td: string }) {
+function RouteCells({
+  point,
+  at,
+  td,
+  bar = false,
+  system,
+}: {
+  point: GeoPoint;
+  /** When it reported, ms: the estimate is from then. */
+  at: number;
+  td: string;
+  /** The distance left with the summary's bar of how far along it is, the aircraft flying along it (RouteBar). */
+  bar?: boolean;
+  system: UnitSystem;
+}) {
   const route = point.aircraft?.route;
   if (!route || route.length < 2)
     return (
@@ -1820,15 +1894,75 @@ function RouteCells({ point, at, td }: { point: GeoPoint; /** When it reported, 
         <td className={`${td} text-right text-muted`}>–</td>
       </>
     );
-  const { leftKm } = routeProgress(route, point);
+  const { leftKm, flown } = routeProgress(route, point);
+  const left = formatDistance(leftKm, system);
   const minutes = minutesToArrival(leftKm, point.speed, point.aircraft?.ground);
   return (
     <>
       <AirportCell airport={route[0]!} td={td} />
       <AirportCell airport={route.at(-1)!} via={route.slice(1, -1)} td={td} />
-      <td className={`${td} text-right`}>{Math.round(leftKm).toLocaleString("en")} km</td>
+      <td className={`${td} text-right`}>
+        {bar ? (
+          <span className="flex items-center gap-2">
+            <RouteBar flown={flown} at={point} size={14} className="min-w-6 flex-1" />
+            <span className="shrink-0">{left}</span>
+          </span>
+        ) : (
+          left
+        )}
+      </td>
       <td className={`${td} text-right`} title={minutes === null ? undefined : `In about ${duration(minutes)}`}>
         {minutes === null ? "–" : clock(at + minutes * 60_000)}
+      </td>
+    </>
+  );
+}
+
+/** The Heading cell's arrow, pointing the way the point is heading (north up, as on the map). */
+function HeadingArrow({ heading }: { heading: number }) {
+  return (
+    <svg width={12} height={12} viewBox="-6 -6 12 12" aria-hidden="true" className="mr-1 inline-block shrink-0 align-[-1px] text-muted">
+      <path
+        d="M0 5V-4.5M-3.5 -1 0 -4.5 3.5 -1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        transform={`rotate(${heading})`}
+      />
+    </svg>
+  );
+}
+
+/**
+ * A position's Altitude (aircraft only: formatAltitude() in the chosen units, the other on hover; "ground"
+ * on the ground) and Heading (an arrow, degrees and the compass point: "↗ 45° NE"), "–" when not known.
+ */
+function DetailCells({ point, aircraft, td, system }: { point: GeoPoint; aircraft: boolean; td: string; system: UnitSystem }) {
+  const facts = point.aircraft;
+  const metres = facts?.altitude ?? null;
+  const altitude = facts?.ground ? "ground" : metres === null ? "–" : formatAltitude(metres, system);
+  const heading = point.heading === null ? null : ((Math.round(point.heading) % 360) + 360) % 360;
+  return (
+    <>
+      {aircraft && (
+        <td
+          className={`${td} text-right`}
+          title={metres === null || facts?.ground ? undefined : formatAltitude(metres, system === "metric" ? "imperial" : "metric")}
+        >
+          {altitude}
+        </td>
+      )}
+      <td className={td} title={heading === null ? undefined : `Heading ${heading} degrees`}>
+        {heading === null ? (
+          "–"
+        ) : (
+          <>
+            <HeadingArrow heading={heading} />
+            {heading}° <span className="text-muted">{compassPoint(heading)}</span>
+          </>
+        )}
       </td>
     </>
   );
@@ -1842,7 +1976,9 @@ function Row({
   aircraft = false,
   typed = false,
   route = false,
+  details = false,
   unit = "kmh",
+  system = "metric",
   onShowOnMap,
 }: {
   event: FeedEvent;
@@ -1855,8 +1991,12 @@ function Row({
   typed?: boolean;
   /** From, To, Left and Lands cells after the airline (RouteCells). */
   route?: boolean;
+  /** Altitude (aircraft) and Heading cells after the speed (DetailCells). */
+  details?: boolean;
   /** The Speed column's unit, named in its header. */
   unit?: SpeedUnit;
+  /** Metric or imperial, for the distance left and the altitude. */
+  system?: UnitSystem;
   onShowOnMap?: (key: string) => void;
 }) {
   switch (event.kind) {
@@ -1886,7 +2026,7 @@ function Row({
               <AirlineName callsign={event.payload.label} />
             </td>
           )}
-          {route && <RouteCells point={event.payload} at={event.ts} td={td} />}
+          {route && <RouteCells point={event.payload} at={event.ts} td={td} bar={details} system={system} />}
           <td className={`${td} text-right`}>
             {event.payload.speed === null
               ? "–"
@@ -1897,6 +2037,7 @@ function Row({
                     "ground"
                   : formatSpeed(event.payload.speed, unit, event.payload.aircraft?.altitude ?? null)}
           </td>
+          {details && <DetailCells point={event.payload} aircraft={aircraft} td={td} system={system} />}
           {!aircraft && <td className={`${td} text-right text-muted`}>{clockSeconds(event.ts)}</td>}
         </>
       );

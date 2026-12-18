@@ -4,6 +4,7 @@ import { AIRCRAFT_RADIUS_NM, type FeedInfo, type GeoPoint, airportByCode } from 
 import { TRAIL_STEP_MS, type TrailPoint } from "../../shared/feeds.js";
 import { distanceKm as greatCircleKm, greatCircle, splitRoute } from "../../shared/geo.js";
 import { worldX, worldY } from "./widgetDraw.js";
+import { type UnitSystem, formatAltitude } from "../speedUnits.js";
 
 /** Kilometres in a nautical mile, and in a degree of latitude. */
 const KM_PER_NM = 1.852;
@@ -81,12 +82,11 @@ export function sceneHeight(altitudeM: number | null, exaggeration: number, grou
   return (Math.max(0, altitudeM) / 1000) * exaggeration;
 }
 
-/** An altitude in feet, to the nearest 100, for labels: "36,000 ft", "On the ground", or null when unknown. */
-export function altitudeLabel(altitudeM: number | null, ground = false): string | null {
+/** An altitude for labels, in feet to the nearest 100 ("36,000 ft") or metres (formatAltitude()), "On the ground", or null when unknown. */
+export function altitudeLabel(altitudeM: number | null, ground = false, system: UnitSystem = "imperial"): string | null {
   if (ground) return "On the ground";
   if (altitudeM === null) return null;
-  const feet = Math.round((Math.max(0, altitudeM) * M_TO_FEET) / 100) * 100;
-  return `${feet.toLocaleString("en")} ft`;
+  return formatAltitude(altitudeM, system);
 }
 
 /** Feet as the scene's km. */

@@ -89,6 +89,7 @@ describe("heights", () => {
   });
   it("labels altitude in feet to the nearest hundred", () => {
     expect(altitudeLabel(10_973)).toBe("36,000 ft");
+    expect(altitudeLabel(10_973, false, "metric")).toBe("10,970 m");
     expect(altitudeLabel(500, true)).toBe("On the ground");
     expect(altitudeLabel(null)).toBeNull();
   });

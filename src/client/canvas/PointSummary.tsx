@@ -16,6 +16,7 @@ import { MARKERS, VEHICLE_NAMES, markerFor } from "./markers.js";
 import { groupColor, groupFor } from "./markerGroups.js";
 import { TailFin } from "./TailFin.js";
 import { compassPoint } from "./widgetDraw.js";
+import { speedIn, useUnitSystem } from "../speedUnits.js";
 
 const WIDTH = 224;
 const AIRCRAFT_WIDTH = 288;
@@ -537,30 +538,36 @@ const onArc = (share: number, r = R) => {
 
 /**
  * Speed on a half-circle gauge from 0 to `top`, km/h, with a mark at the type's usual cruising
- * speed when known. Faster than `top` fills it, and the number says how fast.
+ * speed when known. Faster than `top` fills it, and the number says how fast: in km/h, or mph with
+ * imperial units (useUnitSystem()).
  */
-function SpeedGauge({ speed, top, cruise }: { speed: number | null; top: number; cruise: number | null }) {
+function SpeedGauge({ speed: kmh, top: topKmh, cruise: cruiseKmh }: { speed: number | null; top: number; cruise: number | null }) {
+  const [system] = useUnitSystem();
+  const unit = system === "imperial" ? "mph" : "km/h";
+  const speed = kmh === null ? null : speedIn(kmh, system);
+  const top = speedIn(topKmh, system);
+  const cruise = cruiseKmh === null ? null : speedIn(cruiseKmh, system);
   const share = speed === null ? 0 : speed / top;
   const end = onArc(share);
-  const label = speed === null ? "Speed unknown" : speed === 0 ? "Stopped" : `${number(speed)} km/h`;
+  const label = speed === null ? "Speed unknown" : speed === 0 ? "Stopped" : `${number(speed)} ${unit}`;
   const cruiseIn = cruise !== null && cruise < top ? [onArc(cruise / top, R - 7), onArc(cruise / top, R + 6)] : null;
   return (
     <figure className="m-0 flex flex-col items-center">
-      <svg width={GAUGE_W} height={GAUGE_H} viewBox={`0 0 ${GAUGE_W} ${GAUGE_H}`} role="img" aria-label={`${label}, of up to ${number(top)} km/h`}>
+      <svg width={GAUGE_W} height={GAUGE_H} viewBox={`0 0 ${GAUGE_W} ${GAUGE_H}`} role="img" aria-label={`${label}, of up to ${number(top)} ${unit}`}>
         <path d={`M${CX - R},${CY}A${R},${R} 0 0 1 ${CX + R},${CY}`} fill="none" strokeWidth={7} strokeLinecap="round" className="stroke-line" />
         {speed !== null && share > 0 && (
           <path d={`M${CX - R},${CY}A${R},${R} 0 0 1 ${end.x},${end.y}`} fill="none" strokeWidth={7} strokeLinecap="round" className="stroke-accent" />
         )}
         {cruiseIn && (
           <line x1={cruiseIn[0]!.x} y1={cruiseIn[0]!.y} x2={cruiseIn[1]!.x} y2={cruiseIn[1]!.y} strokeWidth={1.5} className="stroke-fg/60">
-            <title>{`Usual cruising speed, ${number(cruise!)} km/h`}</title>
+            <title>{`Usual cruising speed, ${number(cruise!)} ${unit}`}</title>
           </line>
         )}
         <text x={CX} y={CY - 6} textAnchor="middle" className="fill-fg text-[15px] font-semibold tabular-nums">
           {speed === null ? "–" : number(speed)}
         </text>
         <text x={CX} y={CY + 6} textAnchor="middle" className="fill-muted text-[9px]">
-          km/h
+          {unit}
         </text>
       </svg>
       <figcaption className="flex w-full justify-between px-0.5 text-[10px] text-muted tabular-nums">
@@ -578,10 +585,13 @@ const ALT_TOP_FT = 45_000;
 
 /**
  * Altitude as a column filling from the ground up to ALT_TOP_FT, with ticks every 10,000 ft, and
- * the altitude in feet beside it (metres on hover and for screen readers). Beside the speed gauge and the compass.
+ * the altitude beside it: in feet (metres on hover), or with metric units (useUnitSystem()) in metres
+ * (feet on hover). Both for screen readers. Beside the speed gauge and the compass.
  */
 function AltitudeGauge({ altitude, ground }: { altitude: number | null; ground: boolean }) {
   const clip = useId();
+  const [system] = useUnitSystem();
+  const metric = system === "metric";
   const feet = ground ? 0 : altitude === null ? null : Math.round((altitude * M_TO_FEET) / 10) * 10;
   const share = feet === null ? 0 : Math.min(1, Math.max(0, feet / ALT_TOP_FT));
   const top = 4;
@@ -605,12 +615,12 @@ function AltitudeGauge({ altitude, ground }: { altitude: number | null; ground: 
           return <line key={ft} x1={16} y1={y} x2={19} y2={y} strokeWidth={1} className="stroke-muted" />;
         })}
         <text x={23} y={ALT_H / 2 - 2} className="fill-fg text-[14px] font-semibold tabular-nums">
-          {ground ? "0" : feet === null ? "–" : number(feet)}
+          {ground ? "0" : feet === null || altitude === null ? "–" : metric ? number(Math.round(altitude / 10) * 10) : number(feet)}
         </text>
         <text x={23} y={ALT_H / 2 + 10} className="fill-muted text-[9px]">
-          ft
+          {metric ? "m" : "ft"}
         </text>
-        {altitude !== null && !ground && <title>{`${number(altitude)} m`}</title>}
+        {altitude !== null && feet !== null && !ground && <title>{metric ? `${number(feet)} ft` : `${number(altitude)} m`}</title>}
       </svg>
       <figcaption className="text-xs text-fg">{ground ? "On the ground" : "Altitude"}</figcaption>
     </figure>

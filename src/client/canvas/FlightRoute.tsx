@@ -4,6 +4,7 @@ import { type LatLon, greatCircle, minutesToArrival, routeNear, routeProgress, s
 import { countryName } from "../airports.js";
 import { clock, duration } from "../time.js";
 import { Tooltip } from "../Tooltip.js";
+import { formatDistance, useUnitSystem } from "../speedUnits.js";
 import { MARKERS, markerFor } from "./markers.js";
 import { type MapView, fitView, project } from "./widgetDraw.js";
 import { MapCredit, MapTiles } from "./MapTiles.js";
@@ -18,7 +19,60 @@ export function routeLabel(route: readonly RouteAirport[]): string {
   return route.map((a) => `${airportPlace(a)} (${airportCode(a)})`).join(" → ");
 }
 
-const km = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
+/**
+ * How far along its route an aircraft is: a bar filled to `flown`, with the aircraft's own marker
+ * (markerFor(), its type's shape) flying along it, nose at the point reached. Near the start the
+ * marker stays whole inside the bar's start. In the summary (RouteSummary) and the table's Left column.
+ */
+export function RouteBar({
+  flown,
+  at,
+  size,
+  className = "",
+}: {
+  flown: number;
+  at: GeoPoint;
+  /** The marker's length, px. */ size: number;
+  className?: string;
+}) {
+  const percent = Math.round(flown * 100);
+  const marker = markerFor(at);
+  return (
+    <div
+      className={`relative h-1 rounded-full bg-line ${className}`}
+      role="progressbar"
+      aria-label="Distance flown"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      title={`${percent}% flown`}
+    >
+      <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${flown * 100}%` }} />
+      {marker ? (
+        // Nose up in MARKERS, turned to point along the bar; the box ends at the nose (x = 1 once turned).
+        <svg
+          width={(size * 2.1) / 2.2}
+          height={size}
+          viewBox="-1.1 -1.1 2.1 2.2"
+          aria-hidden="true"
+          className="absolute top-1/2 -translate-x-full -translate-y-1/2 overflow-visible"
+          style={{ left: `max(${(size * 2.1) / 2.2}px, ${flown * 100}%)` }}
+        >
+          {/* An outline in the card's colour under the whole shape (its parts overlap), so it stands off the bar. */}
+          <g transform="rotate(90)">
+            <path d={MARKERS[marker.kind]} className="fill-card stroke-card" strokeWidth={0.3} strokeLinejoin="round" />
+            <path d={MARKERS[marker.kind]} className="fill-accent" />
+          </g>
+        </svg>
+      ) : (
+        <div
+          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-accent"
+          style={{ left: `${flown * 100}%` }}
+        />
+      )}
+    </div>
+  );
+}
 
 /**
  * A flight's route in its summary: where it left and where it's going, with any stops, a bar showing
@@ -53,6 +107,7 @@ export function RouteSummary({
   const { leftKm, flown } = routeProgress(route, at);
   const minutes = minutesToArrival(leftKm, at.speed, at.aircraft?.ground);
   const [open, setOpen] = useState(false);
+  const [system] = useUnitSystem();
   // Keyed by the route, so another aircraft's starts with its own view.
   const drawn = <RouteMap key={route.map((a) => a.code).join("-")} route={route} at={at} w={width} h={ROUTE_MAP_HEIGHT} color={color} />;
   const label = routeShown ? "Show everything on the map" : "Show this route on the map";
@@ -77,22 +132,9 @@ export function RouteSummary({
         <Airport airport={from} />
         <Airport airport={to} end />
       </div>
-      <div
-        className="relative mt-1.5 h-1 rounded-full bg-line"
-        role="progressbar"
-        aria-label="Distance flown"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(flown * 100)}
-      >
-        <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: `${flown * 100}%` }} />
-        <div
-          className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-accent"
-          style={{ left: `${flown * 100}%` }}
-        />
-      </div>
+      <RouteBar flown={flown} at={at} size={16} className="mt-2" />
       <div className="mt-1.5 flex justify-between gap-2 text-muted">
-        <span className="tabular-nums">{km.format(Math.round(leftKm / 10) * 10)} km to go</span>
+        <span className="tabular-nums">{formatDistance(leftKm, system, 10)} to go</span>
         {stops.length > 0 && <span className="truncate">via {stops.map(airportCode).join(", ")}</span>}
       </div>
       {/* Always there, empty when it can't say, so the facts below don't jump as the speed changes. */}
