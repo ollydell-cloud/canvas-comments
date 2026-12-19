@@ -51,6 +51,8 @@ sidebar_label: Project structure
 │   │   ├── images.test.ts     Tests for the picture rules
 │   │   ├── uploads.ts         UploadStore: uploaded image files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
+│   │   ├── uploadQuota.ts     UploadQuota: how many MB of new pictures each person may upload a day (UPLOAD_QUOTA_MB), in memory
+│   │   ├── uploadQuota.test.ts Tests for the upload quota
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject

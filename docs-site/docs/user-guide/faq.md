@@ -59,7 +59,7 @@ No. Videos are added from a link to YouTube, Vimeo, Loom, Google Drive or a vide
 
 ### A picture won't add
 
-Pictures can be at most 8 MB, after the app has made big ones smaller. The message at the top of the page says why one couldn't be added: for a file your browser can't open, save it as a PNG or JPEG first. If you add many pictures at once, the app may ask you to wait a little before adding more. See [Pictures](pictures.md#which-pictures-work).
+Pictures can be at most 8 MB, after the app has made big ones smaller. The message at the top of the page says why one couldn't be added: for a file your browser can't open, save it as a PNG or JPEG first. If you add many pictures at once, the app may ask you to wait a little before adding more. Each person can add **100 MB** of new pictures a day; after that, the message says how long until you can add more. Signing in gives you a quota of your own: otherwise everyone on the same network (an office, say) shares one. See [Pictures](pictures.md#which-pictures-work).
 
 ### Is anything private?
 

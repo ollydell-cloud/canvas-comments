@@ -1223,9 +1223,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** Uploading separately over HTTP keeps big files off the WebSocket (64 KB messages) while one place, `image.create`, still decides who may add what where. Shrinking in the browser keeps photos from phones (often 5–15 MB) small for storage, backups and everyone who opens the canvas, and converting turns any format into one the server can trust. Naming files by their hash makes pasting the same picture twice, copying a canvas, or copying a picture free, and lets files be cached for good. Refusing SVG and serving files with `nosniff` and a sandboxing CSP means an upload can never run script on the app's origin. Background pictures drawn for the app need no licence or credit, weigh a few kilobytes, and fixing them to the view means they're never redrawn while panning, as a desktop's background stays put.
 
-**Cost:** Uploads go into the nightly backup, which is built in memory, so its size grows with them (at most 200 pictures of 8 MB a canvas, in practice a few hundred KB each). There's no storage quota per person yet. A GIF is kept as it is up to 8 MB, however large its frames. People can't use their own picture as a canvas background.
+**Cost:** Uploads go into the nightly backup, which is built in memory, so its size grows with them (at most 200 pictures of 8 MB a canvas, in practice a few hundred KB each). Each person may upload 100 MB of new files a day (decision 121). A GIF is kept as it is up to 8 MB, however large its frames. People can't use their own picture as a canvas background.
 
-**Revisit when:** uploads make backups slow or large (stream the export, or keep files in object storage), someone abuses uploads (a quota per address or account), or people ask for their own background pictures (allow an uploaded file as `wallpaper`).
+**Revisit when:** uploads make backups slow or large (stream the export, or keep files in object storage), someone abuses uploads despite the quota, or people ask for their own background pictures (allow an uploaded file as `wallpaper`).
+
+### 121. A daily upload quota per person, by account or address, kept in memory
+
+**Decision:** Besides the rate limit's pace, each person may upload `UPLOAD_QUOTA_MB` (100 by default) of new picture files in any 24 hours (`UploadQuota` in `src/server/uploadQuota.ts`). A person is their signed-in account, or else their address. Only files the server doesn't already have count, and the totals are hourly, in memory only. Over it, `POST /api/images` answers 429 with how long to wait.
+
+**Why:** The rate limit stops bursts, but at 10 a minute one visitor could still add gigabytes a day, which the volume and the in-memory nightly backup both pay for. Counting bytes rather than files is fair to people who add many small screenshots. Accounts are the only identity the server can trust; a typed name can be anyone's, so without one the address stands in. Keeping it in memory writes no addresses to disk or backups, and a quota is about pace over a day, which a restart (a deploy) only briefly relaxes. Files already stored cost nothing, so pasting or copying pictures is never refused.
+
+**Cost:** People who aren't signed in and share an address (an office, a school) share one quota. A restart forgets everyone's use. It limits what's uploaded, not what's kept: a person who adds 100 MB every day keeps it all, as long as pictures use it.
+
+**Revisit when:** a deploy-and-reupload pattern or many addresses get around it (keep the totals, hashed, in storage), offices hit the shared quota (a larger one for addresses, or ask people to sign in), or storage grows anyway (a quota on what each account keeps).
 
 ## Not done yet
 
