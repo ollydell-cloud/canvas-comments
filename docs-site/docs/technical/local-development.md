@@ -232,6 +232,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | `KEYS_SECRET` | Not set | At least 32 random characters: encrypts people's own AI API keys and turns on **API keys** and asking [AI assistants](ai-assistant.md). Needs sign-in set up. Use a different one from production's; changing it makes the stored keys unreadable |
 | `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` | `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-helium` | The model each provider answers AI assistants with (see [AI assistant and API keys](ai-assistant.md#setup)) |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
+| `UPLOAD_QUOTA_MB` | `100` | Megabytes of new picture files each person (a signed-in account, or else an address) may upload in any 24 hours (`UploadQuota`) |
 | `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 

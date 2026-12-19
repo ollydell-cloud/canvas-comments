@@ -18,6 +18,7 @@ Any picture your browser can open: **PNG**, **JPEG**, **GIF** and **WebP**, and 
 - A PNG, JPEG or WebP up to **8 MB** and up to **2560** pixels on its longest side is added as it is, and so is any GIF up to 8 MB. An animated GIF keeps moving.
 - Anything bigger, or of another kind, is redrawn first by your browser, before it's sent, at most 2560 pixels on its longest side. It looks the same, just smaller.
 - A picture that's still over 8 MB after that can't be added: the app says so at the top of the page.
+- Each person can add up to **100 MB** of new pictures in any 24 hours (most pictures are well under 1 MB, so that's hundreds). A picture that's already on a canvas, pasted or added again, doesn't count. If you're not signed in, everyone on the same network shares that amount; sign in to have your own.
 
 The picture itself is uploaded and kept with the canvas, so everyone sees it even if the original file changes or goes away.
 

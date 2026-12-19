@@ -70,6 +70,7 @@ import {
 } from "./store.js";
 import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
 import { IMAGE_CONTENT_TYPES, UploadStore } from "./uploads.js";
+import { UploadQuota, waitWords } from "./uploadQuota.js";
 import {
   cleanStrokeColor,
   cleanStrokeFields,
@@ -244,6 +245,9 @@ const images = new ImageStore(IMAGES_DIR);
 await images.load();
 /** The image files pictures show, each kept once by its content. */
 const uploads = new UploadStore(UPLOADS_DIR);
+/** Megabytes of new picture files a person may upload in a day (UploadQuota): UPLOAD_QUOTA_MB, 100 by default. */
+const UPLOAD_QUOTA_MB = Number(process.env.UPLOAD_QUOTA_MB) > 0 ? Number(process.env.UPLOAD_QUOTA_MB) : 100;
+const uploadQuota = new UploadQuota(UPLOAD_QUOTA_MB * 1024 * 1024);
 await uploads.init();
 /** AI assistants and their conversations, per canvas; deleted ones kept for a day, for undo. */
 const assistants = new AssistantStore(ASSISTANTS_DIR);
@@ -406,6 +410,8 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
  * From this site's pages only, at most LIMITS.imageBytesMax, and a PNG, JPEG, GIF or WebP by its
  * first bytes. Anyone can upload, as anyone can comment; adding the picture (image.create) is what
  * checks the canvas. Files no picture uses are deleted after a while (UploadStore.prune()).
+ * Each person (a signed-in account, or else the visitor's address) may add UPLOAD_QUOTA_MB of new
+ * files a day (uploadQuota); a file the server already has costs nothing.
  */
 async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const origin = originOf(req.headers);
@@ -438,9 +444,23 @@ async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse):
   const data = Buffer.concat(chunks);
   const type = imageFileType(data);
   if (!type) return sendJson(res, 415, { error: "That isn't a picture this app can show: use a PNG, JPEG, GIF or WebP." });
+  const account = sessionAccountId(req.headers.cookie, SESSION_SECRET);
+  const person = account ? `account:${account}` : `address:${visitorAddress(req, ADDRESS_SOURCE)}`;
+  let counted = 0;
   try {
+    if (!(await uploads.has(UploadStore.nameOf(data, type)))) {
+      const quota = uploadQuota.take(person, data.length);
+      if (!quota.ok) {
+        res.setHeader("retry-after", String(quota.retryAfterS));
+        return sendJson(res, 429, {
+          error: `You've added ${UPLOAD_QUOTA_MB} MB of pictures in the last day, the most one person can. Try again in ${waitWords(quota.retryAfterS)}.`,
+        });
+      }
+      counted = data.length;
+    }
     sendJson(res, 200, { file: await uploads.save(data, type) });
   } catch (err) {
+    uploadQuota.refund(person, counted);
     console.error("Couldn't save an uploaded picture:", err);
     sendJson(res, 500, { error: "The picture couldn't be saved. Try again." });
   }
@@ -2719,6 +2739,7 @@ const heartbeat = setInterval(() => {
     ws.ping();
   }
   limiter.sweep();
+  uploadQuota.sweep();
   void trash.prune();
   void notes.prune();
   void diagrams.prune();

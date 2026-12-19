@@ -26,9 +26,14 @@ export class UploadStore {
     return path.join(this.dir, name);
   }
 
+  /** The name a file of these bytes and type is kept under. */
+  static nameOf(data: Buffer, type: ImageFileType): string {
+    return `${createHash("sha256").update(data).digest("hex")}.${type}`;
+  }
+
   /** Keeps an image file of the given type (checked by the caller), and returns its name. The same bytes twice are kept once. */
   async save(data: Buffer, type: ImageFileType): Promise<string> {
-    const name = `${createHash("sha256").update(data).digest("hex")}.${type}`;
+    const name = UploadStore.nameOf(data, type);
     const db = database();
     if (db) {
       await db.query("INSERT INTO uploads (name, data) VALUES ($1, $2) ON CONFLICT (name) DO UPDATE SET created_at = now()", [name, data]);
