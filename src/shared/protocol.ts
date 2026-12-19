@@ -1031,6 +1031,13 @@ export const CANVAS_WALLPAPERS = [
 ] as const;
 export type CanvasWallpaper = (typeof CANVAS_WALLPAPERS)[number]["id"];
 export const CANVAS_WALLPAPER_IDS: readonly CanvasWallpaper[] = CANVAS_WALLPAPERS.map((w) => w.id);
+/**
+ * A canvas's background picture: one drawn for the app (CANVAS_WALLPAPERS), or a picture of its
+ * own, an uploaded image file's name (IMAGE_FILE, served at /api/images/<file>).
+ */
+export type CanvasWallpaperChoice = CanvasWallpaper | (string & {});
+/** Whether a background picture is an uploaded file rather than one of CANVAS_WALLPAPERS. */
+export const isWallpaperFile = (wallpaper: string | null): wallpaper is string => wallpaper !== null && IMAGE_FILE.test(wallpaper);
 
 /** A canvas's grid: dots (the default), lines, or none. */
 export const CANVAS_GRIDS = ["dots", "lines", "none"] as const;
@@ -1059,8 +1066,8 @@ export interface Canvas {
   robots: number;
   /** Its background colour (CANVAS_BACKGROUNDS). */
   background: CanvasBackground;
-  /** A picture over the background colour (CANVAS_WALLPAPERS), or none. */
-  wallpaper: CanvasWallpaper | null;
+  /** A picture over the background colour: one of CANVAS_WALLPAPERS, an uploaded file's name (isWallpaperFile()), or none. */
+  wallpaper: CanvasWallpaperChoice | null;
   grid: CanvasGrid;
   /** Whether items dragged or placed on it snap to the grid (GRID_SIZE), whether the grid shows or not. */
   snap: boolean;
@@ -1321,7 +1328,7 @@ export type ClientMessage =
       type: "canvas.options";
       canvasId: string;
       background?: CanvasBackground;
-      wallpaper?: CanvasWallpaper | null;
+      wallpaper?: CanvasWallpaperChoice | null;
       grid?: CanvasGrid;
       snap?: boolean;
       requestId?: string;

@@ -71,7 +71,7 @@ export const FEATURES: Feature[] = [
       "Press **N** for the note tool",
       "**Checklists** too (**L**): each line you write is a box to tick, and everyone sees the ticks",
       "**Videos** (**Y**): paste a YouTube, Vimeo, Loom or Google Drive link, or a video file's, and watch it on the canvas",
-      "**Pictures** (**I**): choose image files, paste a screenshot or drop files on the canvas; and a background picture behind it all, from eight landscapes and skies",
+      "**Pictures** (**I**): choose image files, paste a screenshot or drop files on the canvas; and a background picture behind it all, from eight landscapes and skies or one of your own",
       "And a **highlighter** (**H**): see-through lines in six colours and four sizes, drawn over anything, and an **eraser** (**E**) to rub out part of a line",
     ],
     shot: "notes-diagrams",

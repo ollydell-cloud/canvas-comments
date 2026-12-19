@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Canvas, DEFAULT_CANVAS_OPTIONS, LIMITS, type Thread } from "../shared/protocol.js";
 import {
+  wallpaperFiles,
   canvasSummaries,
   cleanCanvasName,
   cleanRobots,
@@ -226,6 +227,18 @@ describe("cleanOptions and setOptions", () => {
     expect(setOptions(canvas, "Bob", { wallpaper: "dawn" })).toEqual([{ type: "canvas.wallpaper", from: "None", to: "Mountain dawn" }]);
     expect(setOptions(canvas, "Bob", { wallpaper: null })).toEqual([{ type: "canvas.wallpaper", from: "Mountain dawn", to: "None" }]);
     expect(setOptions(canvas, "Bob", { wallpaper: null })).toEqual([]);
+  });
+
+  it("takes a picture of its own, an uploaded file's name, and keeps its file", () => {
+    const file = `${"a".repeat(64)}.webp`;
+    expect(cleanOptions({ wallpaper: file })).toEqual({ wallpaper: file });
+    expect(() => cleanOptions({ wallpaper: `${"a".repeat(64)}.svg` })).toThrow(UserError);
+    expect(() => cleanOptions({ wallpaper: `../${"a".repeat(64)}.webp` })).toThrow(UserError);
+    expect(() => cleanOptions({ wallpaper: 42 })).toThrow(UserError);
+    const canvas = { ...DEMO };
+    expect(setOptions(canvas, "Bob", { wallpaper: file })).toEqual([{ type: "canvas.wallpaper", from: "None", to: "Own picture" }]);
+    expect(setOptions(canvas, "Bob", { wallpaper: "lake" })).toEqual([{ type: "canvas.wallpaper", from: "Own picture", to: "Still lake" }]);
+    expect(wallpaperFiles([{ ...DEMO, wallpaper: file }, { ...DEMO, wallpaper: "lake" }, DEMO])).toEqual(new Set([file]));
   });
 
   it("sets them, reporting each change by name", () => {

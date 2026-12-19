@@ -20,7 +20,7 @@ interface Canvas {
   thumbnail: CanvasThumbnail | null; // a picture of its items; null until captured
   robots: number;          // robot users, 0–50, chosen at creation (see Realtime protocol, Robot users)
   background: CanvasBackground; // "default" (the theme's --bg) or a fixed colour in CANVAS_BACKGROUNDS: "white", "grey-1"…"grey-5", "black", "cream", "peach", "pink", "lavender", "sky", "mint"
-  wallpaper: CanvasWallpaper | null; // a picture over the background colour, fixed to the view, or none: an id in CANVAS_WALLPAPERS, "dawn", "ocean", "dunes", "forest", "lake", "bloom", "aurora", "cosmos"
+  wallpaper: CanvasWallpaperChoice | null; // a picture over the background colour, fixed to the view, or none: an id in CANVAS_WALLPAPERS, "dawn", "ocean", "dunes", "forest", "lake", "bloom", "aurora", "cosmos", or an uploaded file's name (IMAGE_FILE, isWallpaperFile())
   grid: "dots" | "lines" | "none";
   snap: boolean;           // items moved or added snap to the grid (GRID_SIZE, 24 world pixels)
 }
@@ -34,7 +34,7 @@ interface CanvasThumbnail {
 
 Rules, in `src/server/canvases.ts`:
 
-- **Anyone** can create a canvas, and rename one that isn't locked, or change its background colour, background picture, grid and snapping (`setOptions()`, values checked by `cleanOptions()`; a `wallpaper` must be `null` or an id in `CANVAS_WALLPAPERS`). Canvases saved before these existed load with `"default"`, `null`, `"dots"` and `false` (`upgrade` in `CanvasStore.load()`); copies keep the original's.
+- **Anyone** can create a canvas, and rename one that isn't locked, or change its background colour, background picture, grid and snapping (`setOptions()`, values checked by `cleanOptions()`; a `wallpaper` must be `null`, an id in `CANVAS_WALLPAPERS`, or the name of an uploaded file that's there, `IMAGE_FILE`, checked with `UploadStore.has()` by the `canvas.options` handler; its history entries call it "Own picture"). Canvases saved before these existed load with `"default"`, `null`, `"dots"` and `false` (`upgrade` in `CanvasStore.load()`); copies keep the original's.
 - **The owner** (`createdBy`, matched by name, like a comment's author) can lock, unlock and delete it, and change it while locked. The default canvas has no owner, so it can't be locked or deleted.
 - **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve, rename or change the background and grid (`requireUnlocked()`).
 - **Deleting** removes the canvas's file and every thread on it. On a blank canvas there are no items, so a new thread's `anchor.objectId` is always `null` there. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. The rules are below.
@@ -164,7 +164,7 @@ A picture is an image file someone uploaded, shown on a canvas. The file is stor
 
 - **What's kept:** at most `LIMITS.imageBytesMax` (8 MB), and only PNG, JPEG, GIF or WebP, by the file's first bytes (`imageFileType()` in `images.ts`), never its name or the type the browser says. SVG is refused, since it can carry scripts; the browser converts other kinds to WebP before uploading (see [Canvas internals](canvas.md#pictures)).
 - **Served** at `GET /api/images/<name>` with its type, `cache-control: public, max-age=31536000, immutable` (the name is its content's hash), `x-content-type-options: nosniff` and a `content-security-policy` with `sandbox`, so a file opened on its own can never run anything.
-- **Pruning:** a file is uploaded before the picture that shows it is added, so files no picture uses aren't deleted at once. Every 10 minutes (`UPLOAD_PRUNE_EVERY_MS` in `index.ts`), `UploadStore.prune()` deletes those uploaded (or uploaded again) more than 6 hours ago (`UPLOAD_GRACE_MS`) that no picture uses, deleted pictures that can still be restored included (`ImageStore.files()`). Deleting a canvas deletes its pictures; their files go at the next prune unless another canvas shows them.
+- **Pruning:** a file is uploaded before the picture that shows it is added, so files no picture uses aren't deleted at once. Every 10 minutes (`UPLOAD_PRUNE_EVERY_MS` in `index.ts`), `UploadStore.prune()` deletes those uploaded (or uploaded again) more than 6 hours ago (`UPLOAD_GRACE_MS`) that no picture uses, deleted pictures that can still be restored included (`ImageStore.files()`), and no canvas shows as its background picture (`wallpaperFiles()` in `canvases.ts`). Deleting a canvas deletes its pictures; their files go at the next prune unless another canvas shows them.
 - **Quota:** each person may upload `UPLOAD_QUOTA_MB` (100) of new files in any 24 hours: `UploadQuota` in `src/server/uploadQuota.ts`, counted in hourly totals per signed-in account (`account:<id>`, from the session cookie) or else per visitor address (`address:<ip>`, `visitorAddress()`). Only a file the server doesn't have yet counts (`UploadStore.nameOf()`, then `has()`); a save that fails is refunded. It's kept in memory only, so no addresses are written to disk, and a restart starts everyone afresh; the heartbeat's `sweep()` forgets people with nothing left in the window.
 - **Backups:** the export bundle has them as `uploads/<name>` (base64), from the folder or the table; `importData()` copies the folder into the table.
 
@@ -509,7 +509,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
 | Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 24–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
-| Background picture | `null` or an id in `CANVAS_WALLPAPERS` |
+| Background picture | `null`, an id in `CANVAS_WALLPAPERS`, or an uploaded file (`IMAGE_FILE`) |
 | 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
 | Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |
 

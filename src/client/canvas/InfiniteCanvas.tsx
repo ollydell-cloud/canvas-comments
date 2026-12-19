@@ -17,7 +17,8 @@ import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureItems } from "./thumbnail.js";
 import { SettledZoomContext, type World, WorldContext, snapPoint, snapSize } from "./world.js";
-import { CANVAS_BACKGROUNDS, CANVAS_WALLPAPERS, type CanvasBackground, type CanvasGrid, type CanvasWallpaper, GRID_SIZE } from "../../shared/protocol.js";
+import { CANVAS_BACKGROUNDS, type CanvasBackground, type CanvasGrid, type CanvasWallpaperChoice, GRID_SIZE } from "../../shared/protocol.js";
+import { useWallpaperDark, wallpaperUrl } from "./wallpaper.js";
 import { useDragCursor } from "../dragCursor.js";
 import { Tooltip } from "../Tooltip.js";
 import {
@@ -75,17 +76,13 @@ const SETTLE_MS = 150;
  */
 const backgroundOf = (id: CanvasBackground) => CANVAS_BACKGROUNDS.find((b) => b.id === id) ?? CANVAS_BACKGROUNDS[0];
 
-/** A background picture's address (public/wallpapers/, made by `npm run wallpapers`). */
-export const wallpaperUrl = (id: CanvasWallpaper) => `/wallpapers/${id}.svg`;
-
 /**
  * What the grid and captions are drawn to suit: with a picture, the picture (light or dark, as
- * CANVAS_WALLPAPERS says), over whatever colour is chosen; else the colour.
+ * useWallpaperDark() says), over whatever colour is chosen; else the colour.
  */
-function surfaceOf(background: CanvasBackground, wallpaper: CanvasWallpaper | null): (typeof CANVAS_BACKGROUNDS)[number] {
-  const picture = wallpaper && CANVAS_WALLPAPERS.find((w) => w.id === wallpaper);
-  if (!picture) return backgroundOf(background);
-  return picture.dark ? backgroundOf("black") : backgroundOf("white");
+function surfaceOf(background: CanvasBackground, wallpaper: CanvasWallpaperChoice | null, dark: boolean): (typeof CANVAS_BACKGROUNDS)[number] {
+  if (!wallpaper) return backgroundOf(background);
+  return dark ? backgroundOf("black") : backgroundOf("white");
 }
 
 /**
@@ -221,7 +218,7 @@ interface Props {
   draw?: DrawHandler | null;
   /** The canvas's background colour, picture, grid, and whether dragged items snap to the grid (`World.place`). */
   background?: CanvasBackground;
-  wallpaper?: CanvasWallpaper | null;
+  wallpaper?: CanvasWallpaperChoice | null;
   grid?: CanvasGrid;
   snap?: boolean;
 }
@@ -249,6 +246,7 @@ export function InfiniteCanvas({
   // The template's items and the notes: everything "fit", the map and the thumbnail show.
   const items = useMemo(() => (noteItems.length ? [...templateItems, ...noteItems] : templateItems), [templateItems, noteItems]);
   const bounds = boundsFor(items);
+  const wallpaperDark = useWallpaperDark(wallpaper);
   const viewportRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -901,7 +899,7 @@ export function InfiniteCanvas({
       <div
         ref={viewportRef}
         className={`absolute inset-0 touch-none overflow-hidden bg-bg select-none ${(onCanvasClick && crosshair) || draw ? "cursor-crosshair" : "cursor-grab"}`}
-        style={backgroundStyle(backgroundOf(background), draw?.cursor, wallpaper ? surfaceOf(background, wallpaper) : null)}
+        style={backgroundStyle(backgroundOf(background), draw?.cursor, wallpaper ? surfaceOf(background, wallpaper, wallpaperDark) : null)}
         data-background={background}
         data-wallpaper={wallpaper ?? undefined}
         data-drawing={draw ? "" : undefined}
@@ -937,7 +935,7 @@ export function InfiniteCanvas({
           aria-hidden="true"
           hidden={gridKind === "none"}
           className="pointer-events-none absolute top-0 left-0 origin-top-left will-change-transform"
-          style={gridStyle(gridKind, surfaceOf(background, wallpaper))}
+          style={gridStyle(gridKind, surfaceOf(background, wallpaper, wallpaperDark))}
         />
         <WorldContext value={world}>
           <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">

@@ -241,6 +241,7 @@ sidebar_label: Project structure
 │           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, the pieces left while the eraser rubs, the eraser's pointer
 │           ├── Videos.tsx          Videos on the canvas: title bar, picture and play button, the site's player once pressed (each person's own), dragging, resizing
 │           ├── Images.tsx          Pictures on the canvas: the image, dragging, resizing from the corner keeping its shape (keepShape()), imageUrl()
+│           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
 │           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
 │           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)
 │           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
