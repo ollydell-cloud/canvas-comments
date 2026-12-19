@@ -15,6 +15,8 @@ import {
   type HistoryEntry,
   type HistoryType,
   LIMITS,
+  IMAGE_FILE,
+  type ImageFileType,
   SIM_AIRCRAFT_FEED,
   type ServerMessage,
   type Thread,
@@ -63,8 +65,11 @@ import {
   ThreadStore,
   TrashStore,
   VideoStore,
+  ImageStore,
   WidgetStore,
 } from "./store.js";
+import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
+import { IMAGE_CONTENT_TYPES, UploadStore } from "./uploads.js";
 import {
   cleanStrokeColor,
   cleanStrokeFields,
@@ -186,6 +191,8 @@ const MODELS_DIR = path.resolve(DATA_ROOT, "models");
 const CHECKLISTS_DIR = path.resolve(DATA_ROOT, "checklists");
 const STROKES_DIR = path.resolve(DATA_ROOT, "strokes");
 const VIDEOS_DIR = path.resolve(DATA_ROOT, "videos");
+const IMAGES_DIR = path.resolve(DATA_ROOT, "images");
+const UPLOADS_DIR = path.resolve(DATA_ROOT, "uploads");
 const ASSISTANTS_DIR = path.resolve(DATA_ROOT, "assistants");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
@@ -232,6 +239,12 @@ await strokes.load();
 /** Videos (their links), per canvas; deleted ones kept for a day, for undo. */
 const videos = new VideoStore(VIDEOS_DIR);
 await videos.load();
+/** Pictures (which uploaded file each shows), per canvas; deleted ones kept for a day, for undo. */
+const images = new ImageStore(IMAGES_DIR);
+await images.load();
+/** The image files pictures show, each kept once by its content. */
+const uploads = new UploadStore(UPLOADS_DIR);
+await uploads.init();
 /** AI assistants and their conversations, per canvas; deleted ones kept for a day, for undo. */
 const assistants = new AssistantStore(ASSISTANTS_DIR);
 await assistants.load();
@@ -388,6 +401,51 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
   res.end("Docs not built. Run `npm run docs:build`, or `npm run docs:dev` for a live preview.");
 }
 
+/**
+ * POST /api/images: keeps an uploaded image file (UploadStore) and answers { file: <its name> }.
+ * From this site's pages only, at most LIMITS.imageBytesMax, and a PNG, JPEG, GIF or WebP by its
+ * first bytes. Anyone can upload, as anyone can comment; adding the picture (image.create) is what
+ * checks the canvas. Files no picture uses are deleted after a while (UploadStore.prune()).
+ */
+async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const origin = originOf(req.headers);
+  if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
+  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "uploads");
+  if (!allowed.ok) {
+    res.setHeader("retry-after", String(allowed.retryAfterS));
+    return sendJson(res, 429, { error: `Too many pictures at once. Try again in ${allowed.retryAfterS} s.` });
+  }
+  const tooBig = `Pictures can be at most ${LIMITS.imageBytesMax / 1024 / 1024} MB.`;
+  if (Number(req.headers["content-length"]) > LIMITS.imageBytesMax) {
+    res.setHeader("connection", "close");
+    return sendJson(res, 413, { error: tooBig });
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > LIMITS.imageBytesMax) {
+        res.setHeader("connection", "close");
+        sendJson(res, 413, { error: tooBig });
+        return void req.destroy();
+      }
+      chunks.push(chunk);
+    }
+  } catch {
+    return; // the browser went away
+  }
+  const data = Buffer.concat(chunks);
+  const type = imageFileType(data);
+  if (!type) return sendJson(res, 415, { error: "That isn't a picture this app can show: use a PNG, JPEG, GIF or WebP." });
+  try {
+    sendJson(res, 200, { file: await uploads.save(data, type) });
+  } catch (err) {
+    console.error("Couldn't save an uploaded picture:", err);
+    sendJson(res, 500, { error: "The picture couldn't be saved. Try again." });
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
 
@@ -540,7 +598,32 @@ const server = http.createServer(async (req, res) => {
     });
     return res.end(body);
   }
+  // An image file for a picture on a canvas: its bytes, as the body. Kept by its content and answered
+  // with its name, { file }, for image.create, which checks who may add it where.
+  if (url.pathname === "/api/images" && req.method === "POST") return uploadImage(req, res);
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
+
+  // An uploaded image file. Its name is its content's hash, so it can be cached for good.
+  const imageFile = /^\/api\/images\/([^/]+)$/.exec(url.pathname);
+  if (imageFile) {
+    const name = imageFile[1]!;
+    const type = IMAGE_FILE.exec(name)?.[1] as ImageFileType | undefined;
+    if (!type) return sendJson(res, 404, { error: "No such picture" });
+    try {
+      const data = await uploads.read(name);
+      res.writeHead(200, {
+        "content-type": IMAGE_CONTENT_TYPES[type],
+        "content-length": data.length,
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        // Opened on its own, it's only ever a picture: no scripts, whatever it holds.
+        "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      });
+      return void res.end(req.method === "HEAD" ? undefined : data);
+    } catch {
+      return sendJson(res, 404, { error: "No such picture" });
+    }
+  }
 
   // A canvas's thumbnail. Its address carries ?v=<when it was saved>, so it can be cached for good.
   const thumbnail = /^\/thumbnails\/([\w-]+)$/.exec(url.pathname);
@@ -681,6 +764,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "video.update": "notes",
   "video.delete": "notes",
   "video.restore": "notes",
+  "image.create": "notes",
+  "image.update": "notes",
+  "image.delete": "notes",
+  "image.restore": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -786,6 +873,7 @@ function itemAt(canvasId: string, itemId: string): { x: number; y: number } | un
     checklists.live(canvasId),
     diagrams.live(canvasId),
     videos.live(canvasId),
+    images.live(canvasId),
     widgets.live(canvasId),
     models.live(canvasId),
   ]) {
@@ -872,6 +960,7 @@ const MCP_DATA: McpData = {
   checklists: (id) => checklists.live(id),
   diagrams: (id) => diagrams.live(id),
   videos: (id) => videos.live(id),
+  images: (id) => images.live(id),
   widgets: (id) => widgets.live(id),
   models: (id) => models.live(id),
 };
@@ -908,6 +997,7 @@ function topZ(canvasId: string): number {
     ...checklists.live(canvasId).map((c) => c.z + 1),
     ...strokes.live(canvasId).map((s) => s.z + 1),
     ...videos.live(canvasId).map((v) => v.z + 1),
+    ...images.live(canvasId).map((i) => i.z + 1),
     ...assistants.live(canvasId).map((a) => a.z + 1),
   );
 }
@@ -1001,6 +1091,27 @@ function requireVideo(ws: WebSocket, videoId: unknown) {
   return video;
 }
 
+/** Sends a picture change to the canvas's clients; the sender's copy carries the request id. */
+function publishImage(ws: WebSocket, msg: Extract<ServerMessage, { type: "image.upsert" | "image.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A picture on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireImage(ws: WebSocket, imageId: unknown) {
+  const canvas = currentCanvas(ws);
+  const image = typeof imageId === "string" ? images.find(canvas.id, imageId) : undefined;
+  if (!image || image.deletedAt !== null) throw new UserError("That picture no longer exists.");
+  return image;
+}
+
+/** Records a change to a picture. A new layer order isn't recorded, as for notes and videos. */
+async function recordImageChange(image: StoredImage, change: ImageChange, author: string): Promise<void> {
+  if (change === "order") return;
+  await record(image.canvasId, change === "position" ? "image.moved" : "image.resized", author, { imageId: image.id, subject: image.name }, image.updatedAt);
+}
+
 /** Records a change to a video. A new layer order isn't recorded, as for notes and diagrams. */
 async function recordVideoChange(video: StoredVideo, change: VideoChange, author: string): Promise<void> {
   if (change === "order") return;
@@ -1054,6 +1165,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       checklists: checklists.live(canvasId),
       diagrams: diagrams.live(canvasId),
       videos: videos.live(canvasId),
+      images: images.live(canvasId),
       widgets: widgets.live(canvasId),
     };
     const got = await answer(provider, key, conversationFor(assistant, content));
@@ -1528,6 +1640,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         checklists: checklists.live(canvas.id),
         strokes: strokes.live(canvas.id),
         videos: videos.live(canvas.id),
+        images: images.live(canvas.id),
         assistants: assistants.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
@@ -1568,7 +1681,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         canvas.thumbnail = { ...from.thumbnail };
       } else await addTemplateThumbnail(canvas);
       await canvases.save(canvas);
-      // Sticky notes, diagrams, widgets, models, videos and strokes, with new ids; deleted ones aren't copied. Comments aren't either.
+      // Sticky notes, diagrams, widgets, models, videos, pictures (the same files) and strokes, with new ids; deleted ones aren't copied. Comments aren't either.
       // Checklists keep their ids, so a starting one stays where the kind's comments expect it; they're the copy's starting ones.
       await checklists.seed(
         canvas.id,
@@ -1578,6 +1691,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const video of videos.live(from.id)) await videos.put({ ...video, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const image of images.live(from.id)) await images.put({ ...image, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const assistant of assistants.live(from.id))
         await assistants.put({
           ...assistant,
@@ -1649,6 +1763,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await checklists.remove(canvas.id);
       await strokes.remove(canvas.id);
       await videos.remove(canvas.id);
+      await images.remove(canvas.id); // their files go with the next prune, unless another canvas shows them
       await assistants.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
@@ -1974,6 +2089,64 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await videos.put(video);
       publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
       await record(canvas.id, "video.restored", author, { videoId: video.id, subject: videoSubject(video) });
+      return;
+    }
+    case "image.create": {
+      const canvas = currentCanvas(ws);
+      if (images.count(canvas.id) >= LIMITS.imagesMax) throw new UserError(`A canvas can hold at most ${LIMITS.imagesMax} pictures.`);
+      const image = createImage(canvas.id, author, cleanImageFields(msg));
+      if (!(await uploads.has(image.file))) throw new UserError("That picture's upload is missing. Add it again.");
+      image.z = topZ(canvas.id);
+      await images.put(image);
+      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "image.added", author, { imageId: image.id, subject: image.name }, image.createdAt);
+      return;
+    }
+    case "image.update": {
+      const image = requireImage(ws, msg.imageId);
+      const fields = cleanImageFields({ x: msg.x, y: msg.y, w: msg.w, h: msg.h, z: msg.z });
+      const from = { x: image.x, y: image.y };
+      const changes = updateImage(image, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "image.upsert", image: publicImage(image), requestId });
+        return;
+      }
+      await images.put(image);
+      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, requestId);
+      if (changes.includes("position")) {
+        // Comments pinned to the picture go with it.
+        const moved = moveNoteThreads(store.list(image.canvasId), image.id, image.x - from.x, image.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, image.canvasId);
+      }
+      for (const change of changes) await recordImageChange(image, change, author);
+      return;
+    }
+    case "image.delete": {
+      const image = requireImage(ws, msg.imageId);
+      image.deletedAt = new Date().toISOString();
+      image.deletedBy = author;
+      await images.put(image);
+      publishImage(ws, { type: "image.remove", imageId: image.id, by: author }, cleanRequestId(msg.requestId));
+      await record(image.canvasId, "image.deleted", author, { imageId: image.id, subject: image.name }, image.deletedAt);
+      return;
+    }
+    case "image.restore": {
+      const canvas = currentCanvas(ws);
+      const image = typeof msg.imageId === "string" ? images.find(canvas.id, msg.imageId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (image && image.deletedAt === null) {
+        if (requestId) send(ws, { type: "image.upsert", image: publicImage(image), requestId }); // already back
+        return;
+      }
+      if (!image || !restorable(image)) throw new UserError("That picture was deleted too long ago to bring back.");
+      if (images.count(canvas.id) >= LIMITS.imagesMax) throw new UserError(`A canvas can hold at most ${LIMITS.imagesMax} pictures.`);
+      image.deletedAt = null;
+      image.deletedBy = null;
+      await images.put(image);
+      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, requestId);
+      await record(canvas.id, "image.restored", author, { imageId: image.id, subject: image.name });
       return;
     }
     case "assistant.create": {
@@ -2531,6 +2704,11 @@ wss.on("connection", (ws, req) => {
 });
 
 // Drop connections that stop answering pings (e.g. a laptop that went to sleep).
+/** Uploaded files no picture uses are deleted this long after they were uploaded (a file is uploaded before its picture is added), checked this often. */
+const UPLOAD_GRACE_MS = 6 * 60 * 60 * 1000;
+const UPLOAD_PRUNE_EVERY_MS = 10 * 60 * 1000;
+let uploadsPrunedAt = Date.now();
+
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!alive.has(ws)) {
@@ -2549,7 +2727,12 @@ const heartbeat = setInterval(() => {
   void checklists.prune();
   void strokes.prune();
   void videos.prune();
+  void images.prune();
   void assistants.prune();
+  if (Date.now() - uploadsPrunedAt > UPLOAD_PRUNE_EVERY_MS) {
+    uploadsPrunedAt = Date.now();
+    uploads.prune(images.files(), UPLOAD_GRACE_MS).catch((err) => console.error("Couldn't prune uploaded pictures:", err));
+  }
 }, 30_000);
 
 server.listen(PORT, () => {

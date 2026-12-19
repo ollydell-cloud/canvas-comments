@@ -133,6 +133,10 @@ channels:
       videoUpdate: { $ref: "#/components/messages/videoUpdate" }
       videoDelete: { $ref: "#/components/messages/videoDelete" }
       videoRestore: { $ref: "#/components/messages/videoRestore" }
+      imageCreate: { $ref: "#/components/messages/imageCreate" }
+      imageUpdate: { $ref: "#/components/messages/imageUpdate" }
+      imageDelete: { $ref: "#/components/messages/imageDelete" }
+      imageRestore: { $ref: "#/components/messages/imageRestore" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -170,6 +174,8 @@ channels:
       strokesChange: { $ref: "#/components/messages/strokesChange" }
       videoUpsert: { $ref: "#/components/messages/videoUpsert" }
       videoRemove: { $ref: "#/components/messages/videoRemove" }
+      imageUpsert: { $ref: "#/components/messages/imageUpsert" }
+      imageRemove: { $ref: "#/components/messages/imageRemove" }
       assistantUpsert: { $ref: "#/components/messages/assistantUpsert" }
       assistantRemove: { $ref: "#/components/messages/assistantRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
@@ -606,6 +612,39 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/videoRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *videoAnswers }
+  receiveImageCreate:
+    action: receive
+    title: Add a picture, of an image file uploaded first
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &imageAnswers
+        - $ref: "#/channels/socket/messages/imageUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveImageUpdate:
+    action: receive
+    title: Move, resize or restack a picture (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *imageAnswers }
+  receiveImageDelete:
+    action: receive
+    title: Delete a picture (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/imageRemove"
+        - $ref: "#/channels/socket/messages/error"
+  receiveImageRestore:
+    action: receive
+    title: Bring back a deleted picture (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *imageAnswers }
   receiveAssistantCreate:
     action: receive
     title: Add an AI assistant
@@ -825,6 +864,16 @@ operations:
     title: A video was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/videoRemove" }]
+  sendImageUpsert:
+    action: send
+    title: A picture was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageUpsert" }]
+  sendImageRemove:
+    action: send
+    title: A picture was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/imageRemove" }]
   sendAssistantUpsert:
     action: send
     title: An AI assistant was added, changed, asked or answered
@@ -990,7 +1039,7 @@ components:
     canvasOptions:
       name: canvas.options
       title: canvas.options
-      summary: Change a canvas's background colour, grid or snap to grid (any of them). Anyone, unless it's locked. Answered with canvas.upsert, or ok when nothing changed.
+      summary: Change a canvas's background colour, background picture (wallpaper, null for none), grid or snap to grid (any of them). Anyone, unless it's locked. Answered with canvas.upsert, or ok when nothing changed.
       payload:
         type: object
         additionalProperties: false
@@ -999,6 +1048,7 @@ components:
           type: { const: canvas.options }
           canvasId: { $ref: "#/components/schemas/Id" }
           background: { $ref: "#/components/schemas/CanvasBackground" }
+          wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { type: "null" }] }
           grid: { $ref: "#/components/schemas/CanvasGrid" }
           snap: { type: boolean }
           requestId: { $ref: "#/components/schemas/RequestId" }
@@ -1689,6 +1739,72 @@ components:
           type: { const: video.restore }
           videoId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    imageCreate:
+      name: image.create
+      title: image.create
+      summary: >-
+        Add a picture with its top left corner at a world point, w by h world units, showing an image
+        file uploaded first with POST /api/images (its body the file's bytes; a PNG, JPEG, GIF or
+        WebP of at most 8 MB), whose answer, { file }, names it. name is the file's name, shown as
+        its label. At most 200 pictures a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, x, y, w, h, file, name]
+        properties:
+          type: { const: image.create }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ImageSize" }
+          h: { $ref: "#/components/schemas/ImageSize" }
+          file: { $ref: "#/components/schemas/ImageFile" }
+          name: { $ref: "#/components/schemas/ImageName" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    imageUpdate:
+      name: image.update
+      title: image.update
+      summary: >-
+        Change any of a picture's position, size or layer order (z); x with y, w with h. Its file
+        can't be changed. Comments pinned to the picture move with it (threads.upsert). A change
+        that changes nothing is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, imageId]
+        dependentRequired: { x: [y], y: [x], w: [h], h: [w] }
+        properties:
+          type: { const: image.update }
+          imageId: { $ref: "#/components/schemas/Id" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ImageSize" }
+          h: { $ref: "#/components/schemas/ImageSize" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    imageDelete:
+      name: image.delete
+      title: image.delete
+      summary: Delete a picture. The server keeps it for a day for image.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, imageId]
+        properties:
+          type: { const: image.delete }
+          imageId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    imageRestore:
+      name: image.restore
+      title: image.restore
+      summary: Bring back a picture deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, imageId]
+        properties:
+          type: { const: image.restore }
+          imageId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     assistantCreate:
       name: assistant.create
       title: assistant.create
@@ -1929,6 +2045,7 @@ components:
           checklists: { type: array, items: { $ref: "#/components/schemas/Checklist" } }
           strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
           videos: { type: array, items: { $ref: "#/components/schemas/Video" } }
+          images: { type: array, items: { $ref: "#/components/schemas/CanvasImage" } }
           assistants: { type: array, items: { $ref: "#/components/schemas/Assistant" } }
     canvases:
       name: canvases
@@ -2168,6 +2285,29 @@ components:
         properties:
           type: { const: video.remove }
           videoId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    imageUpsert:
+      name: image.upsert
+      title: image.upsert
+      summary: A picture was added, moved, resized or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, image]
+        properties:
+          type: { const: image.upsert }
+          image: { $ref: "#/components/schemas/CanvasImage" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    imageRemove:
+      name: image.remove
+      title: image.remove
+      summary: A picture was deleted.
+      payload:
+        type: object
+        required: [type, imageId, by]
+        properties:
+          type: { const: image.remove }
+          imageId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     assistantUpsert:
@@ -2689,6 +2829,30 @@ components:
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    ImageFile:
+      type: string
+      pattern: "^[0-9a-f]{64}\\.(png|jpeg|gif|webp)$"
+      description: An uploaded image file, named by its SHA-256 and type, as POST /api/images answered. Served at /api/images/<file>.
+    ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
+    ImageSize: { type: number, minimum: 24, maximum: 8000, description: World units, rounded. }
+    CanvasImage:
+      type: object
+      description: A picture w by h world units, its top left corner at x, y, showing an uploaded image file.
+      required: [id, canvasId, x, y, w, h, file, name, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        x: { $ref: "#/components/schemas/Coordinate" }
+        y: { $ref: "#/components/schemas/Coordinate" }
+        w: { $ref: "#/components/schemas/ImageSize" }
+        h: { $ref: "#/components/schemas/ImageSize" }
+        file: { $ref: "#/components/schemas/ImageFile" }
+        name: { $ref: "#/components/schemas/ImageName" }
+        z: { $ref: "#/components/schemas/LayerOrder" }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
     AiProvider: { type: string, enum: [anthropic, openai, gemini], description: "The AI service: Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini)." }
     AssistantSize: { type: number, minimum: 240, maximum: 2000, description: World units, rounded. }
     AssistantMessage:
@@ -2874,7 +3038,7 @@ components:
       description: Served at `/thumbnails/<canvasId>?v=<at>`.
     Canvas:
       type: object
-      required: [id, name, template, createdAt, createdBy, locked, thumbnail, robots, background, grid, snap]
+      required: [id, name, template, createdAt, createdBy, locked, thumbnail, robots, background, wallpaper, grid, snap]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { $ref: "#/components/schemas/CanvasName" }
@@ -2885,12 +3049,17 @@ components:
         thumbnail: { oneOf: [{ $ref: "#/components/schemas/CanvasThumbnail" }, { type: "null" }] }
         robots: { type: integer, minimum: 0, maximum: 50 }
         background: { $ref: "#/components/schemas/CanvasBackground" }
+        wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { type: "null" }], description: A picture over the background colour, or none. }
         grid: { $ref: "#/components/schemas/CanvasGrid" }
         snap: { type: boolean, description: Whether items moved or added snap to the 24-pixel grid. }
     CanvasBackground:
       type: string
       description: The background colour; default follows the light or dark theme (CANVAS_BACKGROUNDS).
       enum: [default, white, grey-1, grey-2, grey-3, grey-4, grey-5, black, cream, peach, pink, lavender, sky, mint]
+    CanvasWallpaper:
+      type: string
+      description: A background picture drawn for the app, served at /wallpapers/<id>.svg (CANVAS_WALLPAPERS). It stays put while the canvas pans and zooms.
+      enum: [dawn, ocean, dunes, forest, lake, bloom, aurora, cosmos]
     CanvasGrid:
       type: string
       enum: [dots, lines, none]
@@ -2942,6 +3111,7 @@ components:
         - canvas.locked
         - canvas.unlocked
         - canvas.background
+        - canvas.wallpaper
         - canvas.grid
         - canvas.snap
         - thread.created
@@ -3001,6 +3171,11 @@ components:
         - video.resized
         - video.deleted
         - video.restored
+        - image.added
+        - image.moved
+        - image.resized
+        - image.deleted
+        - image.restored
         - assistant.added
         - assistant.changed
         - assistant.moved
@@ -3025,10 +3200,11 @@ components:
         checklistId: { $ref: "#/components/schemas/Id" }
         strokeId: { $ref: "#/components/schemas/Id", description: "stroke.*: strokes one person draws in a row are one stroke.added entry, about the first." }
         videoId: { $ref: "#/components/schemas/Id" }
+        imageId: { $ref: "#/components/schemas/Id" }
         assistantId: { $ref: "#/components/schemas/Id" }
-        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), or the AI assistant's name (Claude assistant), when it happened." }
-        from: { type: string, description: "canvas.renamed: the old name. canvas.background and canvas.grid: the old one's name. assistant.changed: the old service (Claude)." }
-        to: { type: string, description: "canvas.renamed: the new name; canvas.background and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
+        subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), the picture's name, or the AI assistant's name (Claude assistant), when it happened." }
+        from: { type: string, description: "canvas.renamed: the old name. canvas.background, canvas.wallpaper and canvas.grid: the old one's name (None for no picture). assistant.changed: the old service (Claude)." }
+        to: { type: string, description: "canvas.renamed: the new name; canvas.background, canvas.wallpaper and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:

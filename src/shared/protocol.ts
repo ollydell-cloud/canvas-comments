@@ -80,6 +80,17 @@ export const LIMITS = {
   videoSizeMin: 160,
   videoSizeMax: 4000,
   /**
+   * Pictures on one canvas; an uploaded image file's largest size in bytes; the longest side a
+   * browser scales a picture down to before uploading it; a picture's name (its file's name); and a
+   * picture's smallest and largest width or height, in world units.
+   */
+  imagesMax: 200,
+  imageBytesMax: 8 * 1024 * 1024,
+  imageEdgeMax: 2560,
+  imageNameMax: 200,
+  imageSizeMin: 24,
+  imageSizeMax: 8000,
+  /**
    * AI assistants on one canvas; a question's length; an answer's, as kept (longer ones are cut);
    * the messages a conversation keeps (older ones are dropped); and an assistant's smallest and
    * largest width or height, in world units.
@@ -833,6 +844,41 @@ export interface Video {
   updatedAt: string;
 }
 
+/** The kinds of image file the server keeps: what an uploaded file must be (by its first bytes, not its name). Anything else a browser can open, it converts to WebP first. */
+export const IMAGE_FILE_TYPES = ["png", "jpeg", "gif", "webp"] as const;
+export type ImageFileType = (typeof IMAGE_FILE_TYPES)[number];
+
+/** An uploaded image file's name, as the server gives it: its SHA-256 and its type. Served at /api/images/<file>. */
+export const IMAGE_FILE = /^[0-9a-f]{64}\.(png|jpeg|gif|webp)$/;
+
+/** A new picture's longest side, in world units, at most: a bigger one is scaled down to it, keeping its shape. */
+export const IMAGE_DEFAULT_EDGE = 480;
+
+/**
+ * A picture on a canvas: an image file someone uploaded (from a file, by pasting or by dropping
+ * it), stored once by its content (`file`) however many canvases show it. Anyone who can comment
+ * can move, resize or delete it.
+ */
+export interface CanvasImage {
+  id: string;
+  canvasId: string;
+  /** Top left corner and size, in world coordinates. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The uploaded file (IMAGE_FILE), served at /api/images/<file>. */
+  file: string;
+  /** The file's name when it was added ("Pasted image" when it had none): its label, and its text for screen readers. */
+  name: string;
+  /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -967,6 +1013,25 @@ export const CANVAS_BACKGROUNDS = [
 export type CanvasBackground = (typeof CANVAS_BACKGROUNDS)[number]["id"];
 export const CANVAS_BACKGROUND_IDS: readonly CanvasBackground[] = CANVAS_BACKGROUNDS.map((b) => b.id);
 
+/**
+ * Pictures that can fill a canvas's background, behind its grid and items, for **Background and
+ * grid…**: drawn for the app (public/wallpapers/<id>.svg, by `npm run wallpapers`), the same in both
+ * themes. The picture stays put while the canvas pans and zooms, as a desktop's does. `dark` marks
+ * those that need a light grid and captions.
+ */
+export const CANVAS_WALLPAPERS = [
+  { id: "dawn", name: "Mountain dawn", dark: false },
+  { id: "ocean", name: "Ocean sunset", dark: false },
+  { id: "dunes", name: "Desert dunes", dark: false },
+  { id: "forest", name: "Misty forest", dark: false },
+  { id: "lake", name: "Still lake", dark: false },
+  { id: "bloom", name: "Bloom", dark: false },
+  { id: "aurora", name: "Aurora", dark: true },
+  { id: "cosmos", name: "Cosmos", dark: true },
+] as const;
+export type CanvasWallpaper = (typeof CANVAS_WALLPAPERS)[number]["id"];
+export const CANVAS_WALLPAPER_IDS: readonly CanvasWallpaper[] = CANVAS_WALLPAPERS.map((w) => w.id);
+
 /** A canvas's grid: dots (the default), lines, or none. */
 export const CANVAS_GRIDS = ["dots", "lines", "none"] as const;
 export type CanvasGrid = (typeof CANVAS_GRIDS)[number];
@@ -976,8 +1041,8 @@ export const CANVAS_GRID_NAMES: Record<CanvasGrid, string> = { dots: "Dots", lin
 export const GRID_SIZE = 24;
 
 /** A canvas's look and snapping, set with canvas.options. */
-export type CanvasOptions = Pick<Canvas, "background" | "grid" | "snap">;
-export const DEFAULT_CANVAS_OPTIONS: CanvasOptions = { background: "default", grid: "dots", snap: false };
+export type CanvasOptions = Pick<Canvas, "background" | "wallpaper" | "grid" | "snap">;
+export const DEFAULT_CANVAS_OPTIONS: CanvasOptions = { background: "default", wallpaper: null, grid: "dots", snap: false };
 
 export interface Canvas {
   id: string;
@@ -994,6 +1059,8 @@ export interface Canvas {
   robots: number;
   /** Its background colour (CANVAS_BACKGROUNDS). */
   background: CanvasBackground;
+  /** A picture over the background colour (CANVAS_WALLPAPERS), or none. */
+  wallpaper: CanvasWallpaper | null;
   grid: CanvasGrid;
   /** Whether items dragged or placed on it snap to the grid (GRID_SIZE), whether the grid shows or not. */
   snap: boolean;
@@ -1097,6 +1164,7 @@ export type HistoryType =
   | "canvas.locked"
   | "canvas.unlocked"
   | "canvas.background"
+  | "canvas.wallpaper"
   | "canvas.grid"
   | "canvas.snap"
   | "thread.created"
@@ -1155,6 +1223,11 @@ export type HistoryType =
   | "video.resized"
   | "video.deleted"
   | "video.restored"
+  | "image.added"
+  | "image.moved"
+  | "image.resized"
+  | "image.deleted"
+  | "image.restored"
   | "assistant.added"
   | "assistant.changed"
   | "assistant.moved"
@@ -1210,11 +1283,13 @@ export interface HistoryEntry {
   strokeId?: string;
   /** The video it's about, if any (video.*). `subject` is then its name ("YouTube video"). */
   videoId?: string;
+  /** The picture it's about, if any (image.*). `subject` is then its name. */
+  imageId?: string;
   /** The AI assistant it's about, if any (assistant.*). assistant.asked: the question's first words, in `to`; assistant.changed: the old and new provider. */
   assistantId?: string;
   /** The thread's first words when it happened, to recognise it. */
   subject?: string;
-  /** canvas.renamed: the old and new names. canvas.background and canvas.grid: the old and new names ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
+  /** canvas.renamed: the old and new names. canvas.background, canvas.wallpaper and canvas.grid: the old and new names ("None" for no picture) ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
   from?: string;
   to?: string;
   /** threads.resolved and threads.reopened: how many. */
@@ -1235,14 +1310,22 @@ export type ClientMessage =
   | { type: "hello"; author: string; color?: string; canvasId?: string }
   /** `requestId` is echoed on the `canvas.upsert` (or `error`) to the sender, as for thread.create. */
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
-  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists, highlighter strokes and videos, not its comments. Answered with canvas.upsert. */
+  /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists, highlighter strokes, videos and pictures, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /**
-   * Changes a canvas's background, grid or snapping (any of them). Anyone, unless it's locked.
-   * Answered with canvas.upsert (or ok, when nothing changed).
+   * Changes a canvas's background colour, its picture (wallpaper: null for none), grid or snapping
+   * (any of them). Anyone, unless it's locked. Answered with canvas.upsert (or ok, when nothing changed).
    */
-  | { type: "canvas.options"; canvasId: string; background?: CanvasBackground; grid?: CanvasGrid; snap?: boolean; requestId?: string }
+  | {
+      type: "canvas.options";
+      canvasId: string;
+      background?: CanvasBackground;
+      wallpaper?: CanvasWallpaper | null;
+      grid?: CanvasGrid;
+      snap?: boolean;
+      requestId?: string;
+    }
   /** Owner only. */
   | { type: "canvas.lock"; canvasId: string; locked: boolean; requestId?: string }
   /** Owner only: deletes the canvas and all its threads. */
@@ -1440,6 +1523,17 @@ export type ClientMessage =
   | { type: "video.delete"; videoId: string; requestId?: string }
   /** Brings back a video deleted in the last LIMITS.trashTtlMs (undo). Answered with video.upsert. */
   | { type: "video.restore"; videoId: string; requestId?: string }
+  /**
+   * A new picture, top left at (x, y), w by h, showing an image file uploaded first with
+   * POST /api/images (`file`, the name it answered with). Answered with image.upsert.
+   */
+  | { type: "image.create"; x: number; y: number; w: number; h: number; file: string; name: string; requestId?: string }
+  /** Moves, resizes or restacks a picture (any of them). Answered with image.upsert. Comments pinned to it move with it. */
+  | { type: "image.update"; imageId: string; x?: number; y?: number; w?: number; h?: number; z?: number; requestId?: string }
+  /** Deletes a picture; the server keeps it for LIMITS.trashTtlMs, for image.restore. Answered with image.remove. */
+  | { type: "image.delete"; imageId: string; requestId?: string }
+  /** Brings back a picture deleted in the last LIMITS.trashTtlMs (undo). Answered with image.upsert. */
+  | { type: "image.restore"; imageId: string; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
   | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
   /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */
@@ -1502,6 +1596,7 @@ export type ServerMessage =
       checklists: Checklist[];
       strokes: Stroke[];
       videos: Video[];
+      images: CanvasImage[];
       assistants: Assistant[];
     }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
@@ -1554,6 +1649,10 @@ export type ServerMessage =
   | { type: "video.upsert"; video: Video; requestId?: string }
   /** A video was deleted, by `by`. */
   | { type: "video.remove"; videoId: string; by: string; requestId?: string }
+  /** A picture was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "image.upsert"; image: CanvasImage; requestId?: string }
+  /** A picture was deleted, by `by`. */
+  | { type: "image.remove"; imageId: string; by: string; requestId?: string }
   /** An AI assistant was added, changed, restored, asked or answered. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "assistant.upsert"; assistant: Assistant; requestId?: string }
   /** An AI assistant was deleted, by `by`. */

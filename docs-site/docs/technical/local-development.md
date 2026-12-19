@@ -33,7 +33,7 @@ This starts two processes:
 
 Open http://localhost:5173. To see realtime behaviour, open a second window, and give it a different username: use a private window, since the username is kept in `localStorage`.
 
-Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their thumbnails to `./data/thumbnails/`, their history to `./data/history/` and deleted comments (kept a day, for undo) to `./data/trash/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
+Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their thumbnails to `./data/thumbnails/`, uploaded pictures' files to `./data/uploads/`, their history to `./data/history/` and deleted comments (kept a day, for undo) to `./data/trash/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
 
 ## Run a local Postgres
 
@@ -43,7 +43,7 @@ The server saves to JSON files unless `STORAGE=postgres` is set (then `DATABASE_
 docker compose up -d        # Postgres 17 on localhost:5432, user, password and database "canvas"
 ```
 
-The connection string is `postgres://canvas:canvas@localhost:5432/canvas`. To move an existing data folder in, including `secrets/`, run `npm run build` then `DATABASE_URL=… npm run migrate:postgres -- <data folder>` with the server stopped (`scripts/migrate-to-postgres.mjs`, `importData()`); it can be repeated and never changes the folder. Keep the same `KEYS_SECRET`: API keys are copied encrypted. `migrate()` in `src/server/migrations.ts` creates the tables; its migrations are listed in `MIGRATIONS` and are never edited once shipped.
+The connection string is `postgres://canvas:canvas@localhost:5432/canvas`. To move an existing data folder in, including `secrets/`, run `npm run build` then `DATABASE_URL=… npm run migrate:postgres -- <data folder>` with the server stopped (`scripts/migrate-to-postgres.mjs`, `importData()`), uploaded pictures' files included; it can be repeated and never changes the folder. Keep the same `KEYS_SECRET`: API keys are copied encrypted. `migrate()` in `src/server/migrations.ts` creates the tables; its migrations are listed in `MIGRATIONS` and are never edited once shipped.
 
 ## Run the documentation site
 
@@ -174,6 +174,16 @@ npm run model-previews   # writes public/models/<id>.webp, the library's picture
 
 Commit what they write, and add a new model's id to `ModelAssetId` in `public/asyncapi.yaml`. `model-previews` needs Google Chrome, but not a build. A test in `modelLibrary.test.ts` fails until every model has both files, and nothing else is in `public/models/`.
 
+## Update the background pictures
+
+The pictures a canvas can have behind it (**Background and grid…**, **Picture**) are SVG drawings made by a script, not photos, so there's nothing to license:
+
+```bash
+npm run wallpapers       # writes public/wallpapers/<id>.svg
+```
+
+Commit what it writes. Each is drawn from a fixed seed, so running it again gives the same files. To add one, add a function to `PICTURES` in `scripts/wallpapers.mjs` and an entry to `CANVAS_WALLPAPERS` in `src/shared/protocol.ts`, with `dark: true` when the grid and captions need to be light on it, and add its id to `CanvasWallpaper` in `public/asyncapi.yaml`.
+
 ## Update the README, user guide and website pictures
 
 The README's hero image and screenshots, in light and dark, are taken from the real app with made-up people and threads. After a visible change to the canvas or the dashboard:
@@ -204,7 +214,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3001` | HTTP port. Railway sets it. |
-| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `assistants/*.json`, `avatars.json`, `accounts.json`, `tokens.json` and `secrets/api-keys.json` |
+| `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `images/*.json`, `uploads/`, `assistants/*.json`, `avatars.json`, `accounts.json`, `tokens.json` and `secrets/api-keys.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
 | `DOCS_DIR` | `docs-site/build` | Built documentation |

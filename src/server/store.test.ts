@@ -234,6 +234,7 @@ describe("CanvasStore", () => {
         thumbnail: null,
         robots: 0,
         background: "default",
+        wallpaper: null,
         grid: "dots",
         snap: false,
       },
@@ -248,7 +249,7 @@ describe("CanvasStore", () => {
     await store.load();
     expect(store.get("demo")?.name).toBe("Launch review");
     expect(store.get(ID_A)).toMatchObject({ name: "Sketches", template: "blank", createdBy: "Ann", locked: false, thumbnail: null, robots: 0 });
-    expect(store.get(ID_A)).toMatchObject({ background: "default", grid: "dots", snap: false }); // from before canvas options
+    expect(store.get(ID_A)).toMatchObject({ background: "default", wallpaper: null, grid: "dots", snap: false }); // from before canvas options and pictures
     expect(store.size).toBe(2);
   });
 

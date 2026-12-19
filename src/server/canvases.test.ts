@@ -69,13 +69,13 @@ describe("cleanRobots", () => {
 describe("copyCanvas", () => {
   it("copies the type and robots into a new, unlocked canvas owned by the copier", () => {
     const from: Canvas = {
-      ...createCanvas("Ann", "Launch review", "ceramics", 4, { background: "sky", grid: "lines", snap: true }),
+      ...createCanvas("Ann", "Launch review", "ceramics", 4, { background: "sky", wallpaper: "aurora", grid: "lines", snap: true }),
       locked: true,
       thumbnail: { type: "webp", key: "k", at: "2026-01-01T00:00:00.000Z" },
     };
     const copy = copyCanvas(from, "Bob");
     expect(copy).toMatchObject({ name: "Copy of Launch review", template: "ceramics", robots: 4, createdBy: "Bob", locked: false, thumbnail: null });
-    expect(copy).toMatchObject({ background: "sky", grid: "lines", snap: true });
+    expect(copy).toMatchObject({ background: "sky", wallpaper: "aurora", grid: "lines", snap: true });
     expect(copy.id).not.toBe(from.id);
   });
 
@@ -215,6 +215,17 @@ describe("cleanOptions and setOptions", () => {
     expect(() => cleanOptions({ background: "#123456" })).toThrow(UserError);
     expect(() => cleanOptions({ grid: "hex" })).toThrow(UserError);
     expect(() => cleanOptions({ snap: "yes" })).toThrow(UserError);
+  });
+
+  it("takes a background picture from the list, or null for none", () => {
+    expect(createCanvas("Ann", "One", "blank").wallpaper).toBeNull();
+    expect(cleanOptions({ wallpaper: "cosmos" })).toEqual({ wallpaper: "cosmos" });
+    expect(cleanOptions({ wallpaper: null })).toEqual({ wallpaper: null });
+    expect(() => cleanOptions({ wallpaper: "https://example.com/cat.jpg" })).toThrow(UserError);
+    const canvas = { ...DEMO };
+    expect(setOptions(canvas, "Bob", { wallpaper: "dawn" })).toEqual([{ type: "canvas.wallpaper", from: "None", to: "Mountain dawn" }]);
+    expect(setOptions(canvas, "Bob", { wallpaper: null })).toEqual([{ type: "canvas.wallpaper", from: "Mountain dawn", to: "None" }]);
+    expect(setOptions(canvas, "Bob", { wallpaper: null })).toEqual([]);
   });
 
   it("sets them, reporting each change by name", () => {

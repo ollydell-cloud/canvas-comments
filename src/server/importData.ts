@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Pool } from "pg";
 import { SECRETS_DIR } from "./backup.js";
 import { ITEM_KINDS, ItemsBackend } from "./persistence.js";
+import { IMAGE_FILE } from "../shared/protocol.js";
 
 /** What importData() copied, by kind. */
 export interface ImportResult {
@@ -10,6 +11,7 @@ export interface ImportResult {
   state: number;
   history: number;
   thumbnails: number;
+  uploads: number;
   secrets: number;
   skipped: string[];
 }
@@ -37,12 +39,12 @@ async function readJson(file: string): Promise<unknown | undefined> {
 
 /**
  * Copies a data folder into Postgres: every store's JSON files, the whole-file
- * stores (accounts, avatars, tokens), history logs, thumbnails, and `secrets/` (people's encrypted API
+ * stores (accounts, avatars, tokens), history logs, thumbnails, uploaded image files, and `secrets/` (people's encrypted API
  * keys, copied as they are: keep the same KEYS_SECRET). `cache/` is skipped, it downloads again.
  * Safe to run again: rows are replaced by id (a canvas's items of one kind are replaced together). Nothing is deleted from the folder.
  */
 export async function importData(pool: Pick<Pool, "connect" | "query">, root: string): Promise<ImportResult> {
-  const result: ImportResult = { documents: 0, state: 0, history: 0, thumbnails: 0, secrets: 0, skipped: [] };
+  const result: ImportResult = { documents: 0, state: 0, history: 0, thumbnails: 0, uploads: 0, secrets: 0, skipped: [] };
   const client = pool;
   const upsert = (collection: string, id: string, data: unknown) =>
     client.query(
@@ -93,6 +95,14 @@ export async function importData(pool: Pick<Pool, "connect" | "query">, root: st
         [m[1], m[2], await readFile(path.join(root, "thumbnails", name))],
       );
       result.thumbnails++;
+    }
+    for (const name of await names(path.join(root, "uploads"), "")) {
+      if (!IMAGE_FILE.test(name)) continue;
+      await client.query("INSERT INTO uploads (name, data) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING", [
+        name,
+        await readFile(path.join(root, "uploads", name)),
+      ]);
+      result.uploads++;
     }
     for (const name of await names(path.join(root, SECRETS_DIR), ".json")) {
       const value = await readJson(path.join(root, SECRETS_DIR, name));

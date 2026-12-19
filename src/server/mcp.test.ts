@@ -70,6 +70,7 @@ function data(threads: Thread[]): McpData {
     checklists: () => [],
     diagrams: () => [],
     videos: () => [],
+    images: () => [],
     widgets: () => [],
     models: () => [],
   };

@@ -1,13 +1,15 @@
 import type { NoteColor, WidgetView } from "../../shared/protocol.js";
 import type { Finish, ModelOrientation, ModelShape } from "../../shared/modelLibrary.js";
 
-/** What copying a sticky note, diagram, widget, 3D model, checklist or video keeps: enough to make another one like it. */
+/** What copying a sticky note, diagram, widget, 3D model, checklist, video or picture keeps: enough to make another one like it. */
 export type CopiedItem =
   | { kind: "note"; x: number; y: number; text: string; color: NoteColor }
   | { kind: "checklist"; x: number; y: number; w: number; title: string; tasks: { text: string; done: boolean }[] }
   | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string }
   /** A video's link is its text for other apps. */
   | { kind: "video"; x: number; y: number; w: number; h: number; url: string }
+  /** A picture: the same uploaded file again. Its name is its text for other apps. */
+  | { kind: "image"; x: number; y: number; w: number; h: number; file: string; name: string }
   /** `label`: its name, the text other apps get. */
   | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string }
   | {
@@ -53,7 +55,9 @@ export const clipboardText = (item: CopiedItem) =>
         ? checklistText(item)
         : item.kind === "video"
           ? item.url
-          : item.label;
+          : item.kind === "image"
+            ? item.name
+            : item.label;
 
 /** A checklist as text for other apps: its title, then a Markdown task list ("- [x] Done"). */
 export const checklistText = (c: { title: string; tasks: readonly { text: string; done: boolean }[] }) =>

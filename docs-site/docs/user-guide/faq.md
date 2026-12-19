@@ -43,7 +43,7 @@ Someone deleted the last comment in that thread while you were looking at it.
 
 ### Can I move, add or delete items on the canvas?
 
-You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md) and [highlighter lines](highlighter.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
+You can add, move and delete your own [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md) and [highlighter lines](highlighter.md). The pictures, 3D shapes and notes a kind of canvas starts with are fixed examples.
 
 ### Are checklist ticks saved?
 
@@ -55,7 +55,11 @@ A [Google Drive video](videos.md#which-videos-work) plays only for people who ca
 
 ### Can I upload a video?
 
-No. Videos are added from a link to YouTube, Vimeo, Loom, Google Drive or a video file on the web, and play from there. See [Videos](videos.md).
+No. Videos are added from a link to YouTube, Vimeo, Loom, Google Drive or a video file on the web, and play from there. See [Videos](videos.md). Pictures can be uploaded: see [Pictures](pictures.md).
+
+### A picture won't add
+
+Pictures can be at most 8 MB, after the app has made big ones smaller. The message at the top of the page says why one couldn't be added: for a file your browser can't open, save it as a PNG or JPEG first. If you add many pictures at once, the app may ask you to wait a little before adding more. See [Pictures](pictures.md#which-pictures-work).
 
 ### Is anything private?
 

@@ -91,7 +91,9 @@ In Railway, open the service's **Deployments**, choose an earlier deployment and
 
 ## Data on deploys
 
-Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there.
+Thread files stay on the volume across deploys. New fields are added to old files when they're loaded (`upgrade()` in `src/server/store.ts`), so deploys need no migration step. Keep it that way: every new stored field needs a default there. With `STORAGE=postgres`, new tables come from `MIGRATIONS` in `src/server/migrations.ts`, applied when the server starts (migration 3 adds `uploads`, for uploaded pictures' files).
+
+Uploaded pictures' files are on the volume too, in `/data/uploads/` (or the `uploads` table), each once by its content. Files no picture uses are deleted 6 hours after they were uploaded (see [Data model](data-model.md#uploaded-files)), so the folder grows only with the pictures on canvases: at most 8 MB a file and 200 pictures a canvas.
 
 ## Sign in with Google and GitHub
 
@@ -174,7 +176,7 @@ An anonymous key expires after 30 days: renew it on the same page and update the
 The volume holds the only copy of the data. There are two kinds of backup, but only the second is available on Railway's current plan:
 
 1. **Railway volume backups** need Railway's **Pro** plan. On other plans, the volume's **Backups** tab says "Upgrade to Pro to create new backups, set up automated schedules, or enable point-in-time recovery", and can only show backups made before. On Pro: open the service's volume, then **Backups**, and turn on a schedule (daily, weekly or monthly). Railway keeps snapshots of the whole volume and can restore one in place. Nothing in the repository controls it.
-2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export` (except `cache/`, which the server downloads again by itself, and `secrets/`, people's encrypted API keys, which are kept out of copies on purpose: after a restore, people add their keys again), encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
+2. **A nightly copy outside Railway**, the backup in use: `.github/workflows/backup.yml` runs at 03:17 UTC (or by hand from **Actions → Backup**). It downloads every data file from `GET /api/export` (uploaded pictures' files included, as `uploads/<name>`; except `cache/`, which the server downloads again by itself, and `secrets/`, people's encrypted API keys, which are kept out of copies on purpose: after a restore, people add their keys again), encrypts the bundle with `BACKUP_PASSPHRASE`, and keeps it as a workflow artifact for 90 days, the longest GitHub allows for a public repository. The repository is public, so anyone signed in to GitHub can download artifacts: the bundle is only ever stored encrypted.
 
 With `STORAGE=postgres`, `GET /api/export` builds the same bundle from the database (`exportDatabase()` in `backup.ts`), so the workflow is unchanged; the Postgres service's own backups are a further layer. Before switching production, run `npm run migrate:postgres` against a copy of the data folder and compare a fresh export with the last nightly one.
 

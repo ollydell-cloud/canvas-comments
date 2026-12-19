@@ -12,6 +12,7 @@ import {
   type NoteColor,
   type Thread,
   type Video,
+  type CanvasImage,
   type Widget,
 } from "../shared/protocol.js";
 import { UserError } from "./threads.js";
@@ -37,6 +38,7 @@ export interface McpData {
   checklists(canvasId: string): Checklist[];
   diagrams(canvasId: string): Diagram[];
   videos(canvasId: string): Video[];
+  images(canvasId: string): CanvasImage[];
   widgets(canvasId: string): Widget[];
   models(canvasId: string): CanvasModel[];
 }
@@ -149,6 +151,7 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     })),
     diagrams: data.diagrams(canvasId).map((d) => ({ id: d.id, ...at(d), mermaid: d.source })),
     videos: data.videos(canvasId).map((v) => ({ id: v.id, ...at(v), url: v.url })),
+    images: data.images(canvasId).map((i) => ({ id: i.id, ...at(i), w: round(i.w), h: round(i.h), name: i.name, url: `${origin}/api/images/${i.file}` })),
     widgets: data.widgets(canvasId).map((w) => ({ id: w.id, ...at(w), feed: w.feedId, view: w.view, key: w.key })),
     models: data.models(canvasId).map((m) => ({ id: m.id, ...at(m), model: m.assetId, name: modelName(m) })),
   };
@@ -234,7 +237,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
       title: "Read a canvas",
       description:
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
-        `and its sticky notes, checklists, Mermaid diagrams, video links, live data widgets and 3D models. ` +
+        `and its sticky notes, checklists, Mermaid diagrams, video links, pictures (their names and links), live data widgets and 3D models. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -281,7 +284,7 @@ function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpConte
       title: "Add a comment",
       description:
         `Starts a new comment thread on a canvas, as ${author}, pinned at a point. Give x and y (world coordinates, ` +
-        "as in get_canvas), or pinTo with the id of a note, checklist, diagram, video, widget or 3D model from get_canvas " +
+        "as in get_canvas), or pinTo with the id of a note, checklist, diagram, video, picture, widget or 3D model from get_canvas " +
         "to pin it to that item (at its top left corner unless x and y are given). To answer an existing thread, use reply instead.",
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases."),

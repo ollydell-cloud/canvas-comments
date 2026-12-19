@@ -1,4 +1,18 @@
-import type { Anchor, Assistant, Canvas, CanvasModel, CanvasOptions, Checklist, Diagram, Note, Stroke, Thread, Video, Widget } from "../shared/protocol.js";
+import type {
+  Anchor,
+  Assistant,
+  Canvas,
+  CanvasImage,
+  CanvasModel,
+  CanvasOptions,
+  Checklist,
+  Diagram,
+  Note,
+  Stroke,
+  Thread,
+  Video,
+  Widget,
+} from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
@@ -46,6 +60,9 @@ export type Step =
   | { kind: "video"; videoId: string; fields: VideoFields }
   | { kind: "videoDelete"; videoId: string }
   | { kind: "videoRestore"; videoId: string }
+  | { kind: "image"; imageId: string; fields: ImageFields }
+  | { kind: "imageDelete"; imageId: string }
+  | { kind: "imageRestore"; imageId: string }
   | { kind: "assistant"; assistantId: string; fields: AssistantFields }
   | { kind: "assistantDelete"; assistantId: string }
   | { kind: "assistantRestore"; assistantId: string }
@@ -58,6 +75,8 @@ export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a video a step can set. */
 export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a picture a step can set: not its file. */
+export type ImageFields = Partial<Pick<CanvasImage, "x" | "y" | "w" | "h" | "z">>;
 /** The parts of an AI assistant a step can set: not its conversation, which can't be undone. */
 export type AssistantFields = Partial<Pick<Assistant, "provider" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a widget a step can set. */
@@ -93,6 +112,7 @@ export interface State {
   checklists: ReadonlyMap<string, Checklist>;
   strokes: ReadonlyMap<string, Stroke>;
   videos: ReadonlyMap<string, Video>;
+  images: ReadonlyMap<string, CanvasImage>;
   assistants: ReadonlyMap<string, Assistant>;
   canvas: Canvas | null;
 }
@@ -108,15 +128,16 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | AssistantFields>(
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | ImageFields | AssistantFields>(
   item: { x: number; y: number },
   fields: F,
 ): F => ("x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields);
 /** w and h go together in diagram.update. */
-const withBothSizes = <F extends DiagramFields | WidgetFields | VideoFields | AssistantFields>(item: { w: number; h: number }, fields: F): F =>
+const withBothSizes = <F extends DiagramFields | WidgetFields | VideoFields | ImageFields | AssistantFields>(item: { w: number; h: number }, fields: F): F =>
   "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? item.w, h: fields.h ?? item.h } : fields;
 const diagramPairs = (diagram: Diagram, fields: DiagramFields) => withBothSizes(diagram, withBothCoordinates(diagram, fields));
 const videoPairs = (video: Video, fields: VideoFields) => withBothSizes(video, withBothCoordinates(video, fields));
+const imagePairs = (image: CanvasImage, fields: ImageFields) => withBothSizes(image, withBothCoordinates(image, fields));
 const assistantPairs = (assistant: Assistant, fields: AssistantFields) => withBothSizes(assistant, withBothCoordinates(assistant, fields));
 /** A widget's feed, view and key go together: a view must suit its feed, and a key belongs to one feed. */
 const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
@@ -237,6 +258,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "videoRestore":
       if (state.videos.has(step.videoId)) return "unchanged";
       return { type: "video.restore", videoId: step.videoId };
+    case "image": {
+      const image = state.images.get(step.imageId);
+      if (!image) return { type: "image.update", imageId: step.imageId, ...step.fields }; // gone: the server says so
+      const fields = differing(image, step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "image.update", imageId: step.imageId, ...imagePairs(image, fields) };
+    }
+    case "imageDelete":
+      if (!state.images.has(step.imageId)) return "unchanged";
+      return { type: "image.delete", imageId: step.imageId };
+    case "imageRestore":
+      if (state.images.has(step.imageId)) return "unchanged";
+      return { type: "image.restore", imageId: step.imageId };
     case "assistant": {
       const assistant = state.assistants.get(step.assistantId);
       if (!assistant) return { type: "assistant.update", assistantId: step.assistantId, ...step.fields }; // gone: the server says so
@@ -379,6 +413,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "videoRestore", videoId: step.videoId };
     case "videoRestore":
       return { kind: "videoDelete", videoId: step.videoId };
+    case "image": {
+      const image = state.images.get(step.imageId);
+      return image ? { ...step, fields: currentOf(image, imagePairs(image, step.fields)) } : null;
+    }
+    case "imageDelete":
+      return { kind: "imageRestore", imageId: step.imageId };
+    case "imageRestore":
+      return { kind: "imageDelete", imageId: step.imageId };
     case "assistant": {
       const assistant = state.assistants.get(step.assistantId);
       return assistant ? { ...step, fields: currentOf(assistant, assistantPairs(assistant, step.fields)) } : null;
@@ -473,7 +515,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
     case "canvas.options": {
       const { type: _type, canvasId, ...options } = msg;
       const step = inverse({ kind: "options", canvasId, options }, state);
-      const label = "background" in options ? "background" : "grid" in options ? "grid" : "snap to grid";
+      const label = "background" in options ? "background" : "wallpaper" in options ? "background picture" : "grid" in options ? "grid" : "snap to grid";
       return step && { step, label };
     }
     case "note.update": {
@@ -500,6 +542,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "video.delete":
       return state.videos.has(msg.videoId) ? { step: { kind: "videoRestore", videoId: msg.videoId }, label: "delete video" } : null;
+    case "image.update": {
+      const { type: _type, imageId, ...fields } = msg;
+      const step = inverse({ kind: "image", imageId, fields }, state);
+      const label = "x" in fields ? "move picture" : "z" in fields ? "layer order" : "resize picture";
+      return step && { step, label };
+    }
+    case "image.delete":
+      return state.images.has(msg.imageId) ? { step: { kind: "imageRestore", imageId: msg.imageId }, label: "delete picture" } : null;
     case "assistant.update": {
       const { type: _type, assistantId, ...fields } = msg;
       const step = inverse({ kind: "assistant", assistantId, fields }, state);

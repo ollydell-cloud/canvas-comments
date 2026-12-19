@@ -221,6 +221,12 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
           changed the background from {quote(entry.from)} to {quote(entry.to)}
         </>
       );
+    case "canvas.wallpaper":
+      return (
+        <>
+          changed the background picture from {quote(entry.from)} to {quote(entry.to)}
+        </>
+      );
     case "canvas.grid":
       return (
         <>
@@ -360,6 +366,16 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a video{subject && <>:{subject}</>}</>;
     case "video.restored":
       return <>brought back a video{subject && <>:{subject}</>}</>;
+    case "image.added":
+      return <>added a picture{subject && <>:{subject}</>}</>;
+    case "image.moved":
+      return <>moved a picture{subject && <>:{subject}</>}</>;
+    case "image.resized":
+      return <>resized a picture{subject && <>:{subject}</>}</>;
+    case "image.deleted":
+      return <>deleted a picture{subject && <>:{subject}</>}</>;
+    case "image.restored":
+      return <>brought back a picture{subject && <>:{subject}</>}</>;
     case "assistant.added":
       return <>added an AI assistant{subject && <>:{subject}</>}</>;
     case "assistant.changed":

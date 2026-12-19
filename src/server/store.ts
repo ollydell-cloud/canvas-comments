@@ -6,6 +6,7 @@ import {
   DEFAULT_CANVAS_OPTIONS,
   type Diagram,
   type Video,
+  type CanvasImage,
   type Assistant,
   LIMITS,
   type Note,
@@ -21,6 +22,7 @@ import { publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { publicWidget, type StoredWidget, upgradeWidget } from "./widgets.js";
 import { publicModel, type StoredModel, upgradeModel } from "./models.js";
 import { publicVideo, type StoredVideo } from "./videos.js";
+import { publicImage, type StoredImage } from "./images.js";
 import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assistants.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
@@ -195,6 +197,7 @@ export class CanvasStore extends JsonStore<Canvas> {
       canvas.thumbnail ??= null;
       canvas.robots ??= 0;
       canvas.background ??= DEFAULT_CANVAS_OPTIONS.background;
+      canvas.wallpaper ??= DEFAULT_CANVAS_OPTIONS.wallpaper;
       canvas.grid ??= DEFAULT_CANVAS_OPTIONS.grid;
       canvas.snap ??= DEFAULT_CANVAS_OPTIONS.snap;
       this.items.set(canvas.id, canvas);
@@ -277,7 +280,7 @@ interface DeletableItem {
 }
 
 /**
- * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes, videos, AI assistants), one file per canvas
+ * Items that belong to a canvas and change together (sticky notes, diagrams, widgets, 3D models, checklists, highlighter strokes, videos, pictures, AI assistants), one file per canvas
  * in `<dir>/<canvasId>.json`, holding `{ id, <key>: [...] }`. Deleted items are kept for
  * LIMITS.trashTtlMs so undo can bring them back; older ones are dropped when loading and by prune().
  */
@@ -427,6 +430,20 @@ export class StrokeStore extends CanvasItemStore<"strokes", StoredStroke, Stroke
 export class VideoStore extends CanvasItemStore<"videos", StoredVideo, Video> {
   constructor(dir: string) {
     super(dir, "videos", publicVideo);
+  }
+}
+
+/** Pictures (which uploaded file each shows, not the files: UploadStore): `<dir>/<canvasId>.json` holds `{ id, images: [...] }`. */
+export class ImageStore extends CanvasItemStore<"images", StoredImage, CanvasImage> {
+  constructor(dir: string) {
+    super(dir, "images", publicImage);
+  }
+
+  /** Every uploaded file a picture shows, deleted pictures that can still be brought back included: the files UploadStore.prune() keeps. */
+  files(): Set<string> {
+    const used = new Set<string>();
+    for (const entry of this.items.values()) for (const image of entry.images) used.add(image.file);
+    return used;
   }
 }
 

@@ -23,7 +23,7 @@ The same things anyone with a canvas's link can see:
 
 - The list of canvases, how many comment threads each has, and how many are open.
 - A canvas's threads and every comment and reply in them, with who wrote it and when. Resolved threads only when it asks for them.
-- The text of sticky notes, checklists and diagrams, and which videos, widgets and 3D models are on the canvas.
+- The text of sticky notes, checklists and diagrams, and which videos, pictures, widgets and 3D models are on the canvas. For a picture, it gets its name and a link to the picture.
 - How many people have a canvas open, but not who they are.
 
 It can't see deleted comments, or other people's pointers.

@@ -14,6 +14,7 @@ import {
   type NoteColor,
   type Stroke,
   type Video,
+  type CanvasImage,
   type Assistant,
   type Widget,
 } from "../shared/protocol.js";
@@ -24,6 +25,7 @@ import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAM
 import { useDragCursor } from "./dragCursor.js";
 import { Tooltip } from "./Tooltip.js";
 import { useFeeds } from "./config.js";
+import { imageUrl } from "./canvas/Images.js";
 
 interface Props {
   tool: Tool;
@@ -53,6 +55,7 @@ interface ContextProps {
   selectedChecklist: Checklist | null;
   selectedStroke: Stroke | null;
   selectedVideo: Video | null;
+  selectedImage: CanvasImage | null;
   selectedAssistant: Assistant | null;
   /** Opens the link dialog for the selected video. */
   onChangeVideo: () => void;
@@ -91,7 +94,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "assistant" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -107,7 +110,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, AI assistants and highlights. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, pictures, AI assistants and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -187,6 +190,19 @@ const TOOLS: {
       <>
         <rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
         <path d="M10 9v6l5-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </>
+    ),
+  },
+  {
+    tool: "image",
+    label: "Image",
+    key: "I",
+    title: "A picture from your device: click where it goes, then choose one or more. Or paste a picture, or drop image files on the canvas",
+    icon: (
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="9" cy="9.5" r="1.8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M3.5 18l5.5-5.5 4 4 3-3 4.5 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />
       </>
     ),
   },
@@ -301,12 +317,13 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
       role="toolbar"
       aria-label="Canvas tools"
       aria-orientation="vertical"
-      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
+      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5"
     >
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            className={`${BUTTON} ${placeable(t.tool) ? "touch-none" : ""}`}
+            // A little smaller on phones, so the twelve tools and undo fit above the zoom controls.
+            className={`${BUTTON} compact:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
             onPointerDown={(e) => onPointerDown(e, t.tool)}
@@ -331,7 +348,12 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         >
           {ghost.tool === "model" ? (
             <img src={previewUrl(modelAssetId)} alt="" className="size-16 -translate-x-1/2 -translate-y-1/2 opacity-90" />
-          ) : ghost.tool === "diagram" || ghost.tool === "widget" || ghost.tool === "checklist" || ghost.tool === "video" || ghost.tool === "assistant" ? (
+          ) : ghost.tool === "diagram" ||
+            ghost.tool === "widget" ||
+            ghost.tool === "checklist" ||
+            ghost.tool === "video" ||
+            ghost.tool === "image" ||
+            ghost.tool === "assistant" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -364,6 +386,7 @@ export function ContextToolbar({
   selectedChecklist,
   selectedStroke,
   selectedVideo,
+  selectedImage,
   selectedAssistant,
   onChangeVideo,
   highlighterColor,
@@ -389,19 +412,21 @@ export function ContextToolbar({
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedStroke
     ? "Delete highlight"
-    : selectedAssistant
-      ? "Delete assistant"
-      : selectedVideo
-        ? "Delete video"
-        : selectedChecklist
-          ? "Delete checklist"
-          : selectedModel
-            ? "Delete model"
-            : selectedWidget
-              ? "Delete widget"
-              : selectedDiagram
-                ? "Delete diagram"
-                : "Delete note";
+    : selectedImage
+      ? "Delete picture"
+      : selectedAssistant
+        ? "Delete assistant"
+        : selectedVideo
+          ? "Delete video"
+          : selectedChecklist
+            ? "Delete checklist"
+            : selectedModel
+              ? "Delete model"
+              : selectedWidget
+                ? "Delete widget"
+                : selectedDiagram
+                  ? "Delete diagram"
+                  : "Delete note";
   const anySelected = !!(
     selectedNote ||
     selectedDiagram ||
@@ -410,6 +435,7 @@ export function ContextToolbar({
     selectedChecklist ||
     selectedStroke ||
     selectedVideo ||
+    selectedImage ||
     selectedAssistant
   );
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
@@ -428,7 +454,18 @@ export function ContextToolbar({
   const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
   const forEraser = tool === "eraser" && !anySelected;
-  if (!forModel && !forWidget && !forNote && !selectedDiagram && !selectedChecklist && !selectedVideo && !selectedAssistant && !forHighlighter && !forEraser)
+  if (
+    !forModel &&
+    !forWidget &&
+    !forNote &&
+    !selectedDiagram &&
+    !selectedChecklist &&
+    !selectedVideo &&
+    !selectedImage &&
+    !selectedAssistant &&
+    !forHighlighter &&
+    !forEraser
+  )
     return null;
 
   return (
@@ -520,7 +557,28 @@ export function ContextToolbar({
             </>
           )}
         </>
-      ) : selectedAssistant ? null : selectedVideo ? (
+      ) : selectedAssistant ? null : selectedImage ? (
+        <Tooltip label="Open full size" detail="The picture on its own, in a new tab">
+          <a
+            className={BUTTON}
+            href={imageUrl(selectedImage.file)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open ${selectedImage.name} full size in a new tab`}
+          >
+            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </a>
+        </Tooltip>
+      ) : selectedVideo ? (
         <Tooltip label="Change link" keys={["Enter"]} detail="Another video in its place, the same size">
           <button className={BUTTON} onClick={onChangeVideo} disabled={disabled} aria-label="Change the video's link" aria-haspopup="dialog">
             <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">

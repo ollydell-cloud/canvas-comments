@@ -125,6 +125,15 @@ const dialog = (page) => page.locator("dialog[open]");
   await dialog(page).getByRole("radio", { name: "Default" }).click();
   await dialog(page).getByRole("radio", { name: "Dots" }).click();
   await page.locator('[data-background="default"]').waitFor();
+  // A background picture, behind the canvas's items, then none again.
+  await dialog(page).getByRole("radio", { name: "Mountain dawn" }).click();
+  await page.locator('[data-wallpaper="dawn"]').waitFor();
+  await page.keyboard.press("Escape");
+  await wait(800);
+  await save("background-picture", page);
+  await options();
+  await dialog(page).getByRole("radio", { name: "No picture" }).click();
+  await page.locator("[data-wallpaper]").waitFor({ state: "detached" });
   await done(page);
 }
 
@@ -328,6 +337,54 @@ const dialog = (page) => page.locator("dialog[open]");
     clip: { x, y, width: Math.max(a.x + a.width, b.x + b.width) + m - x, height: Math.max(a.y + a.height, b.y + b.height) + m - y },
   });
   for (const videoId of [video.id, file.id]) await maya.ask({ type: "video.delete", videoId });
+  await done(page);
+}
+
+// Pictures: two of the 3D library's pictures, uploaded as anyone would, one selected, with its corner handle.
+{
+  const { Maya: maya } = people;
+  const upload = async (file) => {
+    const res = await fetch(`${base}/api/images`, {
+      method: "POST",
+      body: readFileSync(file),
+      headers: { "content-type": "image/webp", origin: base },
+    });
+    return (await res.json()).file;
+  };
+  const { image } = await maya.ask({
+    type: "image.create",
+    x: 760,
+    y: 340,
+    w: 300,
+    h: 300,
+    file: await upload("public/models/armchair.webp"),
+    name: "Armchair",
+  });
+  const { image: lamp } = await maya.ask({
+    type: "image.create",
+    x: 1100,
+    y: 340,
+    w: 300,
+    h: 300,
+    file: await upload("public/models/floor-lamp.webp"),
+    name: "Floor lamp",
+  });
+  const page = await onCanvas();
+  const frame = page.locator(`[data-image="${image.id}"]`);
+  await frame.waitFor();
+  await page.getByRole("button", { name: "Select (V)" }).click();
+  await frame.click();
+  await page.waitForFunction(() => [...document.querySelectorAll("[data-image] img")].every((img) => img.complete));
+  await wait(400);
+  const a = await frame.boundingBox();
+  const b = await page.locator(`[data-image="${lamp.id}"]`).boundingBox();
+  const m = 40;
+  const x = Math.min(a.x, b.x) - m;
+  const y = Math.min(a.y, b.y) - m;
+  await save("pictures", page, {
+    clip: { x, y, width: Math.max(a.x + a.width, b.x + b.width) + m - x, height: Math.max(a.y + a.height, b.y + b.height) + m - y },
+  });
+  for (const imageId of [image.id, lamp.id]) await maya.ask({ type: "image.delete", imageId });
   await done(page);
 }
 

@@ -18,6 +18,8 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     /** A highlighter stroke (Strokes.tsx): its colour, points (relative to x, y; flat) and thickness. */
     | { kind: "stroke"; color: string; points: readonly number[]; width: number }
     | { kind: "widget"; feedId: string; view: string }
+    /** A picture someone added, by its uploaded file (Images.tsx). */
+    | { kind: "picture"; file: string }
     /** A video, by its link (Videos.tsx). */
     | { kind: "video"; url: string }
     /** An AI assistant (Assistants.tsx). */
@@ -201,6 +203,8 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return null; // drawn by WidgetsLayer
     case "video":
       return null; // drawn by VideosLayer
+    case "picture":
+      return null; // drawn by ImagesLayer
     case "assistant":
       return null; // drawn by AssistantsLayer
     case "asset":
