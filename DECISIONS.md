@@ -1223,9 +1223,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Why:** Uploading separately over HTTP keeps big files off the WebSocket (64 KB messages) while one place, `image.create`, still decides who may add what where. Shrinking in the browser keeps photos from phones (often 5–15 MB) small for storage, backups and everyone who opens the canvas, and converting turns any format into one the server can trust. Naming files by their hash makes pasting the same picture twice, copying a canvas, or copying a picture free, and lets files be cached for good. Refusing SVG and serving files with `nosniff` and a sandboxing CSP means an upload can never run script on the app's origin. Background pictures drawn for the app need no licence or credit, weigh a few kilobytes, and fixing them to the view means they're never redrawn while panning, as a desktop's background stays put.
 
-**Cost:** Uploads go into the nightly backup, which is built in memory, so its size grows with them (at most 200 pictures of 8 MB a canvas, in practice a few hundred KB each). Each person may upload 100 MB of new files a day (decision 121). A GIF is kept as it is up to 8 MB, however large its frames. People can't use their own picture as a canvas background.
+**Cost:** Uploads go into the nightly backup, which is built in memory, so its size grows with them (at most 200 pictures of 8 MB a canvas, in practice a few hundred KB each). Each person may upload 100 MB of new files a day (decision 121). A GIF is kept as it is up to 8 MB, however large its frames. People can use their own picture as a canvas background too (decision 122).
 
-**Revisit when:** uploads make backups slow or large (stream the export, or keep files in object storage), someone abuses uploads despite the quota, or people ask for their own background pictures (allow an uploaded file as `wallpaper`).
+**Revisit when:** uploads make backups slow or large (stream the export, or keep files in object storage), someone abuses uploads despite the quota.
 
 ### 121. A daily upload quota per person, by account or address, kept in memory
 
@@ -1236,6 +1236,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** People who aren't signed in and share an address (an office, a school) share one quota. A restart forgets everyone's use. It limits what's uploaded, not what's kept: a person who adds 100 MB every day keeps it all, as long as pictures use it.
 
 **Revisit when:** a deploy-and-reupload pattern or many addresses get around it (keep the totals, hashed, in storage), offices hit the shared quota (a larger one for addresses, or ask people to sign in), or storage grows anyway (a quota on what each account keeps).
+
+### 122. A canvas's own background picture is an uploaded file, named in `wallpaper`
+
+**Decision:** **Use your own picture…** in **Background and grid…** uploads a file exactly as pictures on the canvas are (made small in the browser, `POST /api/images`, the daily quota) and sets `wallpaper` to the file's name. `wallpaper` is now one of the app's ids, an `IMAGE_FILE` name, or null; the server checks the file is there, and pruning keeps files any canvas shows as its background. Whether the grid and captions should be light is measured in the browser from the picture itself.
+
+**Why:** One field keeps "one background picture at a time" true by construction, and every reader (copying canvases, undo, history, the AsyncAPI schema) needed one small change rather than a new option. Reusing the upload path gives the same type checks, size limits, deduplication, quota and backups for free. Measuring darkness on the client needs no new stored field and works for files uploaded before; the file is this site's, so its pixels can be read.
+
+**Cost:** The dialog only remembers a picture of its own while it's open or while the canvas shows it: after switching to another picture and closing, choosing it again means uploading it again (it's free then: the file is kept, and a file already there isn't counted against the quota, as long as it's within six hours or another canvas uses it). Until the browser has measured a picture, the grid is drawn as if it were light, for a moment.
+
+**Revisit when:** people want a library of their own backgrounds to choose from (list the files a person uploaded), or a background that scrolls with the canvas.
 
 ## Not done yet
 

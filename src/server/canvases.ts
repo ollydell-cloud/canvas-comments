@@ -15,6 +15,8 @@ import {
   type CanvasSummary,
   type CanvasTemplate,
   type CanvasWallpaper,
+  type CanvasWallpaperChoice,
+  isWallpaperFile,
   LIMITS,
   type Thread,
   type ThumbnailType,
@@ -102,9 +104,13 @@ export function cleanOptions(msg: { background?: unknown; wallpaper?: unknown; g
     options.background = msg.background as CanvasBackground;
   }
   if (msg.wallpaper !== undefined) {
-    if (msg.wallpaper !== null && !CANVAS_WALLPAPER_IDS.includes(msg.wallpaper as CanvasWallpaper))
-      throw new UserError("Choose one of the background pictures, or none.");
-    options.wallpaper = msg.wallpaper as CanvasWallpaper | null;
+    // One of the app's pictures, an uploaded file's name (the caller checks the file is there), or none.
+    const ok =
+      msg.wallpaper === null ||
+      CANVAS_WALLPAPER_IDS.includes(msg.wallpaper as CanvasWallpaper) ||
+      (typeof msg.wallpaper === "string" && isWallpaperFile(msg.wallpaper));
+    if (!ok) throw new UserError("Choose one of the background pictures, a picture of your own, or none.");
+    options.wallpaper = msg.wallpaper as CanvasWallpaperChoice | null;
   }
   if (msg.grid !== undefined) {
     if (!CANVAS_GRIDS.includes(msg.grid as CanvasGrid)) throw new UserError("Choose dots, lines or no grid.");
@@ -125,7 +131,15 @@ export interface OptionChange {
 }
 
 const backgroundName = (id: CanvasBackground) => CANVAS_BACKGROUNDS.find((b) => b.id === id)?.name ?? id;
-const wallpaperName = (id: CanvasWallpaper | null) => (id === null ? "None" : (CANVAS_WALLPAPERS.find((w) => w.id === id)?.name ?? id));
+const wallpaperName = (id: CanvasWallpaperChoice | null) =>
+  id === null ? "None" : isWallpaperFile(id) ? "Own picture" : (CANVAS_WALLPAPERS.find((w) => w.id === id)?.name ?? id);
+
+/** The uploaded files canvases use as background pictures, for UploadStore.prune(). */
+export function wallpaperFiles(canvases: readonly Canvas[]): Set<string> {
+  const files = new Set<string>();
+  for (const c of canvases) if (isWallpaperFile(c.wallpaper)) files.add(c.wallpaper);
+  return files;
+}
 
 /**
  * Sets a canvas's background colour, picture, grid or snapping. Anyone can, unless it's locked, as for renaming.

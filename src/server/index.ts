@@ -25,6 +25,7 @@ import {
   type Typing,
   feedInfo,
   isAircraftFeed,
+  isWallpaperFile,
 } from "../shared/protocol.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
@@ -53,6 +54,7 @@ import {
   setLocked,
   setOptions,
   cleanOptions,
+  wallpaperFiles,
 } from "./canvases.js";
 import {
   AssistantStore,
@@ -1750,7 +1752,11 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     }
     case "canvas.options": {
       const canvas = requireCanvas(msg.canvasId);
-      const changes = setOptions(canvas, author, cleanOptions(msg));
+      const options = cleanOptions(msg);
+      // A picture of its own must have been uploaded first (POST /api/images), as for image.create.
+      if (options.wallpaper && isWallpaperFile(options.wallpaper) && !(await uploads.has(options.wallpaper)))
+        throw new UserError("That picture hasn't been uploaded. Choose it again.");
+      const changes = setOptions(canvas, author, options);
       if (changes.length > 0) {
         await canvases.save(canvas);
         publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
@@ -2752,7 +2758,9 @@ const heartbeat = setInterval(() => {
   void assistants.prune();
   if (Date.now() - uploadsPrunedAt > UPLOAD_PRUNE_EVERY_MS) {
     uploadsPrunedAt = Date.now();
-    uploads.prune(images.files(), UPLOAD_GRACE_MS).catch((err) => console.error("Couldn't prune uploaded pictures:", err));
+    uploads
+      .prune(new Set([...images.files(), ...wallpaperFiles(canvases.list())]), UPLOAD_GRACE_MS)
+      .catch((err) => console.error("Couldn't prune uploaded pictures:", err));
   }
 }, 30_000);
 

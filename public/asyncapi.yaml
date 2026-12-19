@@ -1048,7 +1048,7 @@ components:
           type: { const: canvas.options }
           canvasId: { $ref: "#/components/schemas/Id" }
           background: { $ref: "#/components/schemas/CanvasBackground" }
-          wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { type: "null" }] }
+          wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { $ref: "#/components/schemas/ImageFile" }, { type: "null" }], description: "One of the app's pictures, an image file uploaded first with POST /api/images (refused if it isn't there), or null for none." }
           grid: { $ref: "#/components/schemas/CanvasGrid" }
           snap: { type: boolean }
           requestId: { $ref: "#/components/schemas/RequestId" }
@@ -3049,7 +3049,7 @@ components:
         thumbnail: { oneOf: [{ $ref: "#/components/schemas/CanvasThumbnail" }, { type: "null" }] }
         robots: { type: integer, minimum: 0, maximum: 50 }
         background: { $ref: "#/components/schemas/CanvasBackground" }
-        wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { type: "null" }], description: A picture over the background colour, or none. }
+        wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { $ref: "#/components/schemas/ImageFile" }, { type: "null" }], description: "A picture over the background colour: one of the app's, an uploaded file (shown from /api/images/<file>), or none." }
         grid: { $ref: "#/components/schemas/CanvasGrid" }
         snap: { type: boolean, description: Whether items moved or added snap to the 24-pixel grid. }
     CanvasBackground:
@@ -3203,7 +3203,7 @@ components:
         imageId: { $ref: "#/components/schemas/Id" }
         assistantId: { $ref: "#/components/schemas/Id" }
         subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), the picture's name, or the AI assistant's name (Claude assistant), when it happened." }
-        from: { type: string, description: "canvas.renamed: the old name. canvas.background, canvas.wallpaper and canvas.grid: the old one's name (None for no picture). assistant.changed: the old service (Claude)." }
+        from: { type: string, description: "canvas.renamed: the old name. canvas.background, canvas.wallpaper and canvas.grid: the old one's name (None for no picture, Own picture for an uploaded one). assistant.changed: the old service (Claude)." }
         to: { type: string, description: "canvas.renamed: the new name; canvas.background, canvas.wallpaper and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
         count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }

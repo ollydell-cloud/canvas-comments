@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef } from "react";
-import { CANVAS_BACKGROUNDS, CANVAS_GRID_NAMES, CANVAS_WALLPAPERS, type CanvasGrid, type CanvasOptions } from "../shared/protocol.js";
-import { wallpaperUrl } from "./canvas/InfiniteCanvas.js";
+import { useEffect, useId, useRef, useState } from "react";
+import { CANVAS_BACKGROUNDS, CANVAS_GRID_NAMES, CANVAS_WALLPAPERS, type CanvasGrid, type CanvasOptions, isWallpaperFile } from "../shared/protocol.js";
+import { wallpaperUrl } from "./canvas/wallpaper.js";
+import { isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { CloseButton } from "./CloseButton.js";
 import { Tooltip } from "./Tooltip.js";
 
@@ -17,7 +18,8 @@ interface Props {
 
 /**
  * **Background and grid…** from the ⋯ menu on a canvas's page: its background colour, a picture
- * over it (CANVAS_WALLPAPERS), its grid
+ * over it (CANVAS_WALLPAPERS, or **Your own**: a file chosen here, made small and uploaded as for
+ * pictures on the canvas, imageUpload.ts), its grid
  * (none, lines or dots) and **Snap to grid**. Each choice applies at once, for everyone, so the
  * backdrop is clear: the canvas shows behind it as it changes.
  */
@@ -25,6 +27,27 @@ export function CanvasOptionsDialog({ open, options, onChange, onClose }: Props)
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const snapId = useId();
+  const picker = useRef<HTMLInputElement>(null);
+  /** The canvas's own picture: the one it shows, or the last one chosen here, to switch back to. */
+  const [own, setOwn] = useState<string | null>(null);
+  const shownOwn = options.wallpaper && isWallpaperFile(options.wallpaper) ? options.wallpaper : own;
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chooseOwn = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    if (!isImageFile(file)) return setError("That isn't a picture: choose a PNG, JPEG, GIF, WebP or another image file.");
+    setUploading(true);
+    try {
+      const uploaded = await uploadImage((await prepareImage(file)).blob);
+      setOwn(uploaded);
+      onChange({ wallpaper: uploaded });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
   useEffect(() => {
     const el = dialog.current;
     if (!el) return;
@@ -108,7 +131,47 @@ export function CanvasOptionsDialog({ open, options, onChange, onClose }: Props)
                   </Tooltip>
                 );
               })}
+              {shownOwn ? (
+                <Tooltip label="Your own picture" detail="Stays put while you pan and zoom">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={options.wallpaper === shownOwn}
+                    aria-label="Your own picture"
+                    onClick={() => onChange({ wallpaper: shownOwn })}
+                    className={`relative aspect-[16/10] cursor-pointer overflow-hidden rounded-md border border-fg/20 bg-cover bg-center ${
+                      options.wallpaper === shownOwn ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : "hover:border-accent"
+                    }`}
+                    style={{ backgroundImage: `url(${wallpaperUrl(shownOwn)})` }}
+                  />
+                </Tooltip>
+              ) : null}
             </div>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                void chooseOwn(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => picker.current?.click()}
+                disabled={uploading}
+                className="h-7 cursor-pointer rounded-md border border-line px-2.5 text-[13px] hover:border-accent disabled:cursor-default disabled:opacity-60"
+              >
+                {uploading ? "Uploading…" : shownOwn ? "Choose another picture…" : "Use your own picture…"}
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="mt-1.5 text-xs text-danger">
+                {error}
+              </p>
+            )}
           </div>
 
           <div>
