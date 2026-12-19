@@ -1217,6 +1217,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request. When storage moves to Postgres (108), assistants go in `items` like the other canvas items, but keys need their own table, still encrypted under `KEYS_SECRET` and still left out of exports.
 
+### 120. Uploaded pictures are kept once by their content, made small in the browser; background pictures are drawn for the app
+
+**Decision:** People add pictures to a canvas from a file (the **Image** tool), by pasting, or by dropping files. The browser opens each one first and sends a PNG, JPEG, GIF or WebP as it is when it's at most 8 MB and 2560 px on its longest side; anything bigger, or any other kind it can open (SVG, AVIF, HEIC), it draws again at most 2560 px as WebP. `POST /api/images` takes the bytes from this site's pages only, rate-limited per address, checks the type by the file's first bytes (never SVG), and keeps the file once under its SHA-256 (`uploads/`, or the `uploads` table with Postgres). The picture itself is an ordinary canvas item (`image.create` with the file's name), so the WebSocket's checks (locked canvases, limits), undo, history and pinned comments work as for videos. Files no picture uses, deleted ones that can still be brought back included, are deleted six hours after their upload. Separately, a canvas can show a **background picture** over its colour: eight landscapes and skies drawn as SVG by `scripts/wallpapers.mjs`, fixed to the view, not uploaded.
+
+**Why:** Uploading separately over HTTP keeps big files off the WebSocket (64 KB messages) while one place, `image.create`, still decides who may add what where. Shrinking in the browser keeps photos from phones (often 5–15 MB) small for storage, backups and everyone who opens the canvas, and converting turns any format into one the server can trust. Naming files by their hash makes pasting the same picture twice, copying a canvas, or copying a picture free, and lets files be cached for good. Refusing SVG and serving files with `nosniff` and a sandboxing CSP means an upload can never run script on the app's origin. Background pictures drawn for the app need no licence or credit, weigh a few kilobytes, and fixing them to the view means they're never redrawn while panning, as a desktop's background stays put.
+
+**Cost:** Uploads go into the nightly backup, which is built in memory, so its size grows with them (at most 200 pictures of 8 MB a canvas, in practice a few hundred KB each). There's no storage quota per person yet. A GIF is kept as it is up to 8 MB, however large its frames. People can't use their own picture as a canvas background.
+
+**Revisit when:** uploads make backups slow or large (stream the export, or keep files in object storage), someone abuses uploads (a quota per address or account), or people ask for their own background pictures (allow an uploaded file as `wallpaper`).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

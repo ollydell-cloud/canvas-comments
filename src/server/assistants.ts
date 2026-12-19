@@ -175,6 +175,8 @@ export interface CanvasContent {
   checklists: readonly Checklist[];
   diagrams: readonly Diagram[];
   videos: readonly Video[];
+  /** Pictures: only their names, which is all the assistant is told of them. */
+  images?: readonly { name: string }[];
   widgets: readonly Widget[];
 }
 
@@ -184,10 +186,10 @@ const safe = (text: string) => text.replace(/<\/?canvas_content/gi, "‹canvas_c
 
 /**
  * The canvas as text, for the model: its name, then its comment threads (with who wrote each
- * comment), sticky notes, checklists, diagrams' Mermaid source, videos and widgets. At most
+ * comment), sticky notes, checklists, diagrams' Mermaid source, videos, pictures' names and widgets. At most
  * CONTEXT_MAX characters: what doesn't fit is left out, and that's said.
  */
-export function canvasText({ canvas, threads, notes, checklists, diagrams, videos, widgets }: CanvasContent): string {
+export function canvasText({ canvas, threads, notes, checklists, diagrams, videos, images = [], widgets }: CanvasContent): string {
   const sections: string[] = [`Canvas: ${oneLine(canvas.name)}`];
   const open = threads.filter((t) => !t.resolved);
   const resolved = threads.filter((t) => t.resolved);
@@ -215,6 +217,8 @@ export function canvasText({ canvas, threads, notes, checklists, diagrams, video
     });
     sections.push(`## Videos (${videos.length})\n\n${names.join("\n")}`);
   }
+  if (images.length)
+    sections.push(`## Pictures (${images.length}, by file name; you can't see them)\n\n${images.map((i) => `- ${oneLine(i.name)}`).join("\n")}`);
   if (widgets.length)
     sections.push(`## Live data widgets (${widgets.length})\n\n${widgets.map((w) => `- ${feedInfo(w.feedId)?.name ?? w.feedId} (${w.view})`).join("\n")}`);
 

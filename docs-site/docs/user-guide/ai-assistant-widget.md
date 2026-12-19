@@ -27,7 +27,7 @@ In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenA
 
 - **Your key stays private.** It's kept encrypted, and it's never shown again, not even to you: you see only its last four characters. To change it, select **Replace**; to stop using it, select **Remove**, then **Really remove?**.
 - **Use a personal key**, ideally with a spending limit set at the service. Don't use a key shared with your team, or one used for anything in production.
-- **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos and widgets to the service. Don't ask about a canvas holding anything you wouldn't send to that service.
+- **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos, pictures and widgets to the service (not the pictures themselves). Don't ask about a canvas holding anything you wouldn't send to that service.
 
 If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
 

@@ -22,7 +22,7 @@ try {
   if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
   const r = await importData(pool, root);
   console.log(
-    `Copied from ${root}: ${r.documents} documents, ${r.state} state files, ${r.history} history entries, ${r.thumbnails} thumbnails, ${r.secrets} secrets.`,
+    `Copied from ${root}: ${r.documents} documents, ${r.state} state files, ${r.history} history entries, ${r.thumbnails} thumbnails, ${r.uploads} uploaded pictures, ${r.secrets} secrets.`,
   );
   if (r.skipped.length) console.warn(`Skipped ${r.skipped.length}:\n  ${r.skipped.join("\n  ")}`);
 } finally {

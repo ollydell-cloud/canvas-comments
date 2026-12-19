@@ -56,9 +56,11 @@ export const RATE_LIMITS = {
   lookups: { capacity: 20, perMinute: 20 },
   /** Requests to the MCP endpoint (POST /mcp): an AI assistant lists its tools, then calls a few in a row. */
   mcp: { capacity: 60, perMinute: 60 },
+  /** Uploaded pictures (POST /api/images): a handful dropped at once, then a steady few. */
+  uploads: { capacity: 20, perMinute: 10 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp" | "uploads";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

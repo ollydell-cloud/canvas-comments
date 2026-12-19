@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "react";
-import { CANVAS_BACKGROUNDS, CANVAS_GRID_NAMES, type CanvasGrid, type CanvasOptions } from "../shared/protocol.js";
+import { CANVAS_BACKGROUNDS, CANVAS_GRID_NAMES, CANVAS_WALLPAPERS, type CanvasGrid, type CanvasOptions } from "../shared/protocol.js";
+import { wallpaperUrl } from "./canvas/InfiniteCanvas.js";
 import { CloseButton } from "./CloseButton.js";
 import { Tooltip } from "./Tooltip.js";
 
@@ -15,7 +16,8 @@ interface Props {
 }
 
 /**
- * **Background and grid…** from the ⋯ menu on a canvas's page: its background colour, its grid
+ * **Background and grid…** from the ⋯ menu on a canvas's page: its background colour, a picture
+ * over it (CANVAS_WALLPAPERS), its grid
  * (none, lines or dots) and **Snap to grid**. Each choice applies at once, for everyone, so the
  * backdrop is clear: the canvas shows behind it as it changes.
  */
@@ -76,6 +78,36 @@ export function CanvasOptionsDialog({ open, options, onChange, onClose }: Props)
                   </button>
                 </Tooltip>
               ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className={label}>Picture</h3>
+            <div role="radiogroup" aria-label="Picture" className="mt-2 grid grid-cols-3 gap-2">
+              {[null, ...CANVAS_WALLPAPERS].map((w) => {
+                const checked = options.wallpaper === (w?.id ?? null);
+                return (
+                  <Tooltip key={w?.id ?? "none"} label={w?.name ?? "No picture"} detail={w ? "Stays put while you pan and zoom" : "Just the colour"}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={checked}
+                      aria-label={w?.name ?? "No picture"}
+                      onClick={() => onChange({ wallpaper: w?.id ?? null })}
+                      className={`relative aspect-[16/10] cursor-pointer overflow-hidden rounded-md border border-fg/20 bg-cover bg-center ${
+                        checked ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : "hover:border-accent"
+                      }`}
+                      style={w ? { backgroundImage: `url(${wallpaperUrl(w.id)})` } : { backgroundColor: "var(--bg)" }}
+                    >
+                      {!w && (
+                        <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-xs text-muted">
+                          None
+                        </span>
+                      )}
+                    </button>
+                  </Tooltip>
+                );
+              })}
             </div>
           </div>
 

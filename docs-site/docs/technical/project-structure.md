@@ -47,6 +47,10 @@ sidebar_label: Project structure
 │   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI and Gemini with a person's key: answer(), checkKey(), the models (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
 │   │   ├── videos.test.ts     Tests for the video rules
+│   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change
+│   │   ├── images.test.ts     Tests for the picture rules
+│   │   ├── uploads.ts         UploadStore: uploaded image files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
+│   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
@@ -77,7 +81,7 @@ sidebar_label: Project structure
 │   │   │   ├── gtfsRealtime.ts  Reading GTFS-Realtime vehicle positions (Protocol Buffers) without a library
 │   │   │   ├── gtfsVehicles.ts  A GTFS-Realtime vehicles source: polling with ETags, sending only what moved
 │   │   │   └── *.test.ts      Tests for each, with a fake clock
-│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore, WidgetStore, ModelStore, ChecklistStore and StrokeStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, writes through a Backend (JSON files), upgrades on load
+│   │   ├── store.ts           ThreadStore, CanvasStore, NoteStore, DiagramStore, WidgetStore, ModelStore, ChecklistStore, StrokeStore, VideoStore, ImageStore and AssistantStore (a file per canvas) and TrashStore (deleted comments, kept a day): in-memory maps, writes through a Backend (JSON files), upgrades on load
 │   │   ├── store.test.ts      Tests for saving and loading thread, canvas, note, widget and deleted-comment files
 │   │   ├── range.ts           parseRange(): the part of a static file a Range header asks for (the website's video)
 │   │   ├── range.test.ts      Tests for Range headers
@@ -131,7 +135,7 @@ sidebar_label: Project structure
 │       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link, setBeforeLeave (work to finish before leaving a page)
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
-│       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, grid and snap to grid
+│       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
 │       ├── dashboard.test.ts  Tests for the dashboard's order
 │       ├── useRealtime.ts     WebSocket connection, reconnection, canvas and thread state, requests
@@ -159,6 +163,7 @@ sidebar_label: Project structure
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── VideoLinkDialog.tsx  Asks for a video's link (Video tool, Change the video's link): says which site it is as it's typed
+│       ├── imageUpload.ts     Pictures from files: which files are pictures, preparing one (prepareImage(): as it is, or redrawn as WebP at most 2,560 px), uploading it, its first size and name
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
@@ -233,6 +238,7 @@ sidebar_label: Project structure
 │           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them
 │           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, the pieces left while the eraser rubs, the eraser's pointer
 │           ├── Videos.tsx          Videos on the canvas: title bar, picture and play button, the site's player once pressed (each person's own), dragging, resizing
+│           ├── Images.tsx          Pictures on the canvas: the image, dragging, resizing from the corner keeping its shape (keepShape()), imageUrl()
 │           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
 │           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)
 │           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
@@ -276,6 +282,7 @@ sidebar_label: Project structure
 │   ├── sample-previews.mjs    Thumbnails of the sample diagrams, into public/samples/mermaid/ (npm run sample-previews)
 │   ├── model-assets.mjs       The 3D model library's glTF files, built with three.js, into public/models/ (npm run model-assets)
 │   ├── model-previews.mjs     A picture of each library model, into public/models/ (npm run model-previews)
+│   ├── wallpapers.mjs         The canvas background pictures, drawn as SVG from fixed seeds, into public/wallpapers/ (npm run wallpapers)
 │   ├── readmeStage.mjs        The made-up review the README's pictures and demo use: its own server and data, four pretend people
 │   ├── restore-backup.mjs     Writes a backup from /api/export back into a data folder (after npm run build)
 │   ├── readme-images.mjs      The README's hero and screenshots, light and dark, into assets/readme/ (npm run readme-images)
@@ -293,6 +300,7 @@ sidebar_label: Project structure
 ├── public/asyncapi.yaml       The WebSocket API as an AsyncAPI 3.0 document, served at /asyncapi.yaml
 ├── public/samples/mermaid/    Each sample diagram's thumbnail, for the editor's Start from a sample menu
 ├── public/models/             The 3D model library: <id>.glb (glTF 2.0) and <id>.webp for each model
+├── public/wallpapers/        The canvas background pictures (CANVAS_WALLPAPERS): <id>.svg, made by npm run wallpapers
 ├── public/templates/          Each canvas type's preview picture, and keys.json (their items fingerprints); copied into the build
 ├── assets/readme/             The README's hero image, screenshots and demo GIF (npm run readme-images, readme-demo); not served by the app
 ├── site/                      The website at / (Astro): see [The website](website.md)

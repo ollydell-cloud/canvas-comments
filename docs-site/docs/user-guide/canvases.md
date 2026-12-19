@@ -40,7 +40,7 @@ Each canvas has a **⋯** button, on the dashboard and next to its name at the t
 
 - **Open in new tab** (dashboard only): opens the canvas in a new browser tab, keeping the dashboard open.
 - **Rename…**: changes the canvas's name for everyone. Not shown on someone else's locked canvas. See [Rename a canvas](#rename-a-canvas).
-- **Background and grid…** (on the canvas only): its background colour, its grid, and **Snap to grid**. Not shown on someone else's locked canvas. See [Background and grid](#background-and-grid).
+- **Background and grid…** (on the canvas only): its background colour, a background picture, its grid, and **Snap to grid**. Not shown on someone else's locked canvas. See [Background and grid](#background-and-grid).
 - **Share…**: its link and the code to embed it. See [Share a canvas](#share-a-canvas).
 - **Copy link** (dashboard only): copies the canvas's address, to send to someone.
 - **Copy this canvas**: makes your own copy. See [Copy a canvas](#copy-a-canvas).
@@ -92,19 +92,22 @@ Anyone can rename a canvas, unless it's locked. Everyone sees the new name strai
 1. On the canvas, select **⋯** next to its name at the top left, then **Background and grid…**.
 2. Choose:
    - **Background**: **Default**, which is light or dark with the app's theme, or a fixed colour: **White**, four greys (**Light grey**, **Grey**, **Mid grey**, **Dark grey**), **Charcoal**, **Black**, or a light colour (**Cream**, **Peach**, **Pink**, **Lavender**, **Sky**, **Mint**). Point at a colour to see its name.
+   - **Picture**: **None**, or a picture over the background colour: **Mountain dawn**, **Ocean sunset**, **Desert dunes**, **Misty forest**, **Still lake**, **Bloom**, **Aurora** or **Cosmos**. Point at one to see its name. Like a desktop background, it fills the screen and stays put while you pan and zoom; the items, comments and grid move over it. On the dark pictures, **Aurora** and **Cosmos**, the grid and the labels on the canvas turn light. To put a picture *on* the canvas instead, see [Pictures](pictures.md).
    - **Grid**: **None**, **Lines** or **Dots**. New canvases have dots.
-   - **Snap to grid**: when it's on, sticky notes, diagrams, checklists, widgets and 3D models you move or add line up on the grid, with their top left corner on a grid point. Widgets and 3D models you resize snap too: their size is a whole number of grid squares, so their bottom right corner lands on the grid as well. It works even with **Grid** set to **None**. Comments and highlighter lines don't snap.
+   - **Snap to grid**: when it's on, sticky notes, diagrams, checklists, widgets, 3D models and pictures you move or add line up on the grid, with their top left corner on a grid point. Widgets and 3D models you resize snap too: their size is a whole number of grid squares, so their bottom right corner lands on the grid as well. It works even with **Grid** set to **None**. Comments and highlighter lines don't snap.
 3. Each choice shows straight away, for everyone on the canvas. Select **×**, press **Escape** or click outside to close it.
 
 ![Background and grid open over a canvas with the Sky background and lines](img/background-and-grid.jpg)
 
-Anyone can change these, unless the canvas is locked. Each change appears in the canvas's **History**, and you can undo it like any other change. A copy of the canvas keeps the same background and grid.
+![A canvas with the Mountain dawn background picture behind its items](img/background-picture.jpg)
+
+Anyone can change these, unless the canvas is locked. Each change appears in the canvas's **History**, and you can undo it like any other change. A copy of the canvas keeps the same background colour, picture and grid.
 
 ## Copy a canvas
 
 Select **Copy this canvas** in a canvas's **⋯** menu, on the canvas or on the dashboard. The copy opens straight away. It's called **Copy of** and the original's name, and it's yours: you can rename, lock or delete it.
 
-The copy has the same items, sticky notes, diagrams and robot users as the original, but none of its comments, and its history starts when you made it. You can copy any canvas, even a locked one; the copy isn't locked. Changing the copy doesn't change the original.
+The copy has the same items, sticky notes, diagrams, pictures, background and robot users as the original, but none of its comments, and its history starts when you made it. You can copy any canvas, even a locked one; the copy isn't locked. Changing the copy doesn't change the original.
 
 ## Your own canvases
 

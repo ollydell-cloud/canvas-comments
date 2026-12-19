@@ -56,6 +56,8 @@ import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
+import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
+import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantsLayer, assistantItems as assistantsAsItems } from "./canvas/Assistants.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
@@ -157,8 +159,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
   const stacked = useMemo(
-    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.assistants, ...rt.strokes],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.assistants, rt.strokes],
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.images, ...rt.assistants, ...rt.strokes],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.assistants, rt.strokes],
   );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
@@ -171,13 +173,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         ...modelsAsItems(rt.models),
         ...widgetsAsItems(rt.widgets),
         ...videosAsItems(rt.videos),
+        ...imagesAsItems(rt.images),
         ...assistantsAsItems(rt.assistants),
         ...diagramsAsItems(rt.diagrams),
         ...checklistsAsItems(rt.checklists),
         ...asItems(rt.notes),
         ...strokesAsItems(rt.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.assistants, rt.strokes, layers],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.assistants, rt.strokes, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -247,6 +250,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [videoDialog, setVideoDialog] = useState<{ place: { x: number; y: number } | null } | null>(null);
   const selectedVideo = rt.videos.find((v) => v.id === selectedVideoId) ?? null;
+  /** The selected picture; pictures being uploaded, how many; and where the next ones chosen in the file picker go. */
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const selectedImage = rt.images.find((i) => i.id === selectedImageId) ?? null;
+  const [uploading, setUploading] = useState(0);
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const imagePlace = useRef<{ x: number; y: number } | null>(null);
   /** The selected AI assistant, and the API keys dialog opened from one (on its provider). */
   const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
   const selectedAssistant = rt.assistants.find((a) => a.id === selectedAssistantId) ?? null;
@@ -442,22 +451,26 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
-  /** Selects one note, diagram, widget, model, checklist, video or stroke, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "assistant" | "stroke", id: string | null) => {
-    if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
-    if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
-    if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
-    if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
-    if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
-    if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
-    if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
-    if (kind === "model" || id) {
-      setSelectedModelId((was) => {
-        if (was !== (kind === "model" ? id : null)) setEditingModel(false);
-        return kind === "model" ? id : null;
-      });
-    }
-  }, []);
+  /** Selects one note, diagram, widget, model, checklist, video, picture or stroke, never two; another closes the model editor. */
+  const selectOne = useCallback(
+    (kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "stroke", id: string | null) => {
+      if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
+      if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
+      if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
+      if (kind === "image" || id) setSelectedImageId(kind === "image" ? id : null);
+      if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
+      if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
+      if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
+      if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
+      if (kind === "model" || id) {
+        setSelectedModelId((was) => {
+          if (was !== (kind === "model" ? id : null)) setEditingModel(false);
+          return kind === "model" ? id : null;
+        });
+      }
+    },
+    [],
+  );
   const selectNote = useCallback((id: string | null) => selectOne("note", id), [selectOne]);
   const selectDiagram = useCallback((id: string | null) => selectOne("diagram", id), [selectOne]);
   const selectWidget = useCallback((id: string | null) => selectOne("widget", id), [selectOne]);
@@ -465,11 +478,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
   const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
   const selectVideo = useCallback((id: string | null) => selectOne("video", id), [selectOne]);
+  const selectImage = useCallback((id: string | null) => selectOne("image", id), [selectOne]);
   const selectAssistant = useCallback((id: string | null) => selectOne("assistant", id), [selectOne]);
   const deselectAll = () => {
     setSelectedNoteId(null);
     setSelectedAssistantId(null);
     setSelectedVideoId(null);
+    setSelectedImageId(null);
     setSelectedStrokeId(null);
     setSelectedChecklistId(null);
     setSelectedDiagramId(null);
@@ -495,6 +510,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     checklist: selectedChecklistId,
     stroke: selectedStrokeId,
     video: selectedVideoId,
+    image: selectedImageId,
     assistant: selectedAssistantId,
   });
   useEffect(() => {
@@ -506,6 +522,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
       video: selectedVideoId,
+      image: selectedImageId,
       assistant: selectedAssistantId,
     };
   });
@@ -522,16 +539,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       checklist: selectedChecklistId,
       stroke: selectedStrokeId,
       video: selectedVideoId,
+      image: selectedImageId,
       assistant: selectedAssistantId,
       editingModel,
     };
     const focused = document.activeElement;
     if (
       focused instanceof HTMLElement &&
-      focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-assistant]")
+      focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-image], [data-assistant]")
     )
       focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.assistant) flushSync(deselectAll);
+    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.image || was.assistant) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
@@ -541,6 +559,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedChecklistId(was.checklist);
       setSelectedStrokeId(was.stroke);
       setSelectedVideoId(was.video);
+      setSelectedImageId(was.image);
       setSelectedAssistantId(was.assistant);
       setEditingModel(was.editingModel);
     }
@@ -557,6 +576,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedChecklistId ||
     selectedStrokeId ||
     selectedVideoId ||
+    selectedImageId ||
     selectedAssistantId ||
     editing ||
     editingChecklist
@@ -768,6 +788,71 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedVideoId(null);
   };
 
+  // ---------- Pictures ----------
+  const { createImage, updateImage, deleteImage } = changes;
+  const { showError } = rt;
+  /**
+   * Adds pictures from files (chosen, pasted or dropped) around a world point: each is opened,
+   * made small enough, uploaded, then added in a row centred there, in the order given. The last
+   * is selected. Files that aren't pictures are skipped; one that fails says why and the rest go on.
+   */
+  const addImages = useCallback(
+    async (files: readonly File[], at: { x: number; y: number }, pasted = false) => {
+      const pictures = files.filter(isImageFile);
+      if (pictures.length === 0) return;
+      chooseTool("select");
+      setUploading((n) => n + pictures.length);
+      const added = await Promise.all(
+        pictures.map(async (file) => {
+          try {
+            const prepared = await prepareImage(file);
+            return { file: await uploadImage(prepared.blob), name: imageName(file, pasted), ...initialSize(prepared.width, prepared.height) };
+          } catch (err) {
+            showError(`${imageName(file, pasted)}: ${(err as Error).message}`);
+            return null;
+          } finally {
+            setUploading((n) => n - 1);
+          }
+        }),
+      );
+      const ready = added.filter((a) => a !== null);
+      const gap = 24;
+      let x = at.x - (ready.reduce((sum, a) => sum + a.w, 0) + gap * (ready.length - 1)) / 2;
+      let last: Promise<{ id: string }> | null = null;
+      for (const a of ready) {
+        last = createImage({ ...place(x, at.y - a.h / 2), w: a.w, h: a.h, file: a.file, name: a.name }) ?? last;
+        x += a.w + gap;
+      }
+      last?.then(
+        (image) => selectImage(image.id),
+        () => {},
+      );
+    },
+    [chooseTool, createImage, place, selectImage, showError],
+  );
+  /** The file picker, for pictures at a world point (the Image tool's click) or, with none, the centre of the view. */
+  const pickImages = useCallback(
+    (at: { x: number; y: number } | null) => {
+      if (readOnly || !connected) return;
+      imagePlace.current = at;
+      imagePicker.current?.click();
+    },
+    [readOnly, connected],
+  );
+  const onImagesPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = ""; // the same file can be chosen again
+    const at = imagePlace.current ?? canvas.current?.centre();
+    imagePlace.current = null;
+    if (at && files.length) void addImages(files, at);
+  };
+  const moveImage = useCallback((id: string, x: number, y: number) => updateImage(id, { x, y }), [updateImage]);
+  const resizeImage = useCallback((id: string, w: number, h: number) => updateImage(id, { w, h }), [updateImage]);
+  const removeImage = (id: string) => {
+    deleteImage(id);
+    setSelectedImageId(null);
+  };
+
   // ---------- AI assistants ----------
   const { createAssistant, updateAssistant, deleteAssistant } = changes;
   const config = useConfig();
@@ -920,7 +1005,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Layer order ----------
   const selectedItem =
-    selectedNote ?? selectedDiagram ?? selectedWidget ?? selectedModel ?? selectedChecklist ?? selectedVideo ?? selectedAssistant ?? selectedStroke;
+    selectedNote ??
+    selectedDiagram ??
+    selectedWidget ??
+    selectedModel ??
+    selectedChecklist ??
+    selectedVideo ??
+    selectedImage ??
+    selectedAssistant ??
+    selectedStroke;
   const selectedItemId = selectedItem?.id;
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
@@ -936,27 +1029,30 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedModel) void updateModel(selectedModel.id, { z });
     else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
     else if (selectedVideo) void updateVideo(selectedVideo.id, { z });
+    else if (selectedImage) void updateImage(selectedImage.id, { z });
     else if (selectedAssistant) void updateAssistant(selectedAssistant.id, { z });
     else if (selectedStroke) void updateStroke(selectedStroke.id, { z });
   };
 
-  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model, checklist, video or highlight. */
+  /** Delete in the toolbar or on the keyboard: the selected note, diagram, widget, model, checklist, video, picture or highlight. */
   const removeSelected = () =>
     selectedStroke
       ? removeStroke(selectedStroke.id)
-      : selectedAssistant
-        ? removeAssistant(selectedAssistant.id)
-        : selectedVideo
-          ? removeVideo(selectedVideo.id)
-          : selectedChecklist
-            ? removeChecklist(selectedChecklist.id)
-            : selectedModel
-              ? removeModel(selectedModel.id)
-              : selectedWidget
-                ? removeWidget(selectedWidget.id)
-                : selectedDiagram
-                  ? removeDiagram(selectedDiagram.id)
-                  : removeSelectedNote();
+      : selectedImage
+        ? removeImage(selectedImage.id)
+        : selectedAssistant
+          ? removeAssistant(selectedAssistant.id)
+          : selectedVideo
+            ? removeVideo(selectedVideo.id)
+            : selectedChecklist
+              ? removeChecklist(selectedChecklist.id)
+              : selectedModel
+                ? removeModel(selectedModel.id)
+                : selectedWidget
+                  ? removeWidget(selectedWidget.id)
+                  : selectedDiagram
+                    ? removeDiagram(selectedDiagram.id)
+                    : removeSelectedNote();
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -973,6 +1069,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedChecklistId(null);
       setSelectedStrokeId(null);
       setSelectedVideoId(null);
+      setSelectedImageId(null);
       setSelectedAssistantId(null);
       setEditingModel(false);
       if (toolRef.current === "select") {
@@ -1003,6 +1100,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         if (!readOnly) setVideoDialog({ place: { x, y } });
         return;
       }
+      if (toolRef.current === "image") {
+        pickImages({ x, y });
+        return;
+      }
       if (toolRef.current === "assistant") {
         if (!readOnly) addAssistant(x, y);
         return;
@@ -1031,6 +1132,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       modelAssetId,
       addChecklist,
       addAssistant,
+      pickImages,
     ],
   );
 
@@ -1058,6 +1160,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "model") return addModel(at.x, at.y, modelAssetId);
     if (what === "checklist") return addChecklist(at.x, at.y);
     if (what === "video") return setVideoDialog({ place: { x: at.x, y: at.y } });
+    if (what === "image") return pickImages({ x: at.x, y: at.y });
     if (what === "assistant") return addAssistant(at.x, at.y);
     chooseTool("comment");
     setMoving(null);
@@ -1094,6 +1197,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "y") {
       if (toolRef.current !== "video") chooseTool("video");
       else if (connected && canvas.current) setVideoDialog({ place: { x: canvas.current.centre().x, y: canvas.current.centre().y } });
+    } else if (key === "i") {
+      if (toolRef.current !== "image") chooseTool("image");
+      else pickImages(null);
     } else if (key === "a") {
       if (toolRef.current !== "assistant") chooseTool("assistant");
       else if (connected && canvas.current) addAssistant(canvas.current.centre().x, canvas.current.centre().y);
@@ -1116,7 +1222,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
     } else if (
       (key === "Delete" || key === "Backspace") &&
-      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedAssistant || selectedStroke)
+      (selectedNote ||
+        selectedDiagram ||
+        selectedWidget ||
+        selectedModel ||
+        selectedChecklist ||
+        selectedVideo ||
+        selectedImage ||
+        selectedAssistant ||
+        selectedStroke)
     ) {
       removeSelected();
     } else if (key === "Enter" && selectedAssistant && !target.closest?.("button, a, select")) {
@@ -1134,7 +1248,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editNote(selectedNote.id);
     } else if (
       key === "Escape" &&
-      (selectedNote || selectedDiagram || selectedWidget || selectedModel || selectedChecklist || selectedVideo || selectedAssistant || selectedStroke)
+      (selectedNote ||
+        selectedDiagram ||
+        selectedWidget ||
+        selectedModel ||
+        selectedChecklist ||
+        selectedVideo ||
+        selectedImage ||
+        selectedAssistant ||
+        selectedStroke)
     ) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
@@ -1171,52 +1293,54 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
   const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e) || !e.clipboardData) return;
-    const item: CopiedItem | null = selectedVideo
-      ? { kind: "video", x: selectedVideo.x, y: selectedVideo.y, w: selectedVideo.w, h: selectedVideo.h, url: selectedVideo.url }
-      : selectedChecklist
-        ? {
-            kind: "checklist",
-            x: selectedChecklist.x,
-            y: selectedChecklist.y,
-            w: selectedChecklist.w,
-            title: selectedChecklist.title,
-            tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
-          }
-        : selectedNote
-          ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
-          : selectedDiagram
-            ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
-            : selectedWidget
-              ? {
-                  kind: "widget",
-                  x: selectedWidget.x,
-                  y: selectedWidget.y,
-                  w: selectedWidget.w,
-                  h: selectedWidget.h,
-                  feedId: selectedWidget.feedId,
-                  view: selectedWidget.view,
-                  key: selectedWidget.key,
-                  label: widgetLabel(selectedWidget),
-                }
-              : selectedModel
+    const item: CopiedItem | null = selectedImage
+      ? { kind: "image", x: selectedImage.x, y: selectedImage.y, w: selectedImage.w, h: selectedImage.h, file: selectedImage.file, name: selectedImage.name }
+      : selectedVideo
+        ? { kind: "video", x: selectedVideo.x, y: selectedVideo.y, w: selectedVideo.w, h: selectedVideo.h, url: selectedVideo.url }
+        : selectedChecklist
+          ? {
+              kind: "checklist",
+              x: selectedChecklist.x,
+              y: selectedChecklist.y,
+              w: selectedChecklist.w,
+              title: selectedChecklist.title,
+              tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
+            }
+          : selectedNote
+            ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
+            : selectedDiagram
+              ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
+              : selectedWidget
                 ? {
-                    kind: "model",
-                    x: selectedModel.x,
-                    y: selectedModel.y,
-                    size: selectedModel.w,
-                    assetId: selectedModel.assetId,
-                    part: selectedModel.part,
-                    piece: selectedModel.piece,
-                    color: selectedModel.color,
-                    finish: selectedModel.finish,
-                    materials: selectedModel.materials,
-                    wireframe: selectedModel.wireframe,
-                    explode: selectedModel.explode,
-                    shape: selectedModel.shape,
-                    orientation: selectedModel.orientation,
-                    label: modelLabel(selectedModel),
+                    kind: "widget",
+                    x: selectedWidget.x,
+                    y: selectedWidget.y,
+                    w: selectedWidget.w,
+                    h: selectedWidget.h,
+                    feedId: selectedWidget.feedId,
+                    view: selectedWidget.view,
+                    key: selectedWidget.key,
+                    label: widgetLabel(selectedWidget),
                   }
-                : null;
+                : selectedModel
+                  ? {
+                      kind: "model",
+                      x: selectedModel.x,
+                      y: selectedModel.y,
+                      size: selectedModel.w,
+                      assetId: selectedModel.assetId,
+                      part: selectedModel.part,
+                      piece: selectedModel.piece,
+                      color: selectedModel.color,
+                      finish: selectedModel.finish,
+                      materials: selectedModel.materials,
+                      wireframe: selectedModel.wireframe,
+                      explode: selectedModel.explode,
+                      shape: selectedModel.shape,
+                      orientation: selectedModel.orientation,
+                      label: modelLabel(selectedModel),
+                    }
+                  : null;
     if (!item) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", clipboardText(item));
@@ -1238,6 +1362,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const { x, y, w, h, feedId, view, key } = item;
       createWidget({ x, y, w, h, feedId, view, key })?.then(
         (widget) => selectWidget(widget.id),
+        () => {},
+      );
+      return;
+    }
+    if (item.kind === "image") {
+      const { x, y, w, h, file, name } = item;
+      createImage({ x, y, w, h, file, name })?.then(
+        (image) => selectImage(image.id),
         () => {},
       );
       return;
@@ -1273,7 +1405,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     );
   };
 
-  // Pasting: a copied note or diagram; or, importing a diagram, Mermaid text from elsewhere. Also .mmd files dropped on the canvas.
+  // Pasting: a copied note or diagram; pictures (a screenshot, an image copied in another app); or, importing a diagram, Mermaid
+  // text from elsewhere. Also pictures and .mmd files dropped on the canvas.
   const onPasteDiagram = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e)) return;
     if (readOnly || playback || !connected || !canvas.current) return;
@@ -1282,6 +1415,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (copy) {
       e.preventDefault();
       pasteItem(copy);
+      return;
+    }
+    // Pictures: new pictures in the centre.
+    const pictures = [...(e.clipboardData?.files ?? [])].filter(isImageFile);
+    if (pictures.length > 0) {
+      e.preventDefault();
+      void addImages(pictures, canvas.current.centre(), true);
       return;
     }
     // A link to a video: a new video in the centre.
@@ -1298,13 +1438,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     addDiagram(at.x, at.y, text, false);
   });
   const onDropDiagram = useEffectEvent((e: DragEvent) => {
-    const file = [...(e.dataTransfer?.files ?? [])].find((f) => /\.(mmd|mermaid)$/i.test(f.name));
-    if (!file) return;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    const file = files.find((f) => /\.(mmd|mermaid)$/i.test(f.name));
+    const pictures = files.filter(isImageFile);
+    if (!file && pictures.length === 0) return;
     e.preventDefault();
-    if (readOnly || !connected || !canvas.current || !overCanvas(e.clientX, e.clientY)) return;
+    if (readOnly || playback || !connected || !canvas.current || !overCanvas(e.clientX, e.clientY)) return;
     const at = canvas.current.pointAt(e.clientX, e.clientY);
     if (!at) return;
-    void file.text().then((text) => addDiagram(at.x, at.y, text, false));
+    if (file) void file.text().then((text) => addDiagram(at.x, at.y, text, false));
+    else void addImages(pictures, at);
   });
   useEffect(() => {
     const paste = (e: ClipboardEvent) => onPasteDiagram(e);
@@ -1529,11 +1672,23 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
             <div className="relative flex min-h-0 flex-1">
               <main className="@container relative min-w-0 flex-1">
+                {/* The Image tool's file picker: one or more pictures. */}
+                <input ref={imagePicker} type="file" accept="image/*" multiple hidden onChange={onImagesPicked} />
+                {uploading > 0 && (
+                  <div
+                    role="status"
+                    className="pointer-events-none absolute top-3 left-1/2 z-30 flex w-52 -translate-x-1/2 items-center justify-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-sm shadow-lg"
+                  >
+                    <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                    {uploading === 1 ? "Adding a picture…" : `Adding ${uploading} pictures…`}
+                  </div>
+                )}
                 {rt.canvas ? (
                   <InfiniteCanvas
                     ref={canvas}
                     items={items}
                     background={rt.canvas?.background}
+                    wallpaper={rt.canvas?.wallpaper ?? null}
                     grid={rt.canvas?.grid}
                     snap={snap}
                     noteItems={noteItems}
@@ -1563,6 +1718,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onMove={moveWidget}
                           onResize={resizeWidget}
                           onSetup={setupWidget}
+                          onComment={commentOnNote}
+                        />
+                        <ImagesLayer
+                          images={rt.images}
+                          tool={tool}
+                          selectedId={selectedImageId}
+                          layers={layers}
+                          readOnly={notesReadOnly}
+                          onSelect={selectImage}
+                          onMove={moveImage}
+                          onResize={resizeImage}
                           onComment={commentOnNote}
                         />
                         <VideosLayer
@@ -1783,6 +1949,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         selectedChecklist={selectedChecklist}
                         selectedStroke={selectedStroke}
                         selectedVideo={selectedVideo}
+                        selectedImage={selectedImage}
                         selectedAssistant={selectedAssistant}
                         onChangeVideo={() => setVideoDialog({ place: null })}
                         highlighterColor={highlighterColor}

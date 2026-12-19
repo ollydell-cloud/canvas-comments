@@ -7,7 +7,7 @@ import { ITEM_KINDS, ItemsBackend } from "./persistence.js";
 /**
  * Backups of the whole data folder: `GET /api/export` sends every file as one gzipped JSON bundle,
  * and `scripts/restore-backup.mjs` writes a bundle back into a data folder. Text files (JSON, JSON
- * lines) are kept as text, anything else (thumbnails) as base64. The `cache` folder holds files
+ * lines) are kept as text, anything else (thumbnails, uploaded pictures) as base64. The `cache` folder holds files
  * the server downloads again by itself (the IP location database), so it isn't backed up; nor is
  * the `secrets` folder (people's API keys, encrypted): after a restore they add them again.
  */
@@ -95,8 +95,8 @@ export async function restoreData(backup: Backup, root: string): Promise<number>
 
 /**
  * The same bundle from Postgres: each document as `<collection>/<id>.json` (whole-file stores as
- * `<name>.json`), each canvas's history as `history/<canvasId>.jsonl` and thumbnails as
- * `thumbnails/<canvasId>.<type>`. The `secrets` table is left out, as the secrets folder is.
+ * `<name>.json`), each canvas's history as `history/<canvasId>.jsonl`, thumbnails as
+ * `thumbnails/<canvasId>.<type>` and uploaded image files as `uploads/<name>`. The `secrets` table is left out, as the secrets folder is.
  */
 export async function exportDatabase(pool: Pick<Pool, "query" | "connect">, now = new Date()): Promise<Backup> {
   const files: BackupFile[] = [];
@@ -115,5 +115,7 @@ export async function exportDatabase(pool: Pick<Pool, "query" | "connect">, now 
   for (const [canvasId, text] of logs) files.push({ path: `history/${canvasId}.jsonl`, encoding: "utf8", data: text });
   const pictures = await pool.query<{ canvas_id: string; type: string; data: Buffer }>("SELECT canvas_id, type, data FROM thumbnails ORDER BY canvas_id, type");
   for (const t of pictures.rows) files.push({ path: `thumbnails/${t.canvas_id}.${t.type}`, encoding: "base64", data: t.data.toString("base64") });
+  const uploads = await pool.query<{ name: string; data: Buffer }>("SELECT name, data FROM uploads ORDER BY name");
+  for (const u of uploads.rows) files.push({ path: `uploads/${u.name}`, encoding: "base64", data: u.data.toString("base64") });
   return { format: "canvas-comments-backup", version: 1, exportedAt: now.toISOString(), files };
 }

@@ -10,6 +10,7 @@ import {
   type Stroke,
   type Thread,
   type Video,
+  type CanvasImage,
   type Assistant,
   type Widget,
   DEFAULT_CANVAS_OPTIONS,
@@ -60,6 +61,7 @@ const state = (
   strokes: Stroke[] = [],
   videos: Video[] = [],
   assistants: Assistant[] = [],
+  images: CanvasImage[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -71,6 +73,7 @@ const state = (
   strokes: new Map(strokes.map((s) => [s.id, s])),
   videos: new Map(videos.map((v) => [v.id, v])),
   assistants: new Map(assistants.map((a) => [a.id, a])),
+  images: new Map(images.map((i) => [i.id, i])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -642,6 +645,61 @@ describe("videos", () => {
     expect(messageFor({ kind: "videoRestore", videoId: "v1" }, on(clip()))).toBe("unchanged");
     expect(messageFor({ kind: "videoDelete", videoId: "v1" }, on(null))).toBe("unchanged");
     expect(inverse({ kind: "videoRestore", videoId: "v1" }, on(null))).toEqual({ kind: "videoDelete", videoId: "v1" });
+  });
+});
+
+describe("pictures", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const picture = (extra: Partial<CanvasImage> = {}): CanvasImage => ({
+    id: "i1",
+    canvasId: "c1",
+    x: 10,
+    y: 20,
+    w: 400,
+    h: 300,
+    file: `${"a".repeat(64)}.png`,
+    name: "Plan.png",
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (image: CanvasImage | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], image ? [image] : []);
+
+  it("undoes a move and a resize by setting them back, both coordinates and both sizes together", () => {
+    expect(undoFor({ type: "image.update", imageId: "i1", x: 50, y: 60 }, on(picture()))).toEqual({
+      step: { kind: "image", imageId: "i1", fields: { x: 10, y: 20 } },
+      label: "move picture",
+    });
+    expect(undoFor({ type: "image.update", imageId: "i1", w: 800, h: 600 }, on(picture()))).toEqual({
+      step: { kind: "image", imageId: "i1", fields: { w: 400, h: 300 } },
+      label: "resize picture",
+    });
+    expect(messageFor({ kind: "image", imageId: "i1", fields: { x: 99, w: 500 } }, on(picture()))).toEqual({
+      type: "image.update",
+      imageId: "i1",
+      x: 99,
+      y: 20,
+      w: 500,
+      h: 300,
+    });
+    expect(messageFor({ kind: "image", imageId: "i1", fields: { x: 10 } }, on(picture()))).toBe("unchanged");
+  });
+
+  it("undoes deleting by bringing it back, and redoes by deleting again", () => {
+    expect(undoFor({ type: "image.delete", imageId: "i1" }, on(picture()))).toEqual({ step: { kind: "imageRestore", imageId: "i1" }, label: "delete picture" });
+    expect(messageFor({ kind: "imageRestore", imageId: "i1" }, on(picture()))).toBe("unchanged");
+    expect(messageFor({ kind: "imageRestore", imageId: "i1" }, on(null))).toEqual({ type: "image.restore", imageId: "i1" });
+    expect(inverse({ kind: "imageRestore", imageId: "i1" }, on(null))).toEqual({ kind: "imageDelete", imageId: "i1" });
+  });
+
+  it("undoes choosing a background picture", () => {
+    expect(undoFor({ type: "canvas.options", canvasId: "c1", wallpaper: "aurora" }, on(null))).toEqual({
+      step: { kind: "options", canvasId: "c1", options: { wallpaper: null } },
+      label: "background picture",
+    });
   });
 });
 

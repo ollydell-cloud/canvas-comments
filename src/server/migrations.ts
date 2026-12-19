@@ -141,6 +141,20 @@ export const MIGRATIONS: { id: number; name: string; sql: string }[] = [
       );
     `,
   },
+  {
+    id: 3,
+    name: "uploaded image files",
+    sql: `
+      -- Image files people uploaded for pictures on canvases (the old uploads folder), each once,
+      -- named by its SHA-256 and type. created_at is when it was last uploaded: unused files are
+      -- deleted only some time after it (UploadStore.prune()).
+      CREATE TABLE uploads (
+        name        text PRIMARY KEY,
+        data        bytea NOT NULL,
+        created_at  timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];
 
 /** Applies the migrations not yet recorded in `schema_migrations`. Returns the ids it applied. */

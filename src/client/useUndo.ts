@@ -13,6 +13,7 @@ import {
   type NoteColor,
   type Thread,
   type Video,
+  type CanvasImage,
   type Assistant,
   type Widget,
   type WidgetView,
@@ -28,6 +29,7 @@ import {
   type NoteFields,
   type State,
   type VideoFields,
+  type ImageFields,
   type AssistantFields,
   type WidgetFields,
   addedStep,
@@ -74,6 +76,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "video.create",
   "video.update",
   "video.delete",
+  "image.create",
+  "image.update",
+  "image.delete",
   "assistant.create",
   "assistant.update",
   "assistant.delete",
@@ -138,6 +143,11 @@ export interface Undo {
   /** Changes a video's link, place, size or layer. Resolves once the server has answered. */
   updateVideo: (videoId: string, fields: VideoFields) => Promise<Answer> | null;
   deleteVideo: (videoId: string) => boolean;
+  /** Adds a picture of an uploaded file; resolves with it. */
+  createImage: (fields: { x: number; y: number; w: number; h: number; file: string; name: string }) => Promise<CanvasImage> | null;
+  /** Moves, resizes or restacks a picture. Resolves once the server has answered. */
+  updateImage: (imageId: string, fields: ImageFields) => Promise<Answer> | null;
+  deleteImage: (imageId: string) => boolean;
   /** Adds an AI assistant; resolves with it. */
   createAssistant: (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) => Promise<Assistant> | null;
   /** Changes an assistant's AI service, place, size or layer. Resolves once the server has answered. */
@@ -185,6 +195,7 @@ const isChecklist = (answer: Answer): answer is Checklist => answer !== null && 
 const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array.isArray(answer) && "points" in answer && "width" in answer;
 const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
 const isVideo = (answer: Answer): answer is Video => answer !== null && !Array.isArray(answer) && "url" in answer && "w" in answer;
+const isImage = (answer: Answer): answer is CanvasImage => answer !== null && !Array.isArray(answer) && "file" in answer && "name" in answer;
 const isAssistant = (answer: Answer): answer is Assistant => answer !== null && !Array.isArray(answer) && "messages" in answer && "provider" in answer;
 const isModelsChange = (answer: Answer): answer is ModelsChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "models" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
@@ -246,6 +257,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isStroke(answer)) record({ step: { kind: "strokeDelete", strokeId: answer.id }, label: "highlight" });
           } else if (msg.type === "video.create") {
             if (isVideo(answer)) record({ step: { kind: "videoDelete", videoId: answer.id }, label: "new video" });
+          } else if (msg.type === "image.create") {
+            if (isImage(answer)) record({ step: { kind: "imageDelete", imageId: answer.id }, label: "new picture" });
           } else if (msg.type === "assistant.create") {
             if (isAssistant(answer)) record({ step: { kind: "assistantDelete", assistantId: answer.id }, label: "new assistant" });
           } else if (msg.type === "stroke.erase") {
@@ -261,6 +274,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
               msg.type === "checklist.tick" ||
               msg.type === "stroke.update" ||
               msg.type === "video.update" ||
+              msg.type === "image.update" ||
               msg.type === "assistant.update") &&
             answer === null
           ) {
@@ -347,6 +361,13 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateVideo = useCallback((videoId: string, fields: VideoFields) => change({ type: "video.update", videoId, ...fields }), [change]);
   const deleteVideo = useCallback((videoId: string) => change({ type: "video.delete", videoId }) !== null, [change]);
+  const createImage = useCallback(
+    (fields: { x: number; y: number; w: number; h: number; file: string; name: string }) =>
+      change({ type: "image.create", ...fields }) as Promise<CanvasImage> | null,
+    [change],
+  );
+  const updateImage = useCallback((imageId: string, fields: ImageFields) => change({ type: "image.update", imageId, ...fields }), [change]);
+  const deleteImage = useCallback((imageId: string) => change({ type: "image.delete", imageId }) !== null, [change]);
   const createAssistant = useCallback(
     (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) =>
       change({ type: "assistant.create", ...fields }) as Promise<Assistant> | null,
@@ -436,6 +457,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createVideo,
     updateVideo,
     deleteVideo,
+    createImage,
+    updateImage,
+    deleteImage,
     createAssistant,
     updateAssistant,
     deleteAssistant,
