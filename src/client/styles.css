@@ -12,6 +12,13 @@
   }
 }
 
+/* Short screens (phones in landscape): the tools go in three columns, with undo beside them, so none is cut off. */
+@custom-variant short {
+  @media (max-height: 500px) {
+    @slot;
+  }
+}
+
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
 @keyframes pin-preview {
   from {

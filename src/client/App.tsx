@@ -1872,8 +1872,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   </p>
                 )}
 
-                {/* The tools and, under them, undo and redo: down the left of the canvas, above the zoom controls. Scrolls on a short screen. */}
-                <div className="pointer-events-none absolute top-0 bottom-14 left-0 z-10 flex flex-col items-start gap-2 overflow-y-auto p-4 [scrollbar-width:none]">
+                {/* The tools and, under them, undo and redo: down the left of the canvas, above the zoom controls. On short screens (phones in
+                    landscape) the tools are in three columns with undo beside them; it scrolls only if even that doesn't fit. */}
+                <div className="pointer-events-none absolute top-0 bottom-14 left-0 z-10 flex flex-col items-start gap-2 overflow-y-auto p-4 [scrollbar-width:none] short:flex-row">
                   {rt.canvas && !readOnly && !playback && (
                     <div className="pointer-events-auto">
                       <CanvasToolbar
@@ -1936,7 +1937,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 {rt.canvas && !readOnly && !playback && !moving && (
                   // What the tool or selection can change: bottom centre where there's room beside the zoom controls; at the top on
                   // narrow canvases, clear of the tools at the left. Hidden while moving a thread, whose bar is there.
-                  <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
+                  <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[11.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
                     <div className="pointer-events-auto">
                       <ContextToolbar
                         tool={tool}
