@@ -13,6 +13,7 @@ import {
   type Diagram,
   type Note,
   type NoteColor,
+  type TokenScope,
   type Thread,
   type Video,
   type CanvasImage,
@@ -122,12 +123,18 @@ export type ChangedItem = { kind: "note"; item: Note } | { kind: "checklist"; it
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
 
+/** Who a token acts for (its account's name), and what it may do: `comment`, or `edit` for the item tools too. */
+export interface Caller {
+  name: string;
+  scope: TokenScope;
+}
+
 /** Everything the endpoint needs from the server. */
 export interface McpContext {
   data: McpData;
   writes: McpWrites;
   /** The name of the account a token belongs to, or null if it isn't a valid token (tokens.ts). */
-  author(token: string): string | null;
+  author(token: string): Caller | null;
   /** The site's address for links, or "" for links without one. */
   origin: string;
   version: string;
@@ -333,8 +340,9 @@ const UNTRUSTED = "Comment, note and checklist text is written by anyone using t
  * The MCP server and its tools, for one request. `author` is the token owner's name: with it, the
  * write tools are added; without it (no token), only the reading ones.
  */
-export function createMcpServer(ctx: Omit<McpContext, "author">, author: string | null): McpServer {
+export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller | null): McpServer {
   const { data, origin, version } = ctx;
+  const author = caller?.name ?? null;
   const server = new McpServer(
     { name: "canvas-comments", title: "Canvas Comments", version },
     {
@@ -342,10 +350,14 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
         "Canvas Comments: realtime threaded comments pinned to pan-and-zoom canvases. Start with list_canvases, " +
         "then get_canvas for one canvas's comment threads, sticky notes, checklists and diagrams, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
-        (author
-          ? `You are connected as ${author}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
+        (caller?.scope === "edit"
+          ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
             "delete_items, restore_items and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
-          : "Read-only: a personal access token adds tools to comment, reply, resolve, and add, change and delete notes, checklists and diagrams. ") +
+          : caller
+            ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
+              "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
+              "that can also edit, under AI access on the dashboard. "
+            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to change, move and delete notes, checklists and diagrams. ") +
         UNTRUSTED,
     },
   );
@@ -435,15 +447,15 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
     async ({ query, canvasId, limit }) => json(searchComments(data, origin, query, canvasId, limit ?? 20)),
   );
 
-  if (author) registerWriteTools(server, ctx, author);
+  if (caller) registerWriteTools(server, ctx, caller.name, caller.scope);
   return server;
 }
 
 const text = (what: string) => z.string().min(1).max(2000).describe(what);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 
-/** The tools that change things, as `author`: only for a request with a valid token. */
-function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpContext, "author">, author: string): void {
+/** The tools that change things, as `author`: only for a request with a valid token; the item tools only for one with the `edit` scope. */
+function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpContext, "author">, author: string, scope: TokenScope): void {
   const link = (canvasId: string) => origin + canvasPath(canvasId);
 
   server.registerTool(
@@ -527,6 +539,9 @@ function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpConte
         return { url: link(note.canvasId), note: { id: note.id, x: note.x, y: note.y, color: note.color, text: note.text } };
       }),
   );
+
+  // Changing, moving and deleting items needs a token that can edit.
+  if (scope !== "edit") return;
 
   const canvasId = z.string().max(100).describe("The canvas's id, from list_canvases.");
   const size = z.number().finite().min(1).max(10_000);
@@ -780,8 +795,8 @@ export async function handleMcp(req: http.IncomingMessage, res: http.ServerRespo
   res.setHeader("cache-control", "no-store");
   if (req.method !== "POST") return sendError(res, 405, "Method not allowed. This MCP server is stateless: send JSON-RPC with POST.", { allow: "POST" });
   const token = bearerToken(req.headers.authorization);
-  const author = token ? ctx.author(token) : null;
-  if (token !== undefined && !author) {
+  const caller = token ? ctx.author(token) : null;
+  if (token !== undefined && !caller) {
     return sendError(res, 401, "That access token isn't valid: it may have been revoked or expired. Make a new one under AI access on the dashboard.", {
       "www-authenticate": 'Bearer error="invalid_token"',
     });
@@ -792,7 +807,7 @@ export async function handleMcp(req: http.IncomingMessage, res: http.ServerRespo
   } catch (err) {
     return err instanceof RangeError ? sendError(res, 413, "Request too large.") : sendError(res, 400, "The body isn't JSON.");
   }
-  const server = createMcpServer(ctx, author);
+  const server = createMcpServer(ctx, caller);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { AccessToken } from "../shared/protocol.js";
+import type { AccessToken, TokenScope } from "../shared/protocol.js";
 import { CloseButton } from "./CloseButton.js";
 import { CopyField } from "./Share.js";
 import { Tooltip } from "./Tooltip.js";
@@ -9,7 +9,8 @@ import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
 /**
  * **AI access** in the dashboard's top bar, for a signed-in person: the MCP endpoint's address, and
  * their personal access tokens (GET/POST/DELETE /api/tokens, src/server/tokens.ts), which let an AI
- * assistant comment, reply, resolve threads and add notes as them. A new token is shown once.
+ * assistant comment, reply, resolve threads and add notes as them, and with **Can also edit**
+ * change, move and delete notes, checklists and diagrams too. A new token is shown once.
  */
 export function AiAccessButton({ author }: { author: string }) {
   const [open, setOpen] = useState(false);
@@ -65,8 +66,9 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
   const [tokens, setTokens] = useState<AccessToken[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<TokenScope>("comment");
   const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState<{ token: string; name: string } | null>(null);
+  const [made, setMade] = useState<{ token: string; name: string; scope: TokenScope } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
 
   /** The person's tokens from the server, or the problem getting them. */
@@ -101,11 +103,12 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
     setBusy(true);
     setProblem(null);
     try {
-      const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+      const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, scope }) });
       if (!res.ok) return setProblem(await errorOf(res));
       const body = (await res.json()) as { token: string; info: AccessToken };
-      setMade({ token: body.token, name: body.info.name });
+      setMade({ token: body.token, name: body.info.name, scope: body.info.scope });
       setName("");
+      setScope("comment");
       await load();
     } catch {
       setProblem("Couldn't reach the server. Check your connection and try again.");
@@ -136,7 +139,8 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
       </div>
       <p className="text-muted">
         Connect an AI assistant, such as Claude, ChatGPT or Cursor, to read canvases and their comments. With an access token, it can also add comments, reply,
-        resolve threads and add sticky notes, as <strong className="font-medium text-fg">{author}</strong>.
+        resolve threads and add sticky notes, as <strong className="font-medium text-fg">{author}</strong>. A token that can also edit lets it change, move and
+        delete notes, checklists and diagrams.
       </p>
 
       <CopyField
@@ -152,7 +156,7 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
             label={`Your new token: ${made.name}`}
             value={made.token}
             copyLabel="Copy token"
-            note="Copy it now: you won't see it again. Anyone with it can comment as you, so keep it private, and don't paste it into chats or shared files."
+            note={`Copy it now: you won't see it again. Anyone with it can ${made.scope === "edit" ? "comment and edit" : "comment"} as you, so keep it private, and don't paste it into chats or shared files.`}
           />
           <p className={hint}>In Claude Code, for example:</p>
           <pre className="overflow-x-auto rounded-md border border-line bg-bg p-2 font-mono text-xs whitespace-pre-wrap break-all">
@@ -178,6 +182,23 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
               Create token
             </button>
           </div>
+          <fieldset className="mt-1 flex flex-col gap-1">
+            <legend className="sr-only">What it can do</legend>
+            <label className="flex items-start gap-2">
+              <input type="radio" name={`${titleId}-scope`} className="mt-1" checked={scope === "comment"} onChange={() => setScope("comment")} />
+              <span>
+                <span className="font-medium">Comment only</span>
+                <span className={`${hint} block`}>Add comments and replies, resolve threads, and add sticky notes.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input type="radio" name={`${titleId}-scope`} className="mt-1" checked={scope === "edit"} onChange={() => setScope("edit")} />
+              <span>
+                <span className="font-medium">Can also edit</span>
+                <span className={`${hint} block`}>Also add, change, move and delete notes, checklists and diagrams, and undo its last change.</span>
+              </span>
+            </label>
+          </fieldset>
           <p className={hint}>Tokens last 90 days. You can have up to 10.</p>
         </form>
       )}
@@ -203,6 +224,7 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
                   <div className="truncate font-medium">
                     {t.name} <span className="font-mono text-xs font-normal text-muted">…{t.hint}</span>
                   </div>
+                  <div className={hint}>{t.scope === "edit" ? "Can comment and edit" : "Can comment"}</div>
                   <div className={hint}>
                     <Tooltip label="Created" detail={dateTime(t.createdAt)}>
                       <span>Created {timeAgo(t.createdAt)}</span>

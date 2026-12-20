@@ -580,8 +580,9 @@ const server = http.createServer(async (req, res) => {
       data: MCP_DATA,
       writes: MCP_WRITES,
       author: (token) => {
-        const accountId = tokens.verify(token);
-        return (accountId && accounts.get(accountId)?.name) || null;
+        const checked = tokens.check(token);
+        const name = checked ? accounts.get(checked.accountId)?.name : undefined;
+        return checked && name ? { name, scope: checked.scope } : null;
       },
       origin: originOf(req.headers) ?? "",
       version: RELEASE.version ?? "dev",

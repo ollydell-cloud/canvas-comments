@@ -1,12 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { textFileFor, type TextFile } from "./persistence.js";
-import type { AccessToken } from "../shared/protocol.js";
+import { type AccessToken, TOKEN_SCOPES, type TokenScope } from "../shared/protocol.js";
 import { CONTROL_CHARS } from "./threads.js";
 
 /**
  * Personal access tokens: a signed-in person makes one for an AI assistant, which sends it to the
- * MCP endpoint (`Authorization: Bearer ccp_…`) to comment, reply, resolve and add notes as them.
+ * MCP endpoint (`Authorization: Bearer ccp_…`) to comment, reply, resolve and add notes as them,
+ * and with the `edit` scope to change notes, checklists and diagrams too (DECISIONS.md, 127).
  * Only a SHA-256 hash of each token is kept, in `<DATA_DIR>/tokens.json`: the token itself is shown
  * once, when it's made. Tokens expire after TOKEN_TTL_MS and can be revoked. See DECISIONS.md (112).
  */
@@ -27,8 +28,15 @@ export interface StoredToken extends AccessToken {
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** What the browser is shown about a token: never its hash or account. */
-function info({ id, name, hint, createdAt, expiresAt, lastUsedAt }: StoredToken): AccessToken {
-  return { id, name, hint, createdAt, expiresAt, lastUsedAt };
+function info({ id, name, scope, hint, createdAt, expiresAt, lastUsedAt }: StoredToken): AccessToken {
+  return { id, name, scope, hint, createdAt, expiresAt, lastUsedAt };
+}
+
+/** A token's scope from a request: `comment` (the default) or `edit`. */
+export function cleanTokenScope(value: unknown): TokenScope {
+  if (value === undefined) return "comment";
+  if (!TOKEN_SCOPES.includes(value as TokenScope)) throw new TokenError("A token can comment, or comment and edit.");
+  return value as TokenScope;
 }
 
 export class TokenError extends Error {}
@@ -67,7 +75,12 @@ export class TokenStore {
     try {
       const text = await this.file.read();
       const data = text === null ? null : (JSON.parse(text) as unknown);
-      if (Array.isArray(data)) for (const t of data) if (isStored(t) && Date.parse(t.expiresAt) > now) this.byHash.set(t.hash, t);
+      if (Array.isArray(data)) {
+        for (const t of data) {
+          // Tokens made before scopes could only comment and add notes: they keep doing just that.
+          if (isStored(t) && Date.parse(t.expiresAt) > now) this.byHash.set(t.hash, { ...t, scope: TOKEN_SCOPES.includes(t.scope) ? t.scope : "comment" });
+        }
+      }
       if (Array.isArray(data) && data.length !== this.byHash.size) this.save(); // dropped expired ones
     } catch (err) {
       console.warn("Skipping unreadable tokens:", err);
@@ -83,8 +96,9 @@ export class TokenStore {
   }
 
   /** Makes a token. `token` is the only time it exists outside the person's hands. */
-  create(accountId: string, name: unknown, now = Date.now()): { token: string; info: AccessToken } {
+  create(accountId: string, name: unknown, now = Date.now(), scope: unknown = "comment"): { token: string; info: AccessToken } {
     const clean = cleanTokenName(name);
+    const cleanScope = cleanTokenScope(scope);
     if (this.list(accountId, now).length >= MAX_TOKENS_PER_ACCOUNT) {
       throw new TokenError(`You can have at most ${MAX_TOKENS_PER_ACCOUNT} tokens. Revoke one you no longer use first.`);
     }
@@ -93,6 +107,7 @@ export class TokenStore {
       id: randomUUID(),
       accountId,
       name: clean,
+      scope: cleanScope,
       hint: token.slice(-4),
       hash: hashOf(token),
       createdAt: new Date(now).toISOString(),
@@ -118,13 +133,18 @@ export class TokenStore {
 
   /** The account a token belongs to, or null if it isn't one, was revoked or has expired. Notes when it was used. */
   verify(token: string, now = Date.now()): string | null {
+    return this.check(token, now)?.accountId ?? null;
+  }
+
+  /** The account a token belongs to and what it may do, or null, as verify(). Notes when it was used. */
+  check(token: string, now = Date.now()): { accountId: string; scope: TokenScope } | null {
     if (!token.startsWith(TOKEN_PREFIX) || token.length > 100) return null;
     const stored = this.byHash.get(hashOf(token));
     if (!stored || Date.parse(stored.expiresAt) <= now) return null;
     const last = stored.lastUsedAt ? Date.parse(stored.lastUsedAt) : 0;
     stored.lastUsedAt = new Date(now).toISOString();
     if (now - last >= LAST_USED_SAVE_MS) this.save();
-    return stored.accountId;
+    return { accountId: stored.accountId, scope: stored.scope };
   }
 
   private save(): void {
@@ -173,7 +193,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 /**
- * /api/tokens for the signed-in person: GET lists their tokens, POST `{ name }` makes one (its
+ * /api/tokens for the signed-in person: GET lists their tokens, POST `{ name, scope? }` makes one (its
  * token in the answer, once), DELETE /api/tokens/<id> revokes one. Changes must come from this
  * site (the Origin header) as JSON, on top of the session cookie being SameSite=Lax.
  * Returns false for other paths.
@@ -189,8 +209,8 @@ export async function handleTokens(req: IncomingMessage, res: ServerResponse, ur
   if (parts.length === 2 && req.method === "POST") {
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
     try {
-      const body = (await readJson(req)) as { name?: unknown } | null;
-      const made = deps.tokens.create(deps.accountId, body?.name);
+      const body = (await readJson(req)) as { name?: unknown; scope?: unknown } | null;
+      const made = deps.tokens.create(deps.accountId, body?.name, Date.now(), body?.scope);
       return (json(res, 201, { token: made.token, info: made.info }), true);
     } catch (err) {
       if (err instanceof TokenError) return (json(res, 400, { error: err.message }), true);

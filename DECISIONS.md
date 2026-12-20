@@ -1287,6 +1287,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to step back through several of an assistant's changes (a stack per owner), or to see its changes grouped in History.
 
+### 127. Tokens comment, or comment and edit, chosen when they're made
+
+**Decision:** An access token has a `scope`: `comment` (comments, replies, resolving and sticky notes) or `edit` (the item tools too: adding, changing, moving, layering, deleting, restoring and undoing notes, checklists and diagrams). It's chosen under **AI access** when the token is made (**Comment only** is the default) and can't be changed. Tokens saved before scopes load as `comment`. The MCP endpoint registers only the tools a token's scope allows, and says so in its instructions.
+
+**Why:** An assistant that can delete and move things needs more trust than one that can only add comments, and people should choose that, token by token. Two scopes cover the two kinds of assistant people asked for, one that reviews and one that builds, and are easy to explain on one screen. Leaving tools out, rather than refusing their calls, means an assistant never plans with a tool it can't use. Old tokens become `comment` because that's what they were made for: the item tools came after them. A fixed scope keeps a token's power from growing after it's handed to an assistant.
+
+**Cost:** Tokens made in the hours between the item tools (123) and this lose those tools until their owner makes an `edit` token. No finer scopes (deleting without editing, one canvas only).
+
+**Revisit when:** people want a token for one canvas, or to let an assistant add but not delete (a list of tools per token), or OAuth arrives (scopes map to OAuth scopes).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

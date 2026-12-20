@@ -366,6 +366,8 @@ function fakeWrites() {
 }
 
 const TOKEN = "ccp_valid";
+/** A token that can only comment and add notes. */
+const COMMENT_TOKEN = "ccp_comment";
 
 describe("handleMcp over HTTP", () => {
   let server: http.Server;
@@ -374,7 +376,7 @@ describe("handleMcp over HTTP", () => {
   const ctx: McpContext = {
     data: data(THREADS),
     writes: fake.writes,
-    author: (token) => (token === TOKEN ? "Ada" : null),
+    author: (token) => (token === TOKEN ? { name: "Ada", scope: "edit" } : token === COMMENT_TOKEN ? { name: "Ada", scope: "comment" } : null),
     origin: ORIGIN,
     version: "1.2.3",
   };
@@ -562,6 +564,29 @@ describe("handleMcp over HTTP", () => {
     const gone = await client.callTool({ name: "update_item", arguments: { canvasId: "a", itemId: "gone", text: "Hi" } });
     expect(gone.isError).toBe(true);
     expect(result(gone).error).toContain("no note, checklist or diagram");
+    await client.close();
+  });
+
+  it("with a token that can only comment, lists the comment tools and add_note, not the item tools", async () => {
+    const client = await connect(COMMENT_TOKEN);
+    expect(client.getInstructions()).toContain("can only comment");
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_comment",
+      "add_note",
+      "find_space",
+      "get_canvas",
+      "list_canvases",
+      "reply",
+      "resolve_thread",
+      "search_comments",
+    ]);
+    // An unknown tool: an error result or a thrown protocol error, depending on the SDK's version.
+    const refused = await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: ["n1"] } }).then(
+      (r) => r.isError === true,
+      () => true,
+    );
+    expect(refused).toBe(true);
     await client.close();
   });
 

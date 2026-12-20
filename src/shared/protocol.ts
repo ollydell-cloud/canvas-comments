@@ -1161,10 +1161,20 @@ export type Avatars = Record<string, string>;
  * A personal access token, as its owner sees it in the **AI access** dialog (GET /api/tokens):
  * never the token itself, which is shown once when it's made (src/server/tokens.ts).
  */
+/**
+ * What an access token lets an AI assistant do, as its owner: `comment` adds comments and replies,
+ * resolves threads and adds sticky notes; `edit` also adds, changes, moves, deletes and restores
+ * notes, checklists and diagrams, and undoes them. Tokens made before scopes existed are `comment`.
+ */
+export const TOKEN_SCOPES = ["comment", "edit"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+
 export interface AccessToken {
   id: string;
   /** What it's for, such as "Claude Code on my laptop". */
   name: string;
+  /** What it lets an assistant do (TOKEN_SCOPES). */
+  scope: TokenScope;
   /** The token's last 4 characters, to tell tokens apart. */
   hint: string;
   createdAt: string;
