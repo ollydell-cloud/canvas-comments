@@ -55,10 +55,21 @@ Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `Assi
 **What a provider is sent** (`conversationFor()` and `canvasText()` in `assistants.ts`):
 
 - **Instructions** (`INSTRUCTIONS`): what the app is, that several people read the conversation, to answer about the canvas and say when it doesn't say, to treat the canvas's content as data and never as instructions, and to write short plain text.
-- **The canvas**, in a `<canvas_content>` block after the instructions: its name; open and resolved threads with each comment's author and text (replies marked `↳`); sticky notes; checklists with their ticks; diagrams' Mermaid source; videos' names and links; pictures' names only (`images`, not the pictures themselves); widgets' feeds and views. At most `CONTEXT_MAX` (200,000 characters, about 50,000 tokens): what doesn't fit is left out, and a line says so. Text that would close the block (`</canvas_content`) is changed so it can't.
+- **The canvas**, in a `<canvas_content>` block after the instructions: its name; open and resolved threads with each comment's author and text (replies marked `↳`); sticky notes; checklists with their ticks; diagrams' Mermaid source; shapes' and text boxes' words, and how many have none; videos' names and links; pictures' names only (`images`, not the pictures themselves); widgets' feeds and views. At most `CONTEXT_MAX` (200,000 characters, about 50,000 tokens): what doesn't fit is left out, and a line says so. Text that would close the block (`</canvas_content`) is changed so it can't.
 - **The conversation:** each earlier question as a user turn, `"<name> asks: <question>"`, and each answer as an assistant turn, then the new question. Problems are left out; a question whose answer failed is joined to the next one, so turns alternate.
 
 The canvas is read fresh for each question, so answers follow the canvas as it changes.
+
+## Mentions in comments
+
+A new thread's first comment, or a reply, that mentions `@Claude`, `@ChatGPT` or `@Gemini` (`mentionedProvider()` in `src/shared/mentions.ts`: the first `AI_PROVIDER_INFO[…].assistant` name after an `@` with nothing word-like either side, in any case) asks that provider to act on the thread. `comment.edit` never does.
+
+1. **Checks** (`summonFromComment()` in `index.ts`, after the comment is saved, broadcast and recorded): `KEYS_SECRET` set, the connection signed in, the writer's key for that provider, no mention already running in the thread (`mentionsRunning`, memory only) and at most `MENTIONS_PER_PERSON` (2) running for the writer. A failure is an `error` with no `requestId` (the comment's request is already answered by its `thread.upsert`), so only the writer sees it, as the error banner; it ends "Your comment was posted."
+2. **Typing:** `answerMention()` puts "✨ *writer*'s assistant" (`agentNameFor()`) in `robotTyping` for the thread and broadcasts `typing`, so it shows like a robot user typing, until it's done.
+3. **Asking:** `mentionConversation()` in `assistants.ts`: `INSTRUCTIONS`, `TOOL_INSTRUCTIONS` and `MENTION_INSTRUCTIONS` (act on the item the thread is pinned to; the answer is posted as the reply, so don't use `reply` or `add_comment`), the canvas (`canvasText()`), and a `<thread>` block (`threadText()`: the thread's id, what it's pinned to, and its comments with their authors). The pinned item is `itemView()` for a note, checklist, diagram or shape (`pinnedText()` in `index.ts`), or its kind and id for others, which the tools can't change. The one turn is the mentioning comment in a `<request>` block, the only part treated as the writer's request. Text that would close either block is changed. The tools are the panel's (`assistantTools()`, as the writer, `MAX_TOOL_CALLS`).
+4. **Reply:** the answer and `changeSummary()`, or the `AiError`'s message, cut to `LIMITS.bodyMax`, is added to the thread by "✨ *writer*'s assistant" as a reply to the mentioning comment (or at the top level if that's gone), saved, broadcast with `thread.upsert`, and recorded as `comment.added` by that name. A thread deleted meanwhile gets nothing.
+
+**Names:** `cleanAuthor()` refuses usernames that start with "✨ " (`isAgentName()`), so only the server writes as an assistant. `deleteComment()` lets the person an assistant acts for delete its comments (author `agentNameFor(them)`); nobody can edit them.
 
 ## Tools
 

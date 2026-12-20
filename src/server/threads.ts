@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { AVATAR_COLOR_PATTERN, LIMITS, type Anchor, type Canvas, type Comment, type Thread } from "../shared/protocol.js";
+import {
+  AGENT_MARK,
+  AVATAR_COLOR_PATTERN,
+  LIMITS,
+  agentNameFor,
+  isAgentName,
+  type Anchor,
+  type Canvas,
+  type Comment,
+  type Thread,
+} from "../shared/protocol.js";
 
 /** Thrown for bad requests; the message is sent back to the client that sent it. */
 export class UserError extends Error {}
@@ -15,6 +25,8 @@ export function cleanAuthor(value: unknown): string {
   if (author.length > LIMITS.authorMax) {
     throw new UserError(`Username must be at most ${LIMITS.authorMax} characters.`);
   }
+  // "✨ Ada's assistant" is how an AI assistant acting for Ada is shown, and it replies under that name: nobody can type one.
+  if (isAgentName(author)) throw new UserError(`Usernames starting with ${AGENT_MARK} are kept for AI assistants.`);
   return author;
 }
 
@@ -201,7 +213,8 @@ export function toggleLike(thread: Thread, author: string, commentId: unknown): 
 export function deleteComment(thread: Thread, author: string, commentId: unknown): boolean {
   const comment = findComment(thread, commentId);
   if (comment.deleted) return thread.comments.length > 0;
-  if (comment.author !== author) throw new UserError("You can only delete your own comments.");
+  // An assistant's reply to someone's mention is theirs to delete too.
+  if (comment.author !== author && comment.author !== agentNameFor(author)) throw new UserError("You can only delete your own comments.");
 
   if (hasReplies(thread, comment.id)) {
     comment.deleted = true;

@@ -27,6 +27,8 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
+│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini): mentionedProvider() for the server, mentionParts() for highlighting
+│   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
 │   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
@@ -44,7 +46,7 @@ sidebar_label: Project structure
 │   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change
-│   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor()
+│   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor(), and mentionConversation() for a mention in a comment
 │   │   ├── assistantTools.ts  The canvas assistant's tools: the MCP endpoint's own, tied to its canvas, and the summary of what it changed
 │   │   ├── assistantTools.test.ts Tests for the assistant's tools
 │   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
@@ -164,6 +166,7 @@ sidebar_label: Project structure
 │       ├── dragCursor.ts      The cursor for the whole page while something is dragged
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
+│       ├── CommentText.tsx    A comment's words, with mentions of the assistants highlighted
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right

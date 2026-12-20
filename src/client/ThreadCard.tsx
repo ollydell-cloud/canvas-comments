@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { ClientMessage, Comment, Thread, ThreadEvent } from "../shared/protocol.js";
+import { type ClientMessage, type Comment, type Thread, type ThreadEvent, agentNameFor } from "../shared/protocol.js";
+import { CommentText } from "./CommentText.js";
 import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
@@ -63,7 +64,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send,
           <p className={hint}>This canvas is locked. You can read it, but only {lockedBy} can comment.</p>
         ) : (
           <Composer
-            placeholder="Add to thread…"
+            placeholder="Add to thread, or ask @Claude…"
             disabled={disabled}
             onTyping={onTyping}
             onSubmit={(body) => send({ type: "comment.add", threadId: thread.id, parentId: null, body })}
@@ -159,7 +160,9 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                 />
               </div>
             ) : (
-              <p className="mt-0.5 mb-1 text-sm leading-[1.45] wrap-anywhere whitespace-pre-wrap">{comment.body}</p>
+              <p className="mt-0.5 mb-1 text-sm leading-[1.45] wrap-anywhere whitespace-pre-wrap">
+                <CommentText body={comment.body} />
+              </p>
             )}
             <div className="mb-1 flex items-center gap-3.5 text-[13px]">
               <button
@@ -188,7 +191,8 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                   Edit
                 </button>
               )}
-              {comment.author === me && (
+              {/* An assistant's reply to my mention is mine to delete, not to edit. */}
+              {(comment.author === me || comment.author === agentNameFor(me)) && (
                 <button className={btnLinkDanger} disabled={disabled} onClick={() => setConfirmingDelete(true)} aria-haspopup="dialog">
                   Delete
                 </button>
