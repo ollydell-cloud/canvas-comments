@@ -11,6 +11,8 @@ An **AI assistant** is a box on a canvas where you ask Claude, ChatGPT or Gemini
 - "Which questions are still open?"
 - "Summarise the sticky notes."
 - "Turn the checklist into a plan for next week."
+- "Add a sticky note for each open question, in a row under the checklist."
+- "Draw a flowchart of the sign-up steps."
 
 Everyone on the canvas sees the conversation: who asked each question, and the answers. It answers with **your own API key** for the AI service, so you pay the service for what you ask, not Canvas Comments.
 
@@ -27,7 +29,7 @@ In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenA
 
 - **Your key stays private.** It's kept encrypted, and it's never shown again, not even to you: you see only its last four characters. To change it, select **Replace**; to stop using it, select **Remove**, then **Really remove?**.
 - **Use a personal key**, ideally with a spending limit set at the service. Don't use a key shared with your team, or one used for anything in production.
-- **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos, pictures and widgets to the service (not the pictures themselves). Don't ask about a canvas holding anything you wouldn't send to that service.
+- **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos, pictures and widgets to the service (not the pictures themselves). When it uses its tools, it's sent more of the same, such as where items are. Don't ask about a canvas holding anything you wouldn't send to that service.
 
 If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
 
@@ -47,6 +49,18 @@ Your question appears for everyone, followed by "Claude is answering" and your n
 The assistant reads the canvas as it is when you ask, and remembers the conversation so far, so you can ask follow-up questions such as "And who raised that?".
 
 Under each answer is the model that wrote it, such as **claude-opus-5-5**. Hover over it to see whose key paid for it.
+
+## Ask it to change the canvas
+
+The assistant can also make changes when you ask it to: add, change, move and delete sticky notes, checklists and diagrams, add comments and replies, and resolve threads. For example, "Move the yellow notes into a row" or "Reply to Priya's question with the date we agreed".
+
+- **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **✨ *your name*'s assistant** shows on the canvas, pointing at each thing it changes.
+- **Only this canvas,** and only when your question asks for a change. It won't delete anything you didn't clearly ask it to.
+- **At most 25 steps per question.** For bigger jobs, ask in parts.
+- **It says what it did.** The answer ends with a line such as "On this canvas, it added an item (3 times)."
+- **To take back its last step,** click **✨ *your name*'s assistant** among the people on the canvas and select **Undo its last change** (see [Use it from an AI assistant](ai-assistants.md)).
+
+On a locked canvas, it can only change things if the canvas is yours.
 
 ## Choose who answers
 

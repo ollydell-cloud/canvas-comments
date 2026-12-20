@@ -1297,6 +1297,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want a token for one canvas, or to let an assistant add but not delete (a list of tools per token), or OAuth arrives (scopes map to OAuth scopes).
 
+### 128. The canvas's AI assistant changes the canvas with the MCP endpoint's own tools
+
+**Decision:** When asked, the AI assistant on a canvas can comment, reply, resolve, and add, change, move, layer, delete, restore and undo notes, checklists and diagrams, as the person who asked, with their key. It uses the MCP endpoint's tools from one list (`readTools()`, `writeTools()`), offered to Claude, ChatGPT and Gemini through each one's tool calling, tied to the assistant's canvas, at most 25 calls per question. Its answer ends with a line saying what it changed.
+
+**Why:** The assistant could only talk about the canvas; people asked it to do things there, which an agent connected through MCP already could. One list of tools means one set of rules, descriptions and argument checks for both, and every change goes through `MCP_WRITES`: the same history, live updates, presence ("✨ Ada's assistant") and undo. It acts as the asker because they could make the same changes by hand, and their key pays. Tying it to its canvas (no `canvasId` in its schemas, threads checked) stops text on the canvas steering it elsewhere. A cap and a summary line keep a question's cost and reach visible.
+
+**Cost:** Three providers' tool-calling formats to keep up with. Text on the canvas can still try to steer it within that canvas: the instructions say not to follow it, and the person can undo the last step. Each question may cost more: several rounds, each resending the conversation. There's no switch to answer without tools.
+
+**Revisit when:** people want an assistant that only answers (a setting on the assistant), or it should work across canvases, or providers change how tools are called.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
