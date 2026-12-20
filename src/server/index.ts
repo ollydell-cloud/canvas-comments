@@ -30,9 +30,8 @@ import {
   feedInfo,
   isAircraftFeed,
   isWallpaperFile,
-  agentNameFor,
 } from "../shared/protocol.js";
-import { mentionedProvider } from "../shared/mentions.js";
+import { mentionReplyName, mentionedProvider } from "../shared/mentions.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
 import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
@@ -1887,10 +1886,11 @@ const MENTIONS_PER_PERSON = 2;
 
 /**
  * A comment that mentions @Claude, @ChatGPT or @Gemini (shared/mentions.ts) asks that assistant to act
- * on its thread, with the writer's own key, as the writer (answerMention()). When it can't, only the
- * writer is told why, with an error that answers no request; the comment stays posted either way.
+ * on its thread, with the writer's own key, as the writer (answerMention()), reopening the thread if
+ * it was resolved. When it can't, only the writer is told why, with an error that answers no request,
+ * and the thread is left as it was; the comment stays posted either way.
  */
-function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment, author: string): void {
+async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment, author: string): Promise<void> {
   const provider = mentionedProvider(comment.body);
   if (!provider) return;
   const { company, assistant: name } = AI_PROVIDER_INFO[provider];
@@ -1904,7 +1904,19 @@ function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment, auth
   if ([...mentionsRunning.values()].filter((who) => who === author).length >= MENTIONS_PER_PERSON) {
     return tell(`Your assistants are already working in ${MENTIONS_PER_PERSON} threads. Mention ${name} again once one has replied.`);
   }
-  mentionsRunning.set(thread.id, author);
+  mentionsRunning.set(thread.id, author); // before anything waits, so a second mention can't start too
+  try {
+    if (thread.resolved) {
+      // Asking for more work on it: it's open again, reopened by the person who asked.
+      setResolved(thread, author, false);
+      await store.save(thread);
+      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+      await record(thread.canvasId, "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+    }
+  } catch (err) {
+    mentionsRunning.delete(thread.id);
+    throw err;
+  }
   void answerMention(thread.id, comment.id, provider, account.id, key, author).finally(() => mentionsRunning.delete(thread.id));
 }
 
@@ -1925,10 +1937,10 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
 
 /**
  * Answers a mention: shows the assistant typing in the thread, runs the provider with the MCP tools as
- * the writer (like answerQuestion()), then replies to the mentioning comment as "✨ Ada's assistant".
+ * the writer (like answerQuestion()), then replies to the mentioning comment as "Claude (for Ada)".
  */
 async function answerMention(threadId: string, commentId: string, provider: AiProvider, accountId: string, key: string, author: string): Promise<void> {
-  const name = agentNameFor(author);
+  const name = mentionReplyName(provider, author);
   const start = store.get(threadId);
   if (!start) return;
   const canvasId = start.canvasId;
@@ -2612,7 +2624,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await store.save(thread);
       publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
-      summonFromComment(ws, thread, thread.comments[0]!, author);
+      await summonFromComment(ws, thread, thread.comments[0]!, author);
       return;
     }
     case "comment.add": {
@@ -2623,7 +2635,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       setTyping(ws, null); // the comment has arrived, so stop showing "typing"
       const comment = thread.comments.at(-1)!;
       await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
-      summonFromComment(ws, thread, comment, author);
+      await summonFromComment(ws, thread, comment, author);
       return;
     }
     case "comment.edit": {

@@ -15,6 +15,19 @@ const NAMES = new Map(AI_PROVIDERS.map((p) => [AI_PROVIDER_INFO[p].assistant.toL
 const SOURCE = `(?<![\\p{L}\\p{N}_@.])@(${[...NAMES.keys()].join("|")})(?![\\p{L}\\p{N}_])`;
 const mentions = () => new RegExp(SOURCE, "giu");
 
+/**
+ * The name an assistant's reply to a mention is posted under: "Claude (for Ada)", naming the model and
+ * the person it acts for. Nobody can choose a name like it (cleanAuthor() in src/server/threads.ts).
+ */
+export const mentionReplyName = (provider: AiProvider, owner: string) => `${AI_PROVIDER_INFO[provider].assistant} (for ${owner})`;
+
+const REPLY_NAME = new RegExp(`^(?:${[...NAMES.keys()].join("|")}) \\(for (.+)\\)$`, "iu");
+
+/** Whose assistant a name like "Claude (for Ada)" is: "Ada", or null for any other name. */
+export function mentionReplyOwner(author: string): string | null {
+  return REPLY_NAME.exec(author)?.[1] ?? null;
+}
+
 /** The assistant a comment mentions first, or null. A comment summons at most one. */
 export function mentionedProvider(body: string): AiProvider | null {
   const found = mentions().exec(body);

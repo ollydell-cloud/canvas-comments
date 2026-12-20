@@ -68,12 +68,13 @@ You don't need an assistant on the canvas to ask for help. Write **@Claude**, **
 
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
-- **Everyone watches:** while it works, the thread shows **✨ *your name*'s assistant is typing…**, and its pointer moves to what it changes.
-- **Its reply** comes from **✨ *your name*'s assistant**, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, **✨ *your name*'s assistant**, moves to what it changes.
+- **Its reply** comes from **Claude (for *your name*)**, or ChatGPT or Gemini, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
 - **One at a time per thread:** while it's working in a thread, another mention there has to wait.
 - Mentions of the three names show in blue in comments. Only the first one in a comment counts, and editing a comment doesn't ask again.
 
-Names starting with ✨ are kept for assistants, so nobody can choose one as their username.
+Names starting with ✨, and names like **Claude (for Ada)**, are kept for assistants, so nobody can choose one as their username.
 
 ## Choose who answers
 
