@@ -168,6 +168,46 @@ A picture is an image file someone uploaded, shown on a canvas. The file is stor
 - **Quota:** each person may upload `UPLOAD_QUOTA_MB` (100) of new files in any 24 hours: `UploadQuota` in `src/server/uploadQuota.ts`, counted in hourly totals per signed-in account (`account:<id>`, from the session cookie) or else per visitor address (`address:<ip>`, `visitorAddress()`). Only a file the server doesn't have yet counts (`UploadStore.nameOf()`, then `has()`); a save that fails is refunded. It's kept in memory only, so no addresses are written to disk, and a restart starts everyone afresh; the heartbeat's `sweep()` forgets people with nothing left in the window.
 - **Backups:** the export bundle has them as `uploads/<name>` (base64), from the folder or the table; `importData()` copies the folder into the table.
 
+## Shape
+
+```ts
+interface Shape {
+  id: string;              // UUID
+  canvasId: string;
+  type: "rect" | "ellipse" | "line" | "text"; // SHAPE_TYPES; "text" is a text box with no box drawn
+  x: number;               // top left corner, in world coordinates
+  y: number;
+  w: number;               // a box's size, 1–20,000 (LIMITS.shapeSizeMax); a line goes from (x, y) to (x + w, y + h), so its w and h may be 0 or negative
+  h: number;
+  rotation: number;        // degrees about its middle, 0–359
+  fill: string | null;     // "#rrggbb" (SHAPE_COLOR), or null for none
+  stroke: string | null;   // "#rrggbb", or null: no outline for a box, the theme's text colour for a line
+  strokeWidth: number;     // 0–40, in steps of 0.5
+  radius: number;          // a rectangle's corners, 0–1,000
+  text: string;            // plain text inside it (a text box's whole content), up to 5,000 characters
+  fontSize: number;        // 8–400
+  fontWeight: 400 | 600 | 700;
+  align: "left" | "center" | "right";
+  textColor: string | null; // "#rrggbb", or null for the theme's text colour
+  z: number;               // layer order, shared with the other items (see Sticky note)
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+```
+
+Shapes and text boxes are one item kind with a `type`, so a new kind of shape is a new `type`, not a new store or message set (see `DECISIONS.md`, 129). Rules, in `src/server/shapes.ts`:
+
+- **Anyone** who can comment can add, change, move, resize or delete any shape; on a locked canvas, only the owner.
+- **Defaults** by type (`SHAPE_DEFAULTS`): a light blue rectangle with a blue outline and rounded corners; a light green ellipse; a 3-unit line in the text colour; a text box reading "Text". `shape.create` needs a type, a place and a size; every other field is optional.
+- **Fields** (`cleanShapeFields()`): only those given; `x` with `y`; sizes by the type it will be (`cleanShapeSize()`: a line's may be negative); rotation turned into 0–359; colours lower-cased; text cleaned of control characters, keeping new lines.
+- **Changes:** `updateShape()` says what changed: `edited` (its type, look or text), `position`, `size` or `order`. Turning a line into a box makes its size positive, keeping the area it covered. Comments pinned to a shape move with it.
+- **History:** `shape.added`, `shape.edited` (typing saves as it goes, so edits by one person within two minutes are one entry, like a note's), `shape.moved`, `shape.resized`, `shape.deleted` and `shape.restored`, with `shapeId` and the text's first words or the type's name as `subject` (`shapeSubject()`).
+- **Deleting** keeps the shape for a day for `shape.restore`, like notes.
+- **Limit:** 1,000 shapes a canvas (`LIMITS.shapesMax`), not counting deleted ones.
+- **Copies:** `canvas.copy` copies them with new ids.
+
 ## AI assistant
 
 ```ts
@@ -509,6 +549,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Highlighter strokes | 2,000 a canvas (`strokesMax`); 1,000 points each (`strokePointsMax`), within ±1,000,000, rounded to 0.01; thickness 0.01–4,000 (`strokeWidthMin`, `strokeWidthMax`); moves as notes |
 | AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
+| Shapes | 1,000 a canvas (`shapesMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
 | Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 24–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
 | Background picture | `null`, an id in `CANVAS_WALLPAPERS`, or an uploaded file (`IMAGE_FILE`) |
 | 3D models | 100 a canvas (`modelsMax`); size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
@@ -518,7 +559,7 @@ Cleaning removes control characters and trims whitespace. Usernames also have in
 
 ## Storage
 
-`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`), `StrokeStore` highlighter strokes, in `<DATA_DIR>/strokes/<canvasId>.json`, `VideoStore` videos (their links), in `<DATA_DIR>/videos/<canvasId>.json` (`{ id, videos: [...] }`), `ImageStore` pictures (which file each shows, not the files: see [Uploaded files](#uploaded-files)), in `<DATA_DIR>/images/<canvasId>.json` (`{ id, images: [...] }`), and `AssistantStore` AI assistants with their conversations, in `<DATA_DIR>/assistants/<canvasId>.json` (`{ id, assistants: [...] }`); all of them are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
+`ThreadStore` in `src/server/store.ts` keeps every thread in a `Map` in memory, and saves each thread to `<DATA_DIR>/threads/<threadId>.json`. `CanvasStore` does the same for canvases, in `<DATA_DIR>/canvases/<canvasId>.json`, and `NoteStore` for sticky notes, one file per canvas: `<DATA_DIR>/notes/<canvasId>.json` (`{ id, notes: [...] }`), deleted notes included until they expire. `DiagramStore` keeps diagrams the same way, in `<DATA_DIR>/diagrams/<canvasId>.json` (`{ id, diagrams: [...] }`), `WidgetStore` widgets, in `<DATA_DIR>/widgets/<canvasId>.json` (`{ id, widgets: [...] }`), `ModelStore` 3D models, in `<DATA_DIR>/models/<canvasId>.json` (`{ id, models: [...] }`), `ChecklistStore` checklists, in `<DATA_DIR>/checklists/<canvasId>.json` (`{ id, checklists: [...], seeded? }`), `StrokeStore` highlighter strokes, in `<DATA_DIR>/strokes/<canvasId>.json`, `VideoStore` videos (their links), in `<DATA_DIR>/videos/<canvasId>.json` (`{ id, videos: [...] }`), `ImageStore` pictures (which file each shows, not the files: see [Uploaded files](#uploaded-files)), in `<DATA_DIR>/images/<canvasId>.json` (`{ id, images: [...] }`), `AssistantStore` AI assistants with their conversations, in `<DATA_DIR>/assistants/<canvasId>.json` (`{ id, assistants: [...] }`), and `ShapeStore` shapes and text boxes, in `<DATA_DIR>/shapes/<canvasId>.json` (`{ id, shapes: [...] }`; with `STORAGE=postgres`, rows of kind `shapes` in `items`, listed in `ITEM_KINDS` in `persistence.ts`); all of them are a `CanvasItemStore`, which drops expired deleted items on load and in `prune()`, and deletes a canvas's file with the canvas. All are built on `JsonStore`, so the points below apply to all of them.
 
 - **The default canvas:** on start, `CanvasStore.load()` creates `demo.json` ("Demo canvas", template `demo`) if it's missing, dated from the oldest thread. Renaming it is kept.
 
@@ -578,6 +619,7 @@ interface HistoryEntry {
                        // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased,
                        // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored,
                        // image.added, image.moved, image.resized, image.deleted, image.restored,
+                       // shape.added, shape.edited (type, look or text), shape.moved, shape.resized, shape.deleted, shape.restored,
                        // assistant.added, assistant.changed (a new provider), assistant.moved, assistant.resized, assistant.deleted,
                        // assistant.restored, assistant.asked, assistant.cleared
   at: string;
@@ -591,6 +633,7 @@ interface HistoryEntry {
   strokeId?: string;   // the highlighter stroke it's about (stroke.added: the first of a run)
   videoId?: string;    // the video it's about
   imageId?: string;    // the picture it's about
+  shapeId?: string;    // the shape or text box it's about
   assistantId?: string; // the AI assistant it's about
   subject?: string;    // the thread's or note's first words, the diagram's title, the widget's feed and view ("Prices (simulated) · Chart"), the model's library name ("Torus knot"), the checklist's title, the video's name ("YouTube video"), the picture's name, or the assistant's ("Claude assistant"), at the time (none for note.edited)
   from?: string;       // canvas.renamed: the old name

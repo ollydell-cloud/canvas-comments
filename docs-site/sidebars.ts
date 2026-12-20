@@ -13,6 +13,7 @@ const sidebars: SidebarsConfig = {
     "user-guide/checklists",
     "user-guide/videos",
     "user-guide/pictures",
+    "user-guide/shapes-and-text",
     "user-guide/ai-assistant-widget",
     "user-guide/highlighter",
     "user-guide/adding-comments",

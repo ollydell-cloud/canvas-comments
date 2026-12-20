@@ -85,6 +85,10 @@ The server sends updates only after it has applied and saved a change. The clien
 | `image.update` | `imageId`, `x?`, `y?`, `w?`, `h?`, `z?`, `requestId?` | Moves, resizes (`x` with `y`, `w` with `h`) or restacks a picture. Its file and name can't change. Anyone. Comments pinned to it move with it. Answered with `image.upsert`, also when nothing changed |
 | `image.delete` | `imageId`, `requestId?` | Deletes a picture; the server keeps it for a day. Answered with `image.remove` |
 | `image.restore` | `imageId`, `requestId?` | Brings back a picture deleted in the last 24 hours (undo). Answered with `image.upsert` |
+| `shape.create` | `shapeType`, `x`, `y`, `w`, `h`, and any of `rotation`, `fill`, `stroke`, `strokeWidth`, `radius`, `text`, `fontSize`, `fontWeight`, `align`, `textColor`, `z`, `requestId?` | Adds a [shape or text box](data-model.md#shape) (`shapeType` `rect`, `ellipse`, `line` or `text`), top left at `x`, `y`, `w` × `h` (a line's may be 0 or negative); fields not given take the type's defaults. It goes on top of the other items. At most 1,000 a canvas. Answered with `shape.upsert` |
+| `shape.update` | `shapeId`, and any of `shapeType`, `x` with `y`, `w`, `h`, `rotation`, `fill`, `stroke`, `strokeWidth`, `radius`, `text`, `fontSize`, `fontWeight`, `align`, `textColor`, `z`, `requestId?` | Changes a shape, its type too. Anyone. Comments pinned to it move with it. Answered with `shape.upsert`, also when nothing changed |
+| `shape.delete` | `shapeId`, `requestId?` | Deletes a shape; the server keeps it for a day. Answered with `shape.remove` |
+| `shape.restore` | `shapeId`, `requestId?` | Brings back a shape deleted in the last 24 hours (undo). Answered with `shape.upsert` |
 | `strokes.swap` | `restore`, `remove`, `requestId?` | Brings back the strokes `restore` (deleted in the last 24 hours) and deletes the strokes `remove`, together: undoing an erase, and redoing it. Ids already so are skipped; up to 500 each. Answered with `strokes.change`, or `ok` if there was nothing to do |
 | `assistant.create` | `x`, `y`, `provider?`, `w?`, `h?`, `requestId?` | Adds an [AI assistant](data-model.md#ai-assistant) with its frame's top left corner at `x`, `y` (420 × 480 unless `w` and `h` are given), answered by `provider` (`"anthropic"`, `"openai"` or `"gemini"`; default `"anthropic"`). At most 20 a canvas. Answered with `assistant.upsert` |
 | `assistant.update` | `assistantId`, `provider?`, `x?`, `y?`, `w?`, `h?`, `z?`, `requestId?` | Changes an assistant's provider, position, size (`x` with `y`, `w` with `h`) or layer order `z`. Anyone. Answered with `assistant.upsert`; a change that changes nothing with `ok` |
@@ -104,7 +108,7 @@ The server sends updates only after it has applied and saved a change. The clien
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `snapshot` | `canvas`, `threads`, `notes`, `diagrams`, `widgets`, `models`, `checklists`, `strokes`, `videos`, `images`, `assistants` | After a `hello` with a canvas, to that client only: the canvas, its threads, its sticky notes, its diagrams, its widgets, its 3D models, its checklists, its highlighter strokes, its videos, its pictures and its AI assistants. A `feed.snapshot` follows for each feed the widgets use |
+| `snapshot` | `canvas`, `threads`, `notes`, `diagrams`, `widgets`, `models`, `checklists`, `strokes`, `videos`, `images`, `assistants`, `shapes` | After a `hello` with a canvas, to that client only: the canvas, its threads, its sticky notes, its diagrams, its widgets, its 3D models, its checklists, its highlighter strokes, its videos, its pictures, its AI assistants and its shapes. A `feed.snapshot` follows for each feed the widgets use |
 | `canvases` | `canvases` | To clients on the index: every canvas with `threads`, `open`, `updatedAt` (latest activity) and `online` (who has it open), oldest first (by `createdAt`), so new canvases add to the end |
 | `canvas.upsert` | `canvas`, `requestId?` | After `canvas.create`, `canvas.copy`, `canvas.rename`, `canvas.options`, `canvas.lock` or `canvas.thumbnail`, to clients on that canvas; the creator's copy carries its `requestId` |
 | `canvas.remove` | `canvasId`, `by` | After `canvas.delete`, to clients on that canvas. They're then on no canvas: their next `hello` takes them elsewhere |
@@ -128,6 +132,8 @@ The server sends updates only after it has applied and saved a change. The clien
 | `video.remove` | `videoId`, `by`, `requestId?` | To everyone on the canvas, after a video is deleted |
 | `image.upsert` | `image`, `requestId?` | To everyone on the canvas, after a picture is added, moved, resized, restacked or brought back; the sender's copy carries its `requestId` |
 | `image.remove` | `imageId`, `by`, `requestId?` | To everyone on the canvas, after a picture is deleted |
+| `shape.upsert` | `shape`, `requestId?` | To everyone on the canvas, after a shape is added, changed or brought back; the sender's copy carries its `requestId` |
+| `shape.remove` | `shapeId`, `by`, `requestId?` | To everyone on the canvas, after a shape is deleted |
 | `assistant.upsert` | `assistant`, `requestId?` | To everyone on the canvas, after an AI assistant is added, changed, moved, resized, brought back, cleared, asked a question, or answered; the sender's copy carries its `requestId` |
 | `assistant.remove` | `assistantId`, `by`, `requestId?` | To everyone on the canvas, after an AI assistant is deleted |
 | `strokes.change` | `strokes`, `removed`, `by`, `requestId?` | To everyone on the canvas, after the eraser cut strokes, or an erase was undone or redone: the strokes `removed` go, the `strokes` given are added or back, together |
@@ -266,7 +272,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create`, `canvas.copy` | Bursts of 3, then 3 a minute, together | `error`: "You're creating canvases too quickly. Try again in N s." |
 | `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `feed.watch`, `canvas.rename`, `canvas.options`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`, `assistant.ask`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
-| `note.*`, `diagram.*`, `widget.*`, `model.*`, `models.swap`, `checklist.*`, `stroke.*`, `strokes.swap`, `video.*`, `image.*`, `assistant.*` except `assistant.ask` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
+| `note.*`, `diagram.*`, `widget.*`, `model.*`, `models.swap`, `checklist.*`, `stroke.*`, `strokes.swap`, `video.*`, `image.*`, `shape.*`, `assistant.*` except `assistant.ask` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 | `ping` | Bursts of 10, then 10 a minute: a tab sends one every 25 s, and more when it wakes | `error`, which still proves the connection works; the client doesn't show it |

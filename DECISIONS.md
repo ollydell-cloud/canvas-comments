@@ -1307,6 +1307,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want an assistant that only answers (a setting on the assistant), or it should work across canvases, or providers change how tools are called.
 
+### 129. Shapes and text boxes are one item kind with a type
+
+**Decision:** Rectangles, ellipses, lines and text boxes are one item kind, `Shape`, with `type` `rect`, `ellipse`, `line` or `text`, one store (`shapes/<canvasId>.json`), one set of messages (`shape.*`), one layer (`Shapes.tsx`), one set of undo steps and one MCP kind (`shape`, its look in a `style` argument). A shape can change type in place. Every field is plain data with a clear range: colours as `#rrggbb` or null, sizes in world units, where a line's size may be negative. Two new tools add them: **Shape** (S), which adds a rectangle whose type is then chosen in its options bar, and **Text** (T). Selection stays one item at a time, seen only by you, and text uses the app's own font. This is step A of the Canvas Comment project's `spec-design-primitives.md`.
+
+**Why:** Every other item kind took its own type, rules, store, messages, layer, undo steps and history types; a kind per shape would multiply that by four now and more later. With one kind, a new shape is a new `type`, and frames (step C) can be one more. Plain fields are what an agent can write without guessing, and what a later file export would hold. One **Shape** tool with the type in its options keeps the toolbar's keys free: O and L were taken. A line pointing any way as a negative size keeps one shape for both ends without a second point type.
+
+**Cost:** One wide type whose fields don't all apply to every shape (a line has no fill, a text box no outline by default). No copy and paste, rotate handle, multi-select, or dragging out a shape's size yet. Resizing works in the shape's unrotated frame, so a rotated shape's handles don't follow its rotation. Not checked in a browser before it shipped: this session couldn't run the app.
+
+**Revisit when:** a shape needs fields the others don't (then a `type`-specific object), or rotated shapes are common (resize in their rotated frame), or the spec's step B replaces single selection.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

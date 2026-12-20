@@ -51,6 +51,8 @@ sidebar_label: Project structure
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change
 │   │   ├── images.test.ts     Tests for the picture rules
+│   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text), its defaults, fields, create, change
+│   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── uploads.ts         UploadStore: uploaded image files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── uploadQuota.ts     UploadQuota: how many MB of new pictures each person may upload a day (UPLOAD_QUOTA_MB), in memory
@@ -247,6 +249,9 @@ sidebar_label: Project structure
 │           ├── Strokes.tsx         Highlighter strokes: drawing them, the line being drawn, selecting and dragging, the pieces left while the eraser rubs, the eraser's pointer
 │           ├── Videos.tsx          Videos on the canvas: title bar, picture and play button, the site's player once pressed (each person's own), dragging, resizing
 │           ├── Images.tsx          Pictures on the canvas: the image, dragging, resizing from the corner keeping its shape (keepShape()), imageUrl()
+│           ├── Shapes.tsx          Shapes and text boxes on the canvas: drawing each type, dragging, the eight handles (a line's two), writing in them (ShapeText)
+│           ├── shapeGeometry.ts    Resizing a box by a handle and moving a line's end: resizeBox(), moveLineEnd()
+│           ├── shapeGeometry.test.ts Tests for the resizing maths
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
 │           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
 │           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)
