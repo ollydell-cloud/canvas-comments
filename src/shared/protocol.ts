@@ -953,6 +953,25 @@ export interface Point {
 export interface RemoteCursor extends Point {
   id: string;
   author: string;
+  /** What an AI assistant's pointer is doing ("adding a note"), shown after its name for a few seconds. People's pointers have none. */
+  status?: string;
+}
+
+/** Marks an AI assistant's name, before it: "✨ Ada's assistant" (server/agents.ts). Its pointer glides to what it changes. */
+export const AGENT_MARK = "✨";
+
+/** Whether a name is an AI assistant's, shown on a canvas while it works there through the MCP endpoint. */
+export const isAgentName = (author: string) => author.startsWith(`${AGENT_MARK} `);
+
+/** How long the outline around items an assistant just changed shows, in ms. */
+export const AGENT_FLASH_MS = 1500;
+
+/** A box on the canvas, in world coordinates: its top left corner and size. */
+export interface WorldBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface Comment {
@@ -1705,8 +1724,13 @@ export type ServerMessage =
   | { type: "cursors"; cursors: RemoteCursor[] }
   /** One cursor moved, or left (`at` null), to everyone else on the canvas. */
   | { type: "cursor"; id: string; author: string; at: Point | null }
-  /** Several cursors moved or left at once: robot users, every LIMITS.cursorIntervalMs, so 50 robots are one message. */
-  | { type: "cursors.move"; cursors: { id: string; author: string; at: Point | null }[] }
+  /**
+   * Several cursors moved or left at once: robot users, every LIMITS.cursorIntervalMs, so 50 robots are one message;
+   * and AI assistants' pointers, with `status` while they work (server/agents.ts).
+   */
+  | { type: "cursors.move"; cursors: { id: string; author: string; at: Point | null; status?: string }[] }
+  /** An AI assistant (`by`, its name) just changed the items in these boxes: outlined for AGENT_FLASH_MS, in its colour. */
+  | { type: "items.flash"; by: string; boxes: WorldBox[] }
   /**
    * The sender's request was handled and changed nothing that has its own answer (e.g. an edit
    * to the same text). Any message with a `requestId` gets exactly one answer: a message carrying

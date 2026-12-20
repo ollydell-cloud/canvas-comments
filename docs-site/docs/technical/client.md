@@ -116,7 +116,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 - `request(msg)` sends any change with a request id and resolves with the server's answer (see [Request ids](realtime-protocol.md#request-ids)). `now()` returns the threads and canvas as the latest message left them: a ref updated in the message handler, before React re-renders, so [undo](#undo-and-redo) can work out each step against the very latest state.
 - `models` is the canvas's 3D models, set by `snapshot` and kept up to date by `model.upsert` and `model.remove`.
 - `widgets` is the canvas's widgets, set by `snapshot` and kept up to date by `widget.upsert` and `widget.remove`. `feeds` is a `FeedStore` (`feeds.ts`), outside React state: `feed.snapshot` replaces a feed, `feed.batch` adds to it, and a new canvas `snapshot` clears it. See [Live data](live-data.md#on-the-client).
-- `cursors` is a `CursorStore` filled by the `cursors`, `cursor` and `cursors.move` messages (`moveAll()` applies a batch as one change, so 50 robots re-render the cursor layer once per tick); `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
+- `cursors` is a `CursorStore` filled by the `cursors`, `cursor` and `cursors.move` messages (`moveAll()` applies a batch as one change, so 50 robots re-render the cursor layer once per tick), with AI assistants' labels and, from `items.flash`, the outlines around what they just changed (`flash()`, `getFlashes()`; see [AI assistants](realtime-protocol.md#ai-assistants)); `moveCursor(at)` shares your pointer through that connection's `cursorSender()`. See [Cursors](realtime-protocol.md#cursors).
 
 ## Undo and redo
 

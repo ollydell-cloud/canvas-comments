@@ -1267,6 +1267,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** several assistants work on one canvas at once (claim the spot when it's answered), or canvases grow past 2,000 items (a spatial index).
 
+### 125. Assistants show on the canvas while they work, from the canvas's side
+
+**Decision:** An MCP change by a token's owner, Ada, puts "✨ Ada's assistant" on the canvas: in presence and the dashboard's online list, with a pointer that glides to what it changed and a label saying what it's doing ("adding a note"), and the changed items outlined in its colour for 1.5 s (`items.flash`). The label goes after 10 s and the assistant after a quiet minute. `AgentPresence` (`agents.ts`) keeps it in memory, per canvas and owner. The pointer is an ordinary cursor with an optional `status`, sent as `cursors.move` like robot users'.
+
+**Why:** People couldn't see an assistant working: changes just appeared, and History was the only way to tell who made them. A pointer and an outline show where it's working and what changed, the way multiplayer editors show people. Keeping presence on the canvas side leaves the MCP endpoint stateless (110) and needs no session: each change says who and where. One name per owner, not per client, because a stateless request doesn't carry the client's name. Reusing cursors and presence meant one new message, a label, and outlines drawn in the cursor layer from boxes the server sends, with no change to how any item is drawn.
+
+**Cost:** Two of a person's assistants on one canvas share one pointer. A typed name can look like an assistant's. The outline is drawn from the server's idea of an item's box (a checklist's height worked out from its text), so it's only as right as `checklistHeight()`. The pointer jumps between changes rather than moving like a hand.
+
+**Revisit when:** people run several assistants at once (a name per token, or a client name chosen when the token is made), or assistants need to say what they're about to do before they do it.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

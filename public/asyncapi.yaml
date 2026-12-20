@@ -190,6 +190,7 @@ channels:
       cursors: { $ref: "#/components/messages/cursors" }
       cursor: { $ref: "#/components/messages/cursor" }
       cursorsMove: { $ref: "#/components/messages/cursorsMove" }
+      itemsFlash: { $ref: "#/components/messages/itemsFlash" }
       ok: { $ref: "#/components/messages/ok" }
       error: { $ref: "#/components/messages/error" }
 
@@ -941,9 +942,14 @@ operations:
     messages: [{ $ref: "#/channels/socket/messages/cursor" }]
   sendCursorsMove:
     action: send
-    title: Several pointers moved (robot users)
+    title: Several pointers moved (robot users, AI assistants)
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/cursorsMove" }]
+  sendItemsFlash:
+    action: send
+    title: An AI assistant just changed these items
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsFlash" }]
   sendOk:
     action: send
     title: A request changed nothing with its own answer
@@ -2502,13 +2508,33 @@ components:
     cursorsMove:
       name: cursors.move
       title: cursors.move
-      summary: Several pointers moved or left at once (robot users, every 50 ms).
+      summary: Several pointers moved or left at once (robot users, every 50 ms), or an AI assistant's pointer moved to what it changed, with its `status`.
       payload:
         type: object
         required: [type, cursors]
         properties:
           type: { const: cursors.move }
           cursors: { type: array, items: { $ref: "#/components/schemas/CursorMove" } }
+    itemsFlash:
+      name: items.flash
+      title: items.flash
+      summary: An AI assistant (`by`, its name) just changed the items in these boxes, through the MCP endpoint. Clients outline them for AGENT_FLASH_MS (1.5 s) in its colour.
+      payload:
+        type: object
+        required: [type, by, boxes]
+        properties:
+          type: { const: items.flash }
+          by: { $ref: "#/components/schemas/Author" }
+          boxes:
+            type: array
+            items:
+              type: object
+              required: [x, y, w, h]
+              properties:
+                x: { type: number }
+                y: { type: number }
+                w: { type: number }
+                h: { type: number }
     ok:
       name: ok
       title: ok
@@ -3087,6 +3113,7 @@ components:
         author: { $ref: "#/components/schemas/Author" }
         x: { type: number }
         y: { type: number }
+        status: { type: string, description: 'What an AI assistant is doing ("adding a note"), for AGENT_STATUS_MS after its last change. People''s and robots'' pointers have none.' }
     CursorMove:
       type: object
       required: [id, author, at]
@@ -3094,6 +3121,7 @@ components:
         id: { type: string }
         author: { $ref: "#/components/schemas/Author" }
         at: { oneOf: [{ $ref: "#/components/schemas/Point" }, { type: "null" }] }
+        status: { type: string, description: What an AI assistant is doing, while it shows. }
     CommentAction:
       type: object
       required: [type, threadId, commentId]

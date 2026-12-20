@@ -41,6 +41,12 @@ It can't see deleted comments, or other people's pointers.
 - **Change a sticky note, checklist or diagram**: its text, colour, title, tasks or diagram, move it, or make it wider or taller. Comments pinned to it move with it.
 - **Delete sticky notes, checklists and diagrams**, and **bring back** ones deleted recently.
 
+While it works on a canvas, the assistant shows up there like another person, as **✨ *your name*'s assistant**:
+
+- It's in the row of people on the canvas, and on the dashboard, until it has done nothing for a minute.
+- Its pointer moves to each thing it changes, with what it's doing next to its name, such as "adding a note" or "deleting 3 notes".
+- What it just added or changed is outlined in its colour for a moment.
+
 Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments, notes, checklists and diagrams like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did: change it back, delete it, or ask the assistant to bring back what it deleted.
 
 It can't edit or delete comments, add or change videos, pictures, widgets or 3D models, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
