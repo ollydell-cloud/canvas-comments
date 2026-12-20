@@ -76,6 +76,7 @@ describe("TokenStore", () => {
     await reloaded.load(NOW);
     expect(reloaded.check(token, NOW)?.scope).toBe("edit");
 
+    await reloaded.flush(); // checking it noted its use: let that save land first
     const { scope: _scope, ...old } = saved[0]!;
     await writeFile(file, JSON.stringify([old]));
     const older = open();
