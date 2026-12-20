@@ -43,6 +43,8 @@ sidebar_label: Project structure
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change
 │   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor()
+│   │   ├── assistantTools.ts  The canvas assistant's tools: the MCP endpoint's own, tied to its canvas, and the summary of what it changed
+│   │   ├── assistantTools.test.ts Tests for the assistant's tools
 │   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
 │   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI and Gemini with a person's key: answer(), checkKey(), the models (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch

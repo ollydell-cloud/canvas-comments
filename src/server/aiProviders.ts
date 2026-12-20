@@ -41,6 +41,60 @@ export interface Answer {
   text: string;
   /** The model that answered, as the provider named it. */
   model: string;
+  /** With tools: the names of the tool calls that worked, in order. */
+  used?: string[];
+}
+
+/**
+ * A tool the provider may call while answering (assistantTools.ts): a JSON Schema for its
+ * arguments, and what running it answers, as text for the model.
+ */
+export interface ProviderTool {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+  run(args: unknown): Promise<{ text: string; isError: boolean }>;
+}
+
+/** The most tool calls one question may make: room for a real piece of work, and a cap on what it can cost and change. */
+export const MAX_TOOL_CALLS = 25;
+
+/** Runs a provider's tool calls, counting them against MAX_TOOL_CALLS, and remembers which worked. */
+class ToolRunner {
+  calls = 0;
+  readonly used: string[] = [];
+  constructor(private readonly tools: ProviderTool[]) {}
+
+  async call(name: string, args: unknown): Promise<{ text: string; isError: boolean }> {
+    if (++this.calls > MAX_TOOL_CALLS) {
+      return { text: `That's more than ${MAX_TOOL_CALLS} tool calls for one question: stop, and say what you did and what's left.`, isError: true };
+    }
+    const tool = this.tools.find((t) => t.name === name);
+    if (!tool) return { text: `There's no tool called ${name}.`, isError: true };
+    try {
+      const result = await tool.run(args);
+      if (!result.isError) this.used.push(name);
+      return result;
+    } catch (err) {
+      console.error("An assistant's tool call failed:", name, err instanceof Error ? err.name : "unknown");
+      return { text: "That didn't work because of a problem on the server.", isError: true };
+    }
+  }
+
+  /** Whether to ask the provider again: at most a round past the cap, so it can say what it did. */
+  get canContinue(): boolean {
+    return this.calls <= MAX_TOOL_CALLS;
+  }
+}
+
+/** Arguments a provider sent as a JSON string (OpenAI), or null if they aren't JSON. */
+function parseArguments(value: unknown): unknown {
+  if (typeof value !== "string") return value ?? {};
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 /** A problem answering, in words for the people on the canvas; never holds the key. */
@@ -103,40 +157,78 @@ export async function checkKey(provider: AiProvider, key: string, fetchFn: Fetch
   return res.status === 401 || res.status === 403 || (provider === "gemini" && res.status === 400) ? refused : problemFor(provider, res.status);
 }
 
-/** Asks a provider to answer the conversation's last question, with the person's key. Throws AiError. */
-export async function answer(provider: AiProvider, key: string, conversation: Conversation, fetchFn: Fetch = fetch): Promise<Answer> {
+/**
+ * Asks a provider to answer the conversation's last question, with the person's key. With `tools`,
+ * the provider may call them (at most MAX_TOOL_CALLS), and `used` says which calls worked. Throws AiError.
+ */
+export async function answer(
+  provider: AiProvider,
+  key: string,
+  conversation: Conversation,
+  fetchFn: Fetch = fetch,
+  tools: ProviderTool[] = [],
+): Promise<Answer> {
   const model = modelFor(provider);
-  if (provider === "anthropic") return answerWithClaude(key, model, conversation, fetchFn);
-  if (provider === "openai") return answerWithOpenAI(key, model, conversation, fetchFn);
-  return answerWithGemini(key, model, conversation, fetchFn);
+  const runner = tools.length > 0 ? new ToolRunner(tools) : null;
+  const got =
+    provider === "anthropic"
+      ? await answerWithClaude(key, model, conversation, fetchFn, tools, runner)
+      : provider === "openai"
+        ? await answerWithOpenAI(key, model, conversation, fetchFn, tools, runner)
+        : await answerWithGemini(key, model, conversation, fetchFn, tools, runner);
+  return runner ? { ...got, used: runner.used } : got;
 }
 
-async function answerWithClaude(key: string, model: string, { system, turns }: Conversation, fetchFn: Fetch): Promise<Answer> {
+async function answerWithClaude(
+  key: string,
+  model: string,
+  { system, turns }: Conversation,
+  fetchFn: Fetch,
+  tools: ProviderTool[],
+  runner: ToolRunner | null,
+): Promise<Answer> {
+  const client = anthropicClient(key, fetchFn, TIMEOUT_MS);
+  const messages: Anthropic.Beta.BetaMessageParam[] = turns.map((t) => ({ role: t.role, content: t.text }));
   let message: Anthropic.Beta.BetaMessage;
-  try {
-    // Streamed, so a long answer doesn't hit a request timeout; only the whole answer is used.
-    // A refusal is retried on another model by the API itself (server-side fallbacks).
-    message = await anthropicClient(key, fetchFn, TIMEOUT_MS)
-      .beta.messages.stream({
-        model,
-        max_tokens: MAX_OUTPUT_TOKENS,
-        thinking: { type: "adaptive" },
-        output_config: { effort: "medium" },
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        system,
-        messages: turns.map((t) => ({ role: t.role, content: t.text })),
-      })
-      .finalMessage();
-  } catch (err) {
-    throw new AiError(problemFor("anthropic", anthropicStatus(err)));
+  for (;;) {
+    try {
+      // Streamed, so a long answer doesn't hit a request timeout; only the whole answer is used.
+      // A refusal is retried on another model by the API itself (server-side fallbacks).
+      message = await client.beta.messages
+        .stream({
+          model,
+          max_tokens: MAX_OUTPUT_TOKENS,
+          thinking: { type: "adaptive" },
+          output_config: { effort: "medium" },
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          system,
+          messages,
+          ...(tools.length > 0 && {
+            tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Beta.BetaTool.InputSchema })),
+          }),
+        })
+        .finalMessage();
+    } catch (err) {
+      throw new AiError(problemFor("anthropic", anthropicStatus(err)));
+    }
+    const uses = message.content.flatMap((b) => (b.type === "tool_use" ? [b] : []));
+    if (!runner || message.stop_reason !== "tool_use" || uses.length === 0 || !runner.canContinue) break;
+    // Its whole turn goes back (thinking included), then each call's result.
+    messages.push({ role: "assistant", content: message.content as Anthropic.Beta.BetaContentBlockParam[] });
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const use of uses) {
+      const result = await runner.call(use.name, use.input);
+      results.push({ type: "tool_result", tool_use_id: use.id, content: result.text, is_error: result.isError });
+    }
+    messages.push({ role: "user", content: results });
   }
   if (message.stop_reason === "refusal") throw new AiError("Claude declined to answer that.");
   const text = message.content
     .flatMap((b) => (b.type === "text" ? [b.text] : []))
     .join("")
     .trim();
-  if (!text) throw new AiError("Claude gave no answer. Try asking another way.");
+  if (!text && !runner?.used.length) throw new AiError("Claude gave no answer. Try asking another way.");
   return { text, model: message.model };
 }
 
@@ -165,51 +257,115 @@ async function postJson(provider: AiProvider, url: string, headers: Record<strin
 
 interface OpenAIResponse {
   model?: string;
-  output?: { type?: string; content?: { type?: string; text?: string; refusal?: string }[] }[];
+  output?: { type?: string; call_id?: string; name?: string; arguments?: string; content?: { type?: string; text?: string; refusal?: string }[] }[];
 }
 
-async function answerWithOpenAI(key: string, model: string, { system, turns }: Conversation, fetchFn: Fetch): Promise<Answer> {
-  const body = (await postJson(
-    "openai",
-    "https://api.openai.com/v1/responses",
-    { authorization: `Bearer ${key}` },
-    { model, instructions: system, input: turns.map((t) => ({ role: t.role, content: t.text })), max_output_tokens: MAX_OUTPUT_TOKENS, store: false },
-    fetchFn,
-  )) as OpenAIResponse;
+async function answerWithOpenAI(
+  key: string,
+  model: string,
+  { system, turns }: Conversation,
+  fetchFn: Fetch,
+  tools: ProviderTool[],
+  runner: ToolRunner | null,
+): Promise<Answer> {
+  let input: unknown[] = turns.map((t) => ({ role: t.role, content: t.text }));
+  let body: OpenAIResponse;
+  for (;;) {
+    body = (await postJson(
+      "openai",
+      "https://api.openai.com/v1/responses",
+      { authorization: `Bearer ${key}` },
+      {
+        model,
+        instructions: system,
+        input,
+        max_output_tokens: MAX_OUTPUT_TOKENS,
+        store: false,
+        ...(tools.length > 0 && {
+          tools: tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.schema, strict: false })),
+          // Nothing is stored, so its reasoning comes back encrypted, to be sent again with the tools' results.
+          include: ["reasoning.encrypted_content"],
+        }),
+      },
+      fetchFn,
+    )) as OpenAIResponse;
+    const calls = (body.output ?? []).filter((o) => o.type === "function_call" && typeof o.call_id === "string" && typeof o.name === "string");
+    if (!runner || calls.length === 0 || !runner.canContinue) break;
+    const results = [];
+    for (const call of calls) {
+      const args = parseArguments(call.arguments);
+      const result = args === null ? { text: "The arguments weren't JSON.", isError: true } : await runner.call(call.name!, args);
+      results.push({ type: "function_call_output", call_id: call.call_id, output: result.isError ? `Error: ${result.text}` : result.text });
+    }
+    input = [...input, ...(body.output ?? []), ...results];
+  }
   const parts = (body.output ?? []).filter((o) => o.type === "message").flatMap((o) => o.content ?? []);
   const text = parts
     .flatMap((c) => (c.type === "output_text" && typeof c.text === "string" ? [c.text] : []))
     .join("")
     .trim();
   if (!text && parts.some((c) => c.type === "refusal")) throw new AiError("ChatGPT declined to answer that.");
-  if (!text) throw new AiError("ChatGPT gave no answer. Try asking another way.");
+  if (!text && !runner?.used.length) throw new AiError("ChatGPT gave no answer. Try asking another way.");
   return { text, model: typeof body.model === "string" ? body.model : model };
+}
+
+interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+  functionCall?: { id?: string; name?: string; args?: unknown };
 }
 
 interface GeminiResponse {
   modelVersion?: string;
   promptFeedback?: { blockReason?: string };
-  candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+  candidates?: { finishReason?: string; content?: { role?: string; parts?: GeminiPart[] } }[];
 }
 
-async function answerWithGemini(key: string, model: string, { system, turns }: Conversation, fetchFn: Fetch): Promise<Answer> {
-  const body = (await postJson(
-    "gemini",
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    { "x-goog-api-key": key },
-    {
-      systemInstruction: { parts: [{ text: system }] },
-      contents: turns.map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] })),
-      generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
-    },
-    fetchFn,
-  )) as GeminiResponse;
+async function answerWithGemini(
+  key: string,
+  model: string,
+  { system, turns }: Conversation,
+  fetchFn: Fetch,
+  tools: ProviderTool[],
+  runner: ToolRunner | null,
+): Promise<Answer> {
+  const contents: unknown[] = turns.map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.text }] }));
+  let body: GeminiResponse;
+  for (;;) {
+    body = (await postJson(
+      "gemini",
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      { "x-goog-api-key": key },
+      {
+        systemInstruction: { parts: [{ text: system }] },
+        contents,
+        generationConfig: { maxOutputTokens: MAX_OUTPUT_TOKENS },
+        ...(tools.length > 0 && {
+          tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: t.schema })) }],
+        }),
+      },
+      fetchFn,
+    )) as GeminiResponse;
+    const parts = body.candidates?.[0]?.content?.parts ?? [];
+    const calls = parts.flatMap((p) => (p.functionCall && typeof p.functionCall.name === "string" ? [p.functionCall] : []));
+    if (!runner || calls.length === 0 || !runner.canContinue) break;
+    // Its whole turn goes back (thought signatures included), then each call's result.
+    contents.push({ role: "model", parts });
+    const responses = [];
+    for (const call of calls) {
+      const result = await runner.call(call.name!, call.args ?? {});
+      responses.push({
+        functionResponse: { ...(call.id && { id: call.id }), name: call.name, response: result.isError ? { error: result.text } : { result: result.text } },
+      });
+    }
+    contents.push({ role: "user", parts: responses });
+  }
   const candidate = body.candidates?.[0];
   const text = (candidate?.content?.parts ?? [])
     .flatMap((p) => (typeof p.text === "string" && !p.thought ? [p.text] : []))
     .join("")
     .trim();
   if (!text && (body.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY")) throw new AiError("Gemini declined to answer that.");
-  if (!text) throw new AiError("Gemini gave no answer. Try asking another way.");
+  if (!text && !runner?.used.length) throw new AiError("Gemini gave no answer. Try asking another way.");
   return { text, model: typeof body.modelVersion === "string" ? body.modelVersion : model };
 }

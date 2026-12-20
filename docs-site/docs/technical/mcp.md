@@ -25,7 +25,7 @@ The server has a [Model Context Protocol](https://modelcontextprotocol.io) (MCP)
 
 ## Tools
 
-Every tool answers with one text item holding JSON. Canvas positions are world coordinates, rounded to whole units.
+The tools are one list (`readTools()` and `writeTools()`, each a `CanvasTool`), registered on each request's server by `registerOn()`, and offered to the canvas's own AI assistant too (`assistantTools.ts`; see [AI assistant, Tools](ai-assistant.md#tools)). Every tool answers with one text item holding JSON. Canvas positions are world coordinates, rounded to whole units.
 
 ### Reading (anyone)
 

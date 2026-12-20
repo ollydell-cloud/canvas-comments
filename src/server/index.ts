@@ -158,7 +158,8 @@ import { AI_PROVIDER_INFO } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { type ChangedItem, handleMcp, type ItemChanges, type McpData, type McpWrites, type PinAt } from "./mcp.js";
+import { type ChangedItem, handleMcp, type ItemChanges, type McpData, type McpWrites, type PinAt, readTools, writeTools } from "./mcp.js";
+import { assistantTools, changeSummary } from "./assistantTools.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
@@ -1697,9 +1698,18 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       images: images.live(canvasId),
       widgets: widgets.live(canvasId),
     };
-    const got = await answer(provider, key, conversationFor(assistant, content));
+    // It may change the canvas, as the person who asked, through the MCP endpoint's own tools (assistantTools.ts).
+    const toolContext = { data: MCP_DATA, writes: MCP_WRITES, origin: "", version: RELEASE.version ?? "dev" };
+    const tools = assistantTools(
+      [...readTools(toolContext), ...writeTools(toolContext, author, "edit")],
+      canvasId,
+      (threadId) => store.get(threadId)?.canvasId === canvasId,
+    );
+    const got = await answer(provider, key, conversationFor(assistant, content, true), fetch, tools);
     apiKeys?.checked(accountId, provider);
-    reply = { role: "answer", text: got.text, author, provider, model: got.model };
+    const changed = changeSummary(got.used ?? []);
+    const text = [got.text, changed].filter(Boolean).join("\n\n");
+    reply = { role: "answer", text, author, provider, model: got.model };
   } catch (err) {
     if (!(err instanceof AiError)) console.error("Answering an assistant's question failed:", err instanceof Error ? err.name : "unknown");
     reply = {
