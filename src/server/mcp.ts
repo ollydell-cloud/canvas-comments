@@ -143,10 +143,7 @@ export interface ItemChanges {
 
 /** An item as it is after a change, with its kind. */
 export type ChangedItem =
-  | { kind: "note"; item: Note }
-  | { kind: "checklist"; item: Checklist }
-  | { kind: "diagram"; item: Diagram }
-  | { kind: "shape"; item: Shape };
+  { kind: "note"; item: Note } | { kind: "checklist"; item: Checklist } | { kind: "diagram"; item: Diagram } | { kind: "shape"; item: Shape };
 
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
