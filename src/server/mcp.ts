@@ -76,7 +76,7 @@ export interface McpWrites {
   reply(author: string, threadId: string, text: string, replyTo: string | null): Promise<Thread>;
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
-  /** A new note, checklist or diagram on the canvas, on top of the others. */
+  /** A new note, checklist, diagram or shape on the canvas, on top of the others. */
   addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
   /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind. */
   updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
@@ -539,7 +539,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       title: "Add a comment",
       description:
         `Starts a new comment thread on a canvas, as ${author}, pinned at a point. Give x and y (world coordinates, ` +
-        "as in get_canvas), or pinTo with the id of a note, checklist, diagram, video, picture, widget or 3D model from get_canvas " +
+        "as in get_canvas), or pinTo with the id of a note, checklist, diagram, shape, video, picture, widget or 3D model from get_canvas " +
         "to pin it to that item (at its top left corner unless x and y are given). To answer an existing thread, use reply instead.",
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases."),

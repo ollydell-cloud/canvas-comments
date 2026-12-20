@@ -974,7 +974,7 @@ function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing"
 /** The middle of a box, where an assistant's pointer goes for a change to it. */
 const middleOf = (b: WorldBox): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
-/** The box a note, checklist or diagram takes on the canvas, as clients draw it. */
+/** The box a note, checklist, diagram or shape takes on the canvas, as clients draw it. */
 function boxOf(f: McpItem): WorldBox {
   switch (f.kind) {
     case "note":
@@ -1208,7 +1208,8 @@ const MCP_WRITES: McpWrites = {
       const f = found[i];
       return !f || f.item.deletedAt !== null;
     });
-    if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't notes, checklists or diagrams on this canvas: ${missing.join(", ")}.`);
+    if (missing.length > 0)
+      throw new UserError(`Nothing was deleted: these aren't notes, checklists, diagrams or shapes on this canvas: ${missing.join(", ")}.`);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
     const befores = (found as McpItem[]).map(snapshot);
