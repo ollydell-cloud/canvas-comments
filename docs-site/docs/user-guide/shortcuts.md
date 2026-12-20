@@ -154,6 +154,23 @@ With a 3D model selected:
 | **Delete** | Delete the selected model |
 | **Escape** | Close the editor, then deselect the model |
 
+With the **Select** tool, to [select several items](canvas.md#select-several-items):
+
+| Key | Action |
+|---|---|
+| **Shift + click** an item | Add it to the selection, or take it out |
+| **Shift + drag** on the canvas | Select what the box touches, as well |
+| **⌘ + A** (Mac) or **Ctrl + A** | Select every item |
+
+With several items selected:
+
+| Key | Action |
+|---|---|
+| **⌘ + ]** (Mac) or **Ctrl + ]** | Bring them to the front |
+| **⌘ + [** (Mac) or **Ctrl + [** | Send them to the back |
+| **Delete** | Delete them all |
+| **Escape** | Deselect them |
+
 With a note, diagram, widget or model selected, to choose [which is on top](sticky-notes.md#which-is-on-top):
 
 | Key | Action |
@@ -198,6 +215,7 @@ Everything can be done with the keyboard, and screen readers announce each contr
 | Shift + scroll | Move the view sideways |
 | ⌘ / Ctrl + scroll | Zoom at the pointer |
 | Drag with the middle button | Move the view, even over items |
+| Shift + click an item, or Shift + drag | [Select several items](canvas.md#select-several-items) |
 
 The mouse pointer shows what a click or drag will do: a hand to move the view or a note, a closed hand while dragging, a crosshair where a click adds a comment or note, and a "not allowed" sign when something dragged from the toolbar is over a place it can't be dropped, such as the comments panel.
 

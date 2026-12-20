@@ -27,6 +27,8 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
+│   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
+│   │   ├── arrange.test.ts    Tests for lining up and spacing out
 │   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
@@ -53,6 +55,8 @@ sidebar_label: Project structure
 │   │   ├── images.test.ts     Tests for the picture rules
 │   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text), its defaults, fields, create, change
 │   │   ├── shapes.test.ts     Tests for the shape rules
+│   │   ├── items.ts           Several items of any kinds at once (items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
+│   │   ├── items.test.ts      Tests for them
 │   │   ├── uploads.ts         UploadStore: uploaded image files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── uploadQuota.ts     UploadQuota: how many MB of new pictures each person may upload a day (UPLOAD_QUOTA_MB), in memory
@@ -252,6 +256,7 @@ sidebar_label: Project structure
 │           ├── Shapes.tsx          Shapes and text boxes on the canvas: drawing each type, dragging, the eight handles (a line's two), writing in them (ShapeText)
 │           ├── shapeGeometry.ts    Resizing a box by a handle and moving a line's end: resizeBox(), moveLineEnd()
 │           ├── shapeGeometry.test.ts Tests for the resizing maths
+│           ├── Selection.tsx       Several selected items: an outline round each, the box round them all, dragging them together (SelectionGroup)
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
 │           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
 │           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)

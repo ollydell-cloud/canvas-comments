@@ -31,6 +31,7 @@ import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, overlaps } from "./layout.js";
 import { shapeBox } from "./shapes.js";
+import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
 
 /**
  * The MCP endpoint at /mcp: tools for AI assistants (Claude, ChatGPT, Cursor, VS Code…) to list
@@ -414,7 +415,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
           ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
-            "delete_items, restore_items and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
+            "align_items, delete_items, restore_items and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
           : caller
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
@@ -527,7 +528,7 @@ const text = (what: string) => z.string().min(1).max(2000).describe(what);
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
 
 /** The tools that change things, as `author`: only for a request with a valid token; the item tools only for one with the `edit` scope. */
-export function writeTools({ writes, origin }: Omit<McpContext, "author">, author: string, scope: TokenScope): CanvasTool[] {
+export function writeTools({ data, writes, origin }: Omit<McpContext, "author">, author: string, scope: TokenScope): CanvasTool[] {
   const tools: CanvasTool[] = [];
   const add: AddTool = (name, config, run) => void tools.push(canvasTool(name, config, run));
   const link = (canvasId: string) => origin + canvasPath(canvasId);
@@ -785,11 +786,49 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
   );
 
   add(
+    "align_items",
+    {
+      title: "Line up or space out items",
+      description:
+        `Lines up notes, checklists, diagrams and shapes on a canvas, as ${author}: their left edges, centres or right edges across, or their ` +
+        "top edges, middles or bottom edges down, against the box round them all (align); or spaces them out so the gaps between them are " +
+        "equal, keeping the first and last where they are (distribute, three or more). Give align or distribute. One change, undone with undo_last_change.",
+      inputSchema: {
+        canvasId,
+        itemIds,
+        align: z.enum(ALIGNS).optional().describe("left, center or right lines them up across; top, middle or bottom down."),
+        distribute: z.enum(DISTRIBUTES).optional().describe("horizontal spaces them out across; vertical down."),
+      },
+      annotations: { title: "Line up or space out items", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemIds, align, distribute }) =>
+      change(async () => {
+        if ((align === undefined) === (distribute === undefined)) throw new UserError("Give align or distribute, not both.");
+        const canvas = data.canvases().find((c) => c.id === canvasId);
+        if (!canvas) throw new UserError("That canvas doesn't exist.");
+        const ids = new Set(itemIds);
+        const boxes = canvasBoxes(data, canvasId, canvas.template).filter((b) => ids.has(b.id) && b.kind !== "template");
+        const missing = itemIds.find((id) => !boxes.some((b) => b.id === id));
+        if (missing) throw new UserError(`There's no item ${missing} on that canvas.`);
+        const shifts = align ? alignBoxes(boxes, align) : distributeBoxes(boxes, distribute!);
+        // A shape's stored point isn't always its box's corner (a line drawn upwards): move it by as much as its box.
+        const stored = new Map(data.shapes(canvasId).map((sh) => [sh.id, { x: sh.x, y: sh.y }]));
+        const moves = [...shifts].map(([id, { dx, dy }]) => {
+          const at = stored.get(id) ?? boxes.find((b) => b.id === id)!;
+          return { itemId: id, x: round(at.x + dx), y: round(at.y + dy) };
+        });
+        if (moves.length === 0) return { url: link(canvasId), items: [], note: "They're already lined up that way." };
+        const moved = await writes.moveItems(author, canvasId, moves);
+        return { url: link(canvasId), items: moved.map(itemView) };
+      }),
+  );
+
+  add(
     "undo_last_change",
     {
       title: "Undo your last change",
       description:
-        `Undoes the last change you made on a canvas as ${author} with add_note, add_item, update_item, move_items, arrange_items, delete_items or restore_items ` +
+        `Undoes the last change you made on a canvas as ${author} with add_note, add_item, update_item, move_items, arrange_items, align_items, delete_items or restore_items ` +
         "(one call: all the items it changed), within 30 minutes, once. Items someone has changed since are left as they are. Comments and replies aren't undone: there's no tool to delete them.",
       inputSchema: { canvasId },
       annotations: { title: "Undo your last change", ...WRITES, destructiveHint: true },

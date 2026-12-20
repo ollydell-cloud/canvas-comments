@@ -45,7 +45,7 @@ With a token that **Can also edit**, it can also:
 - **Add a checklist, a diagram or a shape**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, or a [shape or text](shapes-and-text.md).
 - **Change a sticky note, checklist or diagram**: its text, colour, title, tasks or diagram, move it, or make it wider or taller. Comments pinned to it move with it.
 - **Delete sticky notes, checklists and diagrams**, and **bring back** ones deleted recently.
-- **Move several things at once**, and **bring them to the front or send them to the back**.
+- **Move several things at once**, **line them up or space them out evenly**, and **bring them to the front or send them to the back**.
 - **Undo its last change**, if you ask it to.
 
 While it works on a canvas, the assistant shows up there like another person, as **✨ *your name*'s assistant**:

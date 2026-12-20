@@ -42,4 +42,4 @@ Click a shape with the **Comment** tool to pin a comment to it: the comment move
 
 ## Not yet
 
-You can't yet copy and paste shapes, select several at once, or turn a shape by hand. These are coming.
+You can't yet copy and paste shapes or turn a shape by hand. These are coming. To move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).

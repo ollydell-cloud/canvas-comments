@@ -129,6 +129,7 @@ All input handling is in `InfiniteCanvas.tsx`.
 | Safari `gesture*` events | Zoom for Safari trackpad pinches. Ignored while touch pointers are down, because touch pinches are already handled as pointers |
 | Keys `+` `-` `0` `1` | Zoom in/out by 1.25×, reset to 100%, fit. Ignored while typing |
 | Mouse or pen moving over the viewport (no button needed) | Kept in `pointerAt` (client coordinates); `emitCursor()` calls `onCursor` with the world point. `render()` calls it again when the camera moves under a still pointer. `pointerleave` and a hidden page report `null`. See [Cursors](realtime-protocol.md#cursors) |
+| Shift + press, Select tool (mouse or pen) | `pressToSelect()`, in the capture phase before items see it: on an item (found by its `data-note`, `data-shape`… attribute, or under the [selection's](#several-selected-items) box with `elementsFromPoint()`), `select.toggle(id)`; elsewhere a selection rectangle, drawn in the viewport (`showMarquee()`), whose world rectangle goes to `select.marquee()` when it ends |
 | Key `m`, the **Map** button | Shows or hides the [minimap](#minimap) |
 | Key `c` | `commentAtCentre()`: calls `onCanvasClick` with the world point at the centre of the view, so the keyboard can start a comment. Ignored while typing |
 | Something dragged from the toolbar and dropped | `pointAt(clientX, clientY)` (on the handle) turns the drop point into a world point; `Board` adds a note or opens the new comment box there |
@@ -213,6 +214,17 @@ The sets are fixed arrays, so they're stable props, and the canvas works out eac
 
 **Blank canvases:** with no items, `InfiniteCanvas` renders no `ItemsLayer`, and "fit" (on opening, **Fit** and the `1` key) uses `BLANK_BOUNDS`, 400 × 300 around the origin. The server drops `anchor.objectId` there too. `items` is fixed for the component's life: `Board` mounts the canvas only once the server has sent the canvas, and is keyed by its id.
 
+## Several selected items
+
+One selected item uses its kind's own state in `App.tsx` (`selectedNoteId`, `selectedShapeId`…). Two or more are `group`, their ids, whatever their kinds; choosing one item on its own (`selectOne()`) clears it, and `selectIds()` turns any list into the right one.
+
+- **Choosing:** the canvas's `select` handler (`SelectHandler`, set only with the Select tool) gets Shift + click (`toggle`) and Shift + drag (`marquee`, adding every item whose box `touches()` the rectangle, from `shared/arrange.ts`). ⌘/Ctrl + A selects every live item. At most `LIMITS.batchMax` (500). Touch has no Shift, so phones select one at a time.
+- **Showing:** `SelectionGroup` (`src/client/canvas/Selection.tsx`), in the overlay above the items and below the pins: an outline round each item's box (`noteItems`, so a line or stroke uses its real box) and a dashed box round them all (`data-selection`, `data-no-pan`). It's only shown to its owner.
+- **Moving:** dragging the box moves the items' own elements with the CSS `translate` property, on top of their `transform`, and the outlines with them, by the box's corner snapped with `World.place()`. Letting go sends one `items.update`; once it's answered, `flushSync()` draws the new places before the `translate` is taken off, so nothing jumps back. A click in the box without moving selects the item under it.
+- **Lining up:** `alignBoxes()` and `distributeBoxes()` in `src/shared/arrange.ts` answer how far each box moves; `shiftItems()` adds that to each item's stored `x` and `y` (not its box's corner: a line drawn upwards moves the same way) and sends one `items.update`. **Bring to front** and **Send to back** use `groupZ()`, keeping their order. **Delete** sends one `items.delete`.
+- **Undo:** `items`, `itemsDelete` and `itemsRestore` steps in `undo.ts` (`itemIn()` finds an item of any kind), so each is one step, undone with one `items.update` or `items.restore`.
+- **The server** does each item as its kind's own message (`items.ts`, `ITEM_STORES` in `index.ts`), so pinned comments, history and limits are the same as moving it alone. See [Realtime protocol](realtime-protocol.md).
+
 ## Videos
 
 A video is a link (`src/shared/video.ts`): YouTube, Vimeo, Loom, Google Drive, or an https link to a video file. Nothing is uploaded or proxied: each browser loads the video from its site. See `DECISIONS.md` (109) for why.
@@ -247,7 +259,7 @@ Shapes and text boxes (`src/client/canvas/Shapes.tsx`; the data in [Data model](
 - **Writing:** double-click, Enter, or **Edit text** opens a text box over the shape's text (`ShapeText`): saved about a second after typing stops and when it closes (Escape, or a click away), all one undo step (`useUndo()`'s `merge`).
 - **Options:** with one selected, `ContextToolbar` shows `ShapeOptions`: its type (rectangle, ellipse, line or text, changed in place), fill swatches (`SHAPE_FILLS`; a line's colour from `SHAPE_LINE_COLORS`), and for a box its text size, bold and alignment, beside **Arrange** and **Delete**.
 - **Undo:** `shape.create`, `shape.update` and `shape.delete` are `Step`s in `src/client/undo.ts`; a step's fields use `shape.update`'s names, so a shape's `type` is `shapeType` (`shapeView()`).
-- **Not yet:** copying and pasting shapes, a rotate handle (rotation is set through MCP or an agent for now), multi-select, and drawing a shape by dragging out its size. See the Canvas Comment project's `spec-design-primitives.md`, step A.
+- **Not yet:** copying and pasting shapes, a rotate handle (rotation is set through MCP or an agent for now), and drawing a shape by dragging out its size. See the Canvas Comment project's `spec-design-primitives.md`, step A.
 
 ## 3D models
 

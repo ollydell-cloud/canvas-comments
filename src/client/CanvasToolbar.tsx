@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
+import { ALIGNS, type Align, DISTRIBUTES, type Distribute } from "../shared/arrange.js";
 import { MAC } from "./UndoButtons.js";
 import {
   type CanvasModel,
@@ -508,7 +509,7 @@ export function ContextToolbar({
     <div
       role="toolbar"
       aria-label={anySelected ? "Selected item" : "Tool options"}
-      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
+      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
     >
       {forEraser ? (
         <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
@@ -759,7 +760,7 @@ function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onC
         className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
       >
         <span
-          className={`size-5 rounded-full border border-black/15 ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
+          className={`size-5 rounded-full border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
           style={c ? { backgroundColor: c } : undefined}
         />
       </button>
@@ -974,6 +975,97 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const ALIGN_LABELS: Record<Align, string> = {
+  left: "Align left edges",
+  center: "Align centres across",
+  right: "Align right edges",
+  top: "Align top edges",
+  middle: "Align middles down",
+  bottom: "Align bottom edges",
+};
+/** Each alignment's picture: a guide line, and two bars lined up against it. */
+const ALIGN_ICONS: Record<Align, string> = {
+  left: "M4 3v18M7 7h11M7 14h7",
+  center: "M12 3v18M6 7h12M8 14h8",
+  right: "M20 3v18M6 7h11M10 14h7",
+  top: "M3 4h18M7 7v11M14 7v7",
+  middle: "M3 12h18M7 6v12M14 8v8",
+  bottom: "M3 20h18M7 6v11M14 10v7",
+};
+const DISTRIBUTE_LABELS: Record<Distribute, string> = {
+  horizontal: "Space out evenly across",
+  vertical: "Space out evenly down",
+};
+const DISTRIBUTE_ICONS: Record<Distribute, string> = {
+  horizontal: "M4 4v16M20 4v16M10 8v8M14 8v8",
+  vertical: "M4 4h16M4 20h16M8 10h8M8 14h8",
+};
+
+/** A selection moves to the front or back together; one step forward or back isn't offered for several. */
+const GROUP_ARRANGE: Record<Arrange, boolean> = { front: true, forward: false, backward: false, back: true };
+
+/**
+ * The bar for several selected items: how many, align and space them out, bring them to the
+ * front or send them to the back together, and delete them. Each is one change, undone in one step.
+ */
+export function GroupToolbar({
+  count,
+  onAlign,
+  onDistribute,
+  onArrange,
+  onDelete,
+  disabled,
+}: {
+  count: number;
+  onAlign: (to: Align) => void;
+  onDistribute: (axis: Distribute) => void;
+  onArrange: (to: Arrange) => void;
+  onDelete: () => void;
+  disabled: boolean;
+}) {
+  const icon = (d: string) => (
+    <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selected items"
+      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
+    >
+      <span className="px-2 text-sm whitespace-nowrap text-muted" aria-live="polite">
+        {count} selected
+      </span>
+      <span className="mx-1 h-6 w-px bg-line" />
+      {ALIGNS.map((to) => (
+        <Tooltip key={to} label={ALIGN_LABELS[to]}>
+          <button className={BUTTON} onClick={() => onAlign(to)} disabled={disabled} aria-label={ALIGN_LABELS[to]}>
+            {icon(ALIGN_ICONS[to])}
+          </button>
+        </Tooltip>
+      ))}
+      <span className="mx-1 h-6 w-px bg-line" />
+      {DISTRIBUTES.map((axis) => (
+        <Tooltip key={axis} label={DISTRIBUTE_LABELS[axis]} detail={count < 3 ? "Select three or more items" : undefined}>
+          <button className={BUTTON} onClick={() => onDistribute(axis)} disabled={disabled || count < 3} aria-label={DISTRIBUTE_LABELS[axis]}>
+            {icon(DISTRIBUTE_ICONS[axis])}
+          </button>
+        </Tooltip>
+      ))}
+      <span className="mx-1 h-6 w-px bg-line" />
+      <ArrangeMenu arrange={disabled ? null : GROUP_ARRANGE} onArrange={onArrange} button={BUTTON} />
+      <Tooltip label={`Delete ${count} items`} keys={["Delete"]}>
+        <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={`Delete ${count} items`}>
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </Tooltip>
     </div>
   );
 }

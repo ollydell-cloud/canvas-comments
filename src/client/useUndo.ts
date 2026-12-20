@@ -19,6 +19,7 @@ import {
   type Assistant,
   type Widget,
   type WidgetView,
+  type ItemPlacementChange,
 } from "../shared/protocol.js";
 import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
 import {
@@ -88,6 +89,8 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "assistant.create",
   "assistant.update",
   "assistant.delete",
+  "items.update",
+  "items.delete",
 ]);
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
@@ -159,6 +162,10 @@ export interface Undo {
   /** Changes any of a shape's fields. Resolves once the server has answered. `merge`: steps with the same key are one undo step (typing). */
   updateShape: (shapeId: string, fields: ShapeFields, merge?: string) => Promise<Answer> | null;
   deleteShape: (shapeId: string) => boolean;
+  /** Moves or re-layers several items of any kinds at once: one undo step. */
+  updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
+  /** Deletes several items of any kinds at once: one undo step. */
+  deleteItems: (itemIds: string[]) => boolean;
   /** Adds an AI assistant; resolves with it. */
   createAssistant: (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) => Promise<Assistant> | null;
   /** Changes an assistant's AI service, place, size or layer. Resolves once the server has answered. */
@@ -393,6 +400,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
+  const updateItems = useCallback((items: ItemPlacementChange[]) => change({ type: "items.update", items }), [change]);
+  const deleteItems = useCallback((itemIds: string[]) => change({ type: "items.delete", itemIds }) !== null, [change]);
   const createAssistant = useCallback(
     (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) =>
       change({ type: "assistant.create", ...fields }) as Promise<Assistant> | null,
@@ -488,6 +497,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createShape,
     updateShape,
     deleteShape,
+    updateItems,
+    deleteItems,
     createAssistant,
     updateAssistant,
     deleteAssistant,

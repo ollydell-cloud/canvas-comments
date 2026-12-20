@@ -76,6 +76,7 @@ import {
   WidgetStore,
 } from "./store.js";
 import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
+import { cleanItemIds, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, updateMessage } from "./items.js";
 import {
   cleanShapeFields,
   cleanShapeType,
@@ -817,6 +818,9 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "shape.update": "notes",
   "shape.delete": "notes",
   "shape.restore": "notes",
+  "items.update": "notes", // one for the whole selection, as threads.resolve is one action
+  "items.delete": "notes",
+  "items.restore": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -1723,6 +1727,29 @@ function publishShape(ws: WebSocket, msg: Extract<ServerMessage, { type: "shape.
 }
 
 /** A shape on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+/** Each item kind's store, to find an item of any kind by its id (items.update, items.delete, items.restore). */
+const ITEM_STORES: Record<ItemKind, { find(canvasId: string, id: string): { deletedAt: string | null } | undefined }> = {
+  note: notes,
+  diagram: diagrams,
+  widget: widgets,
+  model: models,
+  checklist: checklists,
+  stroke: strokes,
+  video: videos,
+  image: images,
+  assistant: assistants,
+  shape: shapes,
+};
+
+/** Which kind of item an id is on a canvas, deleted ones included; null if it's none of them. */
+function itemKindOf(canvasId: string, id: string): { kind: ItemKind; deleted: boolean } | null {
+  for (const kind of ITEM_KINDS) {
+    const item = ITEM_STORES[kind].find(canvasId, id);
+    if (item) return { kind, deleted: item.deletedAt !== null };
+  }
+  return null;
+}
+
 function requireShape(ws: WebSocket, shapeId: unknown) {
   const canvas = currentCanvas(ws);
   const shape = typeof shapeId === "string" ? shapes.find(canvas.id, shapeId) : undefined;
@@ -2872,6 +2899,32 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await shapes.put(shape);
       publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
       await record(canvas.id, "shape.restored", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) });
+      return;
+    }
+    case "items.update": {
+      const canvas = currentCanvas(ws);
+      const changes = cleanPlacementChanges(msg.items);
+      const done = await forEachItem(changes, async (change) => {
+        const found = itemKindOf(canvas.id, change.id);
+        if (!found || found.deleted) return false;
+        await handle(ws, updateMessage(found.kind, change));
+        return true;
+      });
+      if (done === 0) throw new UserError("Those items no longer exist.");
+      return;
+    }
+    case "items.delete":
+    case "items.restore": {
+      const canvas = currentCanvas(ws);
+      const ids = cleanItemIds(msg.itemIds);
+      const action = msg.type === "items.delete" ? "delete" : "restore";
+      const done = await forEachItem(ids, async (id) => {
+        const found = itemKindOf(canvas.id, id);
+        if (!found || found.deleted === (action === "delete")) return false;
+        await handle(ws, itemMessage(found.kind, action, id));
+        return true;
+      });
+      if (done === 0 && action === "delete") throw new UserError("Those items no longer exist.");
       return;
     }
     case "assistant.create": {
