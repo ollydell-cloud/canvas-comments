@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { mentionAt, mentionOptions } from "./mentionsContext.js";
 
-const m = { assistants: ["anthropic", "gemini"] as const, people: ["Bo", "Ada Lovelace", "Cleo"], me: "Ann", stop: () => {} };
+const m = {
+  assistants: ["anthropic", "gemini"] as const,
+  agents: [{ handle: "Cursor", name: "Cursor on my laptop" }],
+  people: ["Bo", "Ada Lovelace", "Cleo"],
+  me: "Ann",
+  stop: () => {},
+};
 
 describe("mentionAt", () => {
   it("finds an @ being typed at the caret", () => {
@@ -19,8 +25,9 @@ describe("mentionAt", () => {
 
 describe("mentionOptions", () => {
   it("lists my assistants, then people, matching any word's start", () => {
-    expect(mentionOptions(m, "").map((o) => o.label)).toEqual(["Claude", "Gemini", "Bo", "Ada Lovelace", "Cleo"]);
-    expect(mentionOptions(m, "cl").map((o) => o.label)).toEqual(["Claude", "Cleo"]);
+    expect(mentionOptions(m, "").map((o) => o.label)).toEqual(["Claude", "Gemini", "Cursor", "Bo", "Ada Lovelace", "Cleo"]);
+    expect(mentionOptions(m, "c").map((o) => o.label)).toEqual(["Claude", "Cursor", "Cleo"]);
+    expect(mentionOptions(m, "cur")[0]).toMatchObject({ insert: "@Cursor ", detail: "Your agent: Cursor on my laptop" });
     expect(mentionOptions(m, "love").map((o) => o.insert)).toEqual(["@Ada Lovelace "]);
   });
 

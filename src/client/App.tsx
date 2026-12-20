@@ -65,7 +65,7 @@ import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "
 import { AssistantsLayer, assistantItems as assistantsAsItems } from "./canvas/Assistants.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
-import { MentionsContext } from "./mentionsContext.js";
+import { MentionsContext, useMyAgents } from "./mentionsContext.js";
 import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
 import type { AiProvider } from "../shared/ai.js";
@@ -938,15 +938,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const apiKeys = useApiKeys(signedIn && config.apiKeys);
   const asking = useMemo(() => ({ available: config.apiKeys, signedIn, keys: apiKeys }), [config.apiKeys, signedIn, apiKeys]);
   const sendRequest = rt.request;
+  const myAgents = useMyAgents(signedIn);
   // What a comment box offers after "@": my assistants (the providers I have a key for) and who's here; and Stop for my mentions.
   const mentionables = useMemo(
     () => ({
       assistants: config.apiKeys && apiKeys ? apiKeys.map((k) => k.provider) : [],
+      agents: myAgents,
       people: rt.online.filter((name) => name !== author && !isAssistantName(name)),
       me: author,
       stop: (threadId: string) => void sendRequest({ type: "mention.stop", threadId })?.catch(() => {}),
     }),
-    [config.apiKeys, apiKeys, rt.online, author, sendRequest],
+    [config.apiKeys, apiKeys, myAgents, rt.online, author, sendRequest],
   );
   /** Adds an AI assistant, centred on a world point, and selects it. */
   const addAssistant = useCallback(

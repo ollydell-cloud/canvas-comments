@@ -31,8 +31,10 @@ import {
   feedInfo,
   isAircraftFeed,
   isWallpaperFile,
+  agentNameFor,
 } from "../shared/protocol.js";
-import { mentionReplyName, mentionedProvider } from "../shared/mentions.js";
+import { handlesMentioned, mentionReplyName, mentionedProvider } from "../shared/mentions.js";
+import { MentionInbox, type QueuedMention } from "./mentionInbox.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
 import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
@@ -175,7 +177,7 @@ import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { type ChangedItem, handleMcp, type ItemChanges, itemView, type McpData, type McpWrites, type PinAt, readTools, writeTools } from "./mcp.js";
+import { type ChangedItem, handleMcp, type ItemChanges, itemView, type McpData, type McpWrites, type PinAt, readTools, threadView, writeTools } from "./mcp.js";
 import { assistantTools, changeSummary } from "./assistantTools.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
@@ -604,7 +606,7 @@ const server = http.createServer(async (req, res) => {
       author: (token) => {
         const checked = tokens.check(token);
         const name = checked ? accounts.get(checked.accountId)?.name : undefined;
-        return checked && name ? { name, scope: checked.scope } : null;
+        return checked && name ? { name, scope: checked.scope, tokenId: checked.id } : null;
       },
       origin: originOf(req.headers) ?? "",
       version: RELEASE.version ?? "dev",
@@ -893,6 +895,22 @@ function publish(
 /** Who has each canvas open, robot users included: canvas id → names, each once, sorted. */
 // AI assistants on each canvas while they change it through the MCP endpoint: pointers, labels and presence (agents.ts).
 const agents = new AgentPresence();
+/** Mentions of people's own agents by their tokens' handles ("@Cursor"), waiting for get_mentions. */
+const inbox = new MentionInbox();
+
+/**
+ * Shows (or stops showing) the agent a mention is for as typing in its thread: "✨ Ada's assistant",
+ * as it shows on the canvas. Keyed by name and thread, so one agent can type in several threads.
+ */
+function agentTyping(m: QueuedMention, on: boolean): void {
+  const here = robotTyping.get(m.canvasId) ?? new Map<string, string>();
+  const key = `${agentNameFor(m.owner)}\n${m.threadId}`;
+  if (on) here.set(key, m.threadId);
+  else if (!here.delete(key)) return;
+  if (here.size) robotTyping.set(m.canvasId, here);
+  else robotTyping.delete(m.canvasId);
+  broadcast({ type: "typing", typing: typingState(m.canvasId) }, m.canvasId);
+}
 
 function onlineByCanvas(): Map<string, string[]> {
   const names = new Map<string, Set<string>>();
@@ -1006,6 +1024,7 @@ const agentSweep = setInterval(() => {
     broadcast({ type: "cursors.move", cursors: change.moves }, change.canvasId);
     if (change.left) broadcastPresence(change.canvasId);
   }
+  for (const m of inbox.sweep()) agentTyping(m, false); // picked up 5 minutes ago and never marked
 }, 1000);
 agentSweep.unref();
 
@@ -1044,7 +1063,34 @@ const MCP_WRITES: McpWrites = {
     const comment = thread.comments.at(-1)!;
     await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
     agentActed(thread.canvasId, author, thread.anchor, "replying");
+    for (const m of inbox.answered(author, thread.id)) agentTyping(m, false); // it answered a mention there
     return thread;
+  },
+  async mentions(author, tokenId, canvasId, waitMs) {
+    const taken = await inbox.wait(tokenId, canvasId, waitMs);
+    return taken.flatMap((m) => {
+      const thread = store.get(m.threadId);
+      const comment = thread?.comments.find((c) => c.id === m.commentId && !c.deleted);
+      if (!thread || !comment) {
+        inbox.mark(tokenId, m.id); // its thread or comment is gone
+        return [];
+      }
+      agentTyping(m, true);
+      return [
+        {
+          mentionId: m.id,
+          canvasId: m.canvasId,
+          thread: threadView(thread),
+          pinnedTo: pinnedView(m.canvasId, thread.anchor.objectId),
+          request: { commentId: comment.id, author: comment.author, text: comment.body },
+        },
+      ];
+    });
+  },
+  async markMention(_author, tokenId, mentionId) {
+    const m = inbox.mark(tokenId, mentionId);
+    if (m) agentTyping(m, false);
+    return m !== null;
   },
   async resolve(author, threadId, resolved) {
     limitWrite(author, "actions");
@@ -1916,18 +1962,57 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
   const stop = new AbortController();
   mentionsRunning.set(thread.id, { author, stop }); // before anything waits, so a second mention can't start too
   try {
-    if (thread.resolved) {
-      // Asking for more work on it: it's open again, reopened by the person who asked.
-      setResolved(thread, author, false);
-      await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread });
-      await record(thread.canvasId, "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
-    }
+    await reopenForMention(ws, thread, author);
   } catch (err) {
     mentionsRunning.delete(thread.id);
     throw err;
   }
   void answerMention(thread.id, comment.id, provider, account.id, key, author, stop.signal).finally(() => mentionsRunning.delete(thread.id));
+}
+
+/** The item a thread is pinned to, for get_mentions: as the item tools show it, its kind and id for others, or null. */
+function pinnedView(canvasId: string, objectId: string | null): unknown {
+  if (!objectId) return null;
+  const found = mcpItem(canvasId, objectId);
+  if (found) return itemView(mcpPublic(found));
+  const kind =
+    (videos.find(canvasId, objectId) && "video") ||
+    (images.find(canvasId, objectId) && "picture") ||
+    (widgets.find(canvasId, objectId) && "widget") ||
+    (models.find(canvasId, objectId) && "model") ||
+    (assistants.find(canvasId, objectId) && "assistant") ||
+    "template item";
+  return { kind, id: objectId };
+}
+
+/**
+ * A comment by a signed-in person that mentions one of their own agents by its token's handle
+ * ("@Cursor", tokens.ts) is queued for that token (get_mentions), reopening the thread if it was
+ * resolved. Only the owner's own mentions count: nobody else can make their agent act.
+ */
+async function queueAgentMentions(ws: WebSocket, thread: Thread, comment: Comment, author: string): Promise<void> {
+  const account = signedIn.get(ws);
+  if (!account || !comment.body.includes("@")) return;
+  const handles = tokens.handles(account.id);
+  const found = handlesMentioned(
+    comment.body,
+    handles.map((h) => h.handle),
+  );
+  if (!found.length) return;
+  await reopenForMention(ws, thread, author);
+  for (const handle of found) {
+    const tokenId = handles.find((h) => h.handle === handle)!.id;
+    inbox.add({ tokenId, owner: author, canvasId: thread.canvasId, threadId: thread.id, commentId: comment.id });
+  }
+}
+
+/** A mention in a resolved thread asks for more work on it: it's open again, reopened by whoever asked. */
+async function reopenForMention(ws: WebSocket, thread: Thread, author: string): Promise<void> {
+  if (!thread.resolved) return;
+  setResolved(thread, author, false);
+  await store.save(thread);
+  publish(ws, thread.canvasId, { type: "thread.upsert", thread });
+  await record(thread.canvasId, "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
 }
 
 /** The item a thread is pinned to, in words for an assistant: as the MCP tools show it, or its kind and id. */
@@ -2376,7 +2461,8 @@ function typingState(canvasId: string): Typing {
     const author = authors.get(ws);
     if (author && !state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
   }
-  for (const [author, threadId] of robotTyping.get(canvasId) ?? []) {
+  for (const [key, threadId] of robotTyping.get(canvasId) ?? []) {
+    const author = key.split("\n")[0]!; // an agent's key also names the thread (agentTyping())
     if (!state[threadId]?.includes(author)) (state[threadId] ??= []).push(author);
   }
   for (const names of Object.values(state)) names.sort((a, b) => a.localeCompare(b));
@@ -2619,6 +2705,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       }
       robots.stop(canvas.id);
       agents.forget(canvas.id);
+      inbox.forget(canvas.id);
       lastBatches.forget(canvas.id);
       syncFeeds();
       broadcastCanvases();
@@ -2646,6 +2733,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
       await summonFromComment(ws, thread, thread.comments[0]!, author);
+      await queueAgentMentions(ws, thread, thread.comments[0]!, author);
       return;
     }
     case "comment.add": {
@@ -2657,6 +2745,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const comment = thread.comments.at(-1)!;
       await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
       await summonFromComment(ws, thread, comment, author);
+      await queueAgentMentions(ws, thread, comment, author);
       return;
     }
     case "comment.edit": {

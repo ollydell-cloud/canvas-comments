@@ -90,6 +90,24 @@ export interface McpWrites {
   arrangeItems(author: string, canvasId: string, itemIds: string[], to: "front" | "back"): Promise<ChangedItem[]>;
   /** Undoes the token owner's assistant's last change on the canvas: how many items were put back, and how many were left because someone changed them since. */
   undoLast(author: string, canvasId: string): Promise<{ undone: number; skipped: number }>;
+  /**
+   * The owner's mentions of this token's handle not yet picked up (on one canvas, if given), waiting up to
+   * `waitMs` for one; each is now picked up, and the agent shows as typing in its thread.
+   */
+  mentions(author: string, tokenId: string, canvasId: string | undefined, waitMs: number): Promise<Omit<MentionView, "url">[]>;
+  /** Clears one of the token's mentions; false if it has no such mention (already cleared, or too old). */
+  markMention(author: string, tokenId: string, mentionId: string): Promise<boolean>;
+}
+
+/** A mention of an agent's handle, as get_mentions gives it: the thread, what it's pinned to, and the request. */
+export interface MentionView {
+  mentionId: string;
+  canvasId: string;
+  url: string;
+  thread: ReturnType<typeof threadView>;
+  /** The item the thread is pinned to, as the item tools show it, or its kind and id for others; null when it's on no item. */
+  pinnedTo: unknown;
+  request: { commentId: string; author: string; text: string };
 }
 
 /** One item's new place (and size) for moveItems. */
@@ -152,6 +170,8 @@ export const MAX_BATCH = 50;
 export interface Caller {
   name: string;
   scope: TokenScope;
+  /** The token's id: its owner's mentions of the token's handle are for it (get_mentions). */
+  tokenId?: string;
 }
 
 /** Everything the endpoint needs from the server. */
@@ -427,7 +447,64 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
 
   for (const tool of readTools(ctx)) registerOn(server, tool);
   if (caller) for (const tool of writeTools(ctx, caller.name, caller.scope)) registerOn(server, tool);
+  if (caller?.tokenId) for (const tool of mentionTools(ctx, caller.name, caller.tokenId)) registerOn(server, tool);
   return server;
+}
+
+/**
+ * Hearing about mentions: the token's owner writes "@Cursor" (the token's handle) in a comment, and an
+ * agent using the token picks it up with get_mentions, does what it asks, replies, and marks it.
+ * Only through the endpoint with a token, not for the canvas's own assistant.
+ */
+export function mentionTools({ writes, origin }: Omit<McpContext, "author">, author: string, tokenId: string): CanvasTool[] {
+  const tools: CanvasTool[] = [];
+  const add: AddTool = (name, config, run) => void tools.push(canvasTool(name, config, run));
+  add(
+    "get_mentions",
+    {
+      title: "Get mentions",
+      description:
+        `Comments where ${author} mentioned you by this token's handle (set under AI access on the dashboard), not yet picked up: ` +
+        "each with its thread, the item the thread is pinned to, and the comment asking (request). Do what the request asks, usually " +
+        "about the pinned item, reply in its thread with reply, then call mark_mention. Each is given once: picking it up shows you " +
+        "typing in its thread for up to 5 minutes. wait (seconds, at most 25) waits for a new one when there are none; call again to keep listening.",
+      inputSchema: {
+        canvasId: z.string().max(100).optional().describe("Only mentions on this canvas."),
+        wait: z.number().min(0).max(25).optional().describe("Seconds to wait for a mention when there are none (0 to 25; default 0)."),
+      },
+      annotations: { ...WRITES, idempotentHint: false },
+    },
+    async ({ canvasId, wait }) => {
+      try {
+        const mentions = await writes.mentions(author, tokenId, canvasId, Math.round((wait ?? 0) * 1000));
+        return json({ mentions: mentions.map((m) => ({ ...m, url: origin + canvasPath(m.canvasId) })) });
+      } catch (err) {
+        if (err instanceof UserError) return failed(err.message);
+        throw err;
+      }
+    },
+  );
+  add(
+    "mark_mention",
+    {
+      title: "Mark a mention handled",
+      description:
+        "Says you're done with a mention from get_mentions (or won't act on it), so you stop showing as typing in its thread. " +
+        "A reply in the thread through this token does this too. Reply first to say what you did, or why you didn't.",
+      inputSchema: {
+        mentionId: z.string().max(100).describe("A mentionId from get_mentions."),
+        status: z.enum(["done", "declined"]).optional().describe("done (the default) or declined."),
+      },
+      annotations: { ...WRITES, idempotentHint: true },
+    },
+    async ({ mentionId, status }) => {
+      const cleared = await writes.markMention(author, tokenId, mentionId);
+      return cleared
+        ? json({ mentionId, status: status ?? "done" })
+        : failed("There's no such mention waiting: it was already marked, or picked up more than 5 minutes ago.");
+    },
+  );
+  return tools;
 }
 
 /** The tools anyone can use: reading canvases and comments, and finding space. */
