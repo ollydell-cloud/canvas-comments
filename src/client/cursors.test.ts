@@ -1,7 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
 import { CursorStore, cursorSender } from "./cursors.js";
+import { AGENT_FLASH_MS } from "../shared/protocol.js";
 
 describe("CursorStore", () => {
+  it("keeps an assistant's label while it has one, and drops it when a move comes without", () => {
+    const store = new CursorStore();
+    store.moveAll([{ id: "a1", author: "✨ Ann's assistant", at: { x: 1, y: 2 }, status: "adding a note" }]);
+    expect(store.get().get("a1")).toEqual({ id: "a1", author: "✨ Ann's assistant", x: 1, y: 2, status: "adding a note" });
+    store.moveAll([{ id: "a1", author: "✨ Ann's assistant", at: { x: 1, y: 2 } }]);
+    expect(store.get().get("a1")).toEqual({ id: "a1", author: "✨ Ann's assistant", x: 1, y: 2 });
+  });
+
+  it("outlines changed items for a while, telling subscribers when they show and when they go", () => {
+    const later: (() => void)[] = [];
+    const store = new CursorStore((fn, ms) => {
+      expect(ms).toBe(AGENT_FLASH_MS);
+      later.push(fn);
+    });
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.flash("✨ Ann's assistant", []);
+    expect(listener).not.toHaveBeenCalled();
+    store.flash("✨ Ann's assistant", [{ x: 0, y: 0, w: 200, h: 200 }]);
+    store.flash("✨ Ann's assistant", [{ x: 300, y: 0, w: 200, h: 200 }]);
+    expect(store.getFlashes().map((f) => f.boxes[0]!.x)).toEqual([0, 300]);
+    later[0]!();
+    expect(store.getFlashes().map((f) => f.boxes[0]!.x)).toEqual([300]);
+    store.clear();
+    expect(store.getFlashes()).toEqual([]);
+    expect(listener).toHaveBeenCalledTimes(4);
+  });
+
   it("adds, moves and removes cursors, telling subscribers each time", () => {
     const store = new CursorStore();
     const listener = vi.fn();

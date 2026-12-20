@@ -23,6 +23,9 @@ import {
   TRANSIT_ID,
   TRANSIT_ROUTE_FEEDS,
   type Typing,
+  NOTE_SIZE,
+  type Point,
+  type WorldBox,
   feedInfo,
   isAircraftFeed,
   isWallpaperFile,
@@ -37,6 +40,7 @@ import { AvatarStore } from "./avatars.js";
 import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
+import { AgentPresence, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import {
@@ -100,7 +104,7 @@ import {
   tickTask,
   updateChecklist,
 } from "./checklists.js";
-import { STARTING_CHECKLISTS } from "../shared/checklist.js";
+import { STARTING_CHECKLISTS, checklistHeight } from "../shared/checklist.js";
 import {
   type ModelChange,
   type StoredModel,
@@ -855,6 +859,9 @@ function publish(
 }
 
 /** Who has each canvas open, robot users included: canvas id → names, each once, sorted. */
+// AI assistants on each canvas while they change it through the MCP endpoint: pointers, labels and presence (agents.ts).
+const agents = new AgentPresence();
+
 function onlineByCanvas(): Map<string, string[]> {
   const names = new Map<string, Set<string>>();
   for (const [ws, author] of authors) {
@@ -868,6 +875,11 @@ function onlineByCanvas(): Map<string, string[]> {
     if (!canvas.robots) continue;
     if (!names.has(canvas.id)) names.set(canvas.id, new Set());
     for (const robot of ROBOT_NAMES.slice(0, canvas.robots)) names.get(canvas.id)!.add(robot);
+  }
+  // AI assistants, while they work on a canvas (agentActed()).
+  for (const canvasId of agents.canvasIds()) {
+    if (!names.has(canvasId)) names.set(canvasId, new Set());
+    for (const agent of agents.names(canvasId)) names.get(canvasId)!.add(agent);
   }
   return new Map([...names].map(([id, set]) => [id, [...set].sort((a, b) => a.localeCompare(b))]));
 }
@@ -914,6 +926,48 @@ function mcpThread(threadId: string, author: string): Thread {
 }
 
 /**
+ * Shows an MCP change on its canvas: `owner`'s assistant's pointer goes to `at` with `status`
+ * ("adding a note"), the changed items' boxes are outlined for a moment, and if the assistant
+ * wasn't there, everyone's list of who's on the canvas gains it (agents.ts).
+ */
+function agentActed(canvasId: string, owner: string, at: Point, status: string, flash: WorldBox[] = []): void {
+  const { move, arrived } = agents.act(canvasId, owner, { x: Math.round(at.x), y: Math.round(at.y) }, status);
+  broadcast({ type: "cursors.move", cursors: [move] }, canvasId);
+  if (flash.length > 0) broadcast({ type: "items.flash", by: move.author, boxes: flash }, canvasId);
+  if (arrived) broadcastPresence(canvasId);
+}
+
+/** Shows an assistant's change to one item (agentActed()): its pointer to the item's middle, and the item outlined. */
+function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing", f: McpItem): void {
+  const box = boxOf(f);
+  agentActed(canvasId, owner, middleOf(box), agentStatus(verb, [f.kind]), [box]);
+}
+
+/** The middle of a box, where an assistant's pointer goes for a change to it. */
+const middleOf = (b: WorldBox): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+
+/** The box a note, checklist or diagram takes on the canvas, as clients draw it. */
+function boxOf(f: McpItem): WorldBox {
+  switch (f.kind) {
+    case "note":
+      return { x: f.item.x, y: f.item.y, w: NOTE_SIZE, h: NOTE_SIZE };
+    case "checklist":
+      return { x: f.item.x, y: f.item.y, w: f.item.w, h: checklistHeight(f.item) };
+    case "diagram":
+      return { x: f.item.x, y: f.item.y, w: f.item.w, h: f.item.h };
+  }
+}
+
+/** Labels run out and quiet assistants leave (AGENT_STATUS_MS, AGENT_IDLE_MS): checked every second. */
+const agentSweep = setInterval(() => {
+  for (const change of agents.sweep()) {
+    broadcast({ type: "cursors.move", cursors: change.moves }, change.canvasId);
+    if (change.left) broadcastPresence(change.canvasId);
+  }
+}, 1000);
+agentSweep.unref();
+
+/**
  * The MCP endpoint's changes (mcp.ts), as a token's owner: the same rules, saving, broadcast and
  * history as thread.create, comment.add, thread.resolve and note.create, without a connection
  * (as robotReply()), so everyone on the canvas sees them at once. Not undoable with the app's undo,
@@ -935,6 +989,7 @@ const MCP_WRITES: McpWrites = {
     broadcast({ type: "thread.upsert", thread }, canvas.id);
     broadcastCanvases();
     await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
+    agentActed(canvas.id, author, thread.anchor, "commenting");
     return thread;
   },
   async reply(author, threadId, text, replyTo) {
@@ -946,6 +1001,7 @@ const MCP_WRITES: McpWrites = {
     broadcastCanvases();
     const comment = thread.comments.at(-1)!;
     await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+    agentActed(thread.canvasId, author, thread.anchor, "replying");
     return thread;
   },
   async resolve(author, threadId, resolved) {
@@ -958,6 +1014,7 @@ const MCP_WRITES: McpWrites = {
     broadcast({ type: "thread.upsert", thread }, thread.canvasId);
     broadcastCanvases();
     await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+    agentActed(thread.canvasId, author, thread.anchor, thread.resolved ? "resolving a thread" : "reopening a thread");
     return thread;
   },
   async addNote(author, canvasId, text, x, y, color) {
@@ -970,6 +1027,7 @@ const MCP_WRITES: McpWrites = {
     await notes.put(note);
     broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
     await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
+    agentShowed(canvas.id, author, "adding", { kind: "note", item: note });
     return publicNote(note);
   },
   async addItem(author, canvasId, item) {
@@ -985,6 +1043,7 @@ const MCP_WRITES: McpWrites = {
         await notes.put(note);
         broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
         await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
+        agentShowed(canvas.id, author, "adding", { kind: "note", item: note });
         return { kind: "note", item: publicNote(note) };
       }
       case "checklist": {
@@ -996,6 +1055,7 @@ const MCP_WRITES: McpWrites = {
         await checklists.put(checklist);
         broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
         await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
+        agentShowed(canvas.id, author, "adding", { kind: "checklist", item: checklist });
         return { kind: "checklist", item: publicChecklist(checklist) };
       }
       case "diagram": {
@@ -1005,6 +1065,7 @@ const MCP_WRITES: McpWrites = {
         await diagrams.put(diagram);
         broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
         await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
+        agentShowed(canvas.id, author, "adding", { kind: "diagram", item: diagram });
         return { kind: "diagram", item: publicDiagram(diagram) };
       }
     }
@@ -1040,6 +1101,7 @@ const MCP_WRITES: McpWrites = {
         broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
         if (done.includes("position")) await moveThreads(note.id, from, note);
         for (const c of done) await recordNoteChange(note, c, author);
+        agentShowed(canvas.id, author, "editing", { kind: "note", item: note });
         return { kind: "note", item: publicNote(note) };
       }
       case "checklist": {
@@ -1069,6 +1131,7 @@ const MCP_WRITES: McpWrites = {
             checklist.updatedAt,
           );
         }
+        agentShowed(canvas.id, author, "editing", { kind: "checklist", item: checklist });
         return { kind: "checklist", item: publicChecklist(checklist) };
       }
       case "diagram": {
@@ -1081,6 +1144,7 @@ const MCP_WRITES: McpWrites = {
         broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
         if (done.includes("position")) await moveThreads(diagram.id, from, diagram);
         for (const c of done) await recordDiagramChange(diagram, c, author);
+        agentShowed(canvas.id, author, "editing", { kind: "diagram", item: diagram });
         return { kind: "diagram", item: publicDiagram(diagram) };
       }
     }
@@ -1096,6 +1160,7 @@ const MCP_WRITES: McpWrites = {
     });
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't notes, checklists or diagrams on this canvas: ${missing.join(", ")}.`);
     ids.forEach(() => limitWrite(author, "notes"));
+    const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
     const deleted: { id: string; kind: McpItem["kind"] }[] = [];
     for (const f of found as McpItem[]) {
       const at = new Date().toISOString();
@@ -1120,6 +1185,16 @@ const MCP_WRITES: McpWrites = {
       }
       deleted.push({ id: f.item.id, kind: f.kind });
     }
+    agentActed(
+      canvas.id,
+      author,
+      middleOf(boxes[0]!),
+      agentStatus(
+        "deleting",
+        deleted.map((d) => d.kind),
+      ),
+      boxes,
+    );
     return deleted;
   },
   async restoreItems(author, canvasId, itemIds) {
@@ -1159,6 +1234,19 @@ const MCP_WRITES: McpWrites = {
           await record(canvas.id, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
           break;
       }
+    }
+    if (back.length > 0) {
+      const boxes = back.map(boxOf);
+      agentActed(
+        canvas.id,
+        author,
+        middleOf(boxes[0]!),
+        agentStatus(
+          "restoring",
+          back.map((f) => f.kind),
+        ),
+        boxes,
+      );
     }
     return (found as McpItem[]).map(mcpPublic);
   },
@@ -1887,7 +1975,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
-      send(ws, { type: "cursors", cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id)] });
+      send(ws, {
+        type: "cursors",
+        cursors: [...cursors.list(here, (client) => authors.get(client), ws), ...robots.cursorsOn(canvas.id), ...agents.cursorsOn(canvas.id)],
+      });
       broadcastPresence(canvas.id); // starts the canvas's feeds, if they weren't running
       behind.delete(ws);
       for (const feedId of feedsOn(canvas.id)) sendFeedSnapshot(ws, feedId);
@@ -2021,6 +2112,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         rooms.delete(client);
       }
       robots.stop(canvas.id);
+      agents.forget(canvas.id);
       syncFeeds();
       broadcastCanvases();
       return;
@@ -2992,6 +3084,7 @@ async function shutdown(signal: string): Promise<void> {
   console.log(`${signal} received, shutting down`);
   clearInterval(heartbeat);
   robots.stopAll();
+  clearInterval(agentSweep);
   feedHub.stopAll();
   for (const ws of wss.clients) ws.close(1012, "Server restarting");
   wss.close();

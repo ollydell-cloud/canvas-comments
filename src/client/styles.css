@@ -37,6 +37,17 @@
   }
 }
 
+/* The outline around items an AI assistant just changed (Flashes in RemoteCursors.tsx): shows, then fades over AGENT_FLASH_MS. */
+@keyframes agent-flash {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 /* A radio mast's waves going out, one after another, over an empty aircraft map (RadioMast in Widgets.tsx). */
 @keyframes mast-wave {
   0%,

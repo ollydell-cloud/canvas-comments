@@ -631,6 +631,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "cursors.move":
             cursors.moveAll(msg.cursors);
             break;
+          case "items.flash":
+            cursors.flash(msg.by, msg.boxes);
+            break;
           case "error":
             if (msg.requestId?.startsWith("p")) {
               // A refused ping (the rate limit) is still an answer: the connection works. Nothing to show.
