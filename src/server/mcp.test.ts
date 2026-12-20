@@ -348,6 +348,19 @@ function fakeWrites() {
       calls.push(["restoreItems", author, canvasId, itemIds]);
       return itemIds.map((id): ChangedItem => ({ kind: "note", item: { ...note, id } }));
     },
+    async moveItems(author, canvasId, moves) {
+      calls.push(["moveItems", author, canvasId, moves]);
+      return moves.map((m): ChangedItem => ({ kind: "note", item: { ...note, id: m.itemId, x: m.x, y: m.y } }));
+    },
+    async arrangeItems(author, canvasId, itemIds, to) {
+      calls.push(["arrangeItems", author, canvasId, itemIds, to]);
+      return itemIds.map((id): ChangedItem => ({ kind: "note", item: { ...note, id } }));
+    },
+    async undoLast(author, canvasId) {
+      calls.push(["undoLast", author, canvasId]);
+      if (canvasId === "b") throw new UserError("There's nothing of the assistant's to undo here.");
+      return { undone: 2, skipped: 1 };
+    },
   };
   return { calls, writes };
 }
@@ -412,14 +425,17 @@ describe("handleMcp over HTTP", () => {
       "add_comment",
       "add_item",
       "add_note",
+      "arrange_items",
       "delete_items",
       "find_space",
       "get_canvas",
       "list_canvases",
+      "move_items",
       "reply",
       "resolve_thread",
       "restore_items",
       "search_comments",
+      "undo_last_change",
       "update_item",
     ]);
     for (const name of ["add_comment", "add_note", "reply", "add_item", "update_item", "delete_items", "restore_items"]) {
@@ -482,6 +498,53 @@ describe("handleMcp over HTTP", () => {
       ["deleteItems", "Ada", "a", ["n1", "k1"]],
       ["restoreItems", "Ada", "a", ["n1"]],
     ]);
+    await client.close();
+  });
+
+  it("moves and arranges items in one call each, and undoes the last change", async () => {
+    const client = await connect(TOKEN);
+    const before = fake.calls.length;
+    const moved = result(
+      await client.callTool({
+        name: "move_items",
+        arguments: {
+          canvasId: "a",
+          moves: [
+            { itemId: "n1", x: 10, y: 20 },
+            { itemId: "d1", x: 30, y: 40, w: 300, h: 200 },
+          ],
+        },
+      }),
+    );
+    expect(moved.items.map((i: { id: string; x: number }) => [i.id, i.x])).toEqual([
+      ["n1", 10],
+      ["d1", 30],
+    ]);
+    await client.callTool({ name: "arrange_items", arguments: { canvasId: "a", itemIds: ["n1", "k1"], to: "back" } });
+    expect(result(await client.callTool({ name: "undo_last_change", arguments: { canvasId: "a" } }))).toEqual({
+      url: "https://example.test/c/a",
+      undone: 2,
+      skipped: 1,
+    });
+    const nothing = await client.callTool({ name: "undo_last_change", arguments: { canvasId: "b" } });
+    expect(nothing.isError).toBe(true);
+    expect(result(nothing).error).toContain("nothing");
+    expect(fake.calls.slice(before)).toEqual([
+      [
+        "moveItems",
+        "Ada",
+        "a",
+        [
+          { itemId: "n1", x: 10, y: 20 },
+          { itemId: "d1", x: 30, y: 40, w: 300, h: 200 },
+        ],
+      ],
+      ["arrangeItems", "Ada", "a", ["n1", "k1"], "back"],
+      ["undoLast", "Ada", "a"],
+      ["undoLast", "Ada", "b"],
+    ]);
+    expect((await client.callTool({ name: "arrange_items", arguments: { canvasId: "a", itemIds: ["n1"], to: "middle" } })).isError).toBe(true);
+    expect((await client.callTool({ name: "move_items", arguments: { canvasId: "a", moves: [] } })).isError).toBe(true);
     await client.close();
   });
 

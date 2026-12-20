@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_IDLE_MS, AGENT_STATUS_MS, AgentPresence, agentName, agentStatus } from "./agents.js";
+import { AGENT_IDLE_MS, AGENT_STATUS_MS, AgentPresence, LastBatches, UNDO_TTL_MS, agentName, agentStatus } from "./agents.js";
 
 describe("agentName", () => {
   it("marks an assistant and names whose it is", () => {
@@ -14,6 +14,8 @@ describe("agentStatus", () => {
     expect(agentStatus("deleting", ["note", "note", "note"])).toBe("deleting 3 notes");
     expect(agentStatus("restoring", ["checklist", "checklist"])).toBe("restoring 2 checklists");
     expect(agentStatus("deleting", ["note", "diagram"])).toBe("deleting 2 items");
+    expect(agentStatus("moving", ["note", "note"])).toBe("moving 2 notes");
+    expect(agentStatus("arranging", ["diagram"])).toBe("arranging a diagram");
   });
 });
 
@@ -75,5 +77,38 @@ describe("AgentPresence", () => {
     agents.act("c1", "Ada", { x: 0, y: 0 }, "adding a note");
     agents.forget("c1");
     expect(agents.names("c1")).toEqual([]);
+  });
+});
+
+describe("LastBatches", () => {
+  function setup() {
+    let now = 0;
+    const batches = new LastBatches<string>(() => now);
+    return { batches, advance: (ms: number) => (now += ms) };
+  }
+
+  it("keeps each owner's last change on each canvas, and gives it back once", () => {
+    const { batches } = setup();
+    batches.set("c1", "Ada", ["first"]);
+    batches.set("c1", "Ada", ["second", "third"]);
+    batches.set("c1", "Grace", ["hers"]);
+    batches.set("c2", "Ada", ["elsewhere"]);
+    expect(batches.has("c1", "Ada")).toBe(true);
+    expect(batches.take("c1", "Ada")).toEqual(["second", "third"]);
+    expect(batches.take("c1", "Ada")).toBeNull();
+    expect(batches.has("c1", "Ada")).toBe(false);
+    expect(batches.take("c1", "Grace")).toEqual(["hers"]);
+    expect(batches.take("c2", "Ada")).toEqual(["elsewhere"]);
+  });
+
+  it("lets a change go after UNDO_TTL_MS, and forgets a deleted canvas's", () => {
+    const { batches, advance } = setup();
+    batches.set("c1", "Ada", ["old"]);
+    advance(UNDO_TTL_MS);
+    expect(batches.has("c1", "Ada")).toBe(false);
+    expect(batches.take("c1", "Ada")).toBeNull();
+    batches.set("c1", "Ada", ["new"]);
+    batches.forget("c1");
+    expect(batches.take("c1", "Ada")).toBeNull();
   });
 });

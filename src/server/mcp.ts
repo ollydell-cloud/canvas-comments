@@ -75,6 +75,21 @@ export interface McpWrites {
   deleteItems(author: string, canvasId: string, itemIds: string[]): Promise<{ id: string; kind: ItemKind }[]>;
   /** Brings deleted items back. All are checked before any is restored. */
   restoreItems(author: string, canvasId: string, itemIds: string[]): Promise<ChangedItem[]>;
+  /** Moves (and resizes) several items in one change. All are checked before any moves. */
+  moveItems(author: string, canvasId: string, moves: ItemMove[]): Promise<ChangedItem[]>;
+  /** Brings items to the front or sends them to the back, keeping their order among themselves. */
+  arrangeItems(author: string, canvasId: string, itemIds: string[], to: "front" | "back"): Promise<ChangedItem[]>;
+  /** Undoes the token owner's assistant's last change on the canvas: how many items were put back, and how many were left because someone changed them since. */
+  undoLast(author: string, canvasId: string): Promise<{ undone: number; skipped: number }>;
+}
+
+/** One item's new place (and size) for moveItems. */
+export interface ItemMove {
+  itemId: string;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
 }
 
 /** The kinds of item the item tools can add, change and delete. */
@@ -328,8 +343,8 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
         "then get_canvas for one canvas's comment threads, sticky notes, checklists and diagrams, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (author
-          ? `You are connected as ${author}: add_comment, reply, resolve_thread, add_note, add_item, update_item, delete_items and ` +
-            "restore_items act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
+          ? `You are connected as ${author}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
+            "delete_items, restore_items and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
           : "Read-only: a personal access token adds tools to comment, reply, resolve, and add, change and delete notes, checklists and diagrams. ") +
         UNTRUSTED,
     },
@@ -607,6 +622,69 @@ function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpConte
       change(async () => {
         const restored = await writes.restoreItems(author, canvasId, itemIds);
         return { url: link(canvasId), items: restored.map(itemView) };
+      }),
+  );
+
+  server.registerTool(
+    "move_items",
+    {
+      title: "Move notes, checklists or diagrams",
+      description:
+        `Moves several items on a canvas at once, as ${author}, in one change that undo_last_change can undo: each to a new top left corner x, y, ` +
+        "and optionally a new width w (checklists and diagrams) and height h (diagrams). Comments pinned to an item move with it. " +
+        "If any id isn't a note, checklist or diagram on the canvas, or has a size its kind doesn't, nothing moves. Use find_space or get_canvas's sizes to avoid covering other items.",
+      inputSchema: {
+        canvasId,
+        moves: z
+          .array(z.object({ itemId: z.string().max(100), x: coordinate, y: coordinate, w: size.optional(), h: size.optional() }))
+          .min(1)
+          .max(MAX_BATCH)
+          .describe(`Where each item goes, at most ${MAX_BATCH}.`),
+      },
+      annotations: { title: "Move notes, checklists or diagrams", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, moves }) =>
+      change(async () => {
+        const moved = await writes.moveItems(author, canvasId, moves.map(withoutUndefined));
+        return { url: link(canvasId), items: moved.map(itemView) };
+      }),
+  );
+
+  server.registerTool(
+    "arrange_items",
+    {
+      title: "Bring to front or send to back",
+      description:
+        `Brings items in front of everything else on a canvas, or sends them behind it, as ${author}. ` +
+        "Among themselves they keep the order given: the last id ends up on top of them.",
+      inputSchema: {
+        canvasId,
+        itemIds,
+        to: z.enum(["front", "back"]).describe("front: on top of everything; back: behind everything."),
+      },
+      annotations: { title: "Bring to front or send to back", ...WRITES, idempotentHint: false },
+    },
+    async ({ canvasId, itemIds, to }) =>
+      change(async () => {
+        const arranged = await writes.arrangeItems(author, canvasId, itemIds, to);
+        return { url: link(canvasId), items: arranged.map(itemView) };
+      }),
+  );
+
+  server.registerTool(
+    "undo_last_change",
+    {
+      title: "Undo your last change",
+      description:
+        `Undoes the last change you made on a canvas as ${author} with add_note, add_item, update_item, move_items, arrange_items, delete_items or restore_items ` +
+        "(one call: all the items it changed), within 30 minutes, once. Items someone has changed since are left as they are. Comments and replies aren't undone: there's no tool to delete them.",
+      inputSchema: { canvasId },
+      annotations: { title: "Undo your last change", ...WRITES, destructiveHint: true },
+    },
+    async ({ canvasId }) =>
+      change(async () => {
+        const result = await writes.undoLast(author, canvasId);
+        return { url: link(canvasId), ...result };
       }),
   );
 }
