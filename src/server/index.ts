@@ -72,9 +72,21 @@ import {
   TrashStore,
   VideoStore,
   ImageStore,
+  ShapeStore,
   WidgetStore,
 } from "./store.js";
 import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
+import {
+  cleanShapeFields,
+  cleanShapeType,
+  createShape,
+  publicShape,
+  type ShapeChange,
+  shapeBox,
+  shapeSubject,
+  type StoredShape,
+  updateShape,
+} from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore } from "./uploads.js";
 import { UploadQuota, waitWords } from "./uploadQuota.js";
 import {
@@ -202,6 +214,7 @@ const VIDEOS_DIR = path.resolve(DATA_ROOT, "videos");
 const IMAGES_DIR = path.resolve(DATA_ROOT, "images");
 const UPLOADS_DIR = path.resolve(DATA_ROOT, "uploads");
 const ASSISTANTS_DIR = path.resolve(DATA_ROOT, "assistants");
+const SHAPES_DIR = path.resolve(DATA_ROOT, "shapes");
 const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? "dist/client");
 /** The client this server serves; open pages that started on another offer to reload. */
 const VERSION = await clientVersion(CLIENT_DIR);
@@ -259,6 +272,9 @@ await uploads.init();
 /** AI assistants and their conversations, per canvas; deleted ones kept for a day, for undo. */
 const assistants = new AssistantStore(ASSISTANTS_DIR);
 await assistants.load();
+/** Shapes and text boxes, per canvas; deleted ones kept for a day, for undo. */
+const shapes = new ShapeStore(SHAPES_DIR);
+await shapes.load();
 
 /**
  * Adds a canvas's starting checklists (STARTING_CHECKLISTS), once: a new canvas when it's made,
@@ -797,6 +813,10 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "image.update": "notes",
   "image.delete": "notes",
   "image.restore": "notes",
+  "shape.create": "notes",
+  "shape.update": "notes",
+  "shape.delete": "notes",
+  "shape.restore": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -913,6 +933,7 @@ function itemAt(canvasId: string, itemId: string): { x: number; y: number } | un
     images.live(canvasId),
     widgets.live(canvasId),
     models.live(canvasId),
+    shapes.live(canvasId).map((s) => ({ ...s, ...shapeBox(s) })),
   ]) {
     const item = items.find((i) => i.id === itemId);
     if (item) return item;
@@ -958,6 +979,8 @@ function boxOf(f: McpItem): WorldBox {
       return { x: f.item.x, y: f.item.y, w: f.item.w, h: checklistHeight(f.item) };
     case "diagram":
       return { x: f.item.x, y: f.item.y, w: f.item.w, h: f.item.h };
+    case "shape":
+      return shapeBox(f.item);
   }
 }
 
@@ -1070,6 +1093,22 @@ const MCP_WRITES: McpWrites = {
         await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
         agentAdded(canvas.id, author, { kind: "diagram", item: diagram });
         return { kind: "diagram", item: publicDiagram(diagram) };
+      }
+      case "shape": {
+        if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
+        const type = cleanShapeType(item.style?.shapeType ?? "rect");
+        const fallback = type === "text" ? { w: 240, h: 48 } : type === "line" ? { w: 200, h: 0 } : { w: 200, h: 120 };
+        const fields = cleanShapeFields(
+          { ...item.style, shapeType: type, x: item.x, y: item.y, w: item.w ?? fallback.w, h: item.h ?? fallback.h, text: item.text },
+          type,
+        );
+        const shape = createShape(canvas.id, author, type, fields);
+        shape.z = topZ(canvas.id);
+        await shapes.put(shape);
+        broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvas.id);
+        await record(canvas.id, "shape.added", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.createdAt);
+        agentAdded(canvas.id, author, { kind: "shape", item: shape });
+        return { kind: "shape", item: publicShape(shape) };
       }
     }
   },
@@ -1207,6 +1246,7 @@ const MCP_WRITES: McpWrites = {
     if (checklists.count(canvas.id) + adding("checklist") > LIMITS.checklistsMax)
       throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
     if (diagrams.count(canvas.id) + adding("diagram") > LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
+    if (shapes.count(canvas.id) + adding("shape") > LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
     back.forEach(() => limitWrite(author, "notes"));
     const befores = back.map(snapshot);
     for (const f of back) await bringBack(author, canvas.id, f);
@@ -1234,7 +1274,11 @@ const MCP_WRITES: McpWrites = {
 };
 
 /** A note, checklist or diagram as stored (deleted ones too), with its kind: what the MCP item tools change. */
-type McpItem = { kind: "note"; item: StoredNote } | { kind: "checklist"; item: StoredChecklist } | { kind: "diagram"; item: StoredDiagram };
+type McpItem =
+  | { kind: "note"; item: StoredNote }
+  | { kind: "checklist"; item: StoredChecklist }
+  | { kind: "diagram"; item: StoredDiagram }
+  | { kind: "shape"; item: StoredShape };
 
 /** The note, checklist or diagram with this id on the canvas, deleted or not; undefined if there's none. */
 function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
@@ -1244,6 +1288,8 @@ function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
   if (checklist) return { kind: "checklist", item: checklist };
   const diagram = diagrams.find(canvasId, itemId);
   if (diagram) return { kind: "diagram", item: diagram };
+  const shape = shapes.find(canvasId, itemId);
+  if (shape) return { kind: "shape", item: shape };
   return undefined;
 }
 
@@ -1256,6 +1302,8 @@ function mcpPublic(f: McpItem): ChangedItem {
       return { kind: "checklist", item: publicChecklist(f.item) };
     case "diagram":
       return { kind: "diagram", item: publicDiagram(f.item) };
+    case "shape":
+      return { kind: "shape", item: publicShape(f.item) };
   }
 }
 
@@ -1269,13 +1317,15 @@ const snapshot = (f: McpItem): McpItem => structuredClone(f);
 function liveItem(canvasId: string, itemId: string): McpItem {
   const found = mcpItem(canvasId, itemId);
   if (!found || found.item.deletedAt !== null)
-    throw new UserError(`There's no note, checklist or diagram with the id ${itemId} on this canvas. Use get_canvas to see them.`);
+    throw new UserError(`There's no note, checklist, diagram or shape with the id ${itemId} on this canvas. Use get_canvas to see them.`);
   return found;
 }
 
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
-function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid", unknown>>): void {
-  const allowed = { note: ["text", "color"], checklist: ["w", "title", "tasks"], diagram: ["w", "h", "mermaid"] }[found.kind];
+function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style", unknown>>): void {
+  const allowed = { note: ["text", "color"], checklist: ["w", "title", "tasks"], diagram: ["w", "h", "mermaid"], shape: ["w", "h", "text", "style"] }[
+    found.kind
+  ];
   const given = Object.entries(fields)
     .filter(([name, value]) => value !== undefined && !allowed.includes(name))
     .map(([name]) => name);
@@ -1288,8 +1338,8 @@ function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" 
  * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
  */
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & { z?: number }): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid });
+  const { x, y, w, h, text, color, title, tasks, mermaid, style, z } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style });
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = async (id: string, from: Point, to: Point) => {
     const moved = moveNoteThreads(store.list(canvasId), id, to.x - from.x, to.y - from.y);
@@ -1347,6 +1397,17 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordDiagramChange(diagram, c, author);
       return true;
     }
+    case "shape": {
+      const shape = found.item;
+      const from = { x: shape.x, y: shape.y };
+      const done = updateShape(shape, cleanShapeFields({ ...style, x, y, w, h, text, z }, style?.shapeType ?? shape.type), author);
+      if (done.length === 0) return false;
+      await shapes.put(shape);
+      broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvasId);
+      if (shape.x !== from.x || shape.y !== from.y) await moveThreads(shape.id, from, shape);
+      for (const c of done) await recordShapeChange(shape, c, author);
+      return true;
+    }
   }
 }
 
@@ -1371,6 +1432,11 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "diagram.remove", diagramId: f.item.id, by: author }, canvasId);
       await record(canvasId, "diagram.deleted", author, { diagramId: f.item.id, subject: diagramSubject(f.item) }, at);
       break;
+    case "shape":
+      await shapes.put(f.item);
+      broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "shape.deleted", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) }, at);
+      break;
   }
 }
 
@@ -1393,6 +1459,11 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await diagrams.put(f.item);
       broadcast({ type: "diagram.upsert", diagram: publicDiagram(f.item) }, canvasId);
       await record(canvasId, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
+      break;
+    case "shape":
+      await shapes.put(f.item);
+      broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
+      await record(canvasId, "shape.restored", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) });
       break;
   }
 }
@@ -1418,6 +1489,10 @@ function fieldsOf(f: McpItem): ItemChanges & { z: number } {
       return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, title: f.item.title, tasks: f.item.tasks };
     case "diagram":
       return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, mermaid: f.item.source };
+    case "shape": {
+      const { x, y, z, w, h, text, type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } = f.item;
+      return { x, y, z, w, h, text, style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } };
+    }
   }
 }
 
@@ -1447,7 +1522,8 @@ async function undoBatch(owner: string, canvasId: string, by: string): Promise<{
       const full =
         (current.kind === "note" && notes.count(canvasId) >= LIMITS.notesMax) ||
         (current.kind === "checklist" && checklists.count(canvasId) >= LIMITS.checklistsMax) ||
-        (current.kind === "diagram" && diagrams.count(canvasId) >= LIMITS.diagramsMax);
+        (current.kind === "diagram" && diagrams.count(canvasId) >= LIMITS.diagramsMax) ||
+        (current.kind === "shape" && shapes.count(canvasId) >= LIMITS.shapesMax);
       if (!restorable(current.item) || full) {
         skipped++;
         continue;
@@ -1477,6 +1553,7 @@ function bottomZ(canvasId: string): number {
     ...videos.live(canvasId),
     ...images.live(canvasId),
     ...assistants.live(canvasId),
+    ...shapes.live(canvasId),
   ];
   return all.length === 0 ? 0 : Math.min(...all.map((i) => i.z)) - 1;
 }
@@ -1493,6 +1570,7 @@ const MCP_DATA: McpData = {
   widgets: (id) => widgets.live(id),
   models: (id) => models.live(id),
   assistants: (id) => assistants.live(id),
+  shapes: (id) => shapes.live(id),
 };
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
@@ -1529,6 +1607,7 @@ function topZ(canvasId: string): number {
     ...videos.live(canvasId).map((v) => v.z + 1),
     ...images.live(canvasId).map((i) => i.z + 1),
     ...assistants.live(canvasId).map((a) => a.z + 1),
+    ...shapes.live(canvasId).map((s) => s.z + 1),
   );
 }
 
@@ -1634,6 +1713,43 @@ function requireImage(ws: WebSocket, imageId: unknown) {
   const image = typeof imageId === "string" ? images.find(canvas.id, imageId) : undefined;
   if (!image || image.deletedAt !== null) throw new UserError("That picture no longer exists.");
   return image;
+}
+
+/** Sends a shape change to the canvas's clients; the sender's copy carries the request id. */
+function publishShape(ws: WebSocket, msg: Extract<ServerMessage, { type: "shape.upsert" | "shape.remove" }>, requestId?: string): void {
+  const canvasId = rooms.get(ws)!;
+  broadcast(msg, canvasId, requestId ? ws : undefined);
+  if (requestId) send(ws, { ...msg, requestId });
+}
+
+/** A shape on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+function requireShape(ws: WebSocket, shapeId: unknown) {
+  const canvas = currentCanvas(ws);
+  const shape = typeof shapeId === "string" ? shapes.find(canvas.id, shapeId) : undefined;
+  if (!shape || shape.deletedAt !== null) throw new UserError("That shape no longer exists.");
+  return shape;
+}
+
+/**
+ * Records a change to a shape, like recordNoteChange: edits (text typed as it's saved, colours) by
+ * the same person to the same shape within NOTE_EDIT_WINDOW_MS of the last entry are one entry.
+ * A new layer order isn't recorded.
+ */
+async function recordShapeChange(shape: StoredShape, change: ShapeChange, author: string): Promise<void> {
+  if (change === "order") return;
+  const type = change === "edited" ? "shape.edited" : change === "position" ? "shape.moved" : "shape.resized";
+  if (change === "edited") {
+    const last = (await history.read(shape.canvasId)).at(-1);
+    if (
+      last &&
+      last.type === "shape.edited" &&
+      last.shapeId === shape.id &&
+      last.by === author &&
+      Date.parse(shape.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+    )
+      return;
+  }
+  await record(shape.canvasId, type, author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.updatedAt);
 }
 
 /** Records a change to a picture. A new layer order isn't recorded, as for notes and videos. */
@@ -2181,6 +2297,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         videos: videos.live(canvas.id),
         images: images.live(canvas.id),
         assistants: assistants.live(canvas.id),
+        shapes: shapes.live(canvas.id),
       });
       send(ws, { type: "typing", typing: typingState(canvas.id) });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
@@ -2234,6 +2351,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const video of videos.live(from.id)) await videos.put({ ...video, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const image of images.live(from.id)) await images.put({ ...image, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const shape of shapes.live(from.id)) await shapes.put({ ...shape, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const assistant of assistants.live(from.id))
         await assistants.put({
           ...assistant,
@@ -2311,6 +2429,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await videos.remove(canvas.id);
       await images.remove(canvas.id); // their files go with the next prune, unless another canvas shows them
       await assistants.remove(canvas.id);
+      await shapes.remove(canvas.id);
       await canvases.remove(canvas.id);
       broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
       // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
@@ -2695,6 +2814,64 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await images.put(image);
       publishImage(ws, { type: "image.upsert", image: publicImage(image) }, requestId);
       await record(canvas.id, "image.restored", author, { imageId: image.id, subject: image.name });
+      return;
+    }
+    case "shape.create": {
+      const canvas = currentCanvas(ws);
+      if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
+      const type = cleanShapeType(msg.shapeType);
+      const shape = createShape(canvas.id, author, type, cleanShapeFields(msg as unknown as Record<string, unknown>, type));
+      shape.z = topZ(canvas.id);
+      await shapes.put(shape);
+      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, cleanRequestId(msg.requestId));
+      await record(canvas.id, "shape.added", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.createdAt);
+      return;
+    }
+    case "shape.update": {
+      const shape = requireShape(ws, msg.shapeId);
+      const fields = cleanShapeFields(msg as unknown as Record<string, unknown>, shape.type);
+      const from = { x: shape.x, y: shape.y };
+      const changes = updateShape(shape, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length === 0) {
+        if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(shape), requestId });
+        return;
+      }
+      await shapes.put(shape);
+      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
+      if (shape.x !== from.x || shape.y !== from.y) {
+        // Comments pinned to the shape go with it.
+        const moved = moveNoteThreads(store.list(shape.canvasId), shape.id, shape.x - from.x, shape.y - from.y);
+        await Promise.all(moved.map((t) => store.save(t)));
+        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, shape.canvasId);
+      }
+      for (const change of changes) await recordShapeChange(shape, change, author);
+      return;
+    }
+    case "shape.delete": {
+      const shape = requireShape(ws, msg.shapeId);
+      shape.deletedAt = new Date().toISOString();
+      shape.deletedBy = author;
+      await shapes.put(shape);
+      publishShape(ws, { type: "shape.remove", shapeId: shape.id, by: author }, cleanRequestId(msg.requestId));
+      await record(shape.canvasId, "shape.deleted", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.deletedAt);
+      return;
+    }
+    case "shape.restore": {
+      const canvas = currentCanvas(ws);
+      const shape = typeof msg.shapeId === "string" ? shapes.find(canvas.id, msg.shapeId) : undefined;
+      const requestId = cleanRequestId(msg.requestId);
+      if (shape && shape.deletedAt === null) {
+        if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(shape), requestId }); // already back
+        return;
+      }
+      if (!shape || !restorable(shape)) throw new UserError("That shape was deleted too long ago to bring back.");
+      if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
+      shape.deletedAt = null;
+      shape.deletedBy = null;
+      await shapes.put(shape);
+      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
+      await record(canvas.id, "shape.restored", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) });
       return;
     }
     case "assistant.create": {

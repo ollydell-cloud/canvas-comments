@@ -21,7 +21,7 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md), [AI assistants](ai-assistant-widget.md) and [highlighter lines](highlighter.md) |
+| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md), [AI assistants](ai-assistant-widget.md), [shapes and text](shapes-and-text.md) and [highlighter lines](highlighter.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
 | **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
@@ -30,6 +30,8 @@ These work when you're not typing in a comment box.
 | **Y** | Choose the **Video** tool; press again to add a [video](videos.md) in the centre of the view |
 | **I** | Choose the **Image** tool: click where a [picture](pictures.md) goes, then choose it. Press again to choose pictures for the centre of the view |
 | **A** | Choose the **AI assistant** tool; press again to add an [AI assistant](ai-assistant-widget.md) in the centre of the view |
+| **S** | Choose the **Shape** tool; press again to add a [shape](shapes-and-text.md) in the centre of the view |
+| **T** | Choose the **Text** tool; press again to add [text](shapes-and-text.md) in the centre of the view |
 | **H** | Choose the **Highlighter** tool: press and drag to [draw](highlighter.md) |
 | **E** | Choose the **Eraser** tool: press and drag over a highlighter line to [rub out part of it](highlighter.md#rub-out-part-of-a-line) |
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget, 3D model, checklist, video or picture you copied, a step down and to the right of it. With a picture copied from elsewhere, such as a screenshot, add the [picture](pictures.md) in the centre of the view; with a video's link, add the [video](videos.md) in the centre of the view; with Mermaid text, add it as a [diagram](diagrams.md) |
@@ -90,6 +92,14 @@ With a [picture](pictures.md) selected:
 | **Delete** | Delete the selected picture |
 
 You can also drop picture files from your computer onto the canvas to add them where you drop them.
+
+With a [shape or text](shapes-and-text.md) selected:
+
+| Key | Action |
+|---|---|
+| **Enter** | Write in it |
+| **Escape** | Stop writing, or deselect it |
+| **Delete** | Delete the selected shape |
 
 With an [AI assistant](ai-assistant-widget.md) selected:
 

@@ -110,7 +110,7 @@ export class PgBackend<T extends { id: string }> implements Backend<T> {
 }
 
 /** Every kind of per-canvas item, which the `items` table holds: the key of `{ id: <canvasId>, <key>: [...] }`. */
-export const ITEM_KINDS = ["notes", "diagrams", "widgets", "models", "checklists", "strokes", "videos", "images", "assistants"] as const;
+export const ITEM_KINDS = ["notes", "diagrams", "widgets", "models", "checklists", "strokes", "videos", "images", "assistants", "shapes"] as const;
 
 /**
  * A canvas's items of one kind (notes, ..., assistants): one row each in `items` (kind = the key,

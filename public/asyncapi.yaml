@@ -137,6 +137,10 @@ channels:
       imageUpdate: { $ref: "#/components/messages/imageUpdate" }
       imageDelete: { $ref: "#/components/messages/imageDelete" }
       imageRestore: { $ref: "#/components/messages/imageRestore" }
+      shapeCreate: { $ref: "#/components/messages/shapeCreate" }
+      shapeUpdate: { $ref: "#/components/messages/shapeUpdate" }
+      shapeDelete: { $ref: "#/components/messages/shapeDelete" }
+      shapeRestore: { $ref: "#/components/messages/shapeRestore" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -177,6 +181,8 @@ channels:
       videoRemove: { $ref: "#/components/messages/videoRemove" }
       imageUpsert: { $ref: "#/components/messages/imageUpsert" }
       imageRemove: { $ref: "#/components/messages/imageRemove" }
+      shapeUpsert: { $ref: "#/components/messages/shapeUpsert" }
+      shapeRemove: { $ref: "#/components/messages/shapeRemove" }
       assistantUpsert: { $ref: "#/components/messages/assistantUpsert" }
       assistantRemove: { $ref: "#/components/messages/assistantRemove" }
       feedSnapshot: { $ref: "#/components/messages/feedSnapshot" }
@@ -648,6 +654,39 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/imageRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *imageAnswers }
+  receiveShapeCreate:
+    action: receive
+    title: Add a shape or text box
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &shapeAnswers
+        - $ref: "#/channels/socket/messages/shapeUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveShapeUpdate:
+    action: receive
+    title: Change a shape (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeUpdate" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveShapeDelete:
+    action: receive
+    title: Delete a shape (anyone)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeDelete" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/shapeRemove"
+        - $ref: "#/channels/socket/messages/error"
+  receiveShapeRestore:
+    action: receive
+    title: Bring back a deleted shape (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
   receiveAssistantCreate:
     action: receive
     title: Add an AI assistant
@@ -887,6 +926,16 @@ operations:
     title: A picture was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/imageRemove" }]
+  sendShapeUpsert:
+    action: send
+    title: A shape was added or changed
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeUpsert" }]
+  sendShapeRemove:
+    action: send
+    title: A shape was deleted
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapeRemove" }]
   sendAssistantUpsert:
     action: send
     title: An AI assistant was added, changed, asked or answered
@@ -1828,6 +1877,91 @@ components:
           type: { const: image.restore }
           imageId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeCreate:
+      name: shape.create
+      title: shape.create
+      summary: >-
+        Add a shape or text box of shapeType (rect, ellipse, line or text) with its top left corner at
+        a world point, w by h world units (a line goes from x, y to x + w, y + h, so its w and h may be 0
+        or negative). Fields not given take the type's defaults. At most 1000 shapes a canvas.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeType, x, y, w, h]
+        properties:
+          type: { const: shape.create }
+          shapeType: { $ref: "#/components/schemas/ShapeType" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ShapeLength" }
+          h: { $ref: "#/components/schemas/ShapeLength" }
+          rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
+          fill: { $ref: "#/components/schemas/ShapeColor" }
+          stroke: { $ref: "#/components/schemas/ShapeColor" }
+          strokeWidth: { type: number, minimum: 0, maximum: 40 }
+          radius: { type: number, minimum: 0, maximum: 1000 }
+          text: { type: string, maxLength: 5000 }
+          fontSize: { type: number, minimum: 8, maximum: 400 }
+          fontWeight: { enum: [400, 600, 700] }
+          align: { enum: [left, center, right] }
+          textColor: { $ref: "#/components/schemas/ShapeColor" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeUpdate:
+      name: shape.update
+      title: shape.update
+      summary: >-
+        Change any of a shape's fields, its type (shapeType) too; x with y. Comments pinned to the
+        shape move with it (threads.upsert). A change that changes nothing is answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        dependentRequired: { x: [y], y: [x] }
+        properties:
+          type: { const: shape.update }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          shapeType: { $ref: "#/components/schemas/ShapeType" }
+          x: { $ref: "#/components/schemas/Coordinate" }
+          y: { $ref: "#/components/schemas/Coordinate" }
+          w: { $ref: "#/components/schemas/ShapeLength" }
+          h: { $ref: "#/components/schemas/ShapeLength" }
+          rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
+          fill: { $ref: "#/components/schemas/ShapeColor" }
+          stroke: { $ref: "#/components/schemas/ShapeColor" }
+          strokeWidth: { type: number, minimum: 0, maximum: 40 }
+          radius: { type: number, minimum: 0, maximum: 1000 }
+          text: { type: string, maxLength: 5000 }
+          fontSize: { type: number, minimum: 8, maximum: 400 }
+          fontWeight: { enum: [400, 600, 700] }
+          align: { enum: [left, center, right] }
+          textColor: { $ref: "#/components/schemas/ShapeColor" }
+          z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeDelete:
+      name: shape.delete
+      title: shape.delete
+      summary: Delete a shape. The server keeps it for a day for shape.restore.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: shape.delete }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeRestore:
+      name: shape.restore
+      title: shape.restore
+      summary: Bring back a shape deleted within the last day (undo).
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: shape.restore }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     assistantCreate:
       name: assistant.create
       title: assistant.create
@@ -2080,6 +2214,7 @@ components:
           strokes: { type: array, items: { $ref: "#/components/schemas/Stroke" } }
           videos: { type: array, items: { $ref: "#/components/schemas/Video" } }
           images: { type: array, items: { $ref: "#/components/schemas/CanvasImage" } }
+          shapes: { type: array, items: { $ref: "#/components/schemas/Shape" } }
           assistants: { type: array, items: { $ref: "#/components/schemas/Assistant" } }
     canvases:
       name: canvases
@@ -2342,6 +2477,29 @@ components:
         properties:
           type: { const: image.remove }
           imageId: { $ref: "#/components/schemas/Id" }
+          by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeUpsert:
+      name: shape.upsert
+      title: shape.upsert
+      summary: A shape was added, changed or brought back. The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, shape]
+        properties:
+          type: { const: shape.upsert }
+          shape: { $ref: "#/components/schemas/Shape" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    shapeRemove:
+      name: shape.remove
+      title: shape.remove
+      summary: A shape was deleted.
+      payload:
+        type: object
+        required: [type, shapeId, by]
+        properties:
+          type: { const: shape.remove }
+          shapeId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     assistantUpsert:
@@ -2901,6 +3059,42 @@ components:
       description: An uploaded image file, named by its SHA-256 and type, as POST /api/images answered. Served at /api/images/<file>.
     ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
     ImageSize: { type: number, minimum: 24, maximum: 8000, description: World units, rounded. }
+    ShapeType: { enum: [rect, ellipse, line, text] }
+    ShapeColor:
+      oneOf: [{ type: string, pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }]
+      description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).
+    ShapeLength:
+      type: number
+      minimum: -20000
+      maximum: 20000
+      description: A width or height in world units; a box's from 1, a line's may be 0 or negative.
+    Shape:
+      type: object
+      description: A shape or text box. See docs/technical/data-model.md, Shapes.
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, z, createdBy, createdAt, updatedBy, updatedAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        canvasId: { $ref: "#/components/schemas/Id" }
+        type: { $ref: "#/components/schemas/ShapeType" }
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+        rotation: { type: number, minimum: 0, maximum: 359 }
+        fill: { $ref: "#/components/schemas/ShapeColor" }
+        stroke: { $ref: "#/components/schemas/ShapeColor" }
+        strokeWidth: { type: number }
+        radius: { type: number }
+        text: { type: string }
+        fontSize: { type: number }
+        fontWeight: { enum: [400, 600, 700] }
+        align: { enum: [left, center, right] }
+        textColor: { $ref: "#/components/schemas/ShapeColor" }
+        z: { type: number }
+        createdBy: { $ref: "#/components/schemas/Author" }
+        createdAt: { type: string, format: date-time }
+        updatedBy: { $ref: "#/components/schemas/Author" }
+        updatedAt: { type: string, format: date-time }
     CanvasImage:
       type: object
       description: A picture w by h world units, its top left corner at x, y, showing an uploaded image file.

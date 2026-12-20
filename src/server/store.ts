@@ -10,6 +10,7 @@ import {
   type Assistant,
   LIMITS,
   type Note,
+  type Shape,
   type Thread,
   type Widget,
   type CanvasModel,
@@ -26,6 +27,7 @@ import { publicImage, type StoredImage } from "./images.js";
 import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assistants.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
+import { publicShape, type StoredShape } from "./shapes.js";
 import type { TrashEntry } from "./threads.js";
 import { type Backend, backendFor } from "./persistence.js";
 
@@ -451,5 +453,12 @@ export class ImageStore extends CanvasItemStore<"images", StoredImage, CanvasIma
 export class AssistantStore extends CanvasItemStore<"assistants", StoredAssistant, Assistant> {
   constructor(dir: string) {
     super(dir, "assistants", publicAssistant, upgradeAssistant);
+  }
+}
+
+/** Shapes and text boxes: `<dir>/<canvasId>.json` holds `{ id, shapes: [...] }`. */
+export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
+  constructor(dir: string) {
+    super(dir, "shapes", publicShape);
   }
 }

@@ -1,0 +1,45 @@
+---
+title: Shapes and text
+sidebar_label: Shapes and text
+---
+
+# Shapes and text
+
+You can draw rectangles, ellipses and lines on a canvas, and add text anywhere, to lay out a page, a flow or a sketch. Anyone who can comment on a canvas can add, change, move and delete them, and everyone sees each change as it happens.
+
+## Add a shape or text
+
+- **Shape:** select **Shape** in the toolbar, or press **S**, then click where it goes. It's added as a rectangle; change it to an ellipse or a line in the bar that opens (below). Press **S** twice to add one in the centre of the view.
+- **Text:** select **Text**, or press **T**, then click where it goes, and type. Press **T** twice to add text in the centre of the view.
+
+You can also drag **Shape** or **Text** from the toolbar and drop it where it should go. Once it's added, the **Select** tool is chosen.
+
+## Change a shape
+
+Select a shape to open a bar with its options:
+
+- **Rectangle**, **Ellipse**, **Line** or **Text**: change what it is, keeping its place and size.
+- **Fill**: its colour, or **No fill**. For a line, its colour.
+- For a shape with text: the **Text size**, **Bold**, and how the text is aligned (click to go from left to centre to right).
+- **Edit text**: write in it. You can also double-click it, or press **Enter**.
+- **Arrange** and **Delete**, as for other items.
+
+To write in a shape, double-click it. Your text is saved as you type. Press **Escape** or click elsewhere when you're done.
+
+## Move and resize
+
+- **Move:** drag the shape. With **Snap to grid** on, it lines up with the grid.
+- **Resize:** select it, then drag one of the eight handles around it: the corners change both sides, the middles one side. Hold **Shift** while dragging a corner to keep its shape.
+- **Lines:** drag the handle at either end.
+
+## Undo
+
+**Undo** (**⌘ + Z** or **Ctrl + Z**) takes back adding, changing, moving, resizing or deleting a shape. Everything you type in one go is one step.
+
+## Comments and AI
+
+Click a shape with the **Comment** tool to pin a comment to it: the comment moves with the shape. AI assistants can add and change shapes too (see [Use it from an AI assistant](ai-assistants.md) and [Ask AI about a canvas](ai-assistant-widget.md)).
+
+## Not yet
+
+You can't yet copy and paste shapes, select several at once, or turn a shape by hand. These are coming.

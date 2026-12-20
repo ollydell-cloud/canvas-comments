@@ -236,6 +236,19 @@ A picture is an image file someone uploaded, shown at its place on the canvas. T
 - **Toolbar:** with one selected, **Open full size** links to `/api/images/<file>` in a new tab, beside **Arrange** and **Delete picture**. Copying keeps the same `file` (`CopiedItem` kind `image` in `clipboard.ts`), so pasting uploads nothing; other apps get its name as text.
 - **Undo:** `image.create`, `image.update` and `image.delete` are `Step`s in `src/client/undo.ts`; undoing an add deletes it, undoing a delete sends `image.restore`.
 
+## Shapes
+
+Shapes and text boxes (`src/client/canvas/Shapes.tsx`; the data in [Data model](data-model.md#shape)) are drawn like the other items: one absolutely placed element per shape in the world layer, at `translate(x, y) rotate(rotation)`, stacked by `layers`.
+
+- **Drawing:** a rectangle, ellipse or text box is a `div` with its fill, outline (`border`) and corner radius (an ellipse's is 50%), and its text centred vertically, aligned by `align`, in the text colour or the theme's (`var(--color-fg)`). A line is an inline SVG `<line>` from (x, y) to (x + w, y + h) in the box it covers (`shapeBox()`), over a wide transparent line so a thin one is easy to grab.
+- **Adding:** the **Shape** tool (`S`) adds a 200 × 120 rectangle, and the **Text** tool (`T`) a 240 × 48 text box, centred where you click or drop it, or in the centre of the view on a second key press (`addShape()` in `App.tsx`). A new text box opens for writing.
+- **Moving:** a drag moves it (`World.place()`, so it snaps with the grid), a click selects it, or with the **Comment** tool adds a comment there.
+- **Resizing:** a selected box has eight handles, corners and sides; Shift on a corner keeps its shape. A line has a handle at each end. The maths is `resizeBox()` and `moveLineEnd()` in `shapeGeometry.ts`, in the shape's unrotated frame. While dragging, the shape shows its new place and size until the server answers.
+- **Writing:** double-click, Enter, or **Edit text** opens a text box over the shape's text (`ShapeText`): saved about a second after typing stops and when it closes (Escape, or a click away), all one undo step (`useUndo()`'s `merge`).
+- **Options:** with one selected, `ContextToolbar` shows `ShapeOptions`: its type (rectangle, ellipse, line or text, changed in place), fill swatches (`SHAPE_FILLS`; a line's colour from `SHAPE_LINE_COLORS`), and for a box its text size, bold and alignment, beside **Arrange** and **Delete**.
+- **Undo:** `shape.create`, `shape.update` and `shape.delete` are `Step`s in `src/client/undo.ts`; a step's fields use `shape.update`'s names, so a shape's `type` is `shapeType` (`shapeView()`).
+- **Not yet:** copying and pasting shapes, a rotate handle (rotation is set through MCP or an agent for now), multi-select, and drawing a shape by dragging out its size. See the Canvas Comment project's `spec-design-primitives.md`, step A.
+
 ## 3D models
 
 There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and models from the **model library** that people add (`LibraryModel.tsx`).

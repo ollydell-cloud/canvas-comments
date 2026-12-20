@@ -29,6 +29,7 @@ import {
   type Stroke,
   type Video,
   type CanvasImage,
+  type Shape,
   type Assistant,
 } from "../shared/protocol.js";
 
@@ -75,6 +76,8 @@ export interface Realtime {
   images: CanvasImage[];
   /** The canvas's AI assistants, oldest first. */
   assistants: Assistant[];
+  /** The canvas's shapes and text boxes, oldest first. */
+  shapes: Shape[];
   /** The live data of the feeds the canvas's widgets show; outside React state (see FeedStore). */
   feeds: FeedStore;
   online: string[];
@@ -150,6 +153,7 @@ export interface Now {
   videos: ReadonlyMap<string, Video>;
   images: ReadonlyMap<string, CanvasImage>;
   assistants: ReadonlyMap<string, Assistant>;
+  shapes: ReadonlyMap<string, Shape>;
   canvas: Canvas | null;
 }
 
@@ -198,6 +202,7 @@ export type Answer =
   | ModelsChange
   | Video
   | CanvasImage
+  | Shape
   | Assistant
   | History
   | Person
@@ -242,6 +247,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [videos, setVideos] = useState<Map<string, Video>>(new Map());
   const [images, setImages] = useState<Map<string, CanvasImage>>(new Map());
   const [assistants, setAssistants] = useState<Map<string, Assistant>>(new Map());
+  const [shapes, setShapes] = useState<Map<string, Shape>>(new Map());
   const latest = useRef<{
     threads: Map<string, Thread>;
     notes: Map<string, Note>;
@@ -253,6 +259,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     videos: Map<string, Video>;
     images: Map<string, CanvasImage>;
     assistants: Map<string, Assistant>;
+    shapes: Map<string, Shape>;
     canvas: Canvas | null;
   }>({
     threads: new Map(),
@@ -265,6 +272,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     videos: new Map(),
     images: new Map(),
     assistants: new Map(),
+    shapes: new Map(),
     canvas: null,
   });
   const [feeds] = useState(() => new FeedStore());
@@ -414,6 +422,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
               videos: new Map((msg.videos ?? []).map((v) => [v.id, v])),
               images: new Map((msg.images ?? []).map((i) => [i.id, i])),
               assistants: new Map((msg.assistants ?? []).map((a) => [a.id, a])),
+              shapes: new Map((msg.shapes ?? []).map((s) => [s.id, s])),
               canvas: msg.canvas,
             };
             feeds.clear(); // the feeds' snapshots follow
@@ -428,6 +437,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setVideos(latest.current.videos);
             setImages(latest.current.images);
             setAssistants(latest.current.assistants);
+            setShapes(latest.current.shapes);
             break;
           case "canvases":
             setCanvases(msg.canvases);
@@ -564,6 +574,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             next.delete(msg.imageId);
             latest.current.images = next;
             setImages(next);
+            if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "shape.upsert":
+            latest.current.shapes = new Map(latest.current.shapes).set(msg.shape.id, msg.shape);
+            setShapes(latest.current.shapes);
+            if (msg.requestId) settle(msg.requestId, msg.shape);
+            break;
+          case "shape.remove": {
+            const next = new Map(latest.current.shapes);
+            next.delete(msg.shapeId);
+            latest.current.shapes = next;
+            setShapes(next);
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
@@ -801,6 +824,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const videoList = useMemo(() => [...videos.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [videos]);
   const imageList = useMemo(() => [...images.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [images]);
   const assistantList = useMemo(() => [...assistants.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [assistants]);
+  const shapeList = useMemo(() => [...shapes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [shapes]);
   const strokeList = useMemo(() => [...strokes.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [strokes]);
   const checklistList = useMemo(() => [...checklists.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [checklists]);
   return {
@@ -824,6 +848,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     videos: videoList,
     images: imageList,
     assistants: assistantList,
+    shapes: shapeList,
     feeds,
     online,
     avatars,

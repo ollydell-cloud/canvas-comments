@@ -11,6 +11,7 @@ import {
   type Thread,
   type Video,
   type CanvasImage,
+  type Shape,
   type Assistant,
   type Widget,
   DEFAULT_CANVAS_OPTIONS,
@@ -62,6 +63,7 @@ const state = (
   videos: Video[] = [],
   assistants: Assistant[] = [],
   images: CanvasImage[] = [],
+  shapes: Shape[] = [],
 ): State => ({
   me,
   threads: new Map(threads.map((t) => [t.id, t])),
@@ -74,6 +76,7 @@ const state = (
   videos: new Map(videos.map((v) => [v.id, v])),
   assistants: new Map(assistants.map((a) => [a.id, a])),
   images: new Map(images.map((i) => [i.id, i])),
+  shapes: new Map(shapes.map((s) => [s.id, s])),
   canvas,
 });
 function note(id: string, extra: Partial<Note> = {}): Note {
@@ -645,6 +648,62 @@ describe("videos", () => {
     expect(messageFor({ kind: "videoRestore", videoId: "v1" }, on(clip()))).toBe("unchanged");
     expect(messageFor({ kind: "videoDelete", videoId: "v1" }, on(null))).toBe("unchanged");
     expect(inverse({ kind: "videoRestore", videoId: "v1" }, on(null))).toEqual({ kind: "videoDelete", videoId: "v1" });
+  });
+});
+
+describe("shapes", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const shape = (extra: Partial<Shape> = {}): Shape => ({
+    id: "s1",
+    canvasId: "c1",
+    type: "rect",
+    x: 10,
+    y: 20,
+    w: 200,
+    h: 120,
+    rotation: 0,
+    fill: "#dbeafe",
+    stroke: "#3b82f6",
+    strokeWidth: 2,
+    radius: 8,
+    text: "Plan",
+    fontSize: 20,
+    fontWeight: 400,
+    align: "center",
+    textColor: null,
+    z: 0,
+    createdBy: "Ann",
+    createdAt: at,
+    updatedBy: "Ann",
+    updatedAt: at,
+    ...extra,
+  });
+  const on = (s: Shape | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], [], s ? [s] : []);
+
+  it("undoes a change by setting back the fields it changed, its type as shapeType", () => {
+    expect(undoFor({ type: "shape.update", shapeId: "s1", x: 50, y: 60 }, on(shape()))).toEqual({
+      step: { kind: "shape", shapeId: "s1", fields: { x: 10, y: 20 } },
+      label: "move shape",
+    });
+    expect(undoFor({ type: "shape.update", shapeId: "s1", shapeType: "ellipse", fill: null }, on(shape()))).toEqual({
+      step: { kind: "shape", shapeId: "s1", fields: { shapeType: "rect", fill: "#dbeafe" } },
+      label: "shape style",
+    });
+    expect(undoFor({ type: "shape.update", shapeId: "s1", text: "Go" }, on(shape()))?.label).toBe("shape text");
+    expect(messageFor({ kind: "shape", shapeId: "s1", fields: { shapeType: "ellipse", x: 99 } }, on(shape()))).toEqual({
+      type: "shape.update",
+      shapeId: "s1",
+      shapeType: "ellipse",
+      x: 99,
+      y: 20,
+    });
+    expect(messageFor({ kind: "shape", shapeId: "s1", fields: { shapeType: "rect", fill: "#dbeafe" } }, on(shape()))).toBe("unchanged");
+  });
+
+  it("undoes deleting by bringing it back, and redoes by deleting again", () => {
+    expect(undoFor({ type: "shape.delete", shapeId: "s1" }, on(shape()))).toEqual({ step: { kind: "shapeRestore", shapeId: "s1" }, label: "delete shape" });
+    expect(messageFor({ kind: "shapeRestore", shapeId: "s1" }, on(null))).toEqual({ type: "shape.restore", shapeId: "s1" });
+    expect(inverse({ kind: "shapeRestore", shapeId: "s1" }, on(null))).toEqual({ kind: "shapeDelete", shapeId: "s1" });
   });
 });
 
