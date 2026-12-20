@@ -53,6 +53,12 @@ describe("cleanAuthor", () => {
     expect(cleanAuthor("Ada ✨")).toBe("Ada ✨");
   });
 
+  it("keeps names like an assistant's reply's for them", () => {
+    expect(() => cleanAuthor("Claude (for Ada)")).toThrow("kept for AI assistants' replies");
+    expect(cleanAuthor("Claude")).toBe("Claude");
+    expect(cleanAuthor("Ada (for now)")).toBe("Ada (for now)");
+  });
+
   it.each([undefined, 42, "", "   ", "\u0001"])("rejects %j", (value) => {
     expect(() => cleanAuthor(value)).toThrow(UserError);
   });
@@ -328,11 +334,13 @@ describe("deleteComment", () => {
 
   it("lets someone delete their assistant's reply to them, but not another's", () => {
     const { thread, ids } = threadWith();
-    addComment(thread, "✨ Ann's assistant", "Done: it's blue now.", ids[0]);
-    const reply = thread.comments.at(-1)!.id;
+    addComment(thread, "Claude (for Ann)", "Done: it's blue now.", ids[0]);
+    addComment(thread, "✨ Ann's assistant", "An earlier reply.", ids[0]);
+    const [reply, older] = thread.comments.slice(-2).map((c) => c.id);
     expect(() => deleteComment(thread, "Bob", reply)).toThrow("You can only delete your own comments.");
     expect(deleteComment(thread, "Ann", reply)).toBe(true);
-    expect(thread.comments.some((c) => c.id === reply)).toBe(false);
+    expect(deleteComment(thread, "Ann", older)).toBe(true);
+    expect(thread.comments.some((c) => c.id === reply || c.id === older)).toBe(false);
   });
 
   it("only lets the author delete", () => {

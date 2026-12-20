@@ -54,11 +54,11 @@ Under each answer is the model that wrote it, such as **claude-opus-5-5**. Hover
 
 The assistant can also make changes when you ask it to: add, change, move and delete sticky notes, checklists and diagrams, add comments and replies, and resolve threads. For example, "Move the yellow notes into a row" or "Reply to Priya's question with the date we agreed".
 
-- **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **✨ *your name*'s assistant** shows on the canvas, pointing at each thing it changes.
+- **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **Claude (for *your name*)** (or ChatGPT or Gemini) shows on the canvas, pointing at each thing it changes.
 - **Only this canvas,** and only when your question asks for a change. It won't delete anything you didn't clearly ask it to.
 - **At most 25 steps per question.** For bigger jobs, ask in parts.
 - **It says what it did.** The answer ends with a line such as "On this canvas, it added an item (3 times)."
-- **To take back its last step,** click **✨ *your name*'s assistant** among the people on the canvas and select **Undo its last change** (see [Use it from an AI assistant](ai-assistants.md)).
+- **To take back its last step,** click **Claude (for *your name*)** among the people on the canvas and select **Undo its last change** (see [Use it from an AI assistant](ai-assistants.md)).
 
 On a locked canvas, it can only change things if the canvas is yours.
 
@@ -68,12 +68,13 @@ You don't need an assistant on the canvas to ask for help. Write **@Claude**, **
 
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
-- **Everyone watches:** while it works, the thread shows **✨ *your name*'s assistant is typing…**, and its pointer moves to what it changes.
-- **Its reply** comes from **✨ *your name*'s assistant**, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
+- **Its reply** comes from **Claude (for *your name*)**, or ChatGPT or Gemini, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
 - **One at a time per thread:** while it's working in a thread, another mention there has to wait.
 - Mentions of the three names show in blue in comments. Only the first one in a comment counts, and editing a comment doesn't ask again.
 
-Names starting with ✨ are kept for assistants, so nobody can choose one as their username.
+Names starting with ✨, and names like **Claude (for Ada)**, are kept for assistants, so nobody can choose one as their username.
 
 ## Choose who answers
 

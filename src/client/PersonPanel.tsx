@@ -1,5 +1,6 @@
 import { type ReactNode, createContext, use, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { type HistoryEntry, type PersonEntry, agentNameFor } from "../shared/protocol.js";
+import { mentionReplyOwner } from "../shared/mentions.js";
 import { Avatar } from "./avatar.js";
 import { HistoryItem, dayLabel } from "./HistoryPanel.js";
 import { Link, canvasPath } from "./route.js";
@@ -150,7 +151,8 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt, on
               </p>
             ) : (
               <>
-                {here && onUndoAgent && name === agentNameFor(me) && <UndoAgent key={name} onUndo={onUndoAgent} />}
+                {/* My assistant: "✨ me's assistant" through MCP, or "Claude (for me)" from the canvas's own assistant. */}
+                {here && onUndoAgent && (name === agentNameFor(me) || mentionReplyOwner(name) === me) && <UndoAgent key={name} onUndo={onUndoAgent} />}
                 <Online online={loaded.online} canvasId={canvasId ?? null} />
                 <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">
                   {here ? "Activity on this canvas" : "Activity on every canvas"}

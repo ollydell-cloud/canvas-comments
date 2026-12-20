@@ -515,7 +515,7 @@ The rules are enforced on the server in `src/server/threads.ts`, never only in t
 | Add comment | The parent, if given, must exist and not be deleted |
 | Edit | Author only; not on deleted comments; `editedAt` set only if the text changed |
 | Like | Toggles; not on deleted comments |
-| Delete | Author only, or the person an assistant's reply was for (its author is `agentNameFor()` their name, see [AI assistant](ai-assistant.md#mentions-in-comments)). With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed. `deleteCommentKeeping()` keeps what was removed for a day (see [Deleted comments](#deleted-comments)) |
+| Delete | Author only, or the person an assistant's reply was for (its author is `mentionReplyName()` for them, "Claude (for Ada)", or `agentNameFor()` their name, as the first were; see [AI assistant](ai-assistant.md#mentions-in-comments)). With replies: becomes a placeholder (body and likes cleared). Without replies: removed, along with any placeholders left with no replies. When the last comment goes, the thread is removed. `deleteCommentKeeping()` keeps what was removed for a day (see [Deleted comments](#deleted-comments)) |
 | Restore | Only whoever deleted the comment, within 24 hours, once (`restoreComment()`). Removed comments go back where they were, after the nearest comment that came before them and is still there; a placeholder gets its text and likes back. Replies and other changes made since stay. A comment whose parent has since gone becomes top-level. If the delete removed the thread, the whole thread comes back as it was. Counts against the thread and comment limits |
 | Resolve / reopen | Anyone; records `resolvedBy` and `resolvedAt`, cleared on reopen, and adds a `resolved` or `reopened` event. No change, no event. `threads.resolve` resolves, or with `resolved: false` reopens, many at once (`resolveThreads()`) |
 | Move | The thread's starter (its first comment's author, kept on a deleted placeholder) or the canvas's owner (`moveThread()`); on a locked canvas, the owner only. The anchor is validated like a new one. Adds a `moved` event; the same anchor changes nothing |
@@ -526,7 +526,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 
 | Field | Limit |
 |---|---|
-| Username | 1–40 characters after cleaning; not starting with "✨ ", which is kept for AI assistants (`isAgentName()`) |
+| Username | 1–40 characters after cleaning; not starting with "✨ " (`isAgentName()`), and not like "Claude (for Ada)" (`mentionReplyOwner()`): both are kept for AI assistants |
 | Comment body | 1–4000 characters after cleaning |
 | `anchor.objectId` | Up to 128 characters |
 | `anchor.zoom` | 0.1–64 (the canvas zoom range) |

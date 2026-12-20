@@ -39,6 +39,15 @@ describe("AgentPresence", () => {
     expect(agents.names("c2")).toEqual([]);
   });
 
+  it("shows a model answering for someone under its own name, as its own pointer", () => {
+    const agents = new AgentPresence(() => 0);
+    agents.act("c1", "Ada", { x: 0, y: 0 }, "adding a note");
+    const claude = agents.act("c1", "Ada", { x: 5, y: 5 }, "editing a shape", "Claude (for Ada)");
+    expect(claude.arrived).toBe(true);
+    expect(claude.move.author).toBe("Claude (for Ada)");
+    expect(agents.names("c1").sort()).toEqual(["Claude (for Ada)", "✨ Ada's assistant"]);
+  });
+
   it("gives each person's assistant, on each canvas, its own pointer", () => {
     const { agents } = setup();
     agents.act("c1", "Ada", { x: 0, y: 0 }, "adding a note");

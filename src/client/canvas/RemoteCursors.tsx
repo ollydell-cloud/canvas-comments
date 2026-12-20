@@ -1,5 +1,6 @@
 import { memo, useSyncExternalStore } from "react";
-import { isAgentName, type RemoteCursor } from "../../shared/protocol.js";
+import type { RemoteCursor } from "../../shared/protocol.js";
+import { isAssistantName } from "../../shared/mentions.js";
 import { textColorFor, useAvatarColor } from "../avatar.js";
 import type { CursorStore, Flash } from "../cursors.js";
 
@@ -46,7 +47,7 @@ const FlashBoxes = memo(function FlashBoxes({ flash }: { flash: Flash }) {
 const CursorAt = memo(function CursorAt({ cursor }: { cursor: RemoteCursor }) {
   const color = useAvatarColor(cursor.author);
   // An assistant's pointer jumps from one change to the next: a long, eased glide shows where it went.
-  const agent = isAgentName(cursor.author);
+  const agent = isAssistantName(cursor.author);
   return (
     // Placed like pins: translate in world units, then unscaled so it keeps its screen size at any
     // zoom. Separate translate and scale properties, so only the movement is animated: positions

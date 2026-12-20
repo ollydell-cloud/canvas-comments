@@ -1339,18 +1339,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 ### 131. Mentioning an assistant in a comment runs it on the server, as the writer, and it replies as their assistant
 
-**Decision:** A comment or reply that mentions `@Claude`, `@ChatGPT` or `@Gemini` asks that provider to act on its thread, with the writer's own key and as the writer, using the same tools as the assistant's panel. It's told the thread, what it's pinned to and the canvas, and the mentioning comment is the only part taken as a request. It shows as typing in the thread while it works. Its answer is posted as a reply by "✨ Ada's assistant", the name its presence already has. Usernames starting with "✨ " are now refused, and the writer can delete (not edit) the reply. When it can't run, only the writer is told, with an `error` that answers no request, and the comment stays posted. This is step 1 of the Canvas Comment project's `spec-comment-steered-agents.md` (roadmap item 3).
+**Decision:** A comment or reply that mentions `@Claude`, `@ChatGPT` or `@Gemini` asks that provider to act on its thread, with the writer's own key and as the writer, using the same tools as the assistant's panel. It's told the thread, what it's pinned to and the canvas, and the mentioning comment is the only part taken as a request. It shows as typing in the thread while it works. Its answer is posted as a reply by "Claude (for Ada)" (or ChatGPT or Gemini), naming the model and the person it acts for; the first replies, for a few minutes after release, were by "✨ Ada's assistant", the name its presence has. Usernames starting with "✨ " or like "Claude (for Ada)" are refused, and the writer can delete (not edit) the reply. A mention in a resolved thread reopens it, as the writer. When it can't run, only the writer is told, with an `error` that answers no request, and the comment stays posted. This is step 1 of the Canvas Comment project's `spec-comment-steered-agents.md` (roadmap item 3).
 
 **Why:**
 - **Point and ask:** comments are already pinned to items, so a mention says what to change without describing where it is. That's how people ask a colleague, and pen.dev doesn't do it.
 - **On the server first:** the built-in assistant needs nothing pushed to it, so this works with no client attached. Outside agents, which MCP can only answer, come in a later step.
-- **Its own name:** a reply in the writer's own name would look like the writer answering themselves. Reserving the "✨ " names keeps people from posing as an assistant.
+- **Its own name:** a reply in the writer's own name would look like the writer answering themselves. Naming the model says which one answered, and "for Ada" says whose key and authority it used. Reserving these names keeps people from posing as an assistant.
+- **Reopening:** a mention in a resolved thread asks for more work on it, so the thread shouldn't stay hidden among the resolved ones.
 - **No new message:** an `error` with no request id already shows as the banner, to that connection only.
 
 **Cost:**
 - **Lost on restart:** a mention being answered when the server restarts is dropped, with no reply.
 - **Only the first counts:** a comment can't ask two assistants.
-- **Names:** a person who already chose a name starting with "✨ " keeps it until they change it.
+- **Names:** a person who already chose a name starting with "✨ " or like "Claude (for Ada)" keeps it until they change it. The built-in assistant's pointer is "Claude (for Ada)" too, so a person with an agent through MCP and the built-in one working at once shows two pointers.
 - **Pins:** it can only change notes, checklists, diagrams and shapes, as the MCP tools can.
 
 **Revisit when:** people want to stop an answer (step 2 adds **Stop**), or want their own agents mentioned (step 3, through MCP).

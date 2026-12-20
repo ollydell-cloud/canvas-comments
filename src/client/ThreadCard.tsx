@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { type ClientMessage, type Comment, type Thread, type ThreadEvent, agentNameFor } from "../shared/protocol.js";
 import { CommentText } from "./CommentText.js";
+import { mentionReplyOwner } from "../shared/mentions.js";
 import { Composer } from "./Composer.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Avatar } from "./avatar.js";
@@ -191,8 +192,8 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                   Edit
                 </button>
               )}
-              {/* An assistant's reply to my mention is mine to delete, not to edit. */}
-              {(comment.author === me || comment.author === agentNameFor(me)) && (
+              {/* An assistant's reply to my mention ("Claude (for me)", or "✨ me's assistant" as the first were) is mine to delete, not to edit. */}
+              {(comment.author === me || comment.author === agentNameFor(me) || mentionReplyOwner(comment.author) === me) && (
                 <button className={btnLinkDanger} disabled={disabled} onClick={() => setConfirmingDelete(true)} aria-haspopup="dialog">
                   Delete
                 </button>

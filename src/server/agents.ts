@@ -29,7 +29,7 @@ interface Agent {
 }
 
 export class AgentPresence {
-  /** Canvas id → owner's name → their assistant. */
+  /** Canvas id → the assistant's name ("✨ Ada's assistant", "Claude (for Ada)") → it. */
   private readonly canvases = new Map<string, Map<string, Agent>>();
   private next = 0;
 
@@ -37,17 +37,19 @@ export class AgentPresence {
 
   /**
    * `owner`'s assistant did `status` at `at`: its pointer moves there with the label. `arrived` is
-   * true when it wasn't on the canvas before, so who's online changed.
+   * true when it wasn't on the canvas before, so who's online changed. `name`: what it's shown as,
+   * "✨ Ada's assistant" unless it's known to be a model answering for Ada, "Claude (for Ada)"
+   * (`mentionReplyName()`); each name is its own pointer.
    */
-  act(canvasId: string, owner: string, at: Point, status: string): { move: AgentMove; arrived: boolean } {
+  act(canvasId: string, owner: string, at: Point, status: string, name = agentName(owner)): { move: AgentMove; arrived: boolean } {
     let here = this.canvases.get(canvasId);
     if (!here) this.canvases.set(canvasId, (here = new Map()));
     const now = this.now();
-    let agent = here.get(owner);
+    let agent = here.get(name);
     const arrived = !agent;
     if (!agent) {
-      agent = { id: `a${++this.next}`, author: agentName(owner), at, lastAt: now, status, statusUntil: now + AGENT_STATUS_MS };
-      here.set(owner, agent);
+      agent = { id: `a${++this.next}`, author: name, at, lastAt: now, status, statusUntil: now + AGENT_STATUS_MS };
+      here.set(name, agent);
     } else {
       Object.assign(agent, { at, lastAt: now, status, statusUntil: now + AGENT_STATUS_MS });
     }
@@ -85,9 +87,9 @@ export class AgentPresence {
     for (const [canvasId, here] of this.canvases) {
       const moves: AgentMove[] = [];
       let left = false;
-      for (const [owner, a] of here) {
+      for (const [name, a] of here) {
         if (now - a.lastAt >= AGENT_IDLE_MS) {
-          here.delete(owner);
+          here.delete(name);
           moves.push({ id: a.id, author: a.author, at: null });
           left = true;
         } else if (a.status && now >= a.statusUntil) {

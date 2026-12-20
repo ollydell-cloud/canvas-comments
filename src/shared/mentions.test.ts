@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionParts, mentionedProvider } from "./mentions.js";
+import { isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
 
 describe("mentionedProvider", () => {
   it("finds each assistant's name, in any case", () => {
@@ -39,5 +39,31 @@ describe("mentionParts", () => {
   it("gives plain text back whole", () => {
     expect(mentionParts("no mentions here")).toEqual([{ text: "no mentions here", mention: null }]);
     expect(mentionParts("")).toEqual([]);
+  });
+});
+
+describe("mentionReplyName", () => {
+  it("names the model and whom it's for, and reads the person back", () => {
+    expect(mentionReplyName("anthropic", "Ada")).toBe("Claude (for Ada)");
+    expect(mentionReplyName("openai", "Ada Lovelace")).toBe("ChatGPT (for Ada Lovelace)");
+    expect(mentionReplyOwner("Gemini (for Bo (Design))")).toBe("Bo (Design)");
+    expect(mentionReplyOwner("claude (for ada)")).toBe("ada");
+  });
+
+  it("reads nothing from other names", () => {
+    expect(mentionReplyOwner("Ada")).toBeNull();
+    expect(mentionReplyOwner("Claude")).toBeNull();
+    expect(mentionReplyOwner("Claude for Ada")).toBeNull();
+    expect(mentionReplyOwner("Claudia (for Ada)")).toBeNull();
+    expect(mentionReplyOwner("✨ Ada's assistant")).toBeNull();
+  });
+});
+
+describe("isAssistantName", () => {
+  it("knows both kinds of assistant name", () => {
+    expect(isAssistantName("✨ Ada's assistant")).toBe(true);
+    expect(isAssistantName("Claude (for Ada)")).toBe(true);
+    expect(isAssistantName("Ada")).toBe(false);
+    expect(isAssistantName("Claude")).toBe(false);
   });
 });
