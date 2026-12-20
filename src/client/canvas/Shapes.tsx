@@ -272,12 +272,13 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
 function ShapeText({ shape, style, onDone, onChange }: { shape: Shape; style: React.CSSProperties; onDone: () => void; onChange: ShapeHandlers["onChange"] }) {
   const [text, setText] = useState(shape.text);
   const box = useRef<HTMLTextAreaElement>(null);
-  const session = useRef(`shape-text:${shape.id}:${Date.now()}`);
+  // One undo step for the whole time it's open (see useUndo's merge).
+  const [session] = useState(() => `shape-text:${shape.id}:${crypto.randomUUID()}`);
   const saved = useRef(shape.text);
   const save = (value: string) => {
     if (value === saved.current) return;
     saved.current = value;
-    void onChange(shape.id, { text: value }, session.current)?.catch(() => {});
+    void onChange(shape.id, { text: value }, session)?.catch(() => {});
   };
   useEffect(() => {
     const el = box.current;
