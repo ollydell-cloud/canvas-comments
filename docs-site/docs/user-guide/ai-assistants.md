@@ -40,6 +40,8 @@ It can't see deleted comments, or other people's pointers.
 - **Add a checklist or a diagram**: a checklist with a title and tasks, or a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar.
 - **Change a sticky note, checklist or diagram**: its text, colour, title, tasks or diagram, move it, or make it wider or taller. Comments pinned to it move with it.
 - **Delete sticky notes, checklists and diagrams**, and **bring back** ones deleted recently.
+- **Move several things at once**, and **bring them to the front or send them to the back**.
+- **Undo its last change**, if you ask it to.
 
 While it works on a canvas, the assistant shows up there like another person, as **✨ *your name*'s assistant**:
 
@@ -47,7 +49,12 @@ While it works on a canvas, the assistant shows up there like another person, as
 - Its pointer moves to each thing it changes, with what it's doing next to its name, such as "adding a note" or "deleting 3 notes".
 - What it just added or changed is outlined in its colour for a moment.
 
-Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments, notes, checklists and diagrams like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did: change it back, delete it, or ask the assistant to bring back what it deleted.
+Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments, notes, checklists and diagrams like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did. Instead, to undo its last step:
+
+1. Click **✨ *your name*'s assistant** among the people on the canvas.
+2. Click **Undo its last change**.
+
+That puts back everything it changed in its last step, such as all the notes it just moved, within 30 minutes. Anything someone has changed since is left as it is. You can also ask the assistant to undo it, or change things back yourself.
 
 It can't edit or delete comments, add or change videos, pictures, widgets or 3D models, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
 

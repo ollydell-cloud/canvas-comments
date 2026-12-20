@@ -127,6 +127,8 @@ export interface Realtime {
   historyAdded: HistoryEntry[];
   /** One person: where they're online and what they did (here, or on the dashboard everywhere); null if not connected. */
   getPerson: (name: string) => Promise<Person> | null;
+  /** Undoes your AI assistant's last change on this canvas (`agent.undo`); null if not connected. */
+  undoAgent: () => Promise<AgentUndone> | null;
   /**
    * Sends any change with a request id; resolves with the server's answer (the changed thread,
    * threads or canvas, or null when the answer carries none, e.g. a deleted thread or nothing
@@ -163,6 +165,12 @@ export interface Person {
   entries: PersonEntry[];
 }
 
+/** After undoing your AI assistant's last change: items put back, and items left because someone changed them since. */
+export interface AgentUndone {
+  undone: number;
+  skipped: number;
+}
+
 /** What erasing, or undoing or redoing it, changed: the strokes added or back, and the ids removed. */
 export interface StrokesChange {
   strokes: Stroke[];
@@ -193,6 +201,7 @@ export type Answer =
   | Assistant
   | History
   | Person
+  | AgentUndone
   | null;
 
 /** Requests waiting for the server's answer, by request id, with what the answer carries. */
@@ -606,6 +615,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "person":
             if (msg.requestId) settle(msg.requestId, { online: msg.online, entries: msg.entries });
             break;
+          case "agent.undone":
+            if (msg.requestId) settle(msg.requestId, { undone: msg.undone, skipped: msg.skipped });
+            break;
           case "history.add":
             // Kept to the latest LIMITS.historyMax: the panel shows no more than that.
             setHistoryAdded((prev) => [...prev, msg.entry].slice(-LIMITS.historyMax));
@@ -771,6 +783,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const moveThread = useCallback((threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }), [request]);
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
   const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
+  const undoAgent = useCallback(() => request<AgentUndone>({ type: "agent.undo" }), [request]);
   const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);
   const now = useCallback((): Now => latest.current, []);
 
@@ -835,6 +848,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     getHistory,
     historyAdded,
     getPerson,
+    undoAgent,
     request: anyRequest,
     now,
   };

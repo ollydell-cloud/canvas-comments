@@ -1,4 +1,4 @@
-import { AGENT_MARK, type Point, type RemoteCursor } from "../shared/protocol.js";
+import { type Point, type RemoteCursor, agentNameFor } from "../shared/protocol.js";
 
 /**
  * AI assistants on a canvas: when an assistant changes something through the MCP endpoint, its
@@ -13,8 +13,8 @@ export const AGENT_IDLE_MS = 60_000;
 /** Its label ("adding a note") shows this long after its last change. */
 export const AGENT_STATUS_MS = 10_000;
 
-/** The name an assistant acting for `owner` is shown with: "✨ Ada's assistant". */
-export const agentName = (owner: string) => `${AGENT_MARK} ${owner}'s assistant`;
+/** The name an assistant acting for `owner` is shown with: "✨ Ada's assistant" (agentNameFor() in protocol.ts). */
+export const agentName = agentNameFor;
 
 /** A pointer change to send: where it is (null: gone), and its label, if it shows one. */
 export type AgentMove = { id: string; author: string; at: Point | null; status?: string };
@@ -108,8 +108,54 @@ export class AgentPresence {
 }
 
 /** How an MCP change is described next to the assistant's pointer: "adding a note", "deleting 3 items". */
-export function agentStatus(verb: "adding" | "editing" | "deleting" | "restoring", kinds: readonly string[]): string {
+export function agentStatus(verb: "adding" | "editing" | "deleting" | "restoring" | "moving" | "arranging", kinds: readonly string[]): string {
   if (kinds.length === 1) return `${verb} ${kinds[0] === "item" ? "an item" : `a ${kinds[0]}`}`;
   const one = kinds.every((k) => k === kinds[0]) ? kinds[0] : "item";
   return `${verb} ${kinds.length} ${one === "checklist" ? "checklists" : one === "diagram" ? "diagrams" : one === "note" ? "notes" : "items"}`;
+}
+
+/** How long an assistant's last change can be undone. */
+export const UNDO_TTL_MS = 30 * 60_000;
+
+/**
+ * Each assistant's last change on each canvas (one MCP tool call: its items before and after), for
+ * undoing it: from the app by the assistant's owner, or by the assistant itself (undo_last_change).
+ * A new change replaces the last one; undoing takes it, so it's undone once. Memory only: a restart
+ * forgets them, like the app's own undo.
+ */
+export class LastBatches<S> {
+  private readonly batches = new Map<string, { at: number; steps: S[] }>();
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  private key = (canvasId: string, owner: string) => `${canvasId}\n${owner}`;
+
+  set(canvasId: string, owner: string, steps: S[]): void {
+    this.sweep();
+    this.batches.set(this.key(canvasId, owner), { at: this.now(), steps });
+  }
+
+  /** Whether there's a change to undo, without taking it. */
+  has(canvasId: string, owner: string): boolean {
+    const batch = this.batches.get(this.key(canvasId, owner));
+    return !!batch && this.now() - batch.at < UNDO_TTL_MS;
+  }
+
+  /** The last change, removed so it's undone only once; null if there's none, or it's too old. */
+  take(canvasId: string, owner: string): S[] | null {
+    const key = this.key(canvasId, owner);
+    const batch = this.batches.get(key);
+    this.batches.delete(key);
+    return batch && this.now() - batch.at < UNDO_TTL_MS ? batch.steps : null;
+  }
+
+  /** Forgets a canvas's changes (it was deleted). */
+  forget(canvasId: string): void {
+    for (const key of this.batches.keys()) if (key.startsWith(`${canvasId}\n`)) this.batches.delete(key);
+  }
+
+  private sweep(): void {
+    const now = this.now();
+    for (const [key, batch] of this.batches) if (now - batch.at >= UNDO_TTL_MS) this.batches.delete(key);
+  }
 }

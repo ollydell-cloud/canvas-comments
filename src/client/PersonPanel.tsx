@@ -1,11 +1,11 @@
 import { type ReactNode, createContext, use, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
-import type { HistoryEntry, PersonEntry } from "../shared/protocol.js";
+import { type HistoryEntry, type PersonEntry, agentNameFor } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
 import { HistoryItem, dayLabel } from "./HistoryPanel.js";
 import { Link, canvasPath } from "./route.js";
 import { Tooltip } from "./Tooltip.js";
-import { btnLink } from "./ui.js";
-import type { Person } from "./useRealtime.js";
+import { btnLink, btnSecondary } from "./ui.js";
+import type { AgentUndone, Person } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
 
 /** Opens a person's panel; null where there's none (names are then plain text). */
@@ -49,6 +49,8 @@ interface Props {
   resyncedAt: number | null;
   /** On a canvas: that canvas. Its activity is all the panel shows, and entries can open threads. Null on the dashboard: every canvas. */
   here: { canvasId: string; added: HistoryEntry[]; threadIds: ReadonlySet<string>; onShowThread: (threadId: string) => void } | null;
+  /** Undoes your own AI assistant's last change on this canvas; shown in its panel. Null if not connected. */
+  onUndoAgent?: () => Promise<AgentUndone> | null;
 }
 
 type Loaded = { state: "loading" } | { state: "failed" } | ({ state: "loaded" } & Person);
@@ -59,7 +61,7 @@ const LOADING: Loaded = { state: "loading" };
  * and what they did, latest first. On a canvas, only there (with changes added live); on the
  * dashboard, on every canvas, each entry naming its canvas.
  */
-export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: Props) {
+export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt, onUndoAgent }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   // The answer and whose it is: anything else (another name, or none yet) shows as loading.
@@ -148,6 +150,7 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: 
               </p>
             ) : (
               <>
+                {here && onUndoAgent && name === agentNameFor(me) && <UndoAgent key={name} onUndo={onUndoAgent} />}
                 <Online online={loaded.online} canvasId={canvasId ?? null} />
                 <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">
                   {here ? "Activity on this canvas" : "Activity on every canvas"}
@@ -159,6 +162,40 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt }: 
         </div>
       )}
     </dialog>
+  );
+}
+
+/**
+ * In your own AI assistant's panel: puts back what it changed in its last step (one tool call),
+ * within 30 minutes, once. Items someone changed since are left, and the result says so.
+ */
+function UndoAgent({ onUndo }: { onUndo: () => Promise<AgentUndone> | null }) {
+  const [state, setState] = useState<{ busy: boolean; said: string | null }>({ busy: false, said: null });
+  const undo = () => {
+    const request = onUndo();
+    if (!request) return setState({ busy: false, said: "Not connected. Try again in a moment." });
+    setState({ busy: true, said: null });
+    request.then(
+      ({ undone, skipped }) =>
+        setState({
+          busy: false,
+          said:
+            (undone === 1 ? "Undid 1 change." : `Undid ${undone} changes.`) +
+            (skipped > 0 ? ` Left ${skipped} that ${skipped === 1 ? "was" : "were"} changed since.` : ""),
+        }),
+      (err: Error) => setState({ busy: false, said: err.message }),
+    );
+  };
+  return (
+    <div className="mb-4 rounded-lg border border-line p-3 text-[13px]">
+      <p className="text-muted">It works as you. You can undo its last step, within 30 minutes.</p>
+      <button type="button" className={`${btnSecondary} mt-2`} disabled={state.busy} onClick={undo}>
+        Undo its last change
+      </button>
+      <p role="status" className="mt-2 empty:hidden">
+        {state.said}
+      </p>
+    </div>
   );
 }
 

@@ -40,7 +40,7 @@ import { AvatarStore } from "./avatars.js";
 import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
-import { AgentPresence, agentStatus } from "./agents.js";
+import { AgentPresence, LastBatches, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import {
@@ -158,7 +158,7 @@ import { AI_PROVIDER_INFO } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { type ChangedItem, handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
+import { type ChangedItem, handleMcp, type ItemChanges, type McpData, type McpWrites, type PinAt } from "./mcp.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
@@ -748,6 +748,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "thread.move": "actions",
   "history.get": "actions",
   "person.get": "actions",
+  "agent.undo": "actions",
   "canvas.create": "canvases",
   "canvas.copy": "canvases",
   "canvas.rename": "actions",
@@ -1027,7 +1028,7 @@ const MCP_WRITES: McpWrites = {
     await notes.put(note);
     broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
     await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
-    agentShowed(canvas.id, author, "adding", { kind: "note", item: note });
+    agentAdded(canvas.id, author, { kind: "note", item: note });
     return publicNote(note);
   },
   async addItem(author, canvasId, item) {
@@ -1043,7 +1044,7 @@ const MCP_WRITES: McpWrites = {
         await notes.put(note);
         broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
         await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
-        agentShowed(canvas.id, author, "adding", { kind: "note", item: note });
+        agentAdded(canvas.id, author, { kind: "note", item: note });
         return { kind: "note", item: publicNote(note) };
       }
       case "checklist": {
@@ -1055,7 +1056,7 @@ const MCP_WRITES: McpWrites = {
         await checklists.put(checklist);
         broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
         await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
-        agentShowed(canvas.id, author, "adding", { kind: "checklist", item: checklist });
+        agentAdded(canvas.id, author, { kind: "checklist", item: checklist });
         return { kind: "checklist", item: publicChecklist(checklist) };
       }
       case "diagram": {
@@ -1065,7 +1066,7 @@ const MCP_WRITES: McpWrites = {
         await diagrams.put(diagram);
         broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
         await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
-        agentShowed(canvas.id, author, "adding", { kind: "diagram", item: diagram });
+        agentAdded(canvas.id, author, { kind: "diagram", item: diagram });
         return { kind: "diagram", item: publicDiagram(diagram) };
       }
     }
@@ -1074,80 +1075,84 @@ const MCP_WRITES: McpWrites = {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
-    const found = mcpItem(canvas.id, itemId);
-    if (!found || found.item.deletedAt !== null)
-      throw new UserError("There's no note, checklist or diagram with that id on this canvas. Use get_canvas to see them.");
-    const { x, y, w, h, text, color, title, tasks, mermaid } = changes;
-    const refuse = (allowed: string[]) => {
-      const given = Object.entries({ w, h, text, color, title, tasks, mermaid })
-        .filter(([name, value]) => value !== undefined && !allowed.includes(name))
-        .map(([name]) => name);
-      if (given.length > 0) throw new UserError(`A ${found.kind} has no ${given.join(" or ")}.`);
-    };
-    /** Comments pinned to the item go with it, as when it's dragged. */
-    const moveThreads = async (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => {
-      const moved = moveNoteThreads(store.list(canvas.id), id, to.x - from.x, to.y - from.y);
-      await Promise.all(moved.map((t) => store.save(t)));
-      if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, canvas.id);
-    };
-    switch (found.kind) {
-      case "note": {
-        refuse(["text", "color"]);
-        const note = found.item;
-        const from = { x: note.x, y: note.y };
-        const done = updateNote(note, cleanNoteFields({ text, color, x, y }), author);
-        if (done.length === 0) return { kind: "note", item: publicNote(note) };
-        await notes.put(note);
-        broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
-        if (done.includes("position")) await moveThreads(note.id, from, note);
-        for (const c of done) await recordNoteChange(note, c, author);
-        agentShowed(canvas.id, author, "editing", { kind: "note", item: note });
-        return { kind: "note", item: publicNote(note) };
-      }
-      case "checklist": {
-        refuse(["w", "title", "tasks"]);
-        const checklist = found.item;
-        const from = { x: checklist.x, y: checklist.y };
-        // A task without an id is new; ticking an existing one is checklist.tick's job, done below.
-        const listed = tasks?.map((t) => ({ id: t.id ?? newTaskId(), text: t.text, done: t.done }));
-        const done = updateChecklist(checklist, cleanChecklistFields({ title, tasks: listed, x, y, w }), author);
-        const ticked: NonNullable<ReturnType<typeof tickTask>>[] = [];
-        for (const t of listed ?? []) {
-          if (t.done === undefined) continue;
-          const task = tickTask(checklist, t.id, t.done, author);
-          if (task) ticked.push(task);
-        }
-        if (done.length === 0 && ticked.length === 0) return { kind: "checklist", item: publicChecklist(checklist) };
-        await checklists.put(checklist);
-        broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
-        if (done.includes("position")) await moveThreads(checklist.id, from, checklist);
-        for (const c of done) await recordChecklistChange(checklist, c, author);
-        for (const task of ticked) {
-          await record(
-            canvas.id,
-            task.done ? "checklist.ticked" : "checklist.unticked",
-            author,
-            { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
-            checklist.updatedAt,
-          );
-        }
-        agentShowed(canvas.id, author, "editing", { kind: "checklist", item: checklist });
-        return { kind: "checklist", item: publicChecklist(checklist) };
-      }
-      case "diagram": {
-        refuse(["w", "h", "mermaid"]);
-        const diagram = found.item;
-        const from = { x: diagram.x, y: diagram.y };
-        const done = updateDiagram(diagram, cleanDiagramFields({ source: mermaid, x, y, w, h }), author);
-        if (done.length === 0) return { kind: "diagram", item: publicDiagram(diagram) };
-        await diagrams.put(diagram);
-        broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
-        if (done.includes("position")) await moveThreads(diagram.id, from, diagram);
-        for (const c of done) await recordDiagramChange(diagram, c, author);
-        agentShowed(canvas.id, author, "editing", { kind: "diagram", item: diagram });
-        return { kind: "diagram", item: publicDiagram(diagram) };
-      }
+    const found = liveItem(canvas.id, itemId);
+    const before = snapshot(found);
+    if (await applyItemChanges(author, canvas.id, found, changes)) {
+      lastBatches.set(canvas.id, author, [{ before, after: snapshot(found) }]);
+      agentShowed(canvas.id, author, "editing", found);
     }
+    return mcpPublic(found);
+  },
+  async moveItems(author, canvasId, moves) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    if (new Set(moves.map((m) => m.itemId)).size !== moves.length) throw new UserError("Each item can be moved once per call.");
+    const found = moves.map((m) => liveItem(canvas.id, m.itemId));
+    // Every move checked first, so a mistake doesn't leave half of them done.
+    moves.forEach((m, i) => refuseFields(found[i]!, { w: m.w, h: m.h }));
+    moves.forEach(() => limitWrite(author, "notes"));
+    const steps: BatchStep[] = [];
+    try {
+      for (const [i, m] of moves.entries()) {
+        const f = found[i]!;
+        const before = snapshot(f);
+        if (await applyItemChanges(author, canvas.id, f, { x: m.x, y: m.y, w: m.w, h: m.h })) steps.push({ before, after: snapshot(f) });
+      }
+    } finally {
+      if (steps.length > 0) lastBatches.set(canvas.id, author, steps);
+    }
+    const boxes = found.map(boxOf);
+    if (steps.length > 0)
+      agentActed(
+        canvas.id,
+        author,
+        middleOf(boxes[0]!),
+        agentStatus(
+          "moving",
+          found.map((f) => f.kind),
+        ),
+        boxes,
+      );
+    return found.map(mcpPublic);
+  },
+  async arrangeItems(author, canvasId, itemIds, to) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const ids = [...new Set(itemIds)];
+    const found = ids.map((id) => liveItem(canvas.id, id));
+    ids.forEach(() => limitWrite(author, "notes"));
+    // In the order given: the first ends up lowest of them, the last on top.
+    const base = to === "front" ? topZ(canvas.id) : bottomZ(canvas.id) - ids.length;
+    const steps: BatchStep[] = [];
+    try {
+      for (const [i, f] of found.entries()) {
+        const before = snapshot(f);
+        if (await applyItemChanges(author, canvas.id, f, { z: base + i })) steps.push({ before, after: snapshot(f) });
+      }
+    } finally {
+      if (steps.length > 0) lastBatches.set(canvas.id, author, steps);
+    }
+    const boxes = found.map(boxOf);
+    if (steps.length > 0)
+      agentActed(
+        canvas.id,
+        author,
+        middleOf(boxes[0]!),
+        agentStatus(
+          "arranging",
+          found.map((f) => f.kind),
+        ),
+        boxes,
+      );
+    return found.map(mcpPublic);
+  },
+  async undoLast(author, canvasId) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const result = await undoBatch(author, canvas.id, author);
+    if (result.boxes.length > 0)
+      agentActed(canvas.id, author, middleOf(result.boxes[0]!), `undoing ${result.undone === 1 ? "a change" : `${result.undone} changes`}`, result.boxes);
+    return { undone: result.undone, skipped: result.skipped };
   },
   async deleteItems(author, canvasId, itemIds) {
     const canvas = requireCanvas(canvasId);
@@ -1161,30 +1166,17 @@ const MCP_WRITES: McpWrites = {
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't notes, checklists or diagrams on this canvas: ${missing.join(", ")}.`);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
+    const befores = (found as McpItem[]).map(snapshot);
     const deleted: { id: string; kind: McpItem["kind"] }[] = [];
     for (const f of found as McpItem[]) {
-      const at = new Date().toISOString();
-      f.item.deletedAt = at;
-      f.item.deletedBy = author;
-      switch (f.kind) {
-        case "note":
-          await notes.put(f.item);
-          broadcast({ type: "note.remove", noteId: f.item.id, by: author }, canvas.id);
-          await record(canvas.id, "note.deleted", author, { noteId: f.item.id, subject: noteSubject(f.item) }, at);
-          break;
-        case "checklist":
-          await checklists.put(f.item);
-          broadcast({ type: "checklist.remove", checklistId: f.item.id, by: author }, canvas.id);
-          await record(canvas.id, "checklist.deleted", author, { checklistId: f.item.id, subject: checklistSubject(f.item) }, at);
-          break;
-        case "diagram":
-          await diagrams.put(f.item);
-          broadcast({ type: "diagram.remove", diagramId: f.item.id, by: author }, canvas.id);
-          await record(canvas.id, "diagram.deleted", author, { diagramId: f.item.id, subject: diagramSubject(f.item) }, at);
-          break;
-      }
+      await softDelete(author, canvas.id, f);
       deleted.push({ id: f.item.id, kind: f.kind });
     }
+    lastBatches.set(
+      canvas.id,
+      author,
+      (found as McpItem[]).map((f, i) => ({ before: befores[i]!, after: snapshot(f) })),
+    );
     agentActed(
       canvas.id,
       author,
@@ -1214,27 +1206,14 @@ const MCP_WRITES: McpWrites = {
       throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
     if (diagrams.count(canvas.id) + adding("diagram") > LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
     back.forEach(() => limitWrite(author, "notes"));
-    for (const f of back) {
-      f.item.deletedAt = null;
-      f.item.deletedBy = null;
-      switch (f.kind) {
-        case "note":
-          await notes.put(f.item);
-          broadcast({ type: "note.upsert", note: publicNote(f.item) }, canvas.id);
-          await record(canvas.id, "note.restored", author, { noteId: f.item.id, subject: noteSubject(f.item) });
-          break;
-        case "checklist":
-          await checklists.put(f.item);
-          broadcast({ type: "checklist.upsert", checklist: publicChecklist(f.item) }, canvas.id);
-          await record(canvas.id, "checklist.restored", author, { checklistId: f.item.id, subject: checklistSubject(f.item) });
-          break;
-        case "diagram":
-          await diagrams.put(f.item);
-          broadcast({ type: "diagram.upsert", diagram: publicDiagram(f.item) }, canvas.id);
-          await record(canvas.id, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
-          break;
-      }
-    }
+    const befores = back.map(snapshot);
+    for (const f of back) await bringBack(author, canvas.id, f);
+    if (back.length > 0)
+      lastBatches.set(
+        canvas.id,
+        author,
+        back.map((f, i) => ({ before: befores[i]!, after: snapshot(f) })),
+      );
     if (back.length > 0) {
       const boxes = back.map(boxOf);
       agentActed(
@@ -1280,6 +1259,225 @@ function mcpPublic(f: McpItem): ChangedItem {
 
 /** A new checklist task's id, for one an assistant adds without one (as checklists.ts gives a pasted copy's). */
 const newTaskId = () => randomUUID().slice(0, 8) + randomUUID().slice(0, 4);
+
+/** A copy of an item as it is now, for undoing an assistant's change (lastBatches). */
+const snapshot = (f: McpItem): McpItem => structuredClone(f);
+
+/** The live note, checklist or diagram with this id on the canvas, or a UserError the assistant can read. */
+function liveItem(canvasId: string, itemId: string): McpItem {
+  const found = mcpItem(canvasId, itemId);
+  if (!found || found.item.deletedAt !== null)
+    throw new UserError(`There's no note, checklist or diagram with the id ${itemId} on this canvas. Use get_canvas to see them.`);
+  return found;
+}
+
+/** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
+function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid", unknown>>): void {
+  const allowed = { note: ["text", "color"], checklist: ["w", "title", "tasks"], diagram: ["w", "h", "mermaid"] }[found.kind];
+  const given = Object.entries(fields)
+    .filter(([name, value]) => value !== undefined && !allowed.includes(name))
+    .map(([name]) => name);
+  if (given.length > 0) throw new UserError(`A ${found.kind} has no ${given.join(" or ")}.`);
+}
+
+/**
+ * Changes some of a live note's, checklist's or diagram's fields, as `author`, with the same rules,
+ * saving, broadcast, pinned-comment moves and history as its WebSocket update (and checklist.tick
+ * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
+ */
+async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & { z?: number }): Promise<boolean> {
+  const { x, y, w, h, text, color, title, tasks, mermaid, z } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid });
+  /** Comments pinned to the item go with it, as when it's dragged. */
+  const moveThreads = async (id: string, from: Point, to: Point) => {
+    const moved = moveNoteThreads(store.list(canvasId), id, to.x - from.x, to.y - from.y);
+    await Promise.all(moved.map((t) => store.save(t)));
+    if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, canvasId);
+  };
+  switch (found.kind) {
+    case "note": {
+      const note = found.item;
+      const from = { x: note.x, y: note.y };
+      const done = updateNote(note, cleanNoteFields({ text, color, x, y, z }), author);
+      if (done.length === 0) return false;
+      await notes.put(note);
+      broadcast({ type: "note.upsert", note: publicNote(note) }, canvasId);
+      if (done.includes("position")) await moveThreads(note.id, from, note);
+      for (const c of done) await recordNoteChange(note, c, author);
+      return true;
+    }
+    case "checklist": {
+      const checklist = found.item;
+      const from = { x: checklist.x, y: checklist.y };
+      // A task without an id is new; ticking an existing one is checklist.tick's job, done below.
+      const listed = tasks?.map((t) => ({ id: t.id ?? newTaskId(), text: t.text, done: t.done }));
+      const done = updateChecklist(checklist, cleanChecklistFields({ title, tasks: listed, x, y, w, z }), author);
+      const ticked: NonNullable<ReturnType<typeof tickTask>>[] = [];
+      for (const t of listed ?? []) {
+        if (t.done === undefined) continue;
+        const task = tickTask(checklist, t.id, t.done, author);
+        if (task) ticked.push(task);
+      }
+      if (done.length === 0 && ticked.length === 0) return false;
+      await checklists.put(checklist);
+      broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvasId);
+      if (done.includes("position")) await moveThreads(checklist.id, from, checklist);
+      for (const c of done) await recordChecklistChange(checklist, c, author);
+      for (const task of ticked) {
+        await record(
+          canvasId,
+          task.done ? "checklist.ticked" : "checklist.unticked",
+          author,
+          { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
+          checklist.updatedAt,
+        );
+      }
+      return true;
+    }
+    case "diagram": {
+      const diagram = found.item;
+      const from = { x: diagram.x, y: diagram.y };
+      const done = updateDiagram(diagram, cleanDiagramFields({ source: mermaid, x, y, w, h, z }), author);
+      if (done.length === 0) return false;
+      await diagrams.put(diagram);
+      broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvasId);
+      if (done.includes("position")) await moveThreads(diagram.id, from, diagram);
+      for (const c of done) await recordDiagramChange(diagram, c, author);
+      return true;
+    }
+  }
+}
+
+/** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
+async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
+  const at = new Date().toISOString();
+  f.item.deletedAt = at;
+  f.item.deletedBy = author;
+  switch (f.kind) {
+    case "note":
+      await notes.put(f.item);
+      broadcast({ type: "note.remove", noteId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "note.deleted", author, { noteId: f.item.id, subject: noteSubject(f.item) }, at);
+      break;
+    case "checklist":
+      await checklists.put(f.item);
+      broadcast({ type: "checklist.remove", checklistId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "checklist.deleted", author, { checklistId: f.item.id, subject: checklistSubject(f.item) }, at);
+      break;
+    case "diagram":
+      await diagrams.put(f.item);
+      broadcast({ type: "diagram.remove", diagramId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "diagram.deleted", author, { diagramId: f.item.id, subject: diagramSubject(f.item) }, at);
+      break;
+  }
+}
+
+/** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
+async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
+  f.item.deletedAt = null;
+  f.item.deletedBy = null;
+  switch (f.kind) {
+    case "note":
+      await notes.put(f.item);
+      broadcast({ type: "note.upsert", note: publicNote(f.item) }, canvasId);
+      await record(canvasId, "note.restored", author, { noteId: f.item.id, subject: noteSubject(f.item) });
+      break;
+    case "checklist":
+      await checklists.put(f.item);
+      broadcast({ type: "checklist.upsert", checklist: publicChecklist(f.item) }, canvasId);
+      await record(canvasId, "checklist.restored", author, { checklistId: f.item.id, subject: checklistSubject(f.item) });
+      break;
+    case "diagram":
+      await diagrams.put(f.item);
+      broadcast({ type: "diagram.upsert", diagram: publicDiagram(f.item) }, canvasId);
+      await record(canvasId, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
+      break;
+  }
+}
+
+/** One item in an assistant's last change: as it was before, and as the change left it. */
+type BatchStep = { before: McpItem | null; after: McpItem };
+
+/** Each assistant's last change on each canvas, to undo it (agents.ts, LastBatches). */
+const lastBatches = new LastBatches<BatchStep>();
+
+/** An item an assistant just added: shown on the canvas, and its adding kept as its last change. */
+function agentAdded(canvasId: string, owner: string, f: McpItem): void {
+  lastBatches.set(canvasId, owner, [{ before: null, after: snapshot(f) }]);
+  agentShowed(canvasId, owner, "adding", f);
+}
+
+/** The fields to put an item back as it was, for applyItemChanges(). */
+function fieldsOf(f: McpItem): ItemChanges & { z: number } {
+  switch (f.kind) {
+    case "note":
+      return { x: f.item.x, y: f.item.y, z: f.item.z, text: f.item.text, color: f.item.color };
+    case "checklist":
+      return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, title: f.item.title, tasks: f.item.tasks };
+    case "diagram":
+      return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, mermaid: f.item.source };
+  }
+}
+
+/**
+ * Undoes `owner`'s assistant's last change on a canvas, as `by`, latest item first: an item it added
+ * is deleted, one it deleted is brought back, and one it changed gets its old fields back. An item
+ * someone has changed since is left alone (`skipped`). Answers the changed items' boxes, for the outline.
+ */
+async function undoBatch(owner: string, canvasId: string, by: string): Promise<{ undone: number; skipped: number; boxes: WorldBox[] }> {
+  const steps = lastBatches.take(canvasId, owner);
+  if (!steps) throw new UserError("There's nothing of the assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
+  let undone = 0;
+  let skipped = 0;
+  const boxes: WorldBox[] = [];
+  for (const step of [...steps].reverse()) {
+    const current = mcpItem(canvasId, step.after.item.id);
+    if (!current || JSON.stringify(current.item) !== JSON.stringify(step.after.item)) {
+      skipped++;
+      continue;
+    }
+    limitWrite(by, "notes");
+    const wasLive = step.before !== null && step.before.item.deletedAt === null;
+    const isLive = current.item.deletedAt === null;
+    if (!wasLive && isLive) {
+      await softDelete(by, canvasId, current); // it was added or brought back
+    } else if (wasLive && !isLive) {
+      const full =
+        (current.kind === "note" && notes.count(canvasId) >= LIMITS.notesMax) ||
+        (current.kind === "checklist" && checklists.count(canvasId) >= LIMITS.checklistsMax) ||
+        (current.kind === "diagram" && diagrams.count(canvasId) >= LIMITS.diagramsMax);
+      if (!restorable(current.item) || full) {
+        skipped++;
+        continue;
+      }
+      await bringBack(by, canvasId, current); // it was deleted
+    } else if (wasLive && step.before) {
+      await applyItemChanges(by, canvasId, current, fieldsOf(step.before)); // it was changed
+    } else {
+      skipped++;
+      continue;
+    }
+    undone++;
+    boxes.push(boxOf(current));
+  }
+  return { undone, skipped, boxes };
+}
+
+/** A `z` below every item on the canvas, for sending items to the back. */
+function bottomZ(canvasId: string): number {
+  const all = [
+    ...notes.live(canvasId),
+    ...diagrams.live(canvasId),
+    ...widgets.live(canvasId),
+    ...models.live(canvasId),
+    ...checklists.live(canvasId),
+    ...strokes.live(canvasId),
+    ...videos.live(canvasId),
+    ...images.live(canvasId),
+    ...assistants.live(canvasId),
+  ];
+  return all.length === 0 ? 0 : Math.min(...all.map((i) => i.z)) - 1;
+}
 
 /** What the MCP endpoint's tools read (mcp.ts). */
 const MCP_DATA: McpData = {
@@ -2113,6 +2311,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       }
       robots.stop(canvas.id);
       agents.forget(canvas.id);
+      lastBatches.forget(canvas.id);
       syncFeeds();
       broadcastCanvases();
       return;
@@ -2888,6 +3087,13 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const canvas = requireCanvas(canvasId);
       const { entries, since } = historyOf(canvas, store.list(canvas.id), await history.read(canvas.id));
       send(ws, { type: "history", entries, since, requestId: cleanRequestId(msg.requestId) });
+      return;
+    }
+    case "agent.undo": {
+      // Only your own assistant's: its changes are kept under your name, the token's owner's.
+      const canvas = currentCanvas(ws);
+      const result = await undoBatch(author, canvas.id, author);
+      send(ws, { type: "agent.undone", undone: result.undone, skipped: result.skipped, requestId: cleanRequestId(msg.requestId) });
       return;
     }
     case "person.get": {

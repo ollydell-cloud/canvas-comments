@@ -146,6 +146,7 @@ channels:
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
+      agentUndo: { $ref: "#/components/messages/agentUndo" }
       typingSet: { $ref: "#/components/messages/typingSet" }
       ping: { $ref: "#/components/messages/ping" }
       cursorSet: { $ref: "#/components/messages/cursorSet" }
@@ -183,6 +184,7 @@ channels:
       history: { $ref: "#/components/messages/history" }
       historyAdd: { $ref: "#/components/messages/historyAdd" }
       person: { $ref: "#/components/messages/person" }
+      agentUndone: { $ref: "#/components/messages/agentUndone" }
       presence: { $ref: "#/components/messages/presence" }
       avatars: { $ref: "#/components/messages/avatars" }
       accounts: { $ref: "#/components/messages/accounts" }
@@ -713,6 +715,16 @@ operations:
       messages:
         - $ref: "#/channels/socket/messages/history"
         - $ref: "#/channels/socket/messages/error"
+  receiveAgentUndo:
+    action: receive
+    title: Undo your AI assistant's last change
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/agentUndo" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/agentUndone"
+        - $ref: "#/channels/socket/messages/error"
   receivePersonGet:
     action: receive
     title: Get one person's presence and activity
@@ -905,6 +917,11 @@ operations:
     title: A change was just recorded
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/historyAdd" }]
+  sendAgentUndone:
+    action: send
+    title: Your AI assistant's last change was undone
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/agentUndone" }]
   sendPerson:
     action: send
     title: One person's presence and activity
@@ -1969,6 +1986,17 @@ components:
         properties:
           type: { const: history.get }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    agentUndo:
+      name: agent.undo
+      title: agent.undo
+      summary: Undoes your AI assistant's last change on this canvas (one MCP tool call, within 30 minutes, once). Only the assistant using your access token.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type]
+        properties:
+          type: { const: agent.undo }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     personGet:
       name: person.get
       title: person.get
@@ -2420,6 +2448,18 @@ components:
         properties:
           type: { const: history.add }
           entry: { $ref: "#/components/schemas/HistoryEntry" }
+    agentUndone:
+      name: agent.undone
+      title: agent.undone
+      summary: After agent.undo, how many items were put back, and how many were left because someone changed them since.
+      payload:
+        type: object
+        required: [type, undone, skipped]
+        properties:
+          type: { const: agent.undone }
+          undone: { type: integer, minimum: 0 }
+          skipped: { type: integer, minimum: 0 }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     person:
       name: person
       title: person

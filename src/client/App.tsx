@@ -2112,6 +2112,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
               onClose={() => setPerson(null)}
               getPerson={rt.getPerson}
               resyncedAt={rt.resynced?.at ?? null}
+              onUndoAgent={rt.undoAgent}
               here={{
                 canvasId,
                 added: rt.historyAdded,

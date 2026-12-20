@@ -1277,6 +1277,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people run several assistants at once (a name per token, or a client name chosen when the token is made), or assistants need to say what they're about to do before they do it.
 
+### 126. An assistant's last change can be undone, from a copy kept in memory
+
+**Decision:** Each MCP call that changes items (adding, editing, moving, layering, deleting or restoring) keeps a copy of every item it touched, before and after, as its owner's last change on that canvas, for 30 minutes (`LastBatches`). The owner undoes it with **Undo its last change** in their assistant's panel (`agent.undo`), or the assistant does with `undo_last_change`. Undoing goes through the same functions as the tools, so it's saved, broadcast and in History, and it skips any item that isn't exactly as the change left it. `move_items` and `arrange_items` make moving and layering several items one change.
+
+**Why:** Agents make many changes quickly, and the app's own undo is each tab's, so a person had no way to take back an assistant's mistake except by hand. Keeping the copies on the server needs no change to stored data, and a copy can be put back exactly, which history entries alone can't describe. One change per owner per canvas is the simple model people know from undo. Skipping items changed since means undo never overwrites someone else's work. The owner's name is the key because a signed-in name can't be typed by anyone else, so only they can undo it. Grouping by tool call is the natural batch: one request from the assistant.
+
+**Cost:** Only the last change, not a stack. A restart forgets it. Comments, replies and resolving aren't included. History doesn't group a change's entries (the spec's batch id) or mark an undo as one.
+
+**Revisit when:** people want to step back through several of an assistant's changes (a stack per owner), or to see its changes grouped in History.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
