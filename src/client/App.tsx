@@ -2141,9 +2141,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   </div>
                 )}
                 {rt.canvas && !readOnly && !playback && !moving && (
-                  // What the tool or selection can change: bottom centre where there's room beside the zoom controls; at the top on
-                  // narrow canvases, clear of the tools at the left. Hidden while moving a thread, whose bar is there.
-                  <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[11.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
+                  // What the tool or selection can change: at the bottom where there's room, centred in the space right of the zoom
+                  // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases, clear of the tools at the left.
+                  // Hidden while moving a thread, whose bar is there.
+                  <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[11.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem]">
                     {/* At most as wide as the room: a long bar (a shape's options on a phone) wraps instead of covering the tools. */}
                     <div className="pointer-events-auto max-w-full">
                       {grouped ? (
