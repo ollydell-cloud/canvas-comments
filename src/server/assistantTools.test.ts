@@ -34,7 +34,7 @@ describe("assistantTools", () => {
   );
 
   it("offers only the assistant's tools, in its order, without canvasId in their schemas", () => {
-    expect(tools.map((t) => t.name)).toEqual(["get_canvas", "add_item", "reply"]);
+    expect(tools.map((t) => t.name)).toEqual(["get_canvas", "reply", "add_item"]);
     const add = tools.find((t) => t.name === "add_item")!;
     expect(add.description).toBe("The add_item tool.");
     expect(add.schema).toMatchObject({ type: "object", properties: { kind: { enum: ["note", "diagram"] }, x: { type: "number" } } });
