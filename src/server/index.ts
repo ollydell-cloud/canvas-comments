@@ -1204,6 +1204,7 @@ const MCP_DATA: McpData = {
   images: (id) => images.live(id),
   widgets: (id) => widgets.live(id),
   models: (id) => models.live(id),
+  assistants: (id) => assistants.live(id),
 };
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */

@@ -3,8 +3,9 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CanvasSummary, Checklist, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
+import type { Assistant, CanvasSummary, Checklist, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
 import {
+  FIND_SPACE_GAP,
   MAX_BATCH,
   MAX_THREADS,
   type ChangedItem,
@@ -14,6 +15,7 @@ import {
   newItem,
   readCanvas,
   searchComments,
+  spaceOn,
   type McpContext,
   type McpData,
   type McpWrites,
@@ -86,6 +88,7 @@ function data(threads: Thread[]): McpData {
     images: () => [],
     widgets: () => [],
     models: () => [],
+    assistants: () => [],
   };
 }
 
@@ -118,7 +121,46 @@ describe("readCanvas", () => {
       expect.objectContaining({ id: "c1", replyTo: null, text: "The logo is too small", likes: 0 }),
       expect.objectContaining({ id: "c2", replyTo: "c1", author: "Grace", likes: 1 }),
     ]);
-    expect(result.notes).toEqual([{ id: "n1", x: 1, y: 2, color: "yellow", text: "Remember the launch", updatedBy: "Ada" }]);
+    expect(result.notes).toEqual([{ id: "n1", x: 1, y: 2, w: 200, h: 200, color: "yellow", text: "Remember the launch", updatedBy: "Ada" }]);
+    expect(result.bounds).toEqual({ x: 1, y: 2, w: 200, h: 200 }); // the note, with the pins (at 10, 21) inside it
+    expect(result.region).toBeNull();
+    expect(result.otherItems).toEqual([]);
+  });
+
+  it("gives every item's size, and the box around everything, pins included", () => {
+    const d: McpData = {
+      ...data(THREADS),
+      checklists: (id) => (id === "a" ? [checklist] : []),
+      diagrams: (id) => (id === "a" ? [diagram] : []),
+      assistants: (id) => (id === "a" ? [{ id: "ai1", canvasId: "a", x: -500, y: 0, w: 300, h: 400 } as Assistant] : []),
+    };
+    const result = readCanvas(d, ORIGIN, "a", false)!;
+    expect(result.checklists[0]).toMatchObject({ id: "k1", x: 300, y: 0, w: 280 });
+    expect(result.checklists[0]!.h).toBeGreaterThan(0);
+    expect(result.diagrams[0]).toMatchObject({ x: 0, y: 400, w: 400, h: 300 });
+    expect(result.otherItems).toEqual([{ id: "ai1", kind: "assistant", x: -500, y: 0, w: 300, h: 400 }]);
+    expect(result.bounds).toEqual({ x: -500, y: 0, w: 1080, h: 700 });
+  });
+
+  it("reads only what's in a region, when given one", () => {
+    const d: McpData = { ...data(THREADS), diagrams: (id) => (id === "a" ? [diagram] : []) };
+    const top = readCanvas(d, ORIGIN, "a", true, { x: 0, y: 0, w: 300, h: 300 })!;
+    expect(top.region).toEqual({ x: 0, y: 0, w: 300, h: 300 });
+    expect(top.notes.map((n) => n.id)).toEqual(["n1"]);
+    expect(top.diagrams).toEqual([]);
+    expect(top.threads.map((t) => t.id).sort()).toEqual(["t1", "t2"]);
+    const below = readCanvas(d, ORIGIN, "a", true, { x: 0, y: 500, w: 100, h: 100 })!;
+    expect(below.notes).toEqual([]);
+    expect(below.diagrams.map((x) => x.id)).toEqual(["d1"]);
+    expect(below.threads).toEqual([]);
+    expect(below.bounds).toEqual(top.bounds); // always the whole canvas's
+  });
+
+  it("counts a canvas type's fixed items as taking space", () => {
+    const d: McpData = { ...data([]), canvases: () => [{ ...canvas("a", "Alpha", "2026-03-01T00:00:00.000Z"), template: "demo" } as CanvasSummary] };
+    const result = readCanvas(d, ORIGIN, "a", false)!;
+    expect(result.otherItems.length).toBeGreaterThan(0);
+    expect(result.otherItems.every((i) => i.kind === "template")).toBe(true);
   });
 
   it("includes resolved threads when asked", () => {
@@ -139,6 +181,28 @@ describe("readCanvas", () => {
     expect(result.threads).toHaveLength(MAX_THREADS);
     expect(result.threads[0]!.id).toBe(`m${MAX_THREADS + 4}`);
     expect(result.threadsLeftOut.overLimit).toBe(5);
+  });
+});
+
+describe("spaceOn", () => {
+  const overlapsNote = (s: { x: number; y: number; w: number; h: number }) =>
+    s.x < note.x + 200 + FIND_SPACE_GAP && note.x - FIND_SPACE_GAP < s.x + s.w && s.y < note.y + 200 + FIND_SPACE_GAP && note.y - FIND_SPACE_GAP < s.y + s.h;
+
+  it("puts an item to the right of the item named, clear of it", () => {
+    const spot = spaceOn(data(THREADS), "a", 200, 200, "n1")!;
+    expect(spot).toEqual({ x: 240, y: 0, w: 200, h: 200 });
+    expect(overlapsNote(spot)).toBe(false);
+  });
+
+  it("moves off the canvas's items when asked for a point on one, and goes to the middle of them by default", () => {
+    expect(overlapsNote(spaceOn(data(THREADS), "a", 200, 200, { x: 0, y: 0 })!)).toBe(false);
+    expect(overlapsNote(spaceOn(data(THREADS), "a", 100, 100, undefined)!)).toBe(false);
+    expect(spaceOn(data(THREADS), "b", 100, 100, undefined)).toEqual({ x: 0, y: 0, w: 100, h: 100 }); // nothing there
+  });
+
+  it("is null for an unknown canvas and refuses an unknown item", () => {
+    expect(spaceOn(data(THREADS), "nope", 100, 100, undefined)).toBeNull();
+    expect(() => spaceOn(data(THREADS), "a", 100, 100, "zz")).toThrow(UserError);
   });
 });
 
@@ -322,11 +386,21 @@ describe("handleMcp over HTTP", () => {
     expect(client.getServerVersion()).toMatchObject({ name: "canvas-comments", version: "1.2.3" });
 
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["get_canvas", "list_canvases", "search_comments"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "search_comments"]);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
 
     expect(result(await client.callTool({ name: "list_canvases", arguments: {} })).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
     expect((await client.callTool({ name: "get_canvas", arguments: { canvasId: "nope" } })).isError).toBe(true);
+    expect(result(await client.callTool({ name: "find_space", arguments: { canvasId: "a", w: 200, h: 200, near: "n1" } }))).toEqual({
+      x: 240,
+      y: 0,
+      w: 200,
+      h: 200,
+    });
+    expect((await client.callTool({ name: "find_space", arguments: { canvasId: "a", w: 200, h: 200, nearX: 5 } })).isError).toBe(true);
+    expect((await client.callTool({ name: "find_space", arguments: { canvasId: "a", w: 200, h: 200, near: "zz" } })).isError).toBe(true);
+    const region = result(await client.callTool({ name: "get_canvas", arguments: { canvasId: "a", region: { x: 5000, y: 5000, w: 10, h: 10 } } }));
+    expect(region.notes).toEqual([]);
     await client.close();
   });
 
@@ -339,6 +413,7 @@ describe("handleMcp over HTTP", () => {
       "add_item",
       "add_note",
       "delete_items",
+      "find_space",
       "get_canvas",
       "list_canvases",
       "reply",

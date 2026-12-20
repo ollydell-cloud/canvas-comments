@@ -4,6 +4,9 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import * as z from "zod";
 import {
   NOTE_COLORS,
+  GRID_SIZE,
+  NOTE_SIZE,
+  type Assistant,
   type CanvasModel,
   type CanvasSummary,
   type Checklist,
@@ -18,6 +21,9 @@ import {
 import { UserError } from "./threads.js";
 import { bearerToken } from "./tokens.js";
 import { modelName } from "../shared/modelLibrary.js";
+import { checklistHeight } from "../shared/checklist.js";
+import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
+import { type Box, boundsOf, findSpace, overlaps } from "./layout.js";
 
 /**
  * The MCP endpoint at /mcp: tools for AI assistants (Claude, ChatGPT, Cursor, VS Code…) to list
@@ -41,6 +47,7 @@ export interface McpData {
   images(canvasId: string): CanvasImage[];
   widgets(canvasId: string): Widget[];
   models(canvasId: string): CanvasModel[];
+  assistants(canvasId: string): Assistant[];
 }
 
 /** Where a new thread is pinned: a point, and the item it's on (a note, checklist… id from get_canvas), if any. */
@@ -161,13 +168,36 @@ export function threadView(t: Thread) {
   };
 }
 
-/** One canvas: its threads with their comments, and the text and items on it. Null if there's no such canvas. */
-export function readCanvas(data: McpData, origin: string, canvasId: string, includeResolved: boolean) {
+/** Every box taking space on a canvas, with its id and kind: its items, its AI assistants, and its canvas type's fixed items ("template"). */
+export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSummary["template"]): (Box & { id: string; kind: string })[] {
+  const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
+  return [
+    ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
+    ...data.checklists(canvasId).map((c) => box("checklist", { ...c, h: checklistHeight(c) })),
+    ...data.diagrams(canvasId).map((d) => box("diagram", d)),
+    ...data.videos(canvasId).map((v) => box("video", v)),
+    ...data.images(canvasId).map((i) => box("image", i)),
+    ...data.widgets(canvasId).map((w) => box("widget", w)),
+    ...data.models(canvasId).map((m) => box("model", m)),
+    ...data.assistants(canvasId).map((a) => box("assistant", a)),
+    ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
+  ];
+}
+
+/** One canvas: its threads with their comments, and the text and items on it, all or only those in `region`. Null if there's no such canvas. */
+export function readCanvas(data: McpData, origin: string, canvasId: string, includeResolved: boolean, region?: Box) {
   const canvas = data.canvases().find((c) => c.id === canvasId);
   if (!canvas) return null;
-  const all = [...data.threads(canvasId)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const inRegion = (b: Box) => !region || overlaps(region, b);
+  const pinIn = (t: Thread) =>
+    !region || (t.anchor.x >= region.x && t.anchor.x <= region.x + region.w && t.anchor.y >= region.y && t.anchor.y <= region.y + region.h);
+  const all = [...data.threads(canvasId)].filter(pinIn).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const shown = all.filter((t) => includeResolved || !t.resolved);
-  const at = (i: { x: number; y: number }) => ({ x: round(i.x), y: round(i.y) });
+  const place = (i: Box) => ({ x: round(i.x), y: round(i.y), w: round(i.w), h: round(i.h) });
+  const boxes = canvasBoxes(data, canvasId, canvas.template);
+  const bounds = boundsOf([...boxes, ...data.threads(canvasId).map((t) => ({ x: t.anchor.x, y: t.anchor.y, w: 0, h: 0 }))]);
+  const notes = data.notes(canvasId).map((n) => ({ ...n, w: NOTE_SIZE, h: NOTE_SIZE }));
+  const checklists = data.checklists(canvasId).map((c) => ({ ...c, h: checklistHeight(c) }));
   return {
     id: canvas.id,
     name: canvas.name,
@@ -175,24 +205,69 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     template: canvas.template,
     locked: canvas.locked,
     updatedAt: canvas.updatedAt,
+    bounds: bounds && place(bounds),
+    region: region ? place(region) : null,
     threads: shown.slice(0, MAX_THREADS).map(threadView),
     threadsLeftOut: {
       resolved: includeResolved ? 0 : all.length - shown.length,
       overLimit: Math.max(0, shown.length - MAX_THREADS),
     },
-    notes: data.notes(canvasId).map((n) => ({ id: n.id, ...at(n), color: n.color, text: n.text, updatedBy: n.updatedBy })),
-    checklists: data.checklists(canvasId).map((c) => ({
+    notes: notes.filter(inRegion).map((n) => ({ id: n.id, ...place(n), color: n.color, text: n.text, updatedBy: n.updatedBy })),
+    checklists: checklists.filter(inRegion).map((c) => ({
       id: c.id,
-      ...at(c),
+      ...place(c),
       title: c.title,
       tasks: c.tasks.map((t) => ({ text: t.text, done: t.done })),
     })),
-    diagrams: data.diagrams(canvasId).map((d) => ({ id: d.id, ...at(d), mermaid: d.source })),
-    videos: data.videos(canvasId).map((v) => ({ id: v.id, ...at(v), url: v.url })),
-    images: data.images(canvasId).map((i) => ({ id: i.id, ...at(i), w: round(i.w), h: round(i.h), name: i.name, url: `${origin}/api/images/${i.file}` })),
-    widgets: data.widgets(canvasId).map((w) => ({ id: w.id, ...at(w), feed: w.feedId, view: w.view, key: w.key })),
-    models: data.models(canvasId).map((m) => ({ id: m.id, ...at(m), model: m.assetId, name: modelName(m) })),
+    diagrams: data
+      .diagrams(canvasId)
+      .filter(inRegion)
+      .map((d) => ({ id: d.id, ...place(d), mermaid: d.source })),
+    videos: data
+      .videos(canvasId)
+      .filter(inRegion)
+      .map((v) => ({ id: v.id, ...place(v), url: v.url })),
+    images: data
+      .images(canvasId)
+      .filter(inRegion)
+      .map((i) => ({ id: i.id, ...place(i), name: i.name, url: `${origin}/api/images/${i.file}` })),
+    widgets: data
+      .widgets(canvasId)
+      .filter(inRegion)
+      .map((w) => ({ id: w.id, ...place(w), feed: w.feedId, view: w.view, key: w.key })),
+    models: data
+      .models(canvasId)
+      .filter(inRegion)
+      .map((m) => ({ id: m.id, ...place(m), model: m.assetId, name: modelName(m) })),
+    /** Other things taking space, which the tools can't change: AI assistants, and the canvas type's fixed items. */
+    otherItems: boxes.filter((b) => (b.kind === "assistant" || b.kind === "template") && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
+}
+
+/** The gap find_space leaves around items by default: one grid square. */
+export const FIND_SPACE_GAP = GRID_SIZE;
+
+/**
+ * Where a `w` × `h` item can go on a canvas without covering anything: nearest to `near` (to the
+ * right of an item, or at a point), or else to the middle of what's there. Null if there's no such canvas.
+ * Throws UserError for an unknown item.
+ */
+export function spaceOn(data: McpData, canvasId: string, w: number, h: number, near: string | { x: number; y: number } | undefined, gap = FIND_SPACE_GAP) {
+  const canvas = data.canvases().find((c) => c.id === canvasId);
+  if (!canvas) return null;
+  const boxes = canvasBoxes(data, canvasId, canvas.template);
+  let target: { x: number; y: number };
+  if (typeof near === "string") {
+    const item = boxes.find((b) => b.id === near);
+    if (!item) throw new UserError("There's no item with that id on this canvas. Use get_canvas to see them.");
+    target = { x: item.x + item.w + gap, y: item.y };
+  } else if (near) {
+    target = near;
+  } else {
+    const all = boundsOf(boxes);
+    target = all ? { x: all.x + all.w / 2 - w / 2, y: all.y + all.h / 2 - h / 2 } : { x: 0, y: 0 };
+  }
+  return { ...findSpace(boxes, w, h, target, gap), w: round(w), h: round(h) };
 }
 
 /** Comments whose text or author contains `query` (case ignored), newest first, at most `limit`. */
@@ -251,7 +326,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
       instructions:
         "Canvas Comments: realtime threaded comments pinned to pan-and-zoom canvases. Start with list_canvases, " +
         "then get_canvas for one canvas's comment threads, sticky notes, checklists and diagrams, or search_comments " +
-        "to find comments across canvases. Positions are canvas (world) coordinates. " +
+        "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (author
           ? `You are connected as ${author}: add_comment, reply, resolve_thread, add_note, add_item, update_item, delete_items and ` +
             "restore_items act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
@@ -276,18 +351,57 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
       title: "Read a canvas",
       description:
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
-        `and its sticky notes, checklists, Mermaid diagrams, video links, pictures (their names and links), live data widgets and 3D models. ` +
+        `and its sticky notes, checklists, Mermaid diagrams, video links, pictures (their names and links), live data widgets and 3D models, ` +
+        `each with its top left corner x, y and size w, h. bounds is the box around everything on the canvas; otherItems are things that take space ` +
+        `but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
         includeResolved: z.boolean().optional().describe("Include resolved threads too. Default false."),
+        region: z
+          .object({ x: coordinate, y: coordinate, w: z.number().finite().positive().max(2_000_000), h: z.number().finite().positive().max(2_000_000) })
+          .optional()
+          .describe("Only items overlapping this box (top left corner and size), and threads pinned inside it. Default: the whole canvas."),
       },
       annotations: { title: "Read a canvas", ...READ_ONLY },
     },
-    async ({ canvasId, includeResolved }) => {
-      const canvas = readCanvas(data, origin, canvasId, includeResolved ?? false);
+    async ({ canvasId, includeResolved, region }) => {
+      const canvas = readCanvas(data, origin, canvasId, includeResolved ?? false, region);
       if (!canvas) return { ...json({ error: `No canvas with id "${canvasId}". Use list_canvases to see them.` }), isError: true };
       return json(canvas);
+    },
+  );
+
+  server.registerTool(
+    "find_space",
+    {
+      title: "Find an empty spot",
+      description:
+        "Where a new item of size w × h can go on a canvas without covering anything: its top left corner x, y, on the canvas's grid. " +
+        "Give near, an item's id, for a spot as close as possible to the right of that item, or nearX and nearY for one closest to a point; " +
+        "otherwise the spot nearest the middle of what's on the canvas. Notes are 200 × 200. Call it again after each item you add.",
+      inputSchema: {
+        canvasId: z.string().max(100).describe("The canvas's id, from list_canvases."),
+        w: z.number().finite().min(1).max(10_000).describe("The new item's width."),
+        h: z.number().finite().min(1).max(10_000).describe("The new item's height."),
+        near: z.string().max(100).optional().describe("An item's id from get_canvas, to put it next to that item."),
+        nearX: coordinate.optional().describe("A point to put it near, across (with nearY)."),
+        nearY: coordinate.optional().describe("A point to put it near, down (with nearX)."),
+        gap: z.number().finite().min(0).max(1000).optional().describe(`Space to leave around other items. Default ${GRID_SIZE}.`),
+      },
+      annotations: { title: "Find an empty spot", ...READ_ONLY },
+    },
+    async ({ canvasId, w, h, near, nearX, nearY, gap }) => {
+      if ((nearX === undefined) !== (nearY === undefined)) return failed("Give nearX and nearY together.");
+      if (near !== undefined && nearX !== undefined) return failed("Give near or nearX and nearY, not both.");
+      try {
+        const spot = spaceOn(data, canvasId, w, h, near ?? (nearX !== undefined && nearY !== undefined ? { x: nearX, y: nearY } : undefined), gap);
+        if (!spot) return failed(`No canvas with id "${canvasId}". Use list_canvases to see them.`);
+        return json(spot);
+      } catch (err) {
+        if (err instanceof UserError) return failed(err.message);
+        throw err;
+      }
     },
   );
 
