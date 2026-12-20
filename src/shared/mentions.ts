@@ -1,4 +1,5 @@
 import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider } from "./ai.js";
+import { isAgentName } from "./protocol.js";
 
 /**
  * Mentions of the built-in assistants in a comment: `@Claude`, `@ChatGPT` or `@Gemini`
@@ -27,6 +28,12 @@ const REPLY_NAME = new RegExp(`^(?:${[...NAMES.keys()].join("|")}) \\(for (.+)\\
 export function mentionReplyOwner(author: string): string | null {
   return REPLY_NAME.exec(author)?.[1] ?? null;
 }
+
+/**
+ * Whether a name is an AI assistant's: "✨ Ada's assistant" (an agent through MCP) or "Claude (for Ada)"
+ * (the built-in assistant answering for Ada, in a thread or on the canvas).
+ */
+export const isAssistantName = (author: string) => isAgentName(author) || mentionReplyOwner(author) !== null;
 
 /** The assistant a comment mentions first, or null. A comment summons at most one. */
 export function mentionedProvider(body: string): AiProvider | null {

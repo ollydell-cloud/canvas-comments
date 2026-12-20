@@ -1,4 +1,5 @@
 import { type FlightStatus, fetchFlightStatus } from "./feeds/adsbLol.js";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -961,8 +962,15 @@ function mcpThread(threadId: string, author: string): Thread {
  * ("adding a note"), the changed items' boxes are outlined for a moment, and if the assistant
  * wasn't there, everyone's list of who's on the canvas gains it (agents.ts).
  */
+/**
+ * What an assistant's pointer is called while the built-in assistant runs tools for someone:
+ * "Claude (for Ada)", set by answerQuestion() and answerMention() around the provider's answer.
+ * Unset for an agent through MCP, which doesn't say what model it is: "✨ Ada's assistant".
+ */
+const actingAs = new AsyncLocalStorage<string>();
+
 function agentActed(canvasId: string, owner: string, at: Point, status: string, flash: WorldBox[] = []): void {
-  const { move, arrived } = agents.act(canvasId, owner, { x: Math.round(at.x), y: Math.round(at.y) }, status);
+  const { move, arrived } = agents.act(canvasId, owner, { x: Math.round(at.x), y: Math.round(at.y) }, status, actingAs.getStore());
   broadcast({ type: "cursors.move", cursors: [move] }, canvasId);
   if (flash.length > 0) broadcast({ type: "items.flash", by: move.author, boxes: flash }, canvasId);
   if (arrived) broadcastPresence(canvasId);
@@ -1853,7 +1861,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       canvasId,
       (threadId) => store.get(threadId)?.canvasId === canvasId,
     );
-    const got = await answer(provider, key, conversationFor(assistant, content, true), fetch, tools);
+    const got = await actingAs.run(mentionReplyName(provider, author), () => answer(provider, key, conversationFor(assistant, content, true), fetch, tools));
     apiKeys?.checked(accountId, provider);
     const changed = changeSummary(got.used ?? []);
     const text = [got.text, changed].filter(Boolean).join("\n\n");
@@ -1976,7 +1984,7 @@ async function answerMention(threadId: string, commentId: string, provider: AiPr
       (id) => store.get(id)?.canvasId === canvasId,
     );
     const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content);
-    const got = await answer(provider, key, conversation, fetch, tools);
+    const got = await actingAs.run(name, () => answer(provider, key, conversation, fetch, tools));
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
   } catch (err) {

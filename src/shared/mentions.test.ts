@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
+import { isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
 
 describe("mentionedProvider", () => {
   it("finds each assistant's name, in any case", () => {
@@ -56,5 +56,14 @@ describe("mentionReplyName", () => {
     expect(mentionReplyOwner("Claude for Ada")).toBeNull();
     expect(mentionReplyOwner("Claudia (for Ada)")).toBeNull();
     expect(mentionReplyOwner("✨ Ada's assistant")).toBeNull();
+  });
+});
+
+describe("isAssistantName", () => {
+  it("knows both kinds of assistant name", () => {
+    expect(isAssistantName("✨ Ada's assistant")).toBe(true);
+    expect(isAssistantName("Claude (for Ada)")).toBe(true);
+    expect(isAssistantName("Ada")).toBe(false);
+    expect(isAssistantName("Claude")).toBe(false);
   });
 });

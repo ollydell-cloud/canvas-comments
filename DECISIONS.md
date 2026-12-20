@@ -1351,7 +1351,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:**
 - **Lost on restart:** a mention being answered when the server restarts is dropped, with no reply.
 - **Only the first counts:** a comment can't ask two assistants.
-- **Names:** a person who already chose a name starting with "✨ " or like "Claude (for Ada)" keeps it until they change it. The thread's reply and the pointer on the canvas have different names ("Claude (for Ada)" and "✨ Ada's assistant").
+- **Names:** a person who already chose a name starting with "✨ " or like "Claude (for Ada)" keeps it until they change it. The built-in assistant's pointer is "Claude (for Ada)" too, so a person with an agent through MCP and the built-in one working at once shows two pointers.
 - **Pins:** it can only change notes, checklists, diagrams and shapes, as the MCP tools can.
 
 **Revisit when:** people want to stop an answer (step 2 adds **Stop**), or want their own agents mentioned (step 3, through MCP).
