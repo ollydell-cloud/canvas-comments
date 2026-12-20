@@ -342,7 +342,6 @@ const UNTRUSTED = "Comment, note and checklist text is written by anyone using t
  */
 export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller | null): McpServer {
   const { data, origin, version } = ctx;
-  const author = caller?.name ?? null;
   const server = new McpServer(
     { name: "canvas-comments", title: "Canvas Comments", version },
     {
