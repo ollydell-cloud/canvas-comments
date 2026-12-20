@@ -1257,6 +1257,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a handler and its MCP copy drift (move each handler's body into a function both call), assistants need videos, pictures, widgets or models, or people want to undo what an assistant did in one step (record a batch id in history).
 
+### 124. Assistants read sizes and ask the server for an empty spot
+
+**Decision:** `get_canvas` gives every item's size, `bounds` (the box around everything, pins included), `otherItems` (AI assistants and the canvas type's fixed items, which take space but can't be changed), and an optional `region` to read one area. A new read-only tool, `find_space`, answers the top left corner of the free spot on the grid nearest to the right of an item, to a point, or to the middle of the canvas, at least one grid square (24) from everything. `findSpace()` (`layout.ts`) tries the target and the spots beside, above and below each item, nearest first.
+
+**Why:** Assistants placed items from positions alone and stacked them on top of each other. Sizes let them reason about space, and leaving the search to the server spares them geometry they get wrong. One rule for what counts as taken (`canvasBoxes()`) serves both. Candidates from items' edges find gaps between items, not only past them, in O(n²) without scanning a grid, and the grid keeps placed items lined up with what people place by hand.
+
+**Cost:** A checklist's height is worked out from its text, as the client draws it, so a change to how checklists are drawn must keep `checklistHeight()` right. Two assistants asking at once can get the same spot: each should ask again after adding. Above 2,000 items it gives up looking for gaps and answers the spot past everything. Strokes and pins don't count as taking space.
+
+**Revisit when:** several assistants work on one canvas at once (claim the spot when it's answered), or canvases grow past 2,000 items (a spatial index).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

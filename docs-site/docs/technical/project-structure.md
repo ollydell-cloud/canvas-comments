@@ -91,7 +91,9 @@ sidebar_label: Project structure
 │   │   ├── thumbnails.test.ts Tests for the thumbnail files
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
-│   │   ├── mcp.ts             The MCP endpoint at /mcp: tools for AI assistants (list, read and search; with a token, comment, reply, resolve, add notes)
+│   │   ├── layout.ts          Geometry for the MCP tools: the box around items, overlaps, and findSpace() for an empty spot
+│   │   ├── layout.test.ts     Tests for the layout geometry and findSpace()
+│   │   ├── mcp.ts             The MCP endpoint at /mcp: tools for AI assistants (list, read, search and find space; with a token, comment, reply, resolve, and add, change, delete and restore notes, checklists and diagrams)
 │   │   ├── mcp.test.ts        Tests for the tools, and for the endpoint through the MCP SDK's client, with and without a token
 │   │   ├── persistence.ts     Backend interface (readAll, write, delete) the stores save through, and FileBackend, the one-JSON-file-per-item implementation
 │   │   ├── migrations.ts      Postgres schema migrations (MIGRATIONS) and migrate(), applied at startup when STORAGE=postgres (db.ts); importData.ts copies a data folder in
