@@ -12,7 +12,7 @@ You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copil
 - "Which canvases have the most unresolved threads?"
 - "Turn the checklist on the Launch plan canvas into a list of next steps."
 
-Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads, and add, change and delete sticky notes, checklists and diagrams for you, such as:
+Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads and add sticky notes for you. A token that **Can also edit** lets it add, change, move and delete sticky notes, checklists and diagrams too. For example:
 
 - "Reply to each open thread about the logo, saying it's fixed in the new version, and resolve them."
 - "Add a sticky note summarising the feedback next to the checklist."
@@ -33,10 +33,15 @@ It can't see deleted comments, or other people's pointers.
 
 ## What it can do with an access token
 
+With any token, it can:
+
 - **Add a comment**: start a new thread on a canvas, at a spot or pinned to a sticky note, checklist or other item.
 - **Reply** to a thread, or to one comment in it.
 - **Resolve** a thread, or reopen it.
 - **Add a sticky note**, in any of the note colours.
+
+With a token that **Can also edit**, it can also:
+
 - **Add a checklist or a diagram**: a checklist with a title and tasks, or a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar.
 - **Change a sticky note, checklist or diagram**: its text, colour, title, tasks or diagram, move it, or make it wider or taller. Comments pinned to it move with it.
 - **Delete sticky notes, checklists and diagrams**, and **bring back** ones deleted recently.
@@ -75,12 +80,16 @@ No sign-in or key is needed to read. To let it make changes, add an access token
 You need to be signed in with Google or GitHub.
 
 1. On the dashboard, select **AI access** in the top bar.
-2. Under **New access token**, type what it's for, such as "Claude Code on my laptop", and select **Create token**.
-3. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
+2. Under **New access token**, type what it's for, such as "Claude Code on my laptop".
+3. Choose what it can do:
+   - **Comment only**: add comments and replies, resolve threads, and add sticky notes.
+   - **Can also edit**: also add, change, move and delete notes, checklists and diagrams, and undo its last change.
+4. Select **Create token**.
+5. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
 
-Treat a token like a password: anyone who has it can comment as you. Don't paste it into a chat, a shared document or a screenshot.
+Treat a token like a password: anyone who has it can comment as you, and edit as you if it **Can also edit**. Don't paste it into a chat, a shared document or a screenshot.
 
-Each token lasts **90 days**, and you can have up to 10. **Your tokens** lists them, with when each was last used. Select **Revoke**, then **Really revoke?**, to stop one working at once, for example if you think someone else has it.
+Each token lasts **90 days**, and you can have up to 10. **Your tokens** lists them, with what each can do and when it was last used. You can't change what a token can do: make a new one and revoke the old one. Select **Revoke**, then **Really revoke?**, to stop one working at once, for example if you think someone else has it.
 
 ### Claude
 

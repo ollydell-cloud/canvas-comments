@@ -1,10 +1,10 @@
 import http from "node:http";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_TOKENS_PER_ACCOUNT, TOKEN_PREFIX, TOKEN_TTL_MS, TokenStore, bearerToken, cleanTokenName, handleTokens } from "./tokens.js";
+import { MAX_TOKENS_PER_ACCOUNT, TOKEN_PREFIX, TOKEN_TTL_MS, TokenStore, bearerToken, cleanTokenName, cleanTokenScope, handleTokens } from "./tokens.js";
 
 let dir: string;
 let file: string;
@@ -50,7 +50,38 @@ describe("TokenStore", () => {
     tokens.verify(token, NOW + 1000);
     const [listed] = tokens.list("github:1", NOW + 2000);
     expect(listed!.lastUsedAt).toBe(new Date(NOW + 1000).toISOString());
-    expect(Object.keys(listed!).sort()).toEqual(["createdAt", "expiresAt", "hint", "id", "lastUsedAt", "name"]);
+    expect(Object.keys(listed!).sort()).toEqual(["createdAt", "expiresAt", "hint", "id", "lastUsedAt", "name", "scope"]);
+  });
+
+  it("makes a token that comments, unless it's asked to edit too, and says which", () => {
+    const tokens = open();
+    const commenting = tokens.create("github:1", "a", NOW);
+    const editing = tokens.create("github:1", "b", NOW, "edit");
+    expect(commenting.info.scope).toBe("comment");
+    expect(editing.info.scope).toBe("edit");
+    expect(tokens.check(commenting.token, NOW)).toEqual({ accountId: "github:1", scope: "comment" });
+    expect(tokens.check(editing.token, NOW)).toEqual({ accountId: "github:1", scope: "edit" });
+    expect(tokens.check("nope", NOW)).toBeNull();
+    expect(() => tokens.create("github:1", "c", NOW, "admin")).toThrow(/comment/);
+    expect(cleanTokenScope(undefined)).toBe("comment");
+  });
+
+  it("keeps a token's scope across a restart, and gives tokens from before scopes `comment`", async () => {
+    const tokens = open();
+    const { token } = tokens.create("github:1", "a", NOW, "edit");
+    await tokens.flush();
+    const saved = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>[];
+    expect(saved[0]!.scope).toBe("edit");
+    const reloaded = open();
+    await reloaded.load(NOW);
+    expect(reloaded.check(token, NOW)?.scope).toBe("edit");
+
+    await reloaded.flush(); // checking it noted its use: let that save land first
+    const { scope: _scope, ...old } = saved[0]!;
+    await writeFile(file, JSON.stringify([old]));
+    const older = open();
+    await older.load(NOW);
+    expect(older.check(token, NOW)?.scope).toBe("comment");
   });
 
   it("lists only the account's own tokens, newest first", () => {
@@ -151,6 +182,7 @@ describe("handleTokens", () => {
     const listed = (await (await fetch(`${base}/api/tokens`)).json()) as { tokens: { id: string; name: string }[] };
     expect(listed.tokens.map((t) => t.name)).toEqual(["Claude Code"]);
     expect(JSON.stringify(listed)).not.toContain(token);
+    expect(tokens.check(token)?.scope).toBe("comment");
 
     expect((await fetch(`${base}/api/tokens/${info.id}`, { method: "DELETE", headers: { origin: ORIGIN } })).status).toBe(200);
     expect(tokens.verify(token)).toBeNull();
@@ -168,6 +200,14 @@ describe("handleTokens", () => {
     const form = await fetch(`${base}/api/tokens`, { method: "POST", headers: { origin: ORIGIN, "content-type": "text/plain" }, body: '{"name":"x"}' });
     expect(form.status).toBe(415);
     expect(tokens.list("github:1")).toEqual([]);
+  });
+
+  it("makes a token that can edit when asked, and refuses an unknown scope", async () => {
+    const made = (await (await post({ name: "Editor", scope: "edit" })).json()) as { token: string; info: { scope: string } };
+    expect(made.info.scope).toBe("edit");
+    expect(tokens.check(made.token)?.scope).toBe("edit");
+    const bad = await post({ name: "x", scope: "everything" });
+    expect(bad.status).toBe(400);
   });
 
   it("says what's wrong with a name", async () => {

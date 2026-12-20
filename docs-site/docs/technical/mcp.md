@@ -46,7 +46,7 @@ Annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`
 
 ### Writing (with a token)
 
-Registered by `registerWriteTools()` only when the request's token is valid, so an assistant without one never sees them. Annotated `readOnlyHint: false`, and `destructiveHint: false` except `delete_items`. The server's instructions and each tool's description name the person they act as, and tell the assistant to make only changes the user asked for.
+Registered by `registerWriteTools()` only when the request's token is valid, so an assistant without one never sees them. A token's `scope` decides which: `comment` gets `add_comment`, `reply`, `resolve_thread` and `add_note`; `edit` also gets the item tools from `add_item` on (`registerWriteTools()` stops before them otherwise), and the server's instructions say which it has. An assistant never sees a tool its token can't use. Annotated `readOnlyHint: false`, and `destructiveHint: false` except `delete_items`. The server's instructions and each tool's description name the person they act as, and tell the assistant to make only changes the user asked for.
 
 | Tool | Arguments | Does, like the WebSocket message |
 |---|---|---|
@@ -90,8 +90,8 @@ Live data widgets' values aren't included: a widget names its feed, whose data c
 
 `src/server/tokens.ts`. A signed-in person (Google or GitHub, see [Deployment](deployment.md)) makes tokens under **AI access** on the dashboard (`AiAccessButton` in `src/client/AccessTokens.tsx`), which uses:
 
-- `GET /api/tokens`: their tokens (`AccessToken`: id, name, last 4 characters, created, expires, last used).
-- `POST /api/tokens` with JSON `{ "name": "…" }`: a new token, `ccp_` and 32 random bytes in base64url (47 characters). The answer is the only time the token itself exists outside the person's hands: the server keeps its SHA-256 (`TokenStore`, in `<DATA_DIR>/tokens.json`; see [Data model](data-model.md)).
+- `GET /api/tokens`: their tokens (`AccessToken`: id, name, scope, last 4 characters, created, expires, last used).
+- `POST /api/tokens` with JSON `{ "name": "…", "scope": "comment" | "edit" }` (`scope` optional, default `comment`; anything else is a 400): a new token, `ccp_` and 32 random bytes in base64url (47 characters). The answer is the only time the token itself exists outside the person's hands: the server keeps its SHA-256 (`TokenStore`, in `<DATA_DIR>/tokens.json`; see [Data model](data-model.md)).
 - `DELETE /api/tokens/<id>`: revokes one at once.
 
 Rules:
@@ -99,7 +99,8 @@ Rules:
 - **Who:** the session cookie's account (`signedInAccountId()` in `index.ts`); 401 otherwise. A person sees and revokes only their own tokens.
 - **Cross-site requests:** changes need `Origin` to be this site (403 otherwise), and `POST` needs `Content-Type: application/json` (415), which a plain HTML form can't send. The session cookie is `SameSite=Lax` as well.
 - **Lifetime:** `TOKEN_TTL_MS`, 90 days, then it stops working and is dropped at the next start. At most `MAX_TOKENS_PER_ACCOUNT` (10) at once.
-- **Checking:** `TokenStore.verify()` looks the token's hash up in a map, so there's no comparison to time. It notes when it was used, saved at most once an hour.
+- **Checking:** `TokenStore.check()` looks the token's hash up in a map, so there's no comparison to time, and answers its account and `scope` (`verify()`, the account alone). It notes when it was used, saved at most once an hour.
+- **Scope:** chosen when the token is made (**Comment only** or **Can also edit**) and never changed: to change it, make another token and revoke the old one. Tokens saved before scopes existed load as `comment`, which is what they could do then, apart from the item tools added since.
 - **The account:** a token acts as whatever name its account has now (`accounts.get()`), and stops working if the account isn't there.
 - **Backups:** `tokens.json` is in the nightly encrypted backup like any data file. It holds only hashes, which can't be turned back into tokens.
 
@@ -119,7 +120,7 @@ Or connect a real client: `claude mcp add --transport http canvas-comments http:
 
 To try the write tools locally you need a signed-in session: set `SESSION_SECRET` and a provider's variables, or `OAUTH_TEST_ISSUER` with a fake provider (see [Local development](local-development.md)), sign in, and make a token under **AI access**.
 
-Tests: `src/server/mcp.test.ts` covers the tools' results from plain data, and the endpoint over HTTP through the SDK's own client, with and without a token (which tools are listed, the write tools' calls with a fake `McpWrites`, rule errors as tool errors, arguments checked first, 401 for a bad token, 405, 400). `src/server/tokens.test.ts` covers making, checking, expiring, revoking and reloading tokens, the hash-only file, and `/api/tokens` (sign-in, `Origin`, JSON).
+Tests: `src/server/mcp.test.ts` covers the tools' results from plain data, and the endpoint over HTTP through the SDK's own client, with and without a token (which tools are listed, the write tools' calls with a fake `McpWrites`, rule errors as tool errors, arguments checked first, 401 for a bad token, 405, 400). `src/server/tokens.test.ts` covers making, checking, expiring, revoking and reloading tokens, scopes (the default, `edit`, an unknown one refused, and tokens saved before scopes loading as `comment`), the hash-only file, and `/api/tokens` (sign-in, `Origin`, JSON, scope). `mcp.test.ts` also checks that a `comment` token lists no item tools.
 
 ## Adding a tool
 

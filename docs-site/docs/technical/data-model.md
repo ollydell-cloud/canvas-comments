@@ -449,6 +449,7 @@ interface StoredToken {
   id: string;
   accountId: string;        // the Account it acts as
   name: string;             // what it's for, at most 60 characters
+  scope: "comment" | "edit"; // what an assistant may do with it (TOKEN_SCOPES); "comment" for tokens saved before scopes, set on load
   hint: string;             // the token's last 4 characters
   hash: string;             // SHA-256 of the whole token, hex: the token itself is never stored
   createdAt: string;
