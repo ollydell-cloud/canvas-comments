@@ -154,7 +154,7 @@ import { AI_PROVIDER_INFO } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
+import { type ChangedItem, handleMcp, type McpData, type McpWrites, type PinAt } from "./mcp.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
@@ -972,7 +972,226 @@ const MCP_WRITES: McpWrites = {
     await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
     return publicNote(note);
   },
+  async addItem(author, canvasId, item) {
+    limitWrite(author, "notes");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    switch (item.kind) {
+      case "note": {
+        if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
+        const text = item.text === undefined ? "" : cleanNoteText(item.text);
+        const note = createNote(canvas.id, author, cleanNoteCoordinate(item.x), cleanNoteCoordinate(item.y), cleanNoteColor(item.color ?? "yellow"), text);
+        note.z = topZ(canvas.id);
+        await notes.put(note);
+        broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
+        await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
+        return { kind: "note", item: publicNote(note) };
+      }
+      case "checklist": {
+        if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
+        const place = { x: cleanNoteCoordinate(item.x), y: cleanNoteCoordinate(item.y), w: item.w === undefined ? undefined : cleanChecklistWidth(item.w) };
+        const title = item.title === undefined ? DEFAULT_CHECKLIST_TITLE : cleanChecklistTitle(item.title);
+        const checklist = createChecklist(canvas.id, author, place, title, item.tasks === undefined ? [] : cleanNewTasks(item.tasks));
+        checklist.z = topZ(canvas.id);
+        await checklists.put(checklist);
+        broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
+        await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
+        return { kind: "checklist", item: publicChecklist(checklist) };
+      }
+      case "diagram": {
+        if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
+        const diagram = createDiagram(canvas.id, author, cleanDiagramFields({ source: item.mermaid, x: item.x, y: item.y, w: item.w, h: item.h }));
+        diagram.z = topZ(canvas.id);
+        await diagrams.put(diagram);
+        broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
+        await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
+        return { kind: "diagram", item: publicDiagram(diagram) };
+      }
+    }
+  },
+  async updateItem(author, canvasId, itemId, changes) {
+    limitWrite(author, "notes");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const found = mcpItem(canvas.id, itemId);
+    if (!found || found.item.deletedAt !== null)
+      throw new UserError("There's no note, checklist or diagram with that id on this canvas. Use get_canvas to see them.");
+    const { x, y, w, h, text, color, title, tasks, mermaid } = changes;
+    const refuse = (allowed: string[]) => {
+      const given = Object.entries({ w, h, text, color, title, tasks, mermaid })
+        .filter(([name, value]) => value !== undefined && !allowed.includes(name))
+        .map(([name]) => name);
+      if (given.length > 0) throw new UserError(`A ${found.kind} has no ${given.join(" or ")}.`);
+    };
+    /** Comments pinned to the item go with it, as when it's dragged. */
+    const moveThreads = async (id: string, from: { x: number; y: number }, to: { x: number; y: number }) => {
+      const moved = moveNoteThreads(store.list(canvas.id), id, to.x - from.x, to.y - from.y);
+      await Promise.all(moved.map((t) => store.save(t)));
+      if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, canvas.id);
+    };
+    switch (found.kind) {
+      case "note": {
+        refuse(["text", "color"]);
+        const note = found.item;
+        const from = { x: note.x, y: note.y };
+        const done = updateNote(note, cleanNoteFields({ text, color, x, y }), author);
+        if (done.length === 0) return { kind: "note", item: publicNote(note) };
+        await notes.put(note);
+        broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
+        if (done.includes("position")) await moveThreads(note.id, from, note);
+        for (const c of done) await recordNoteChange(note, c, author);
+        return { kind: "note", item: publicNote(note) };
+      }
+      case "checklist": {
+        refuse(["w", "title", "tasks"]);
+        const checklist = found.item;
+        const from = { x: checklist.x, y: checklist.y };
+        // A task without an id is new; ticking an existing one is checklist.tick's job, done below.
+        const listed = tasks?.map((t) => ({ id: t.id ?? newTaskId(), text: t.text, done: t.done }));
+        const done = updateChecklist(checklist, cleanChecklistFields({ title, tasks: listed, x, y, w }), author);
+        const ticked: NonNullable<ReturnType<typeof tickTask>>[] = [];
+        for (const t of listed ?? []) {
+          if (t.done === undefined) continue;
+          const task = tickTask(checklist, t.id, t.done, author);
+          if (task) ticked.push(task);
+        }
+        if (done.length === 0 && ticked.length === 0) return { kind: "checklist", item: publicChecklist(checklist) };
+        await checklists.put(checklist);
+        broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
+        if (done.includes("position")) await moveThreads(checklist.id, from, checklist);
+        for (const c of done) await recordChecklistChange(checklist, c, author);
+        for (const task of ticked) {
+          await record(
+            canvas.id,
+            task.done ? "checklist.ticked" : "checklist.unticked",
+            author,
+            { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
+            checklist.updatedAt,
+          );
+        }
+        return { kind: "checklist", item: publicChecklist(checklist) };
+      }
+      case "diagram": {
+        refuse(["w", "h", "mermaid"]);
+        const diagram = found.item;
+        const from = { x: diagram.x, y: diagram.y };
+        const done = updateDiagram(diagram, cleanDiagramFields({ source: mermaid, x, y, w, h }), author);
+        if (done.length === 0) return { kind: "diagram", item: publicDiagram(diagram) };
+        await diagrams.put(diagram);
+        broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
+        if (done.includes("position")) await moveThreads(diagram.id, from, diagram);
+        for (const c of done) await recordDiagramChange(diagram, c, author);
+        return { kind: "diagram", item: publicDiagram(diagram) };
+      }
+    }
+  },
+  async deleteItems(author, canvasId, itemIds) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const ids = [...new Set(itemIds)];
+    const found = ids.map((id) => mcpItem(canvas.id, id));
+    const missing = ids.filter((_, i) => {
+      const f = found[i];
+      return !f || f.item.deletedAt !== null;
+    });
+    if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't notes, checklists or diagrams on this canvas: ${missing.join(", ")}.`);
+    ids.forEach(() => limitWrite(author, "notes"));
+    const deleted: { id: string; kind: McpItem["kind"] }[] = [];
+    for (const f of found as McpItem[]) {
+      const at = new Date().toISOString();
+      f.item.deletedAt = at;
+      f.item.deletedBy = author;
+      switch (f.kind) {
+        case "note":
+          await notes.put(f.item);
+          broadcast({ type: "note.remove", noteId: f.item.id, by: author }, canvas.id);
+          await record(canvas.id, "note.deleted", author, { noteId: f.item.id, subject: noteSubject(f.item) }, at);
+          break;
+        case "checklist":
+          await checklists.put(f.item);
+          broadcast({ type: "checklist.remove", checklistId: f.item.id, by: author }, canvas.id);
+          await record(canvas.id, "checklist.deleted", author, { checklistId: f.item.id, subject: checklistSubject(f.item) }, at);
+          break;
+        case "diagram":
+          await diagrams.put(f.item);
+          broadcast({ type: "diagram.remove", diagramId: f.item.id, by: author }, canvas.id);
+          await record(canvas.id, "diagram.deleted", author, { diagramId: f.item.id, subject: diagramSubject(f.item) }, at);
+          break;
+      }
+      deleted.push({ id: f.item.id, kind: f.kind });
+    }
+    return deleted;
+  },
+  async restoreItems(author, canvasId, itemIds) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const ids = [...new Set(itemIds)];
+    const found = ids.map((id) => mcpItem(canvas.id, id));
+    const lost = ids.filter((_, i) => {
+      const f = found[i];
+      return !f || (f.item.deletedAt !== null && !restorable(f.item));
+    });
+    if (lost.length > 0) throw new UserError(`Nothing was restored: these weren't deleted recently from this canvas: ${lost.join(", ")}.`);
+    const back = (found as McpItem[]).filter((f) => f.item.deletedAt !== null);
+    const adding = (kind: McpItem["kind"]) => back.filter((f) => f.kind === kind).length;
+    if (notes.count(canvas.id) + adding("note") > LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
+    if (checklists.count(canvas.id) + adding("checklist") > LIMITS.checklistsMax)
+      throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
+    if (diagrams.count(canvas.id) + adding("diagram") > LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
+    back.forEach(() => limitWrite(author, "notes"));
+    for (const f of back) {
+      f.item.deletedAt = null;
+      f.item.deletedBy = null;
+      switch (f.kind) {
+        case "note":
+          await notes.put(f.item);
+          broadcast({ type: "note.upsert", note: publicNote(f.item) }, canvas.id);
+          await record(canvas.id, "note.restored", author, { noteId: f.item.id, subject: noteSubject(f.item) });
+          break;
+        case "checklist":
+          await checklists.put(f.item);
+          broadcast({ type: "checklist.upsert", checklist: publicChecklist(f.item) }, canvas.id);
+          await record(canvas.id, "checklist.restored", author, { checklistId: f.item.id, subject: checklistSubject(f.item) });
+          break;
+        case "diagram":
+          await diagrams.put(f.item);
+          broadcast({ type: "diagram.upsert", diagram: publicDiagram(f.item) }, canvas.id);
+          await record(canvas.id, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
+          break;
+      }
+    }
+    return (found as McpItem[]).map(mcpPublic);
+  },
 };
+
+/** A note, checklist or diagram as stored (deleted ones too), with its kind: what the MCP item tools change. */
+type McpItem = { kind: "note"; item: StoredNote } | { kind: "checklist"; item: StoredChecklist } | { kind: "diagram"; item: StoredDiagram };
+
+/** The note, checklist or diagram with this id on the canvas, deleted or not; undefined if there's none. */
+function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
+  const note = notes.find(canvasId, itemId);
+  if (note) return { kind: "note", item: note };
+  const checklist = checklists.find(canvasId, itemId);
+  if (checklist) return { kind: "checklist", item: checklist };
+  const diagram = diagrams.find(canvasId, itemId);
+  if (diagram) return { kind: "diagram", item: diagram };
+  return undefined;
+}
+
+/** An item as the MCP tools answer with it: as clients see it. */
+function mcpPublic(f: McpItem): ChangedItem {
+  switch (f.kind) {
+    case "note":
+      return { kind: "note", item: publicNote(f.item) };
+    case "checklist":
+      return { kind: "checklist", item: publicChecklist(f.item) };
+    case "diagram":
+      return { kind: "diagram", item: publicDiagram(f.item) };
+  }
+}
+
+/** A new checklist task's id, for one an assistant adds without one (as checklists.ts gives a pasted copy's). */
+const newTaskId = () => randomUUID().slice(0, 8) + randomUUID().slice(0, 4);
 
 /** What the MCP endpoint's tools read (mcp.ts). */
 const MCP_DATA: McpData = {
