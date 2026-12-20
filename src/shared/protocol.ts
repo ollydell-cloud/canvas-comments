@@ -1689,6 +1689,12 @@ export type ClientMessage =
   /** Empties an assistant's conversation. Not undoable. Answered with assistant.upsert. */
   | { type: "assistant.clear"; assistantId: string; requestId?: string }
   /**
+   * Stops the assistant answering the sender's mention in a thread ("Claude (for Ada)"): the answer
+   * still coming is dropped; changes already made stay, and can be undone. Only whoever mentioned it.
+   * Answered with ok, whether or not one was still working.
+   */
+  | { type: "mention.stop"; threadId: string; requestId?: string }
+  /**
    * The eraser moved along `path` (world coordinates, x0, y0, x1, y1, …, at most
    * LIMITS.strokePointsMax points), `radius` world units wide either side: every stroke it touched
    * is cut (eraseStroke() in shared/stroke.ts). A cut stroke is deleted (kept a day, like any) and

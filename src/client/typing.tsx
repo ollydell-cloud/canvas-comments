@@ -1,5 +1,7 @@
 import { useCallback, useRef } from "react";
 import { type ClientMessage, LIMITS } from "../shared/protocol.js";
+import { mentionReplyOwner } from "../shared/mentions.js";
+import { useMentionables } from "./mentionsContext.js";
 
 /**
  * How often to repeat "typing" while keys are pressed. Shorter than the server's expiry
@@ -50,14 +52,30 @@ export function TypingDots({ className = "" }: { className?: string }) {
   );
 }
 
-/** "Ann is typing…" with pulsing dots; renders nothing when nobody is. Announced to screen readers. */
-export function TypingIndicator({ names, className = "" }: { names: string[]; className?: string }) {
+/**
+ * "Ann is typing…" with pulsing dots; renders nothing when nobody is. Announced to screen readers.
+ * With `threadId`, when my assistant ("Claude (for me)") is the one typing, a **Stop** button
+ * stops it (`mention.stop`).
+ */
+export function TypingIndicator({ names, threadId, className = "" }: { names: string[]; threadId?: string; className?: string }) {
+  const mentionables = useMentionables();
+  const mine = threadId && mentionables ? names.find((n) => mentionReplyOwner(n) === mentionables.me) : undefined;
   return (
     <p className={`flex min-h-4 items-center gap-1.5 text-xs text-muted ${className}`} aria-live="polite">
       {names.length > 0 && (
         <>
           <TypingDots className="text-accent" />
           <span className="truncate">{typingText(names)}</span>
+          {mine && (
+            <button
+              type="button"
+              className="ml-auto shrink-0 cursor-pointer rounded-full border border-line px-2 py-0.5 font-medium text-fg hover:bg-line/40"
+              aria-label={`Stop ${mine}`}
+              onClick={() => mentionables!.stop(threadId!)}
+            >
+              Stop
+            </button>
+          )}
         </>
       )}
     </p>

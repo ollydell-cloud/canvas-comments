@@ -150,6 +150,7 @@ channels:
       assistantRestore: { $ref: "#/components/messages/assistantRestore" }
       assistantAsk: { $ref: "#/components/messages/assistantAsk" }
       assistantClear: { $ref: "#/components/messages/assistantClear" }
+      mentionStop: { $ref: "#/components/messages/mentionStop" }
       feedWatch: { $ref: "#/components/messages/feedWatch" }
       historyGet: { $ref: "#/components/messages/historyGet" }
       personGet: { $ref: "#/components/messages/personGet" }
@@ -758,6 +759,12 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/assistantClear" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *assistantAnswers }
+  receiveMentionStop:
+    action: receive
+    title: Stop the assistant answering your mention in a thread (whoever mentioned it)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/mentionStop" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: [{ $ref: "#/channels/socket/messages/ok" }] }
   receiveFeedWatch:
     action: receive
     title: Watch one feed without a canvas (a widget's own page)
@@ -2137,6 +2144,20 @@ components:
         properties:
           type: { const: assistant.clear }
           assistantId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    mentionStop:
+      name: mention.stop
+      title: mention.stop
+      summary: >-
+        Stop the assistant answering your mention of @Claude, @ChatGPT or @Gemini in a thread: the
+        answer still coming is dropped, and changes it already made stay. Answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, threadId]
+        properties:
+          type: { const: mention.stop }
+          threadId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     strokeErase:
       name: stroke.erase

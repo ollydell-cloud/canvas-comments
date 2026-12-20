@@ -1354,7 +1354,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Names:** a person who already chose a name starting with "✨ " or like "Claude (for Ada)" keeps it until they change it. The built-in assistant's pointer is "Claude (for Ada)" too, so a person with an agent through MCP and the built-in one working at once shows two pointers.
 - **Pins:** it can only change notes, checklists, diagrams and shapes, as the MCP tools can.
 
-**Revisit when:** people want to stop an answer (step 2 adds **Stop**), or want their own agents mentioned (step 3, through MCP).
+**Revisit when:** people want their own agents mentioned (step 3, through MCP). Step 2 added choosing a name from a list after `@`, and **Stop**, which only the writer sees and which drops the reply; what was already changed stays, for **Undo its last change**.
 
 ## Not done yet
 
