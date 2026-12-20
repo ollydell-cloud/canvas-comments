@@ -1409,6 +1409,14 @@ export interface HistoryEntry {
   recorded: boolean;
 }
 
+/** One item's new place or layer in items.update: `x` and `y` together, `z`, or both. */
+export interface ItemPlacementChange {
+  id: string;
+  x?: number;
+  y?: number;
+  z?: number;
+}
+
 export type ClientMessage =
   /**
    * `canvasId`: the canvas to join, for its threads, presence and typing. Without it the
@@ -1652,6 +1660,17 @@ export type ClientMessage =
   | { type: "shape.delete"; shapeId: string; requestId?: string }
   /** Brings back a shape deleted in the last LIMITS.trashTtlMs (undo). Answered with shape.upsert. */
   | { type: "shape.restore"; shapeId: string; requestId?: string }
+  /**
+   * Moves or re-layers several items of any kinds at once (a selection being dragged, aligned or
+   * brought to the front): each by its id, with any of its `x` and `y` (together) and `z`. Done as
+   * each kind's own update, so its rules, pinned comments and history apply; items gone or not on
+   * this canvas are skipped. At most LIMITS.batchMax. Answered with `ok`, after each item's upsert.
+   */
+  | { type: "items.update"; items: ItemPlacementChange[]; requestId?: string }
+  /** Deletes several items of any kinds at once, as each kind's own delete does. At most LIMITS.batchMax. Answered with `ok`. */
+  | { type: "items.delete"; itemIds: string[]; requestId?: string }
+  /** Brings back several items deleted in the last LIMITS.trashTtlMs (undo), as each kind's own restore does. At most LIMITS.batchMax. Answered with `ok`. */
+  | { type: "items.restore"; itemIds: string[]; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
   | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
   /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */

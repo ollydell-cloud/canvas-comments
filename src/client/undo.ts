@@ -15,6 +15,7 @@ import type {
   Thread,
   Video,
   Widget,
+  ItemPlacementChange,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
@@ -73,7 +74,40 @@ export type Step =
   | { kind: "assistantDelete"; assistantId: string }
   | { kind: "assistantRestore"; assistantId: string }
   /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
-  | { kind: "strokeSwap"; restore: string[]; remove: string[] };
+  | { kind: "strokeSwap"; restore: string[]; remove: string[] }
+  /** Several items of any kinds, each to a place or layer: a selection moved, aligned or layered (items.update). */
+  | { kind: "items"; items: ItemPlacementChange[] }
+  | { kind: "itemsDelete"; itemIds: string[] }
+  | { kind: "itemsRestore"; itemIds: string[] };
+
+/** Any item on the canvas by its id, whatever its kind: for steps on a selection. */
+export function itemIn(state: State, id: string): { x: number; y: number; z: number } | undefined {
+  return (
+    state.notes.get(id) ??
+    state.diagrams.get(id) ??
+    state.widgets.get(id) ??
+    state.models.get(id) ??
+    state.checklists.get(id) ??
+    state.strokes.get(id) ??
+    state.videos.get(id) ??
+    state.images.get(id) ??
+    state.assistants.get(id) ??
+    state.shapes.get(id)
+  );
+}
+
+/** Each change's fields that differ from its item now; items gone are left out. */
+function placementsToMake(state: State, items: readonly ItemPlacementChange[]): ItemPlacementChange[] {
+  const out: ItemPlacementChange[] = [];
+  for (const change of items) {
+    const item = itemIn(state, change.id);
+    if (!item) continue;
+    const moves = change.x !== undefined && (change.x !== item.x || change.y !== item.y);
+    const layers = change.z !== undefined && change.z !== item.z;
+    if (moves || layers) out.push({ id: change.id, ...(moves && { x: change.x, y: change.y }), ...(layers && { z: change.z }) });
+  }
+  return out;
+}
 
 /** The parts of a sticky note a step can set. */
 export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>;
@@ -378,6 +412,18 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       if (restore.length === 0 && remove.length === 0) return "unchanged";
       return { type: "strokes.swap", restore, remove };
     }
+    case "items": {
+      const items = placementsToMake(state, step.items);
+      return items.length ? { type: "items.update", items } : "unchanged";
+    }
+    case "itemsDelete": {
+      const itemIds = step.itemIds.filter((id) => itemIn(state, id));
+      return itemIds.length ? { type: "items.delete", itemIds } : "unchanged";
+    }
+    case "itemsRestore": {
+      const itemIds = step.itemIds.filter((id) => !itemIn(state, id));
+      return itemIds.length ? { type: "items.restore", itemIds } : "unchanged";
+    }
   }
 }
 
@@ -502,6 +548,20 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "strokeDelete", strokeId: step.strokeId };
     case "strokeSwap":
       return { kind: "strokeSwap", restore: step.remove, remove: step.restore };
+    case "items": {
+      // Each item back to where it is now, for the fields the step sets.
+      const items: ItemPlacementChange[] = [];
+      for (const change of step.items) {
+        const item = itemIn(state, change.id);
+        if (!item) continue;
+        items.push({ id: change.id, ...(change.x !== undefined && { x: item.x, y: item.y }), ...(change.z !== undefined && { z: item.z }) });
+      }
+      return items.length ? { kind: "items", items } : null;
+    }
+    case "itemsDelete":
+      return { kind: "itemsRestore", itemIds: step.itemIds };
+    case "itemsRestore":
+      return { kind: "itemsDelete", itemIds: step.itemIds };
   }
 }
 
@@ -600,6 +660,15 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "shape.delete":
       return state.shapes.has(msg.shapeId) ? { step: { kind: "shapeRestore", shapeId: msg.shapeId }, label: "delete shape" } : null;
+    case "items.update": {
+      const step = inverse({ kind: "items", items: msg.items }, state);
+      const moves = msg.items.some((i) => i.x !== undefined);
+      return step && { step, label: moves ? "move items" : "layer order" };
+    }
+    case "items.delete": {
+      const itemIds = msg.itemIds.filter((id) => itemIn(state, id));
+      return itemIds.length ? { step: { kind: "itemsRestore", itemIds }, label: "delete items" } : null;
+    }
     case "assistant.update": {
       const { type: _type, assistantId, ...fields } = msg;
       const step = inverse({ kind: "assistant", assistantId, fields }, state);

@@ -63,6 +63,25 @@ When other people have the same canvas open, you see their mouse pointers move a
 - On a phone or tablet there's no pointer, so nobody sees one from you. You still see other people's.
 - Pointers show on locked canvases too: everyone who can open a canvas can point.
 
+## Select several items
+
+With the **Select** tool you can choose several items at once and move, line up or delete them together. They can be of any kinds: notes, shapes, pictures, diagrams, widgets, highlighter lines and so on.
+
+- **Shift + click** an item to add it to what's selected, or to take it out.
+- **Shift + drag** on an empty part of the canvas to draw a box: everything it touches is added.
+- **⌘ + A** (Mac) or **Ctrl + A** selects everything on the canvas you can change (up to 500 items).
+
+Several selected items show a dashed box round them all. Then:
+
+- **Move them:** drag inside the box. They move together, and line up with the grid if **Snap to grid** is on. Comments pinned to them move with them.
+- **Pick one:** click inside the box without dragging to select just the item under the pointer.
+- **Line them up:** in the bar that opens, the six align buttons line up their left edges, centres or right edges, or their top edges, middles or bottom edges. **Space out evenly across** and **Space out evenly down** make the gaps between three or more items equal, keeping the first and last where they are.
+- **Arrange:** **Bring to front** or **Send to back** moves them all, keeping their order among themselves.
+- **Delete:** the bin button, or **Delete**.
+- **Stop:** press **Escape**, or click an empty part of the canvas.
+
+Each of these is one step for **Undo**. Others see the items move once you let go; what you've selected is shown only to you. On a phone or tablet, without Shift, you select one item at a time.
+
 ## Example items
 
 The pictures, 3D shapes and sticky notes a kind of canvas starts with are fixed examples: you can't move, change or delete them. Its checklists are real ones: tick, change, move or delete them like any [checklist](checklists.md). What you add yourself, such as [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [videos](videos.md), [pictures](pictures.md) and [AI assistants](ai-assistant-widget.md), you can change too.

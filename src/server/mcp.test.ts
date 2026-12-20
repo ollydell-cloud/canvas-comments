@@ -19,6 +19,7 @@ import {
   type McpContext,
   type McpData,
   type McpWrites,
+  writeTools,
 } from "./mcp.js";
 import { UserError } from "./threads.js";
 
@@ -474,6 +475,7 @@ describe("handleMcp over HTTP", () => {
       "add_comment",
       "add_item",
       "add_note",
+      "align_items",
       "arrange_items",
       "delete_items",
       "find_space",
@@ -658,5 +660,34 @@ describe("handleMcp over HTTP", () => {
   it("refuses a body that isn't JSON, with 400", async () => {
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: "{" });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("align_items", () => {
+  const fake = fakeWrites();
+  const two: McpData = {
+    ...data([]),
+    notes: (id) => (id === "a" ? [note, { ...note, id: "n2", x: 300, y: 50 }] : []),
+  };
+  const tool = writeTools({ data: two, writes: fake.writes, origin: ORIGIN, version: "1" }, "Ada", "edit").find((t) => t.name === "align_items")!;
+  const answer = async (args: Record<string, unknown>) => {
+    const r = await tool.run(args);
+    return { isError: r.isError === true, body: JSON.parse((r.content as { text: string }[])[0]!.text) };
+  };
+
+  it("moves the items that need it, by their boxes, as one move", async () => {
+    await answer({ canvasId: "a", itemIds: ["n1", "n2"], align: "left" });
+    expect(fake.calls.at(-1)).toEqual(["moveItems", "Ada", "a", [{ itemId: "n2", x: 1, y: 50 }]]);
+    await answer({ canvasId: "a", itemIds: ["n1", "n2"], align: "bottom" });
+    expect(fake.calls.at(-1)).toEqual(["moveItems", "Ada", "a", [{ itemId: "n1", x: 1, y: 50 }]]);
+  });
+
+  it("says when nothing moves, and refuses both or neither, and items that aren't there", async () => {
+    const before = fake.calls.length;
+    expect((await answer({ canvasId: "a", itemIds: ["n1", "n2"], distribute: "horizontal" })).body.items).toEqual([]);
+    expect((await answer({ canvasId: "a", itemIds: ["n1", "n2"] })).isError).toBe(true);
+    expect((await answer({ canvasId: "a", itemIds: ["n1", "n2"], align: "left", distribute: "vertical" })).isError).toBe(true);
+    expect((await answer({ canvasId: "a", itemIds: ["n1", "gone"], align: "left" })).isError).toBe(true);
+    expect(fake.calls.length).toBe(before);
   });
 });

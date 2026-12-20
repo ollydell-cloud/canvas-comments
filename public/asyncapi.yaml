@@ -141,6 +141,9 @@ channels:
       shapeUpdate: { $ref: "#/components/messages/shapeUpdate" }
       shapeDelete: { $ref: "#/components/messages/shapeDelete" }
       shapeRestore: { $ref: "#/components/messages/shapeRestore" }
+      itemsUpdate: { $ref: "#/components/messages/itemsUpdate" }
+      itemsDelete: { $ref: "#/components/messages/itemsDelete" }
+      itemsRestore: { $ref: "#/components/messages/itemsRestore" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -687,6 +690,28 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/shapeRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveItemsUpdate:
+    action: receive
+    title: Move or re-layer several items of any kinds at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsUpdate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages: &itemsAnswers
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
+  receiveItemsDelete:
+    action: receive
+    title: Delete several items of any kinds at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsDelete" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsAnswers }
+  receiveItemsRestore:
+    action: receive
+    title: Bring back several deleted items (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsRestore" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsAnswers }
   receiveAssistantCreate:
     action: receive
     title: Add an AI assistant
@@ -1961,6 +1986,61 @@ components:
         properties:
           type: { const: shape.restore }
           shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsUpdate:
+      name: items.update
+      title: items.update
+      summary: >-
+        Move or re-layer several items of any kinds at once (a selection dragged, aligned or brought
+        to the front), each by its id with x and y, z, or both. Each is done as its kind's own update
+        (note.update, shape.update…), which broadcasts its upsert; items gone are skipped. Answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, items]
+        properties:
+          type: { const: items.update }
+          items:
+            type: array
+            minItems: 1
+            maxItems: 500
+            items:
+              type: object
+              additionalProperties: false
+              required: [id]
+              dependentRequired: { x: [y], y: [x] }
+              anyOf: [{ required: [x] }, { required: [z] }]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                x: { $ref: "#/components/schemas/Coordinate" }
+                y: { $ref: "#/components/schemas/Coordinate" }
+                z: { $ref: "#/components/schemas/LayerOrder" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsDelete:
+      name: items.delete
+      title: items.delete
+      summary: >-
+        Delete several items of any kinds at once, each as its kind's own delete (kept for a day).
+        Items already gone are skipped. Answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, itemIds]
+        properties:
+          type: { const: items.delete }
+          itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsRestore:
+      name: items.restore
+      title: items.restore
+      summary: Bring back several items deleted within the last day (undo), each as its kind's own restore. Answered with ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, itemIds]
+        properties:
+          type: { const: items.restore }
+          itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
           requestId: { $ref: "#/components/schemas/RequestId" }
     assistantCreate:
       name: assistant.create

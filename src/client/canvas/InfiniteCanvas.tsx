@@ -181,6 +181,40 @@ export interface DrawHandler {
   cursor?: string;
 }
 
+/**
+ * Choosing several items with Shift (the Select tool): Shift + click on an item adds it to the
+ * selection or takes it out; Shift + drag on the canvas draws a rectangle that selects what it touches.
+ */
+export interface SelectHandler {
+  /** Shift + press on an item: its id, from its `data-note`, `data-shape`… attribute. */
+  toggle(id: string): void;
+  /** Shift + drag ended: the rectangle dragged, in world coordinates. */
+  marquee(rect: Rect): void;
+}
+
+/** The attributes the items' elements carry their ids in. */
+const ITEM_ATTRIBUTES = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "assistant", "shape"].map((k) => `data-${k}`);
+const ITEM_SELECTOR = ITEM_ATTRIBUTES.map((a) => `[${a}]`).join(", ");
+/** The id of the item an element is in, if any. */
+function itemIdOf(target: Element): string | null {
+  const el = target.closest(ITEM_SELECTOR);
+  if (!el) return null;
+  for (const a of ITEM_ATTRIBUTES) {
+    const id = el.getAttribute(a);
+    if (id) return id;
+  }
+  return null;
+}
+/** The item at a client point, looking through the box round several selected items (`Selection.tsx`), which covers them. */
+function itemAtPoint(clientX: number, clientY: number): string | null {
+  for (const el of document.elementsFromPoint(clientX, clientY)) {
+    if (el.closest("[data-selection]")) continue;
+    const id = itemIdOf(el);
+    if (id) return id;
+  }
+  return null;
+}
+
 interface Props {
   ref?: Ref<CanvasHandle>;
   /** Drawn in world space above the items, in a layer where `var(--zoom)` holds the current zoom. */
@@ -216,6 +250,8 @@ interface Props {
    * draws a line instead of panning. Two fingers still pinch and pan; the wheel still zooms.
    */
   draw?: DrawHandler | null;
+  /** Set while the Select tool is chosen: Shift + click and Shift + drag choose several items (mouse and pen). */
+  select?: SelectHandler | null;
   /** The canvas's background colour, picture, grid, and whether dragged items snap to the grid (`World.place`). */
   background?: CanvasBackground;
   wallpaper?: CanvasWallpaperChoice | null;
@@ -238,6 +274,7 @@ export function InfiniteCanvas({
   noteItems = NO_ITEMS,
   crosshair = canComment,
   draw = null,
+  select = null,
   background = "default",
   wallpaper = null,
   grid: gridKind = "dots",
@@ -736,8 +773,44 @@ export function InfiniteCanvas({
   /** The pointer drawing a line with the Highlighter tool, if any. */
   const drawing = useRef<number | null>(null);
 
+  /** A Shift + drag drawing a selection rectangle: its pointer and where it started, in client coordinates. */
+  const marquee = useRef<{ pointerId: number; start: Point; now: Point } | null>(null);
+  const marqueeRef = useRef<HTMLDivElement>(null);
+  /** Shows the rectangle between the press and the pointer, in the viewport's coordinates; hides it with null. */
+  const showMarquee = (m: { start: Point; now: Point } | null) => {
+    const el = marqueeRef.current;
+    if (!el) return;
+    el.hidden = !m;
+    if (!m) return;
+    const r = viewRect.current;
+    el.style.left = `${Math.min(m.start.x, m.now.x) - r.left}px`;
+    el.style.top = `${Math.min(m.start.y, m.now.y) - r.top}px`;
+    el.style.width = `${Math.abs(m.now.x - m.start.x)}px`;
+    el.style.height = `${Math.abs(m.now.y - m.start.y)}px`;
+  };
+
+  /** Shift with the Select tool: a press on an item adds or removes it; elsewhere it starts a selection rectangle. True if it did either. */
+  const pressToSelect = (e: React.PointerEvent<HTMLDivElement>): boolean => {
+    if (!select || draw || !e.shiftKey || e.button !== 0 || e.pointerType === "touch" || pointers.current.size > 0 || marquee.current) return false;
+    const target = e.target as Element;
+    const id = target.closest("[data-selection]") ? itemAtPoint(e.clientX, e.clientY) : itemIdOf(target);
+    if (!id && target.closest(INTERACTIVE)) return false;
+    e.stopPropagation();
+    e.preventDefault();
+    if (id) {
+      select.toggle(id);
+      return true;
+    }
+    stopAnimation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const at = { x: e.clientX, y: e.clientY };
+    marquee.current = { pointerId: e.pointerId, start: at, now: at };
+    return true;
+  };
+
   // Before the items see it (they'd select or drag): with the Highlighter tool, a press draws.
   const onPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pressToSelect(e)) return;
     if (drawing.current !== null) {
       // A second finger: a pinch, not a line. The first pointer is already in `pointers`, so this one makes a pinch.
       if (e.pointerType === "touch" && draw) {
@@ -773,6 +846,12 @@ export function InfiniteCanvas({
     if (e.pointerType !== "touch") {
       pointerAt.current = { x: e.clientX, y: e.clientY };
       emitCursor();
+    }
+    const m = marquee.current;
+    if (m?.pointerId === e.pointerId) {
+      m.now = { x: e.clientX, y: e.clientY };
+      showMarquee(Math.hypot(m.now.x - m.start.x, m.now.y - m.start.y) > CLICK_SLOP ? m : null);
+      return;
     }
     if (drawing.current === e.pointerId) {
       pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -837,6 +916,17 @@ export function InfiniteCanvas({
   }, [emitCursor]);
 
   const onPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const m = marquee.current;
+    if (m?.pointerId === e.pointerId) {
+      marquee.current = null;
+      showMarquee(null);
+      // A Shift + click on empty canvas, or a cancelled drag, selects nothing new.
+      if (e.type !== "pointerup" || Math.hypot(e.clientX - m.start.x, e.clientY - m.start.y) <= CLICK_SLOP) return;
+      const a = world.toWorld(m.start.x, m.start.y);
+      const b = world.toWorld(e.clientX, e.clientY);
+      select?.marquee({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+      return;
+    }
     if (drawing.current === e.pointerId) {
       drawing.current = null;
       pointers.current.delete(e.pointerId);
@@ -937,6 +1027,7 @@ export function InfiniteCanvas({
           className="pointer-events-none absolute top-0 left-0 origin-top-left will-change-transform"
           style={gridStyle(gridKind, surfaceOf(background, wallpaper, wallpaperDark))}
         />
+        <div ref={marqueeRef} hidden aria-hidden="true" className="pointer-events-none absolute z-10 rounded-sm border border-accent bg-accent/10" />
         <WorldContext value={world}>
           <div ref={worldRef} className="absolute top-0 left-0 origin-top-left will-change-transform">
             {/* isolate: notes' and diagrams' z-index (their layer order) stays below the pins. */}

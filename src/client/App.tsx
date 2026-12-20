@@ -34,7 +34,9 @@ import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.
 import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
-import { type CanvasHandle, type DrawHandler, InfiniteCanvas } from "./canvas/InfiniteCanvas.js";
+import { type CanvasHandle, type DrawHandler, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
+import { SelectionGroup } from "./canvas/Selection.js";
+import { alignBoxes, boundsOf as boxAround, distributeBoxes, groupZ, touches } from "../shared/arrange.js";
 import { boundsOf } from "./canvas/camera.js";
 import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
@@ -51,7 +53,7 @@ import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
-import { CanvasToolbar, ContextToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import { CanvasToolbar, ContextToolbar, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
@@ -99,6 +101,9 @@ const MAX_ONLINE_AVATARS = 4;
  */
 const THUMBNAIL_DELAY_MS = 1500;
 const NO_ITEMS: CanvasItem[] = [];
+
+/** The kinds of item that can be selected, each with its own selected state. */
+type SelectKind = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "stroke";
 
 export function App() {
   const route = useRoute();
@@ -274,6 +279,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   const selectedShape = rt.shapes.find((s) => s.id === selectedShapeId) ?? null;
+  /** Several items selected at once, with Shift or ⌘/Ctrl + A: their ids. One selected item uses its kind's own state. */
+  const [group, setGroup] = useState<string[]>([]);
   /** The selected AI assistant, and the API keys dialog opened from one (on its provider). */
   const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
   const selectedAssistant = rt.assistants.find((a) => a.id === selectedAssistantId) ?? null;
@@ -470,29 +477,27 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
   /** Selects one note, diagram, widget, model, checklist, video, picture or stroke, never two; another closes the model editor. */
-  const selectOne = useCallback(
-    (kind: "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "stroke", id: string | null) => {
-      if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
-      if (kind === "shape" || id) {
-        setSelectedShapeId(kind === "shape" ? id : null);
-        setEditingShapeId((was) => (kind === "shape" && was === id ? was : null));
-      }
-      if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
-      if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
-      if (kind === "image" || id) setSelectedImageId(kind === "image" ? id : null);
-      if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
-      if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
-      if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
-      if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
-      if (kind === "model" || id) {
-        setSelectedModelId((was) => {
-          if (was !== (kind === "model" ? id : null)) setEditingModel(false);
-          return kind === "model" ? id : null;
-        });
-      }
-    },
-    [],
-  );
+  const selectOne = useCallback((kind: SelectKind, id: string | null) => {
+    if (id) setGroup([]);
+    if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
+    if (kind === "shape" || id) {
+      setSelectedShapeId(kind === "shape" ? id : null);
+      setEditingShapeId((was) => (kind === "shape" && was === id ? was : null));
+    }
+    if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
+    if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
+    if (kind === "image" || id) setSelectedImageId(kind === "image" ? id : null);
+    if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
+    if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
+    if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
+    if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
+    if (kind === "model" || id) {
+      setSelectedModelId((was) => {
+        if (was !== (kind === "model" ? id : null)) setEditingModel(false);
+        return kind === "model" ? id : null;
+      });
+    }
+  }, []);
   const selectNote = useCallback((id: string | null) => selectOne("note", id), [selectOne]);
   const selectDiagram = useCallback((id: string | null) => selectOne("diagram", id), [selectOne]);
   const selectWidget = useCallback((id: string | null) => selectOne("widget", id), [selectOne]);
@@ -504,6 +509,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectAssistant = useCallback((id: string | null) => selectOne("assistant", id), [selectOne]);
   const selectShape = useCallback((id: string | null) => selectOne("shape", id), [selectOne]);
   const deselectAll = () => {
+    setGroup([]);
+    deselectEach();
+  };
+  /** Clears each kind's one selected item, leaving a selection of several. */
+  const deselectEach = () => {
     setSelectedNoteId(null);
     setSelectedShapeId(null);
     setEditingShapeId(null);
@@ -610,6 +620,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedAssistantId ||
     selectedShapeId ||
     editingShapeId ||
+    group.length > 0 ||
     editing ||
     editingChecklist
   );
@@ -886,7 +897,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Shapes and text ----------
-  const { createShape, updateShape, deleteShape } = changes;
+  const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
   /** Adds a rectangle (Shape tool) or a text box (Text tool, then writing in it) centred on a world point. */
   const addShape = useCallback(
     (x: number, y: number, kind: "shape" | "text") => {
@@ -1124,6 +1135,72 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       ? removeDiagram(selectedDiagram.id)
                       : removeSelectedNote();
 
+  // ---------- Several items selected ----------
+  /** Each live item's kind, to select one by its id. */
+  const kinds = useMemo(() => {
+    const m = new Map<string, SelectKind>();
+    const add = (kind: SelectKind, list: readonly { id: string }[]) => list.forEach((i) => m.set(i.id, kind));
+    add("note", rt.notes);
+    add("diagram", rt.diagrams);
+    add("widget", rt.widgets);
+    add("model", rt.models);
+    add("checklist", rt.checklists);
+    add("stroke", rt.strokes);
+    add("video", rt.videos);
+    add("image", rt.images);
+    add("assistant", rt.assistants);
+    add("shape", rt.shapes);
+    return m;
+  }, [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, rt.videos, rt.images, rt.assistants, rt.shapes]);
+  /** Each live item's box (a line's or stroke's too, whatever its stored point), and its stored place and layer. */
+  const boxes = useMemo(() => new Map(noteItems.map((i) => [i.id, i])), [noteItems]);
+  const stored = useMemo(() => new Map(stacked.map((i) => [i.id, i])), [stacked]);
+  /** The selection of several, without items deleted meanwhile; shown only with two or more left. */
+  const liveGroup = useMemo(() => group.filter((id) => boxes.has(id)), [group, boxes]);
+  const grouped = liveGroup.length >= 2 && !notesReadOnly;
+  const groupBoxes = useMemo(() => liveGroup.map((id) => ({ ...boxes.get(id)!, id })), [liveGroup, boxes]);
+  const groupBounds = useMemo(() => boxAround(groupBoxes), [groupBoxes]);
+  /** What's selected now, as ids: the several, or the one. */
+  const selectedIds = () => (grouped ? liveGroup : selectedItemId ? [selectedItemId] : []);
+  /** Selects these items: two or more as a group, one on its own, none for nothing. */
+  const selectIds = (ids: string[]) => {
+    const live = ids.filter((id) => kinds.has(id)).slice(0, LIMITS.batchMax);
+    if (live.length >= 2) {
+      deselectEach();
+      setGroup(live);
+    } else if (live.length === 1) selectOne(kinds.get(live[0]!)!, live[0]!);
+    else deselectAll();
+  };
+  const selectHandler: SelectHandler | null =
+    tool === "select" && !notesReadOnly && !playback && !moving
+      ? {
+          toggle: (id) => {
+            const now = selectedIds();
+            selectIds(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
+          },
+          marquee: (rect) => selectIds([...new Set([...selectedIds(), ...noteItems.filter((i) => touches(i, rect)).map((i) => i.id)])]),
+        }
+      : null;
+  /** Moves each of these items by its own shift: one change, one undo step. */
+  const shiftItems = (shifts: ReadonlyMap<string, { dx: number; dy: number }>) => {
+    const changes = [...shifts].flatMap(([id, { dx, dy }]) => {
+      const item = stored.get(id);
+      return item ? [{ id, x: Math.round((item.x + dx) * 10) / 10, y: Math.round((item.y + dy) * 10) / 10 }] : [];
+    });
+    return changes.length ? updateItems(changes) : null;
+  };
+  const moveGroup = (dx: number, dy: number) => shiftItems(new Map(liveGroup.map((id) => [id, { dx, dy }])));
+  const arrangeGroup = (to: Arrange) => {
+    const z = groupZ(stacked, liveGroup, to === "front" || to === "forward" ? "front" : "back");
+    if (z.size) void updateItems([...z].map(([id, value]) => ({ id, z: value })));
+  };
+  const removeGroup = () => {
+    deleteItems(liveGroup);
+    deselectAll();
+  };
+  /** A click in the selection's box without dragging: that item alone, or nothing. */
+  const pickFromGroup = (id: string | null) => (id && kinds.has(id) ? selectOne(kinds.get(id)!, id) : deselectAll());
+
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
       // Moving a thread: this click is its new place.
@@ -1144,6 +1221,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedShapeId(null);
       setEditingShapeId(null);
       setEditingModel(false);
+      setGroup([]);
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
         return;
@@ -1304,6 +1382,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       pickEraserSize(eraserSize + (key === "]" ? 1 : -1));
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
+    } else if ((key === "Delete" || key === "Backspace") && grouped) {
+      removeGroup();
+    } else if (key === "Escape" && grouped) {
+      deselectAll();
     } else if (
       (key === "Delete" || key === "Backspace") &&
       (selectedNote ||
@@ -1363,13 +1445,33 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const onArrangeKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || (e.code !== "BracketRight" && e.code !== "BracketLeft")) return;
     if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
-    if (!arrangeable || playback) return;
+    if (playback) return;
+    if (grouped) {
+      arrangeGroup(e.code === "BracketRight" ? "front" : "back");
+      e.preventDefault();
+      return;
+    }
+    if (!arrangeable) return;
     const all = e.altKey || e.shiftKey;
     arrangeSelected(e.code === "BracketRight" ? (all ? "front" : "forward") : all ? "back" : "backward");
     e.preventDefault(); // ⌘[ is also the browser's Back
   });
   useEffect(() => {
     const key = (e: KeyboardEvent) => onArrangeKey(e);
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
+
+  // ⌘/Ctrl + A with the Select tool: every item on the canvas (up to LIMITS.batchMax).
+  const onSelectAllKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a") return;
+    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if (!selectHandler) return;
+    selectIds(stacked.map((i) => i.id));
+    e.preventDefault();
+  });
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => onSelectAllKey(e);
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, []);
@@ -1913,6 +2015,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </>
                     }
                     draw={notesReadOnly || playback || moving ? null : tool === "highlighter" ? draw : tool === "eraser" ? eraser : null}
+                    select={selectHandler}
                     crosshair={!readOnly && (tool !== "select" || moving !== null)}
                     canComment={!readOnly}
                     onCanvasClick={onCanvasClick}
@@ -1944,6 +2047,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       )
                     }
                   >
+                    {grouped && groupBounds && (
+                      <SelectionGroup ids={liveGroup} boxes={groupBoxes} bounds={groupBounds} readOnly={!connected} onMove={moveGroup} onPick={pickFromGroup} />
+                    )}
                     <CommentPins
                       threads={pinned}
                       selectedId={selectedId}
@@ -2039,43 +2145,54 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                   // narrow canvases, clear of the tools at the left. Hidden while moving a thread, whose bar is there.
                   <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[11.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:px-4">
                     <div className="pointer-events-auto">
-                      <ContextToolbar
-                        tool={tool}
-                        color={noteColor}
-                        onColor={pickNoteColor}
-                        selectedNote={selectedNote}
-                        selectedDiagram={selectedDiagram}
-                        selectedWidget={selectedWidget}
-                        selectedModel={selectedModel}
-                        selectedChecklist={selectedChecklist}
-                        selectedStroke={selectedStroke}
-                        selectedVideo={selectedVideo}
-                        selectedImage={selectedImage}
-                        selectedAssistant={selectedAssistant}
-                        selectedShape={selectedShape}
-                        onShapeChange={(fields) => selectedShape && void updateShape(selectedShape.id, fields)}
-                        onEditShape={() => selectedShape && editShape(selectedShape.id)}
-                        onChangeVideo={() => setVideoDialog({ place: null })}
-                        highlighterColor={highlighterColor}
-                        onHighlighterColor={pickHighlighterColor}
-                        highlighterSize={highlighterSize}
-                        onHighlighterSize={pickHighlighterSize}
-                        eraserSize={eraserSize}
-                        onEraserSize={pickEraserSize}
-                        onEditChecklist={editChecklist}
-                        modelAssetId={modelAssetId}
-                        onBrowseModels={() => setBrowsing({ place: null })}
-                        onEditModel={() => selectedModel && setEditingModel((v) => !v)}
-                        editingModel={editingModel}
-                        widgetFeed={widgetFeed}
-                        onWidgetFeed={pickWidgetFeed}
-                        onDelete={removeSelected}
-                        arrange={arrangeable}
-                        onArrange={arrangeSelected}
-                        onEditDiagram={editDiagram}
-                        onDownloadDiagram={downloadDiagram}
-                        disabled={!connected}
-                      />
+                      {grouped ? (
+                        <GroupToolbar
+                          count={liveGroup.length}
+                          onAlign={(to) => void shiftItems(alignBoxes(groupBoxes, to))}
+                          onDistribute={(axis) => void shiftItems(distributeBoxes(groupBoxes, axis))}
+                          onArrange={arrangeGroup}
+                          onDelete={removeGroup}
+                          disabled={!connected}
+                        />
+                      ) : (
+                        <ContextToolbar
+                          tool={tool}
+                          color={noteColor}
+                          onColor={pickNoteColor}
+                          selectedNote={selectedNote}
+                          selectedDiagram={selectedDiagram}
+                          selectedWidget={selectedWidget}
+                          selectedModel={selectedModel}
+                          selectedChecklist={selectedChecklist}
+                          selectedStroke={selectedStroke}
+                          selectedVideo={selectedVideo}
+                          selectedImage={selectedImage}
+                          selectedAssistant={selectedAssistant}
+                          selectedShape={selectedShape}
+                          onShapeChange={(fields) => selectedShape && void updateShape(selectedShape.id, fields)}
+                          onEditShape={() => selectedShape && editShape(selectedShape.id)}
+                          onChangeVideo={() => setVideoDialog({ place: null })}
+                          highlighterColor={highlighterColor}
+                          onHighlighterColor={pickHighlighterColor}
+                          highlighterSize={highlighterSize}
+                          onHighlighterSize={pickHighlighterSize}
+                          eraserSize={eraserSize}
+                          onEraserSize={pickEraserSize}
+                          onEditChecklist={editChecklist}
+                          modelAssetId={modelAssetId}
+                          onBrowseModels={() => setBrowsing({ place: null })}
+                          onEditModel={() => selectedModel && setEditingModel((v) => !v)}
+                          editingModel={editingModel}
+                          widgetFeed={widgetFeed}
+                          onWidgetFeed={pickWidgetFeed}
+                          onDelete={removeSelected}
+                          arrange={arrangeable}
+                          onArrange={arrangeSelected}
+                          onEditDiagram={editDiagram}
+                          onDownloadDiagram={downloadDiagram}
+                          disabled={!connected}
+                        />
+                      )}
                     </div>
                   </div>
                 )}

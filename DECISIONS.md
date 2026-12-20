@@ -1317,6 +1317,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a shape needs fields the others don't (then a `type`-specific object), or rotated shapes are common (resize in their rotated frame), or the spec's step B replaces single selection.
 
+### 130. Several items are selected in the browser and changed with one message for them all
+
+**Decision:** Several items of any kinds can be selected at once: Shift + click, Shift + drag for a selection box, or ⌘/Ctrl + A. Moving, lining up, layering or deleting them sends one message for them all: `items.update` (each item's `x` and `y`, `z`, or both), `items.delete` or `items.restore`. The server does each item as its kind's own message (`note.update`, `shape.delete`…, through `handle()`), skipping any that have gone. Each is one step for undo. A plain drag on empty canvas still pans; the selection box needs Shift. Selection is seen only by the person making it. Lining up and spacing out are pure maths on boxes in `src/shared/arrange.ts`, which MCP's new `align_items` uses too. This is step B of the Canvas Comment project's `spec-design-primitives.md`.
+
+**Why:**
+- **One message per action:** with one message per item, dragging 50 items would spend 50 of the 60 a burst allows, and would land as 50 separate undo steps.
+- **Kinds' own rules:** doing each item as its kind's own message keeps every kind's rules, pinned comments, history and lock checks in one place, so the batch can't drift from them, as `MCP_WRITES` could.
+- **Panning:** keeping plain drag for panning keeps what everyone, on every device, already does on a canvas. Shift is the common modifier for adding to a selection.
+- **Offsets, not corners:** aligning works on boxes but moves stored points by an offset, so a line drawn upwards, or a highlighter stroke, moves like the rest.
+
+**Cost:**
+- **History:** history gets one entry per item moved, not one for the move.
+- **Not atomic:** the batch isn't atomic. If some items were deleted meanwhile, the rest still move.
+- **No marquee on touch screens:** they have no Shift.
+- **Covered items:** while several are selected, their box covers them, so a checklist's boxes or a video's play button need the item selected on its own.
+- **Not yet:** copy and paste of a selection, and one step forward or back.
+- **Unchecked:** not checked in a browser when first written.
+
+**Revisit when:** history gets noisy from group moves (then one `items.moved` entry with a count), or people ask for a selection box without Shift (then a Hand tool for panning).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
