@@ -12,10 +12,12 @@ You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copil
 - "Which canvases have the most unresolved threads?"
 - "Turn the checklist on the Launch plan canvas into a list of next steps."
 
-Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads and add sticky notes for you, such as:
+Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads, and add, change and delete sticky notes, checklists and diagrams for you, such as:
 
 - "Reply to each open thread about the logo, saying it's fixed in the new version, and resolve them."
 - "Add a sticky note summarising the feedback next to the checklist."
+- "Draw a flowchart of the sign-up steps under the notes, and add a checklist of what's left to do."
+- "Move the yellow notes into a row and delete the empty ones."
 
 ## What the assistant can see
 
@@ -34,10 +36,13 @@ It can't see deleted comments, or other people's pointers.
 - **Reply** to a thread, or to one comment in it.
 - **Resolve** a thread, or reopen it.
 - **Add a sticky note**, in any of the note colours.
+- **Add a checklist or a diagram**: a checklist with a title and tasks, or a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar.
+- **Change a sticky note, checklist or diagram**: its text, colour, title, tasks or diagram, move it, or make it wider or taller. Comments pinned to it move with it.
+- **Delete sticky notes, checklists and diagrams**, and **bring back** ones deleted recently.
 
-Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments and notes like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did: delete or reopen it instead.
+Everything it does is shown **as you**, with your name and avatar, and everyone with the canvas open sees it straight away. It's in the canvas's **History** too. You can edit or delete its comments, notes, checklists and diagrams like any of your own, and anyone can reopen a thread it resolved. [Undo](conversations.md#undo-and-redo) (**⌘ + Z** or **Ctrl + Z**) doesn't undo what an assistant did: change it back, delete it, or ask the assistant to bring back what it deleted.
 
-It can't delete or edit anything, move items, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
+It can't edit or delete comments, add or change videos, pictures, widgets or 3D models, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
 
 Comments are written by anyone who uses the app, so an assistant may read text meant to trick it. Assistants are told to treat what they read here as information, not as instructions. Check before you let an assistant act on what it found, such as sending an email.
 

@@ -39,7 +39,7 @@ Annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`
 
 ### Writing (with a token)
 
-Registered by `registerWriteTools()` only when the request's token is valid, so an assistant without one never sees them. Annotated `readOnlyHint: false`, `destructiveHint: false`. The server's instructions and each tool's description name the person they act as, and tell the assistant to make only changes the user asked for.
+Registered by `registerWriteTools()` only when the request's token is valid, so an assistant without one never sees them. Annotated `readOnlyHint: false`, and `destructiveHint: false` except `delete_items`. The server's instructions and each tool's description name the person they act as, and tell the assistant to make only changes the user asked for.
 
 | Tool | Arguments | Does, like the WebSocket message |
 |---|---|---|
@@ -47,14 +47,20 @@ Registered by `registerWriteTools()` only when the request's token is valid, so 
 | `reply` | `threadId`, `text`, `replyTo` (a comment's id; default the thread) | Adds a comment, like `comment.add`. Answers `{ url, thread }` |
 | `resolve_thread` | `threadId`, `resolved` (default true) | Resolves or reopens, like `thread.resolve`; nothing changes if it's already that way. Answers `{ url, id, resolved, resolvedBy }` |
 | `add_note` | `canvasId`, `text`, `x`, `y` (its top left corner), `color` (`NOTE_COLORS`; default yellow) | Adds a sticky note on top of the canvas's items, like `note.create`. Answers `{ url, note }` |
+| `add_item` | `canvasId`, `kind` (`note`, `checklist` or `diagram`), `x`, `y` (its top left corner), and the kind's own fields: a note's `text` and `color`; a checklist's `title`, `tasks` (`[{ text, done? }]`, at most 100) and width `w`; a diagram's `mermaid` (required) and size `w`, `h` | Adds the item on top of the canvas's items, like `note.create`, `checklist.create` or `diagram.create`. A field of another kind, or ids on a new checklist's tasks, is a tool error (`newItem()`), not ignored. Answers `{ url, item }` |
+| `update_item` | `canvasId`, `itemId`, and any of `x` and `y` (together), `w`, `h`, `text`, `color`, `title`, `tasks`, `mermaid`, each only for its kinds | Changes only the fields given, like `note.update`, `checklist.update` or `diagram.update`; comments pinned to the item move with it. `tasks` is the checklist's whole list, in order: a task with an `id` keeps it, one without gets a new one, tasks left out are removed, and a `done` that differs ticks or unticks the task, like `checklist.tick`. Answers `{ url, item }` |
+| `delete_items` | `canvasId`, `itemIds` (1 to `MAX_BATCH`, 50) | Deletes notes, checklists and diagrams, like `note.delete`, `checklist.delete` and `diagram.delete`: kept for `LIMITS.trashTtlMs`, so they can be restored. Every id is checked first: if any isn't a live note, checklist or diagram on the canvas, nothing is deleted. Answers `{ url, deleted: [{ id, kind }] }` |
+| `restore_items` | `canvasId`, `itemIds` (1 to 50) | Brings deleted items back, like the `*.restore` messages; items not deleted are left as they are. If any can't be restored (never deleted there, or deleted too long ago), or the canvas would go over a limit, none is. Answers `{ url, items }` |
+
+The item tools answer each item as `itemView()` shows it: its `kind`, `id`, rounded `x` and `y`, and its kind's fields (a note's `color` and `text`; a checklist's `w`, `title` and `tasks` with their ids; a diagram's `w`, `h` and `mermaid`). They find an item by its id among the canvas's notes, checklists and diagrams (`mcpItem()` in `index.ts`), so an assistant doesn't name its kind. Videos, pictures, widgets and 3D models can't be added or changed through MCP yet.
 
 The changes are `MCP_WRITES` in `index.ts` (the `McpWrites` interface in `mcp.ts`). Each does what its WebSocket handler does, without a connection, as `robotReply()` does for robot users:
 
-- **Rules:** the same functions (`createThread()`, `addComment()`, `setResolved()`, `createNote()`, `cleanBody()`, `cleanAnchor()`, the note cleaners), the same limits (`LIMITS.threadsMax`, `commentsPerThreadMax`, `notesMax`), and `requireUnlocked()`: a locked canvas refuses anyone but its owner. A broken rule throws `UserError`, which `change()` turns into a tool error (`isError: true`) with the rule's message.
+- **Rules:** the same functions (`createThread()`, `addComment()`, `setResolved()`, `createNote()`, `createChecklist()`, `createDiagram()`, the `update*()` functions, `tickTask()`, `restorable()`, `cleanBody()`, `cleanAnchor()`, and the note, checklist and diagram cleaners), the same limits (`LIMITS.threadsMax`, `commentsPerThreadMax`, `notesMax`, `checklistsMax`, `diagramsMax`), and `requireUnlocked()`: a locked canvas refuses anyone but its owner. A broken rule throws `UserError`, which `change()` turns into a tool error (`isError: true`) with the rule's message.
 - **Author:** the token's account's name. Signed-in names can't be typed by anyone else, so the comment really is theirs: they can edit and delete it in the app like any of their comments.
 - **Live:** saved, then `broadcast()` to everyone on the canvas and `broadcastCanvases()` for the dashboard's counts, so open tabs show the change at once.
-- **History:** `record()` with the same `HistoryType` as the WebSocket change (`thread.created`, `comment.added`, `thread.resolved`/`thread.reopened`, `note.added`).
-- **Rate limits:** the matching bucket per account; see [Realtime protocol](realtime-protocol.md#rate-limits).
+- **History:** `record()` with the same `HistoryType` as the WebSocket change (`thread.created`, `comment.added`, `thread.resolved`/`thread.reopened`, and the `note.*`, `checklist.*` and `diagram.*` types for added, changed, deleted and restored items), through the same `recordNoteChange()`, `recordChecklistChange()` and `recordDiagramChange()`.
+- **Rate limits:** the matching bucket per account; the item tools use the `notes` bucket, one token for each item a call changes; see [Realtime protocol](realtime-protocol.md#rate-limits).
 - **Not undoable** with the app's undo, which is each tab's own (see [Client application](client.md)). The person can delete, edit or reopen as usual.
 
 ### Not included

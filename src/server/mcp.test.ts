@@ -3,8 +3,21 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CanvasSummary, Comment, Note, Thread } from "../shared/protocol.js";
-import { MAX_THREADS, handleMcp, listCanvases, readCanvas, searchComments, type McpContext, type McpData, type McpWrites } from "./mcp.js";
+import type { CanvasSummary, Checklist, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
+import {
+  MAX_BATCH,
+  MAX_THREADS,
+  type ChangedItem,
+  handleMcp,
+  itemView,
+  listCanvases,
+  newItem,
+  readCanvas,
+  searchComments,
+  type McpContext,
+  type McpData,
+  type McpWrites,
+} from "./mcp.js";
 import { UserError } from "./threads.js";
 
 const ORIGIN = "https://example.test";
@@ -152,6 +165,85 @@ describe("searchComments", () => {
   });
 });
 
+const checklist: Checklist = {
+  id: "k1",
+  canvasId: "a",
+  x: 300,
+  y: 0,
+  w: 280,
+  title: "Launch",
+  tasks: [{ id: "t1", text: "Ship it", done: false }],
+  z: 2,
+  createdBy: "Ada",
+  createdAt: "2026-02-01T00:00:00.000Z",
+  updatedBy: "Ada",
+  updatedAt: "2026-02-01T00:00:00.000Z",
+} as Checklist;
+
+const diagram: Diagram = {
+  id: "d1",
+  canvasId: "a",
+  x: 0,
+  y: 400,
+  w: 400.4,
+  h: 300,
+  source: "flowchart LR\n  A --> B",
+  z: 3,
+  createdBy: "Ada",
+  createdAt: "2026-02-01T00:00:00.000Z",
+  updatedBy: "Ada",
+  updatedAt: "2026-02-01T00:00:00.000Z",
+} as Diagram;
+
+describe("newItem", () => {
+  it("keeps only the fields of the item's kind", () => {
+    expect(newItem({ kind: "note", x: 1, y: 2, text: "Hi", color: "blue" })).toEqual({ kind: "note", x: 1, y: 2, text: "Hi", color: "blue" });
+    expect(newItem({ kind: "checklist", x: 1, y: 2, title: "To do", tasks: [{ text: "One" }, { text: "Two", done: true }] })).toEqual({
+      kind: "checklist",
+      x: 1,
+      y: 2,
+      w: undefined,
+      title: "To do",
+      tasks: [
+        { text: "One", done: undefined },
+        { text: "Two", done: true },
+      ],
+    });
+    expect(newItem({ kind: "diagram", x: 1, y: 2, mermaid: "graph TD" })).toMatchObject({ kind: "diagram", mermaid: "graph TD" });
+  });
+
+  it("refuses fields of another kind, a diagram without its source, and ids on a new checklist's tasks", () => {
+    expect(() => newItem({ kind: "note", x: 0, y: 0, mermaid: "graph TD" })).toThrow("A note has no mermaid.");
+    expect(() => newItem({ kind: "checklist", x: 0, y: 0, color: "blue", h: 3 })).toThrow("A checklist has no h or color.");
+    expect(() => newItem({ kind: "diagram", x: 0, y: 0 })).toThrow(UserError);
+    expect(() => newItem({ kind: "checklist", x: 0, y: 0, tasks: [{ id: "t1", text: "One" }] })).toThrow(UserError);
+  });
+});
+
+describe("itemView", () => {
+  it("shows each kind with its kind and rounded positions", () => {
+    expect(itemView({ kind: "note", item: note })).toEqual({ kind: "note", id: "n1", x: 1, y: 2, color: "yellow", text: "Remember the launch" });
+    expect(itemView({ kind: "checklist", item: checklist })).toEqual({
+      kind: "checklist",
+      id: "k1",
+      x: 300,
+      y: 0,
+      w: 280,
+      title: "Launch",
+      tasks: [{ id: "t1", text: "Ship it", done: false }],
+    });
+    expect(itemView({ kind: "diagram", item: diagram })).toEqual({
+      kind: "diagram",
+      id: "d1",
+      x: 0,
+      y: 400,
+      w: 400,
+      h: 300,
+      mermaid: "flowchart LR\n  A --> B",
+    });
+  });
+});
+
 /** Records what the write tools asked for, and answers as the server would. */
 function fakeWrites() {
   const calls: unknown[][] = [];
@@ -172,6 +264,25 @@ function fakeWrites() {
     async addNote(author, canvasId, text, x, y, color) {
       calls.push(["addNote", author, canvasId, text, x, y, color]);
       return { ...note, canvasId, text, x, y, color, createdBy: author };
+    },
+    async addItem(author, canvasId, item) {
+      calls.push(["addItem", author, canvasId, item]);
+      if (item.kind === "diagram") return { kind: "diagram", item: { ...diagram, canvasId, x: item.x, y: item.y, source: item.mermaid } };
+      if (item.kind === "checklist") return { kind: "checklist", item: { ...checklist, canvasId, x: item.x, y: item.y, title: item.title ?? "Checklist" } };
+      return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.text ?? "" } };
+    },
+    async updateItem(author, canvasId, itemId, changes) {
+      calls.push(["updateItem", author, canvasId, itemId, changes]);
+      if (itemId === "gone") throw new UserError("There's no note, checklist or diagram with that id on this canvas.");
+      return { kind: "note", item: { ...note, id: itemId, ...changes } as Note };
+    },
+    async deleteItems(author, canvasId, itemIds) {
+      calls.push(["deleteItems", author, canvasId, itemIds]);
+      return itemIds.map((id) => ({ id, kind: "note" as const }));
+    },
+    async restoreItems(author, canvasId, itemIds) {
+      calls.push(["restoreItems", author, canvasId, itemIds]);
+      return itemIds.map((id): ChangedItem => ({ kind: "note", item: { ...note, id } }));
     },
   };
   return { calls, writes };
@@ -223,8 +334,23 @@ describe("handleMcp over HTTP", () => {
     const client = await connect(TOKEN);
     expect(client.getInstructions()).toContain("connected as Ada");
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_comment", "add_note", "get_canvas", "list_canvases", "reply", "resolve_thread", "search_comments"]);
-    for (const name of ["add_comment", "add_note", "reply"]) expect(tools.find((t) => t.name === name)!.annotations?.readOnlyHint).toBe(false);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "add_comment",
+      "add_item",
+      "add_note",
+      "delete_items",
+      "get_canvas",
+      "list_canvases",
+      "reply",
+      "resolve_thread",
+      "restore_items",
+      "search_comments",
+      "update_item",
+    ]);
+    for (const name of ["add_comment", "add_note", "reply", "add_item", "update_item", "delete_items", "restore_items"]) {
+      expect(tools.find((t) => t.name === name)!.annotations?.readOnlyHint).toBe(false);
+    }
+    expect(tools.find((t) => t.name === "delete_items")!.annotations?.destructiveHint).toBe(true);
 
     const added = result(await client.callTool({ name: "add_comment", arguments: { canvasId: "a", text: "Looks good", x: 5, y: 6 } }));
     expect(added).toMatchObject({ url: "https://example.test/c/a", thread: { id: "new", comments: [{ author: "Ada", text: "Looks good" }] } });
@@ -255,6 +381,49 @@ describe("handleMcp over HTTP", () => {
     expect((await client.callTool({ name: "add_note", arguments: { canvasId: "a", text: "", x: 0, y: 0 } })).isError).toBe(true);
     expect((await client.callTool({ name: "add_note", arguments: { canvasId: "a", text: "x", x: 0, y: 0, color: "black" } })).isError).toBe(true);
     expect(fake.calls.length).toBe(before);
+    await client.close();
+  });
+
+  it("adds, changes, deletes and restores items through the item tools", async () => {
+    const client = await connect(TOKEN);
+    const before = fake.calls.length;
+    const added = result(await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "diagram", x: 10, y: 20, mermaid: "graph TD" } }));
+    expect(added).toMatchObject({ url: "https://example.test/c/a", item: { kind: "diagram", x: 10, y: 20, mermaid: "graph TD" } });
+    await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "checklist", x: 0, y: 0, title: "To do", tasks: [{ text: "One" }] } });
+    const updated = result(await client.callTool({ name: "update_item", arguments: { canvasId: "a", itemId: "n1", text: "New", x: 5, y: 6 } }));
+    expect(updated.item).toMatchObject({ kind: "note", id: "n1", text: "New", x: 5, y: 6 });
+    const deleted = result(await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: ["n1", "k1"] } }));
+    expect(deleted.deleted).toEqual([
+      { id: "n1", kind: "note" },
+      { id: "k1", kind: "note" },
+    ]);
+    const restored = result(await client.callTool({ name: "restore_items", arguments: { canvasId: "a", itemIds: ["n1"] } }));
+    expect(restored.items).toEqual([expect.objectContaining({ kind: "note", id: "n1" })]);
+
+    expect(fake.calls.slice(before)).toEqual([
+      ["addItem", "Ada", "a", { kind: "diagram", x: 10, y: 20, w: undefined, h: undefined, mermaid: "graph TD" }],
+      ["addItem", "Ada", "a", { kind: "checklist", x: 0, y: 0, w: undefined, title: "To do", tasks: [{ text: "One", done: undefined }] }],
+      ["updateItem", "Ada", "a", "n1", { text: "New", x: 5, y: 6 }],
+      ["deleteItems", "Ada", "a", ["n1", "k1"]],
+      ["restoreItems", "Ada", "a", ["n1"]],
+    ]);
+    await client.close();
+  });
+
+  it("refuses bad item arguments before calling the server, and shows the server's refusals", async () => {
+    const client = await connect(TOKEN);
+    const before = fake.calls.length;
+    const wrongKind = await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "note", x: 0, y: 0, mermaid: "graph TD" } });
+    expect(wrongKind.isError).toBe(true);
+    expect(result(wrongKind).error).toContain("A note has no mermaid");
+    expect((await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "video", x: 0, y: 0 } })).isError).toBe(true);
+    expect((await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: [] } })).isError).toBe(true);
+    const tooMany = Array.from({ length: MAX_BATCH + 1 }, (_, i) => `n${i}`);
+    expect((await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: tooMany } })).isError).toBe(true);
+    expect(fake.calls.length).toBe(before);
+    const gone = await client.callTool({ name: "update_item", arguments: { canvasId: "a", itemId: "gone", text: "Hi" } });
+    expect(gone.isError).toBe(true);
+    expect(result(gone).error).toContain("no note, checklist or diagram");
     await client.close();
   });
 

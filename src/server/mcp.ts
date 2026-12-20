@@ -60,7 +60,45 @@ export interface McpWrites {
   reply(author: string, threadId: string, text: string, replyTo: string | null): Promise<Thread>;
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
+  /** A new note, checklist or diagram on the canvas, on top of the others. */
+  addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
+  /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind. */
+  updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
+  /** Deletes items (kept for a while, so restore_items can bring them back). All are checked before any is deleted. */
+  deleteItems(author: string, canvasId: string, itemIds: string[]): Promise<{ id: string; kind: ItemKind }[]>;
+  /** Brings deleted items back. All are checked before any is restored. */
+  restoreItems(author: string, canvasId: string, itemIds: string[]): Promise<ChangedItem[]>;
 }
+
+/** The kinds of item the item tools can add, change and delete. */
+export const ITEM_KINDS = ["note", "checklist", "diagram"] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
+/** A new item for addItem: where it goes, and what it holds for its kind. */
+export type NewItem =
+  | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
+  | { kind: "checklist"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[] }
+  | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string };
+
+/** updateItem's fields: each only for the kinds that have it (text and color: notes; title and tasks: checklists; mermaid and h: diagrams). */
+export interface ItemChanges {
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  text?: string;
+  color?: NoteColor;
+  title?: string;
+  /** A checklist's whole list, in order: a task with an id keeps it, one without is new, and tasks left out are removed. */
+  tasks?: { id?: string; text: string; done?: boolean }[];
+  mermaid?: string;
+}
+
+/** An item as it is after a change, with its kind. */
+export type ChangedItem = { kind: "note"; item: Note } | { kind: "checklist"; item: Checklist } | { kind: "diagram"; item: Diagram };
+
+/** The most items delete_items and restore_items take at once. */
+export const MAX_BATCH = 50;
 
 /** Everything the endpoint needs from the server. */
 export interface McpContext {
@@ -215,8 +253,9 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, author: string 
         "then get_canvas for one canvas's comment threads, sticky notes, checklists and diagrams, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates. " +
         (author
-          ? `You are connected as ${author}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. `
-          : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes. ") +
+          ? `You are connected as ${author}: add_comment, reply, resolve_thread, add_note, add_item, update_item, delete_items and ` +
+            "restore_items act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
+          : "Read-only: a personal access token adds tools to comment, reply, resolve, and add, change and delete notes, checklists and diagrams. ") +
         UNTRUSTED,
     },
   );
@@ -359,6 +398,168 @@ function registerWriteTools(server: McpServer, { writes, origin }: Omit<McpConte
         return { url: link(note.canvasId), note: { id: note.id, x: note.x, y: note.y, color: note.color, text: note.text } };
       }),
   );
+
+  const canvasId = z.string().max(100).describe("The canvas's id, from list_canvases.");
+  const size = z.number().finite().min(1).max(10_000);
+  const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
+  const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
+
+  server.registerTool(
+    "add_item",
+    {
+      title: "Add a note, checklist or diagram",
+      description:
+        `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
+        "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
+        "kind diagram: mermaid (Mermaid source, required) and size w, h. Leave room between items: get_canvas shows where they are.",
+      inputSchema: {
+        canvasId,
+        kind: z.enum(ITEM_KINDS).describe("What to add."),
+        x: coordinate.describe("Its left edge."),
+        y: coordinate.describe("Its top edge."),
+        w: size.optional().describe("Its width (checklists and diagrams)."),
+        h: size.optional().describe("Its height (diagrams)."),
+        text: z.string().max(2000).optional().describe("A note's text."),
+        color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
+        title: z.string().min(1).max(200).optional().describe("A checklist's title."),
+        tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
+        mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
+      },
+      annotations: { title: "Add a note, checklist or diagram", ...WRITES },
+    },
+    async (args) =>
+      change(async () => {
+        const changed = await writes.addItem(author, args.canvasId, newItem(args));
+        return { url: link(changed.item.canvasId), item: itemView(changed) };
+      }),
+  );
+
+  server.registerTool(
+    "update_item",
+    {
+      title: "Change a note, checklist or diagram",
+      description:
+        `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for a diagram). ` +
+        "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
+        "tasks left out are removed). Diagrams: mermaid. Comments pinned to an item move with it.",
+      inputSchema: {
+        canvasId,
+        itemId: z.string().max(100).describe("The item's id, from get_canvas."),
+        x: coordinate.optional().describe("Its new left edge (with y)."),
+        y: coordinate.optional().describe("Its new top edge (with x)."),
+        w: size.optional().describe("Its new width (checklists and diagrams)."),
+        h: size.optional().describe("Its new height (diagrams)."),
+        text: z.string().max(2000).optional().describe("A note's new text."),
+        color: z.enum(NOTE_COLORS).optional().describe("A note's new colour."),
+        title: z.string().min(1).max(200).optional().describe("A checklist's new title."),
+        tasks: tasks.optional().describe("A checklist's whole list of tasks, in order."),
+        mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's new Mermaid source."),
+      },
+      annotations: { title: "Change a note, checklist or diagram", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemId, ...changes }) =>
+      change(async () => {
+        const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes));
+        return { url: link(changed.item.canvasId), item: itemView(changed) };
+      }),
+  );
+
+  server.registerTool(
+    "delete_items",
+    {
+      title: "Delete notes, checklists or diagrams",
+      description:
+        `Deletes items from a canvas, as ${author}. They can be brought back for a while with restore_items, and people can undo it in the app's history. ` +
+        "If any id isn't a note, checklist or diagram on the canvas, nothing is deleted. Only delete what the user asked you to.",
+      inputSchema: { canvasId, itemIds },
+      annotations: { title: "Delete notes, checklists or diagrams", ...WRITES, destructiveHint: true, idempotentHint: true },
+    },
+    async ({ canvasId, itemIds }) =>
+      change(async () => {
+        const deleted = await writes.deleteItems(author, canvasId, itemIds);
+        return { url: link(canvasId), deleted };
+      }),
+  );
+
+  server.registerTool(
+    "restore_items",
+    {
+      title: "Bring back deleted items",
+      description: `Brings back notes, checklists or diagrams deleted from a canvas recently (by delete_items or in the app), as ${author}. If any can't be brought back, none is.`,
+      inputSchema: { canvasId, itemIds },
+      annotations: { title: "Bring back deleted items", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemIds }) =>
+      change(async () => {
+        const restored = await writes.restoreItems(author, canvasId, itemIds);
+        return { url: link(canvasId), items: restored.map(itemView) };
+      }),
+  );
+}
+
+/** add_item's arguments as the item for its kind: fields of other kinds are refused, so a mistake isn't silently ignored. */
+export function newItem(args: {
+  kind: ItemKind;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  text?: string;
+  color?: NoteColor;
+  title?: string;
+  tasks?: { id?: string; text: string; done?: boolean }[];
+  mermaid?: string;
+}): NewItem {
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid } = args;
+  const others = (allowed: string[]) => {
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid })
+      .filter(([name, value]) => value !== undefined && !allowed.includes(name))
+      .map(([name]) => name);
+    if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
+  };
+  switch (kind) {
+    case "note":
+      others(["text", "color"]);
+      return { kind, x, y, text, color };
+    case "checklist":
+      others(["w", "title", "tasks"]);
+      if (tasks?.some((t) => t.id !== undefined)) throw new UserError("A new checklist's tasks have no ids: the server gives them theirs.");
+      return { kind, x, y, w, title, tasks: tasks?.map((t) => ({ text: t.text, done: t.done })) };
+    case "diagram":
+      others(["w", "h", "mermaid"]);
+      if (mermaid === undefined) throw new UserError("A diagram needs its Mermaid source, mermaid.");
+      return { kind, x, y, w, h, mermaid };
+  }
+}
+
+/** An item as the item tools answer with it: the fields get_canvas shows, with its kind. */
+export function itemView(changed: ChangedItem) {
+  const at = { x: Math.round(changed.item.x), y: Math.round(changed.item.y) };
+  switch (changed.kind) {
+    case "note": {
+      const n = changed.item;
+      return { kind: "note" as const, id: n.id, ...at, color: n.color, text: n.text };
+    }
+    case "checklist": {
+      const c = changed.item;
+      return {
+        kind: "checklist" as const,
+        id: c.id,
+        ...at,
+        w: Math.round(c.w),
+        title: c.title,
+        tasks: c.tasks.map((t) => ({ id: t.id, text: t.text, done: t.done })),
+      };
+    }
+    case "diagram": {
+      const d = changed.item;
+      return { kind: "diagram" as const, id: d.id, ...at, w: Math.round(d.w), h: Math.round(d.h), mermaid: d.source };
+    }
+  }
+}
+
+function withoutUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
 function sendError(res: http.ServerResponse, status: number, message: string, headers: Record<string, string> = {}): void {

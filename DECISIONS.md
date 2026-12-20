@@ -1247,6 +1247,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want a library of their own backgrounds to choose from (list the files a person uploaded), or a background that scrolls with the canvas.
 
+### 123. Assistants add, change and delete notes, checklists and diagrams through four item tools
+
+**Decision:** An MCP request with a token gets `add_item`, `update_item`, `delete_items` and `restore_items`, for notes, checklists and diagrams. One tool per verb, with `kind` on `add_item` only: the others find the item by its id on the canvas. Fields of another kind are refused, not ignored. Deleting is the usual soft delete, so `restore_items` can bring items back, and `delete_items` and `restore_items` take up to 50 ids, checking all of them before changing any. `MCP_WRITES` repeats each WebSocket handler's rules, saving, broadcast, pinned-comment moves and history, as decision 112 does for comments. Videos, pictures, widgets and models are left for later.
+
+**Why:** This is the first step towards assistants that build on a canvas, not just comment on it (the Canvas Comment project's roadmap). A tool per verb keeps the tool list short for every kind still to come, and an assistant reads ids from `get_canvas` without having to remember what kind each one was. Refusing other kinds' fields shows an assistant its mistake rather than quietly doing less than it asked. Checking a whole batch first means a mistyped id doesn't leave half a change on screen. Notes, checklists and diagrams are plain text and need no uploads, links or feeds, so they come first.
+
+**Cost:** A third copy of these handlers' logic (with the WebSocket path and `addNote`). Batches aren't one undo step, and an assistant's changes still aren't in the app's undo (112). Batches count against the `notes` rate limit item by item.
+
+**Revisit when:** a handler and its MCP copy drift (move each handler's body into a function both call), assistants need videos, pictures, widgets or models, or people want to undo what an assistant did in one step (record a batch id in history).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
