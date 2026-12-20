@@ -270,4 +270,15 @@ describe("answer with tools", () => {
     expect(got.used).toHaveLength(MAX_TOOL_CALLS);
     expect(got.text).toBe("");
   });
+
+  it("answers without tools when the provider won't take them", async () => {
+    let round = 0;
+    const gemini = fakeFetch(() =>
+      round++ === 0 ? json({ error: { message: "Unknown field" } }, 400) : json({ candidates: [{ content: { parts: [{ text: "Plain answer" }] } }] }),
+    );
+    const got = await answer("gemini", "AIza", conversation, gemini.fn, [noteTool([])]);
+    expect(got).toMatchObject({ text: "Plain answer", used: [] });
+    expect(gemini.seen).toHaveLength(2);
+    expect(gemini.seen[1]!.body).not.toHaveProperty("tools");
+  });
 });

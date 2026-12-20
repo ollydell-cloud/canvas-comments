@@ -97,8 +97,15 @@ function parseArguments(value: unknown): unknown {
   }
 }
 
-/** A problem answering, in words for the people on the canvas; never holds the key. */
-export class AiError extends Error {}
+/** A problem answering, in words for the people on the canvas; never holds the key. `status`: the provider's HTTP status, if it answered. */
+export class AiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 type Fetch = typeof fetch;
 
@@ -169,14 +176,21 @@ export async function answer(
   tools: ProviderTool[] = [],
 ): Promise<Answer> {
   const model = modelFor(provider);
-  const runner = tools.length > 0 ? new ToolRunner(tools) : null;
-  const got =
+  const ask = (withTools: ProviderTool[], runner: ToolRunner | null) =>
     provider === "anthropic"
-      ? await answerWithClaude(key, model, conversation, fetchFn, tools, runner)
+      ? answerWithClaude(key, model, conversation, fetchFn, withTools, runner)
       : provider === "openai"
-        ? await answerWithOpenAI(key, model, conversation, fetchFn, tools, runner)
-        : await answerWithGemini(key, model, conversation, fetchFn, tools, runner);
-  return runner ? { ...got, used: runner.used } : got;
+        ? answerWithOpenAI(key, model, conversation, fetchFn, withTools, runner)
+        : answerWithGemini(key, model, conversation, fetchFn, withTools, runner);
+  if (tools.length === 0) return ask([], null);
+  const runner = new ToolRunner(tools);
+  try {
+    return { ...(await ask(tools, runner)), used: runner.used };
+  } catch (err) {
+    // A provider that won't take the tools (400 before any call) still answers the question without them.
+    if (err instanceof AiError && err.status === 400 && runner.calls === 0) return { ...(await ask([], null)), used: [] };
+    throw err;
+  }
 }
 
 async function answerWithClaude(
@@ -210,7 +224,8 @@ async function answerWithClaude(
         })
         .finalMessage();
     } catch (err) {
-      throw new AiError(problemFor("anthropic", anthropicStatus(err)));
+      const status = anthropicStatus(err);
+      throw new AiError(problemFor("anthropic", status), status);
     }
     const uses = message.content.flatMap((b) => (b.type === "tool_use" ? [b] : []));
     if (!runner || message.stop_reason !== "tool_use" || uses.length === 0 || !runner.canContinue) break;
@@ -246,7 +261,7 @@ async function postJson(provider: AiProvider, url: string, headers: Record<strin
   }
   if (!res.ok) {
     void res.body?.cancel();
-    throw new AiError(problemFor(provider, res.status));
+    throw new AiError(problemFor(provider, res.status), res.status);
   }
   try {
     return await res.json();
