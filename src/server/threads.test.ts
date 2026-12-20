@@ -366,10 +366,10 @@ describe("moveThread", () => {
     expect(moveThread(thread, OWNED, "Ann", TO)).toBe(true);
   });
 
-  it("doesn't put pins on items on a blank canvas", () => {
+  it("keeps a pin on an item on a blank canvas, where people add notes and shapes", () => {
     const { thread } = threadWith();
-    moveThread(thread, { ...OWNED, template: "blank" }, "Ann", TO);
-    expect(thread.anchor.objectId).toBeNull();
+    moveThread(thread, { ...OWNED, template: "blank" }, "Ann", { ...TO, objectId: "shape-1" });
+    expect(thread.anchor.objectId).toBe("shape-1");
   });
 
   it("does nothing when the anchor is the same", () => {

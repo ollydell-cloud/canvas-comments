@@ -141,9 +141,9 @@ describe("createThread on a canvas", () => {
     expect(createThread("Ann", "Hi", ANCHOR, DEMO)).toMatchObject({ canvasId: "demo", anchor: { objectId: "sticky" } });
   });
 
-  it("drops the item on a blank canvas, which has none", () => {
+  it("keeps the item on a blank canvas, where people add notes and shapes", () => {
     const blank = { ...DEMO, id: "b", template: "blank" as const };
-    expect(createThread("Ann", "Hi", ANCHOR, blank)).toMatchObject({ canvasId: "b", anchor: { objectId: null, x: 1, y: 2 } });
+    expect(createThread("Ann", "Hi", { ...ANCHOR, objectId: "shape-1" }, blank)).toMatchObject({ canvasId: "b", anchor: { objectId: "shape-1", x: 1, y: 2 } });
   });
 });
 

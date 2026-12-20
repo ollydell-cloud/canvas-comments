@@ -509,7 +509,7 @@ export function ContextToolbar({
     <div
       role="toolbar"
       aria-label={anySelected ? "Selected item" : "Tool options"}
-      className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg"
+      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
     >
       {forEraser ? (
         <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
@@ -760,7 +760,7 @@ function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onC
         className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
       >
         <span
-          className={`size-5 rounded-full border border-black/15 ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
+          className={`size-5 rounded-full border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
           style={c ? { backgroundColor: c } : undefined}
         />
       </button>
@@ -1033,7 +1033,11 @@ export function GroupToolbar({
     </svg>
   );
   return (
-    <div role="toolbar" aria-label="Selected items" className="flex items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg">
+    <div
+      role="toolbar"
+      aria-label="Selected items"
+      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
+    >
       <span className="px-2 text-sm whitespace-nowrap text-muted" aria-live="polite">
         {count} selected
       </span>

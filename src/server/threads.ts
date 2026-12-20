@@ -97,7 +97,7 @@ function touch(thread: Thread, at = new Date().toISOString()): void {
   thread.updatedAt = at;
 }
 
-/** A new thread on `canvas`. A blank canvas has no items, so its pins aren't on one. */
+/** A new thread on `canvas`, pinned to the item in its anchor, if any (on a blank canvas, a note or shape people added). */
 export function createThread(author: string, body: string, anchor: Anchor, canvas: Canvas): Thread {
   const now = new Date().toISOString();
   return {
@@ -105,7 +105,7 @@ export function createThread(author: string, body: string, anchor: Anchor, canva
     canvasId: canvas.id,
     createdAt: now,
     updatedAt: now,
-    anchor: canvas.template === "blank" ? { ...anchor, objectId: null } : anchor,
+    anchor,
     resolved: false,
     resolvedBy: null,
     resolvedAt: null,
@@ -169,18 +169,16 @@ export function starterOf(thread: Thread): string | undefined {
 
 /**
  * Moves a thread's pin to a new anchor: its starter or the canvas's owner only (on a locked
- * canvas, the caller has already refused anyone but the owner). On a blank canvas, pins aren't on
- * items. Records a "moved" event. False if the anchor is unchanged.
+ * canvas, the caller has already refused anyone but the owner). Records a "moved" event. False if the anchor is unchanged.
  */
 export function moveThread(thread: Thread, canvas: Canvas, author: string, anchor: Anchor): boolean {
   if (author !== starterOf(thread) && author !== canvas.createdBy) {
     throw new UserError("Only the person who started this thread, or the canvas's owner, can move it.");
   }
-  const next = canvas.template === "blank" ? { ...anchor, objectId: null } : anchor;
   const now = thread.anchor;
-  if (now.x === next.x && now.y === next.y && now.objectId === next.objectId && now.zoom === next.zoom) return false;
+  if (now.x === anchor.x && now.y === anchor.y && now.objectId === anchor.objectId && now.zoom === anchor.zoom) return false;
   const at = new Date().toISOString();
-  thread.anchor = next;
+  thread.anchor = anchor;
   thread.events.push({ type: "moved", by: author, at });
   thread.updatedAt = at;
   return true;
