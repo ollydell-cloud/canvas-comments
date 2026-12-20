@@ -167,6 +167,8 @@ sidebar_label: Project structure
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete
 │       ├── CommentText.tsx    A comment's words, with mentions of the assistants highlighted
+│       ├── mentionsContext.ts What a comment box offers after "@" (MentionsContext, mentionOptions(), mentionAt()) and Stop for my mentions
+│       ├── mentionsContext.test.ts Tests for finding the @ being typed and the choices
 │       ├── Composer.tsx       Text box used for new comments, replies and edits
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right

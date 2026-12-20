@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { LIMITS } from "../shared/protocol.js";
 import { TOUCH, useMediaQuery } from "./media.js";
+import { type MentionOption, mentionAt, mentionOptions, useMentionables } from "./mentionsContext.js";
 import { btn, btnSecondary, field, hint } from "./ui.js";
 
 interface Props {
@@ -38,6 +39,30 @@ export function Composer({
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const helpId = useId();
+  const listId = useId();
+  // The list after "@": where the @ is, what's offered, and which is highlighted. Only on a canvas page.
+  const mentionables = useMentionables();
+  const [picking, setPicking] = useState<{ start: number; options: MentionOption[]; active: number } | null>(null);
+  const lookForMention = (text: string, caret: number) => {
+    const at = mentionables ? mentionAt(text, caret) : null;
+    const options = at && mentionables ? mentionOptions(mentionables, at.query) : [];
+    setPicking(at && options.length ? { start: at.start, options, active: 0 } : null);
+  };
+  /** Replaces "@" and what's typed after it with the chosen name, and puts the caret after it. */
+  const choose = (option: MentionOption) => {
+    const el = textarea.current;
+    if (!picking || !el) return;
+    const caret = el.selectionStart;
+    const next = (body.slice(0, picking.start) + option.insert + body.slice(caret)).slice(0, LIMITS.bodyMax);
+    setBody(next);
+    setPicking(null);
+    onTyping?.(true);
+    const at = Math.min(picking.start + option.insert.length, next.length);
+    requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(at, at);
+    });
+  };
   // Touch keyboards have no Shift + Enter: there Return adds a line and a button sends.
   const touch = useMediaQuery(TOUCH);
 
@@ -47,7 +72,7 @@ export function Composer({
     const el = textarea.current;
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [autoFocus]);
+  }, [autoFocus, textarea]);
 
   // Stop "typing" if the box goes away mid-sentence (thread closed, reply cancelled).
   const stopTyping = useEffectEvent(() => onTyping?.(false));
@@ -55,6 +80,7 @@ export function Composer({
 
   const submit = () => {
     if (!trimmed || disabled) return;
+    setPicking(null);
     if (onSubmit(trimmed) !== false) {
       setBody("");
       onTyping?.(false);
@@ -67,14 +93,45 @@ export function Composer({
 
   return (
     <form
-      className="flex flex-col gap-1.5"
+      className="relative flex flex-col gap-1.5"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
+      {picking && (
+        // Above the box, so it isn't cut off at the bottom of a panel or under a phone's keyboard.
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Mention"
+          className="absolute bottom-full left-0 z-20 mb-1 max-h-60 w-64 max-w-full overflow-y-auto rounded-lg border border-line bg-card py-1 text-sm shadow-lg"
+        >
+          {picking.options.map((option, i) => (
+            <li
+              key={option.id}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === picking.active}
+              className={`flex cursor-pointer flex-col px-3 py-1.5 ${i === picking.active ? "bg-accent/10" : ""}`}
+              // Keep the focus in the box, so choosing doesn't close the list first.
+              onPointerDown={(e) => e.preventDefault()}
+              onPointerEnter={() => setPicking((p) => (p ? { ...p, active: i } : p))}
+              onClick={() => choose(option)}
+            >
+              <span className={option.assistant ? "font-medium text-accent" : "font-medium"}>{option.label}</span>
+              <span className="text-xs text-muted">{option.detail}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <textarea
         value={body}
+        role={mentionables ? "combobox" : undefined}
+        aria-autocomplete={mentionables ? "list" : undefined}
+        aria-expanded={mentionables ? !!picking : undefined}
+        aria-controls={picking ? listId : undefined}
+        aria-activedescendant={picking ? `${listId}-${picking.active}` : undefined}
         ref={textarea}
         maxLength={LIMITS.bodyMax}
         placeholder={placeholder}
@@ -87,9 +144,35 @@ export function Composer({
         onChange={(e) => {
           setBody(e.target.value);
           onTyping?.(e.target.value.trim() !== "");
+          lookForMention(e.target.value, e.target.selectionStart);
         }}
-        onBlur={() => onTyping?.(false)}
+        onSelect={(e) => picking && lookForMention(e.currentTarget.value, e.currentTarget.selectionStart)}
+        onBlur={() => {
+          onTyping?.(false);
+          setPicking(null);
+        }}
         onKeyDown={(e) => {
+          // With the list open: arrows move, Enter or Tab chooses, Escape closes only the list.
+          if (picking && !e.nativeEvent.isComposing) {
+            const n = picking.options.length;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              const step = e.key === "ArrowDown" ? 1 : n - 1;
+              setPicking({ ...picking, active: (picking.active + step) % n });
+              return;
+            }
+            if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+              e.preventDefault();
+              choose(picking.options[picking.active]!);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setPicking(null);
+              return;
+            }
+          }
           // Enter sends; Shift + Enter adds a line. Ignore Enter while an IME is composing text.
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
             e.preventDefault();

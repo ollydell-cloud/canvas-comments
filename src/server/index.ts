@@ -830,6 +830,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "assistant.delete": "notes",
   "assistant.restore": "notes",
   "assistant.clear": "notes",
+  "mention.stop": "actions",
   "assistant.ask": "actions",
   "feed.watch": "actions",
 };
@@ -1888,7 +1889,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
  * Threads where a mentioned assistant is working: thread id → whose. Memory only: a restart drops
  * the answer, as it does a panel assistant's.
  */
-const mentionsRunning = new Map<string, string>();
+const mentionsRunning = new Map<string, { author: string; stop: AbortController }>();
 /** At most this many mentions run at once for one person, whatever threads they're in. */
 const MENTIONS_PER_PERSON = 2;
 
@@ -1909,10 +1910,11 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
   const key = apiKeys.get(account.id, provider);
   if (!key) return tell(`Add your ${company} API key under API keys on the dashboard to ask ${name}.`);
   if (mentionsRunning.has(thread.id)) return tell(`An assistant is already working in this thread. Mention ${name} again once it has replied.`);
-  if ([...mentionsRunning.values()].filter((who) => who === author).length >= MENTIONS_PER_PERSON) {
+  if ([...mentionsRunning.values()].filter((m) => m.author === author).length >= MENTIONS_PER_PERSON) {
     return tell(`Your assistants are already working in ${MENTIONS_PER_PERSON} threads. Mention ${name} again once one has replied.`);
   }
-  mentionsRunning.set(thread.id, author); // before anything waits, so a second mention can't start too
+  const stop = new AbortController();
+  mentionsRunning.set(thread.id, { author, stop }); // before anything waits, so a second mention can't start too
   try {
     if (thread.resolved) {
       // Asking for more work on it: it's open again, reopened by the person who asked.
@@ -1925,7 +1927,7 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
     mentionsRunning.delete(thread.id);
     throw err;
   }
-  void answerMention(thread.id, comment.id, provider, account.id, key, author).finally(() => mentionsRunning.delete(thread.id));
+  void answerMention(thread.id, comment.id, provider, account.id, key, author, stop.signal).finally(() => mentionsRunning.delete(thread.id));
 }
 
 /** The item a thread is pinned to, in words for an assistant: as the MCP tools show it, or its kind and id. */
@@ -1947,7 +1949,15 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
  * Answers a mention: shows the assistant typing in the thread, runs the provider with the MCP tools as
  * the writer (like answerQuestion()), then replies to the mentioning comment as "Claude (for Ada)".
  */
-async function answerMention(threadId: string, commentId: string, provider: AiProvider, accountId: string, key: string, author: string): Promise<void> {
+async function answerMention(
+  threadId: string,
+  commentId: string,
+  provider: AiProvider,
+  accountId: string,
+  key: string,
+  author: string,
+  stopped: AbortSignal,
+): Promise<void> {
   const name = mentionReplyName(provider, author);
   const start = store.get(threadId);
   if (!start) return;
@@ -1978,21 +1988,24 @@ async function answerMention(threadId: string, commentId: string, provider: AiPr
       shapes: shapes.live(canvasId),
     };
     const toolContext = { data: MCP_DATA, writes: MCP_WRITES, origin: "", version: RELEASE.version ?? "dev" };
+    // Stop (mention.stop) cuts off the provider's request, and any tool call after it.
     const tools = assistantTools(
       [...readTools(toolContext), ...writeTools(toolContext, author, "edit")],
       canvasId,
       (id) => store.get(id)?.canvasId === canvasId,
-    );
+    ).map((tool) => ({ ...tool, run: (args: unknown) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : tool.run(args)) }));
+    const stoppable: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
     const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content);
-    const got = await actingAs.run(name, () => answer(provider, key, conversation, fetch, tools));
+    const got = await actingAs.run(name, () => answer(provider, key, conversation, stoppable, tools));
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
   } catch (err) {
-    if (!(err instanceof AiError)) console.error("Answering a mention failed:", err instanceof Error ? err.name : "unknown");
+    if (!(err instanceof AiError) && !stopped.aborted) console.error("Answering a mention failed:", err instanceof Error ? err.name : "unknown");
     text = err instanceof AiError ? err.message : "Something went wrong getting an answer. Try again.";
   } finally {
     typingNow(false);
   }
+  if (stopped.aborted) return; // its writer stopped it: no reply
   try {
     const thread = store.get(threadId);
     if (!thread) return; // deleted meanwhile
@@ -3145,6 +3158,15 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         to: question.length > 80 ? `${question.slice(0, 79)}…` : question,
       });
       void answerQuestion(assistant, account.id, key, author);
+      return;
+    }
+    case "mention.stop": {
+      const thread = requireThread(ws, msg.threadId);
+      const running = mentionsRunning.get(thread.id);
+      if (running && running.author !== author) throw new UserError(`Only ${running.author} can stop their assistant here.`);
+      running?.stop.abort();
+      const requestId = cleanRequestId(msg.requestId);
+      if (requestId) send(ws, { type: "ok", requestId });
       return;
     }
     case "assistant.clear": {

@@ -59,7 +59,7 @@ export const ThreadCard = memo(function ThreadCard({ thread, me, disabled, send,
           <EventView key={`${entry.event.type}-${entry.event.at}`} event={entry.event} />
         ),
       )}
-      <TypingIndicator names={typing} className="mt-1" />
+      <TypingIndicator names={typing} threadId={thread.id} className="mt-1" />
       <div className="mt-1 border-t border-line pt-2.5">
         {lockedBy ? (
           <p className={hint}>This canvas is locked. You can read it, but only {lockedBy} can comment.</p>

@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { mentionAt, mentionOptions } from "./mentionsContext.js";
+
+const m = { assistants: ["anthropic", "gemini"] as const, people: ["Bo", "Ada Lovelace", "Cleo"], me: "Ann", stop: () => {} };
+
+describe("mentionAt", () => {
+  it("finds an @ being typed at the caret", () => {
+    expect(mentionAt("Hi @Cl", 6)).toEqual({ start: 3, query: "Cl" });
+    expect(mentionAt("@", 1)).toEqual({ start: 0, query: "" });
+    expect(mentionAt("line\n@ge", 8)).toEqual({ start: 5, query: "ge" });
+  });
+
+  it("ignores email addresses, finished words and text after the caret", () => {
+    expect(mentionAt("me@claude", 9)).toBeNull();
+    expect(mentionAt("@Claude hi", 10)).toBeNull();
+    expect(mentionAt("Hi @Cl and more", 15)).toBeNull();
+  });
+});
+
+describe("mentionOptions", () => {
+  it("lists my assistants, then people, matching any word's start", () => {
+    expect(mentionOptions(m, "").map((o) => o.label)).toEqual(["Claude", "Gemini", "Bo", "Ada Lovelace", "Cleo"]);
+    expect(mentionOptions(m, "cl").map((o) => o.label)).toEqual(["Claude", "Cleo"]);
+    expect(mentionOptions(m, "love").map((o) => o.insert)).toEqual(["@Ada Lovelace "]);
+  });
+
+  it("only offers assistants I have a key for", () => {
+    expect(mentionOptions(m, "chat")).toEqual([]);
+    expect(mentionOptions(m, "claude")[0]).toMatchObject({ insert: "@Claude ", assistant: "anthropic", detail: "Asks Claude, with your Anthropic key" });
+  });
+});

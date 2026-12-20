@@ -71,8 +71,10 @@ You don't need an assistant on the canvas to ask for help. Write **@Claude**, **
 - **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
 - **Its reply** comes from **Claude (for *your name*)**, or ChatGPT or Gemini, under your comment, and says what it changed. You can delete it; nobody can edit it.
 - **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
+- **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
+- **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
 - **One at a time per thread:** while it's working in a thread, another mention there has to wait.
-- Mentions of the three names show in blue in comments. Only the first one in a comment counts, and editing a comment doesn't ask again.
+- Mentions of the three names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Only the first one in a comment counts, and editing a comment doesn't ask again.
 
 Names starting with ✨, and names like **Claude (for Ada)**, are kept for assistants, so nobody can choose one as their username.
 
