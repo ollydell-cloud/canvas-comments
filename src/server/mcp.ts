@@ -14,6 +14,10 @@ import {
   type Diagram,
   type Note,
   type NoteColor,
+  SHAPE_ALIGNS,
+  SHAPE_TYPES,
+  type Shape,
+  type ShapeType,
   type TokenScope,
   type Thread,
   type Video,
@@ -26,6 +30,7 @@ import { modelName } from "../shared/modelLibrary.js";
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, overlaps } from "./layout.js";
+import { shapeBox } from "./shapes.js";
 
 /**
  * The MCP endpoint at /mcp: tools for AI assistants (Claude, ChatGPT, Cursor, VS Code…) to list
@@ -50,6 +55,7 @@ export interface McpData {
   widgets(canvasId: string): Widget[];
   models(canvasId: string): CanvasModel[];
   assistants(canvasId: string): Assistant[];
+  shapes(canvasId: string): Shape[];
 }
 
 /** Where a new thread is pinned: a point, and the item it's on (a note, checklist… id from get_canvas), if any. */
@@ -95,17 +101,33 @@ export interface ItemMove {
 }
 
 /** The kinds of item the item tools can add, change and delete. */
-export const ITEM_KINDS = ["note", "checklist", "diagram"] as const;
+export const ITEM_KINDS = ["note", "checklist", "diagram", "shape"] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
+
+/** A shape's look, for the item tools: any of its fields but place, size and text (shapes.ts checks them). */
+export interface ShapeStyle {
+  shapeType?: ShapeType;
+  rotation?: number;
+  fill?: string | null;
+  stroke?: string | null;
+  strokeWidth?: number;
+  radius?: number;
+  fontSize?: number;
+  fontWeight?: number;
+  align?: "left" | "center" | "right";
+  textColor?: string | null;
+}
 
 /** A new item for addItem: where it goes, and what it holds for its kind. */
 export type NewItem =
   | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
   | { kind: "checklist"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[] }
-  | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string };
+  | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string }
+  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle };
 
-/** updateItem's fields: each only for the kinds that have it (text and color: notes; title and tasks: checklists; mermaid and h: diagrams). */
+/** updateItem's fields: each only for the kinds that have it (text: notes and shapes; color: notes; title and tasks: checklists; mermaid: diagrams; h: diagrams and shapes; style: shapes). */
 export interface ItemChanges {
+  style?: ShapeStyle;
   x?: number;
   y?: number;
   w?: number;
@@ -119,7 +141,11 @@ export interface ItemChanges {
 }
 
 /** An item as it is after a change, with its kind. */
-export type ChangedItem = { kind: "note"; item: Note } | { kind: "checklist"; item: Checklist } | { kind: "diagram"; item: Diagram };
+export type ChangedItem =
+  | { kind: "note"; item: Note }
+  | { kind: "checklist"; item: Checklist }
+  | { kind: "diagram"; item: Diagram }
+  | { kind: "shape"; item: Shape };
 
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
@@ -203,6 +229,7 @@ export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSum
     ...data.widgets(canvasId).map((w) => box("widget", w)),
     ...data.models(canvasId).map((m) => box("model", m)),
     ...data.assistants(canvasId).map((a) => box("assistant", a)),
+    ...data.shapes(canvasId).map((s) => box("shape", { id: s.id, ...shapeBox(s) })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
 }
@@ -262,6 +289,10 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
       .models(canvasId)
       .filter(inRegion)
       .map((m) => ({ id: m.id, ...place(m), model: m.assetId, name: modelName(m) })),
+    shapes: data
+      .shapes(canvasId)
+      .filter((s) => inRegion(shapeBox(s)))
+      .map((s) => shapeView(s)),
     /** Other things taking space, which the tools can't change: AI assistants, and the canvas type's fixed items. */
     otherItems: boxes.filter((b) => (b.kind === "assistant" || b.kind === "template") && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
@@ -382,7 +413,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
     {
       instructions:
         "Canvas Comments: realtime threaded comments pinned to pan-and-zoom canvases. Start with list_canvases, " +
-        "then get_canvas for one canvas's comment threads, sticky notes, checklists and diagrams, or search_comments " +
+        "then get_canvas for one canvas's comment threads, sticky notes, checklists, diagrams and shapes, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
           ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
@@ -391,7 +422,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
               "that can also edit, under AI access on the dashboard. "
-            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to change, move and delete notes, checklists and diagrams. ") +
+            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to add, change, move and delete notes, checklists, diagrams and shapes. ") +
         UNTRUSTED,
     },
   );
@@ -590,32 +621,55 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
   if (scope !== "edit") return tools;
 
   const canvasId = z.string().max(100).describe("The canvas's id, from list_canvases.");
-  const size = z.number().finite().min(1).max(10_000);
+  /** A width or height for add_item, update_item and move_items: a line's may be negative, to point the other way. */
+  const length = z.number().finite().min(-20_000).max(20_000);
+  const style = z
+    .object({
+      shapeType: z.enum(SHAPE_TYPES).optional().describe("rect, ellipse, line or text (a text box with no box drawn). Default rect."),
+      rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
+      fill: z.string().max(7).nullable().optional().describe("A box's fill, like #dbeafe, or null for none."),
+      stroke: z
+        .string()
+        .max(7)
+        .nullable()
+        .optional()
+        .describe("Its outline (a line's colour), like #3b82f6, or null: none for a box, the text colour for a line."),
+      strokeWidth: z.number().finite().optional().describe("0 to 40."),
+      radius: z.number().finite().optional().describe("A rectangle's corner radius."),
+      fontSize: z.number().finite().optional().describe("8 to 400."),
+      fontWeight: z.number().optional().describe("400, 600 or 700."),
+      align: z.enum(SHAPE_ALIGNS).optional().describe("The text's alignment."),
+      textColor: z.string().max(7).nullable().optional().describe("Like #1d1d1f, or null for the theme's text colour."),
+    })
+    .describe("A shape's look: kind shape only.");
   const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
   const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
 
   add(
     "add_item",
     {
-      title: "Add a note, checklist or diagram",
+      title: "Add a note, checklist, diagram or shape",
       description:
         `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
-        "kind diagram: mermaid (Mermaid source, required) and size w, h. Leave room between items: get_canvas shows where they are.",
+        "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
+        "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style. " +
+        "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
         kind: z.enum(ITEM_KINDS).describe("What to add."),
         x: coordinate.describe("Its left edge."),
         y: coordinate.describe("Its top edge."),
-        w: size.optional().describe("Its width (checklists and diagrams)."),
-        h: size.optional().describe("Its height (diagrams)."),
-        text: z.string().max(2000).optional().describe("A note's text."),
+        w: length.optional().describe("Its width (checklists, diagrams and shapes)."),
+        h: length.optional().describe("Its height (diagrams and shapes)."),
+        text: z.string().max(5000).optional().describe("A note's or shape's text."),
         color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
         title: z.string().min(1).max(200).optional().describe("A checklist's title."),
         tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
         mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
+        style: style.optional(),
       },
-      annotations: { title: "Add a note, checklist or diagram", ...WRITES },
+      annotations: { title: "Add a note, checklist, diagram or shape", ...WRITES },
     },
     async (args) =>
       change(async () => {
@@ -627,25 +681,26 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
   add(
     "update_item",
     {
-      title: "Change a note, checklist or diagram",
+      title: "Change a note, checklist, diagram or shape",
       description:
-        `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for a diagram). ` +
+        `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for a diagram or shape). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Comments pinned to an item move with it.",
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields, its type too). Comments pinned to an item move with it.",
       inputSchema: {
         canvasId,
         itemId: z.string().max(100).describe("The item's id, from get_canvas."),
         x: coordinate.optional().describe("Its new left edge (with y)."),
         y: coordinate.optional().describe("Its new top edge (with x)."),
-        w: size.optional().describe("Its new width (checklists and diagrams)."),
-        h: size.optional().describe("Its new height (diagrams)."),
-        text: z.string().max(2000).optional().describe("A note's new text."),
+        w: length.optional().describe("Its new width (checklists, diagrams and shapes)."),
+        h: length.optional().describe("Its new height (diagrams and shapes)."),
+        text: z.string().max(5000).optional().describe("A note's or shape's new text."),
         color: z.enum(NOTE_COLORS).optional().describe("A note's new colour."),
         title: z.string().min(1).max(200).optional().describe("A checklist's new title."),
         tasks: tasks.optional().describe("A checklist's whole list of tasks, in order."),
         mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's new Mermaid source."),
+        style: style.optional(),
       },
-      annotations: { title: "Change a note, checklist or diagram", ...WRITES, idempotentHint: true },
+      annotations: { title: "Change a note, checklist, diagram or shape", ...WRITES, idempotentHint: true },
     },
     async ({ canvasId, itemId, ...changes }) =>
       change(async () => {
@@ -657,12 +712,12 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
   add(
     "delete_items",
     {
-      title: "Delete notes, checklists or diagrams",
+      title: "Delete notes, checklists, diagrams or shapes",
       description:
         `Deletes items from a canvas, as ${author}. They can be brought back for a while with restore_items, and people can undo it in the app's history. ` +
-        "If any id isn't a note, checklist or diagram on the canvas, nothing is deleted. Only delete what the user asked you to.",
+        "If any id isn't a note, checklist, diagram or shape on the canvas, nothing is deleted. Only delete what the user asked you to.",
       inputSchema: { canvasId, itemIds },
-      annotations: { title: "Delete notes, checklists or diagrams", ...WRITES, destructiveHint: true, idempotentHint: true },
+      annotations: { title: "Delete notes, checklists, diagrams or shapes", ...WRITES, destructiveHint: true, idempotentHint: true },
     },
     async ({ canvasId, itemIds }) =>
       change(async () => {
@@ -675,7 +730,7 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
     "restore_items",
     {
       title: "Bring back deleted items",
-      description: `Brings back notes, checklists or diagrams deleted from a canvas recently (by delete_items or in the app), as ${author}. If any can't be brought back, none is.`,
+      description: `Brings back notes, checklists, diagrams or shapes deleted from a canvas recently (by delete_items or in the app), as ${author}. If any can't be brought back, none is.`,
       inputSchema: { canvasId, itemIds },
       annotations: { title: "Bring back deleted items", ...WRITES, idempotentHint: true },
     },
@@ -689,20 +744,20 @@ export function writeTools({ writes, origin }: Omit<McpContext, "author">, autho
   add(
     "move_items",
     {
-      title: "Move notes, checklists or diagrams",
+      title: "Move notes, checklists, diagrams or shapes",
       description:
         `Moves several items on a canvas at once, as ${author}, in one change that undo_last_change can undo: each to a new top left corner x, y, ` +
-        "and optionally a new width w (checklists and diagrams) and height h (diagrams). Comments pinned to an item move with it. " +
-        "If any id isn't a note, checklist or diagram on the canvas, or has a size its kind doesn't, nothing moves. Use find_space or get_canvas's sizes to avoid covering other items.",
+        "and optionally a new width w (checklists, diagrams and shapes) and height h (diagrams and shapes). Comments pinned to an item move with it. " +
+        "If any id isn't a note, checklist, diagram or shape on the canvas, or has a size its kind doesn't, nothing moves. Use find_space or get_canvas's sizes to avoid covering other items.",
       inputSchema: {
         canvasId,
         moves: z
-          .array(z.object({ itemId: z.string().max(100), x: coordinate, y: coordinate, w: size.optional(), h: size.optional() }))
+          .array(z.object({ itemId: z.string().max(100), x: coordinate, y: coordinate, w: length.optional(), h: length.optional() }))
           .min(1)
           .max(MAX_BATCH)
           .describe(`Where each item goes, at most ${MAX_BATCH}.`),
       },
-      annotations: { title: "Move notes, checklists or diagrams", ...WRITES, idempotentHint: true },
+      annotations: { title: "Move notes, checklists, diagrams or shapes", ...WRITES, idempotentHint: true },
     },
     async ({ canvasId, moves }) =>
       change(async () => {
@@ -763,10 +818,11 @@ export function newItem(args: {
   title?: string;
   tasks?: { id?: string; text: string; done?: boolean }[];
   mermaid?: string;
+  style?: ShapeStyle;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid })
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -783,7 +839,34 @@ export function newItem(args: {
       others(["w", "h", "mermaid"]);
       if (mermaid === undefined) throw new UserError("A diagram needs its Mermaid source, mermaid.");
       return { kind, x, y, w, h, mermaid };
+    case "shape":
+      others(["w", "h", "text", "style"]);
+      return { kind, x, y, w, h, text, style };
   }
+}
+
+/** A shape as the tools show it: its type, place and size (a line's may point either way), text and look. */
+function shapeView(s: Shape) {
+  return {
+    id: s.id,
+    type: s.type,
+    x: Math.round(s.x),
+    y: Math.round(s.y),
+    w: Math.round(s.w),
+    h: Math.round(s.h),
+    text: s.text,
+    style: {
+      rotation: s.rotation,
+      fill: s.fill,
+      stroke: s.stroke,
+      strokeWidth: s.strokeWidth,
+      radius: s.radius,
+      fontSize: s.fontSize,
+      fontWeight: s.fontWeight,
+      align: s.align,
+      textColor: s.textColor,
+    },
+  };
 }
 
 /** An item as the item tools answer with it: the fields get_canvas shows, with its kind. */
@@ -805,6 +888,8 @@ export function itemView(changed: ChangedItem) {
         tasks: c.tasks.map((t) => ({ id: t.id, text: t.text, done: t.done })),
       };
     }
+    case "shape":
+      return { kind: "shape" as const, ...shapeView(changed.item) };
     case "diagram": {
       const d = changed.item;
       return { kind: "diagram" as const, id: d.id, ...at, w: Math.round(d.w), h: Math.round(d.h), mermaid: d.source };

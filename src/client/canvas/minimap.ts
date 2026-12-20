@@ -91,6 +91,7 @@ function fillOf(item: CanvasItem, colors: MapColors): string {
   if (item.kind === "model" || item.kind === "asset") return item.color;
   if (item.kind === "note") return item.color ?? "#ffe58a"; // the sticky note's own yellow
   if (item.kind === "image" || item.kind === "picture") return "#e8916b";
+  if (item.kind === "shape") return item.fill ?? colors.card;
   return colors.card;
 }
 

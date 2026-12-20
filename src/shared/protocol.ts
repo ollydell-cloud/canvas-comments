@@ -91,6 +91,18 @@ export const LIMITS = {
   imageSizeMin: 24,
   imageSizeMax: 8000,
   /**
+   * Shapes and text boxes (Shape): how many on one canvas; their size, in world units (a line's
+   * width or height may be 0, or negative to point the other way); text; stroke; corner radius;
+   * font size.
+   */
+  shapesMax: 1000,
+  shapeSizeMax: 20000,
+  shapeTextMax: 5000,
+  shapeStrokeMax: 40,
+  shapeRadiusMax: 1000,
+  shapeFontMin: 8,
+  shapeFontMax: 400,
+  /**
    * AI assistants on one canvas; a question's length; an answer's, as kept (longer ones are cut);
    * the messages a conversation keeps (older ones are dropped); and an assistant's smallest and
    * largest width or height, in world units.
@@ -879,6 +891,54 @@ export interface CanvasImage {
   updatedAt: string;
 }
 
+/** The kinds of shape: a rectangle, an ellipse, a straight line, or a text box with no box drawn. */
+export const SHAPE_TYPES = ["rect", "ellipse", "line", "text"] as const;
+export type ShapeType = (typeof SHAPE_TYPES)[number];
+/** A colour a shape is drawn with: `#rrggbb`. */
+export const SHAPE_COLOR = /^#[0-9a-f]{6}$/;
+export const SHAPE_FONT_WEIGHTS = [400, 600, 700] as const;
+export const SHAPE_ALIGNS = ["left", "center", "right"] as const;
+
+/**
+ * A shape or text box on a canvas (shapes.ts). One item kind for every type, so a new type is a
+ * new `type`, not a new store. See DECISIONS.md (129) and docs-site/docs/technical/data-model.md, Shapes.
+ */
+export interface Shape {
+  id: string;
+  canvasId: string;
+  type: ShapeType;
+  /** Top left corner and size, in world units. A line goes from (x, y) to (x + w, y + h), so w and h may be 0 or negative. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Turned about its middle, in whole degrees, 0 to 359. */
+  rotation: number;
+  /** `#rrggbb`, or null for none. */
+  fill: string | null;
+  /** `#rrggbb`, or null: none for a box, the theme's text colour for a line. */
+  stroke: string | null;
+  strokeWidth: number;
+  /** A rectangle's corners, in world units. */
+  radius: number;
+  /** Text inside the shape; a text box's whole content. Plain text. */
+  text: string;
+  fontSize: number;
+  fontWeight: (typeof SHAPE_FONT_WEIGHTS)[number];
+  align: (typeof SHAPE_ALIGNS)[number];
+  /** `#rrggbb`, or null for the theme's text colour. */
+  textColor: string | null;
+  /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
+  z: number;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** The fields a shape.create or shape.update can set: everything but its id, canvas and who and when. */
+export type ShapeFieldsInput = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
 
@@ -1267,6 +1327,12 @@ export type HistoryType =
   | "image.resized"
   | "image.deleted"
   | "image.restored"
+  | "shape.added"
+  | "shape.edited"
+  | "shape.moved"
+  | "shape.resized"
+  | "shape.deleted"
+  | "shape.restored"
   | "assistant.added"
   | "assistant.changed"
   | "assistant.moved"
@@ -1324,6 +1390,8 @@ export interface HistoryEntry {
   videoId?: string;
   /** The picture it's about, if any (image.*). `subject` is then its name. */
   imageId?: string;
+  /** The shape or text box it's about, if any (shape.*). `subject` is then its text's first words, or its type. */
+  shapeId?: string;
   /** The AI assistant it's about, if any (assistant.*). assistant.asked: the question's first words, in `to`; assistant.changed: the old and new provider. */
   assistantId?: string;
   /** The thread's first words when it happened, to recognise it. */
@@ -1573,6 +1641,17 @@ export type ClientMessage =
   | { type: "image.delete"; imageId: string; requestId?: string }
   /** Brings back a picture deleted in the last LIMITS.trashTtlMs (undo). Answered with image.upsert. */
   | { type: "image.restore"; imageId: string; requestId?: string }
+  /** A new shape or text box of `type`, top left at (x, y), w by h; other fields default by type. Answered with shape.upsert. */
+  | ({ type: "shape.create"; shapeType: ShapeType; x: number; y: number; w: number; h: number; requestId?: string } & Omit<
+      ShapeFieldsInput,
+      "type" | "x" | "y" | "w" | "h"
+    >)
+  /** Changes any of a shape's fields (its type too). Answered with shape.upsert. Comments pinned to it move with it. */
+  | ({ type: "shape.update"; shapeId: string; shapeType?: ShapeType; requestId?: string } & Omit<ShapeFieldsInput, "type">)
+  /** Deletes a shape; the server keeps it for LIMITS.trashTtlMs, for shape.restore. Answered with shape.remove. */
+  | { type: "shape.delete"; shapeId: string; requestId?: string }
+  /** Brings back a shape deleted in the last LIMITS.trashTtlMs (undo). Answered with shape.upsert. */
+  | { type: "shape.restore"; shapeId: string; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
   | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
   /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */
@@ -1642,6 +1721,7 @@ export type ServerMessage =
       videos: Video[];
       images: CanvasImage[];
       assistants: Assistant[];
+      shapes: Shape[];
     }
   /** A 3D model was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "model.upsert"; model: CanvasModel; requestId?: string }
@@ -1697,6 +1777,10 @@ export type ServerMessage =
   | { type: "image.upsert"; image: CanvasImage; requestId?: string }
   /** A picture was deleted, by `by`. */
   | { type: "image.remove"; imageId: string; by: string; requestId?: string }
+  /** A shape was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "shape.upsert"; shape: Shape; requestId?: string }
+  /** A shape was deleted, by `by`. */
+  | { type: "shape.remove"; shapeId: string; by: string; requestId?: string }
   /** An AI assistant was added, changed, restored, asked or answered. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "assistant.upsert"; assistant: Assistant; requestId?: string }
   /** An AI assistant was deleted, by `by`. */

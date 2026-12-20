@@ -111,7 +111,7 @@ export class AgentPresence {
 export function agentStatus(verb: "adding" | "editing" | "deleting" | "restoring" | "moving" | "arranging", kinds: readonly string[]): string {
   if (kinds.length === 1) return `${verb} ${kinds[0] === "item" ? "an item" : `a ${kinds[0]}`}`;
   const one = kinds.every((k) => k === kinds[0]) ? kinds[0] : "item";
-  return `${verb} ${kinds.length} ${one === "checklist" ? "checklists" : one === "diagram" ? "diagrams" : one === "note" ? "notes" : "items"}`;
+  return `${verb} ${kinds.length} ${one === "item" || one === undefined ? "items" : `${one}s`}`;
 }
 
 /** How long an assistant's last change can be undone. */

@@ -14,6 +14,8 @@ import {
   type Thread,
   type Video,
   type CanvasImage,
+  type Shape,
+  type ShapeType,
   type Assistant,
   type Widget,
   type WidgetView,
@@ -30,6 +32,7 @@ import {
   type State,
   type VideoFields,
   type ImageFields,
+  type ShapeFields,
   type AssistantFields,
   type WidgetFields,
   addedStep,
@@ -79,6 +82,9 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "image.create",
   "image.update",
   "image.delete",
+  "shape.create",
+  "shape.update",
+  "shape.delete",
   "assistant.create",
   "assistant.update",
   "assistant.delete",
@@ -148,6 +154,11 @@ export interface Undo {
   /** Moves, resizes or restacks a picture. Resolves once the server has answered. */
   updateImage: (imageId: string, fields: ImageFields) => Promise<Answer> | null;
   deleteImage: (imageId: string) => boolean;
+  /** Adds a shape or text box of `shapeType`; the rest default by type. Resolves with it. */
+  createShape: (fields: { shapeType: ShapeType; x: number; y: number; w: number; h: number } & Omit<ShapeFields, "shapeType">) => Promise<Shape> | null;
+  /** Changes any of a shape's fields. Resolves once the server has answered. `merge`: steps with the same key are one undo step (typing). */
+  updateShape: (shapeId: string, fields: ShapeFields, merge?: string) => Promise<Answer> | null;
+  deleteShape: (shapeId: string) => boolean;
   /** Adds an AI assistant; resolves with it. */
   createAssistant: (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) => Promise<Assistant> | null;
   /** Changes an assistant's AI service, place, size or layer. Resolves once the server has answered. */
@@ -196,6 +207,7 @@ const isStroke = (answer: Answer): answer is Stroke => answer !== null && !Array
 const isStrokesChange = (answer: Answer): answer is StrokesChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "strokes" in answer;
 const isVideo = (answer: Answer): answer is Video => answer !== null && !Array.isArray(answer) && "url" in answer && "w" in answer;
 const isImage = (answer: Answer): answer is CanvasImage => answer !== null && !Array.isArray(answer) && "file" in answer && "name" in answer;
+const isShape = (answer: Answer): answer is Shape => answer !== null && !Array.isArray(answer) && "strokeWidth" in answer && "fontSize" in answer;
 const isAssistant = (answer: Answer): answer is Assistant => answer !== null && !Array.isArray(answer) && "messages" in answer && "provider" in answer;
 const isModelsChange = (answer: Answer): answer is ModelsChange => answer !== null && !Array.isArray(answer) && "removed" in answer && "models" in answer;
 const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isArray(answer) && "color" in answer && "text" in answer;
@@ -259,6 +271,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isVideo(answer)) record({ step: { kind: "videoDelete", videoId: answer.id }, label: "new video" });
           } else if (msg.type === "image.create") {
             if (isImage(answer)) record({ step: { kind: "imageDelete", imageId: answer.id }, label: "new picture" });
+          } else if (msg.type === "shape.create") {
+            if (isShape(answer)) record({ step: { kind: "shapeDelete", shapeId: answer.id }, label: "new shape" });
           } else if (msg.type === "assistant.create") {
             if (isAssistant(answer)) record({ step: { kind: "assistantDelete", assistantId: answer.id }, label: "new assistant" });
           } else if (msg.type === "stroke.erase") {
@@ -275,6 +289,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
               msg.type === "stroke.update" ||
               msg.type === "video.update" ||
               msg.type === "image.update" ||
+              msg.type === "shape.update" ||
               msg.type === "assistant.update") &&
             answer === null
           ) {
@@ -368,6 +383,16 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const updateImage = useCallback((imageId: string, fields: ImageFields) => change({ type: "image.update", imageId, ...fields }), [change]);
   const deleteImage = useCallback((imageId: string) => change({ type: "image.delete", imageId }) !== null, [change]);
+  const createShape = useCallback(
+    (fields: { shapeType: ShapeType; x: number; y: number; w: number; h: number } & Omit<ShapeFields, "shapeType">) =>
+      change({ type: "shape.create", ...fields }) as Promise<Shape> | null,
+    [change],
+  );
+  const updateShape = useCallback(
+    (shapeId: string, fields: ShapeFields, merge?: string) => change({ type: "shape.update", shapeId, ...fields }, merge),
+    [change],
+  );
+  const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
   const createAssistant = useCallback(
     (fields: { x: number; y: number; provider?: Assistant["provider"]; w?: number; h?: number }) =>
       change({ type: "assistant.create", ...fields }) as Promise<Assistant> | null,
@@ -460,6 +485,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createImage,
     updateImage,
     deleteImage,
+    createShape,
+    updateShape,
+    deleteShape,
     createAssistant,
     updateAssistant,
     deleteAssistant,

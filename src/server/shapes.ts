@@ -1,0 +1,201 @@
+import { randomUUID } from "node:crypto";
+import { LIMITS, SHAPE_ALIGNS, SHAPE_COLOR, SHAPE_FONT_WEIGHTS, SHAPE_TYPES, type Shape, type ShapeType } from "../shared/protocol.js";
+import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import { CONTROL_CHARS, UserError } from "./threads.js";
+
+/**
+ * Shapes and text boxes: one item kind with a `type` (rect, ellipse, line, text), so a new type
+ * is one more value rather than a new store and message set. Rules for shape.create and
+ * shape.update, like notes.ts and images.ts. See DECISIONS.md (129).
+ */
+
+/** A shape as saved: deleted ones are kept for LIMITS.trashTtlMs, for shape.restore (undo). */
+export type StoredShape = Shape & { deletedAt: string | null; deletedBy: string | null };
+
+/** What a shape.update changed, for History: its look or text, where it is, its size, or its layer. */
+export type ShapeChange = "edited" | "position" | "size" | "order";
+
+/** The fields of a shape.create or shape.update, cleaned; only the ones given. */
+export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+
+/** What each type looks like when nothing else is said: the defaults for shape.create. */
+export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFields, "x" | "y" | "w" | "h" | "z">> = {
+  rect: {
+    fill: "#dbeafe",
+    stroke: "#3b82f6",
+    strokeWidth: 2,
+    radius: 8,
+    text: "",
+    fontSize: 20,
+    fontWeight: 400,
+    align: "center",
+    textColor: "#1d1d1f",
+    rotation: 0,
+  },
+  ellipse: {
+    fill: "#dcfce7",
+    stroke: "#22c55e",
+    strokeWidth: 2,
+    radius: 0,
+    text: "",
+    fontSize: 20,
+    fontWeight: 400,
+    align: "center",
+    textColor: "#1d1d1f",
+    rotation: 0,
+  },
+  line: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
+  text: { fill: null, stroke: null, strokeWidth: 0, radius: 0, text: "Text", fontSize: 24, fontWeight: 400, align: "left", textColor: null, rotation: 0 },
+};
+
+export function cleanShapeType(value: unknown): ShapeType {
+  if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line or text.");
+  return value as ShapeType;
+}
+
+/** A colour as `#rrggbb` (lower case), or null for none. */
+export function cleanShapeColor(value: unknown, what: string): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !SHAPE_COLOR.test(value.toLowerCase())) throw new UserError(`A shape's ${what} must be a colour like #3b82f6, or none.`);
+  return value.toLowerCase();
+}
+
+/** A number in [min, max], rounded to `step` (1: whole units). */
+function inRange(value: unknown, min: number, max: number, what: string, step = 1): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max)
+    throw new UserError(`A shape's ${what} must be from ${min} to ${max}.`);
+  return Math.round(value / step) * step;
+}
+
+/** A width or height: a box's from 1 to shapeSizeMax; a line's from -shapeSizeMax to shapeSizeMax (it points either way). */
+export function cleanShapeSize(value: unknown, type: ShapeType, what: string): number {
+  return type === "line" ? inRange(value, -LIMITS.shapeSizeMax, LIMITS.shapeSizeMax, what) : inRange(value, 1, LIMITS.shapeSizeMax, what);
+}
+
+/** A shape's text: control characters removed (new lines kept), at most shapeTextMax characters. */
+export function cleanShapeText(value: unknown): string {
+  if (typeof value !== "string") throw new UserError("A shape's text must be text.");
+  const text = value.replace(CONTROL_CHARS, "").replace(/\r\n?/g, "\n");
+  if (text.length > LIMITS.shapeTextMax) throw new UserError(`A shape's text can be at most ${LIMITS.shapeTextMax} characters.`);
+  return text;
+}
+
+/**
+ * The fields of a shape.create or shape.update, cleaned; only the ones given. `type` is the
+ * shape's type after the change, for sizes (a line's may be negative).
+ */
+export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType): ShapeFields {
+  const fields: ShapeFields = {};
+  if (msg.shapeType !== undefined) fields.type = cleanShapeType(msg.shapeType);
+  const kind = fields.type ?? type;
+  if (msg.z !== undefined) fields.z = cleanZ(msg.z);
+  if ((msg.x === undefined) !== (msg.y === undefined)) throw new UserError("Move a shape with both x and y.");
+  if (msg.x !== undefined) {
+    fields.x = cleanNoteCoordinate(msg.x);
+    fields.y = cleanNoteCoordinate(msg.y);
+  }
+  if (msg.w !== undefined) fields.w = cleanShapeSize(msg.w, kind, "width");
+  if (msg.h !== undefined) fields.h = cleanShapeSize(msg.h, kind, "height");
+  if (msg.rotation !== undefined) fields.rotation = ((inRange(msg.rotation, -360, 360, "rotation") % 360) + 360) % 360;
+  if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
+  if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
+  if (msg.strokeWidth !== undefined) fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.5);
+  if (msg.radius !== undefined) fields.radius = inRange(msg.radius, 0, LIMITS.shapeRadiusMax, "corner radius");
+  if (msg.text !== undefined) fields.text = cleanShapeText(msg.text);
+  if (msg.fontSize !== undefined) fields.fontSize = inRange(msg.fontSize, LIMITS.shapeFontMin, LIMITS.shapeFontMax, "font size");
+  if (msg.fontWeight !== undefined) {
+    if (!SHAPE_FONT_WEIGHTS.includes(msg.fontWeight as never)) throw new UserError("A shape's font weight is 400, 600 or 700.");
+    fields.fontWeight = msg.fontWeight as Shape["fontWeight"];
+  }
+  if (msg.align !== undefined) {
+    if (!SHAPE_ALIGNS.includes(msg.align as never)) throw new UserError("A shape's text is aligned left, center or right.");
+    fields.align = msg.align as Shape["align"];
+  }
+  if (msg.textColor !== undefined) fields.textColor = cleanShapeColor(msg.textColor, "text colour");
+  return fields;
+}
+
+/** A new shape of `type` at (x, y), w by h, with the type's defaults for anything not given. */
+export function createShape(canvasId: string, author: string, type: ShapeType, fields: ShapeFields, now = new Date()): StoredShape {
+  const { x, y, w, h } = fields;
+  if (x === undefined || y === undefined || w === undefined || h === undefined) throw new UserError("A new shape needs a place and a size.");
+  const at = now.toISOString();
+  return {
+    id: randomUUID(),
+    canvasId,
+    ...SHAPE_DEFAULTS[type],
+    ...fields,
+    type,
+    x,
+    y,
+    w,
+    h,
+    z: Date.parse(at), // the server puts a new shape on top (topZ in index.ts)
+    createdBy: author,
+    createdAt: at,
+    updatedBy: author,
+    updatedAt: at,
+    deletedAt: null,
+    deletedBy: null,
+  } as StoredShape;
+}
+
+const LOOK = ["type", "rotation", "fill", "stroke", "strokeWidth", "radius", "text", "fontSize", "fontWeight", "align", "textColor"] as const;
+
+/** Applies a shape.update's fields, and says what changed. A box's size must stay positive if its type changes. */
+export function updateShape(shape: StoredShape, fields: ShapeFields, author: string, now = new Date()): ShapeChange[] {
+  const changes: ShapeChange[] = [];
+  let edited = false;
+  for (const key of LOOK) {
+    if (fields[key] !== undefined && fields[key] !== shape[key]) {
+      (shape as unknown as Record<string, unknown>)[key] = fields[key];
+      edited = true;
+    }
+  }
+  if (edited) changes.push("edited");
+  if (fields.x !== undefined && fields.y !== undefined && (fields.x !== shape.x || fields.y !== shape.y)) {
+    shape.x = fields.x;
+    shape.y = fields.y;
+    changes.push("position");
+  }
+  const w = fields.w ?? shape.w;
+  const h = fields.h ?? shape.h;
+  if (w !== shape.w || h !== shape.h) {
+    shape.w = w;
+    shape.h = h;
+    changes.push("size");
+  }
+  if (shape.type !== "line" && (shape.w < 1 || shape.h < 1)) {
+    // A line turned into a box: its size made positive, keeping where it covers.
+    if (shape.w < 0) shape.x += shape.w;
+    if (shape.h < 0) shape.y += shape.h;
+    shape.w = Math.max(1, Math.abs(shape.w));
+    shape.h = Math.max(1, Math.abs(shape.h));
+  }
+  if (fields.z !== undefined && fields.z !== shape.z) {
+    shape.z = fields.z;
+    changes.push("order");
+  }
+  if (changes.length > 0) {
+    shape.updatedBy = author;
+    shape.updatedAt = now.toISOString();
+  }
+  return changes;
+}
+
+/** What History calls a shape: its text's first words, or its type. */
+export function shapeSubject(shape: Pick<Shape, "type" | "text">): string {
+  const text = shape.text.replace(/\s+/g, " ").trim();
+  if (text) return text;
+  return { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text" }[shape.type];
+}
+
+/** The box a shape covers, with positive width and height (a line's may point either way). */
+export function shapeBox(shape: Pick<Shape, "x" | "y" | "w" | "h">): { x: number; y: number; w: number; h: number } {
+  return { x: Math.min(shape.x, shape.x + shape.w), y: Math.min(shape.y, shape.y + shape.h), w: Math.abs(shape.w), h: Math.abs(shape.h) };
+}
+
+/** A shape as clients see it: without the deleted fields. */
+export function publicShape({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...shape }: StoredShape): Shape {
+  return shape;
+}

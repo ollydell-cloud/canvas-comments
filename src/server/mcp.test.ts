@@ -89,6 +89,7 @@ function data(threads: Thread[]): McpData {
     widgets: () => [],
     models: () => [],
     assistants: () => [],
+    shapes: () => [],
   };
 }
 
@@ -274,10 +275,21 @@ describe("newItem", () => {
       ],
     });
     expect(newItem({ kind: "diagram", x: 1, y: 2, mermaid: "graph TD" })).toMatchObject({ kind: "diagram", mermaid: "graph TD" });
+    expect(newItem({ kind: "shape", x: 1, y: 2, w: -50, h: 0, style: { shapeType: "line", stroke: "#3b82f6" } })).toEqual({
+      kind: "shape",
+      x: 1,
+      y: 2,
+      w: -50,
+      h: 0,
+      text: undefined,
+      style: { shapeType: "line", stroke: "#3b82f6" },
+    });
   });
 
   it("refuses fields of another kind, a diagram without its source, and ids on a new checklist's tasks", () => {
     expect(() => newItem({ kind: "note", x: 0, y: 0, mermaid: "graph TD" })).toThrow("A note has no mermaid.");
+    expect(() => newItem({ kind: "note", x: 0, y: 0, style: { fill: null } })).toThrow("A note has no style.");
+    expect(() => newItem({ kind: "shape", x: 0, y: 0, color: "blue" })).toThrow("A shape has no color.");
     expect(() => newItem({ kind: "checklist", x: 0, y: 0, color: "blue", h: 3 })).toThrow("A checklist has no h or color.");
     expect(() => newItem({ kind: "diagram", x: 0, y: 0 })).toThrow(UserError);
     expect(() => newItem({ kind: "checklist", x: 0, y: 0, tasks: [{ id: "t1", text: "One" }] })).toThrow(UserError);
@@ -295,6 +307,41 @@ describe("itemView", () => {
       w: 280,
       title: "Launch",
       tasks: [{ id: "t1", text: "Ship it", done: false }],
+    });
+    const shape = {
+      id: "s1",
+      canvasId: "a",
+      type: "rect",
+      x: 10.4,
+      y: 20,
+      w: 200,
+      h: 120,
+      rotation: 0,
+      fill: "#dbeafe",
+      stroke: null,
+      strokeWidth: 2,
+      radius: 8,
+      text: "Plan",
+      fontSize: 20,
+      fontWeight: 400,
+      align: "center",
+      textColor: null,
+      z: 4,
+      createdBy: "Ada",
+      createdAt: "2026-02-01T00:00:00.000Z",
+      updatedBy: "Ada",
+      updatedAt: "2026-02-01T00:00:00.000Z",
+    } as const;
+    expect(itemView({ kind: "shape", item: shape })).toMatchObject({
+      kind: "shape",
+      id: "s1",
+      type: "rect",
+      x: 10,
+      y: 20,
+      w: 200,
+      h: 120,
+      text: "Plan",
+      style: { fill: "#dbeafe", stroke: null, radius: 8, align: "center" },
     });
     expect(itemView({ kind: "diagram", item: diagram })).toEqual({
       kind: "diagram",

@@ -376,6 +376,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a picture{subject && <>:{subject}</>}</>;
     case "image.restored":
       return <>brought back a picture{subject && <>:{subject}</>}</>;
+    case "shape.added":
+      return <>added a shape{subject && <>:{subject}</>}</>;
+    case "shape.edited":
+      return <>changed a shape{subject && <>:{subject}</>}</>;
+    case "shape.moved":
+      return <>moved a shape{subject && <>:{subject}</>}</>;
+    case "shape.resized":
+      return <>resized a shape{subject && <>:{subject}</>}</>;
+    case "shape.deleted":
+      return <>deleted a shape{subject && <>:{subject}</>}</>;
+    case "shape.restored":
+      return <>brought back a shape{subject && <>:{subject}</>}</>;
     case "assistant.added":
       return <>added an AI assistant{subject && <>:{subject}</>}</>;
     case "assistant.changed":

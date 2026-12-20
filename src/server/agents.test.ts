@@ -16,6 +16,7 @@ describe("agentStatus", () => {
     expect(agentStatus("deleting", ["note", "diagram"])).toBe("deleting 2 items");
     expect(agentStatus("moving", ["note", "note"])).toBe("moving 2 notes");
     expect(agentStatus("arranging", ["diagram"])).toBe("arranging a diagram");
+    expect(agentStatus("adding", ["shape", "shape"])).toBe("adding 2 shapes");
   });
 });
 

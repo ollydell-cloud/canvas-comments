@@ -16,8 +16,11 @@ import {
   type Video,
   type CanvasImage,
   type Assistant,
+  type Shape,
   type Widget,
 } from "../shared/protocol.js";
+import type { ShapeFields } from "./undo.js";
+import { SHAPE_NAMES } from "./canvas/Shapes.js";
 import { modelAsset } from "../shared/modelLibrary.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
@@ -57,6 +60,11 @@ interface ContextProps {
   selectedVideo: Video | null;
   selectedImage: CanvasImage | null;
   selectedAssistant: Assistant | null;
+  selectedShape: Shape | null;
+  /** Changes the selected shape: its type, colours or text style. */
+  onShapeChange: (fields: ShapeFields) => void;
+  /** Starts writing in the selected shape. */
+  onEditShape: () => void;
   /** Opens the link dialog for the selected video. */
   onChangeVideo: () => void;
   /** The highlighter's colour, shown when no stroke is selected. */
@@ -94,7 +102,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "text" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -110,7 +118,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, pictures, AI assistants and highlights. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, pictures, AI assistants, shapes and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -245,6 +253,25 @@ const TOOLS: {
     ),
   },
   {
+    tool: "shape",
+    label: "Shape",
+    key: "S",
+    title: "A rectangle, ellipse or line: click where it goes, or drag it onto the canvas. Choose which in the bar below",
+    icon: (
+      <>
+        <rect x="3" y="9" width="10" height="11" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="16" cy="8" r="5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      </>
+    ),
+  },
+  {
+    tool: "text",
+    label: "Text",
+    key: "T",
+    title: "A text box: click where it goes, then type",
+    icon: <path d="M5 6V4h14v2M12 4v16M9 20h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  },
+  {
     tool: "comment",
     label: "Comment",
     key: "C",
@@ -353,6 +380,8 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
             ghost.tool === "checklist" ||
             ghost.tool === "video" ||
             ghost.tool === "image" ||
+            ghost.tool === "shape" ||
+            ghost.tool === "text" ||
             ghost.tool === "assistant" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
@@ -388,6 +417,9 @@ export function ContextToolbar({
   selectedVideo,
   selectedImage,
   selectedAssistant,
+  selectedShape,
+  onShapeChange,
+  onEditShape,
   onChangeVideo,
   highlighterColor,
   onHighlighterColor,
@@ -410,23 +442,25 @@ export function ContextToolbar({
   disabled,
 }: ContextProps) {
   const shown = selectedNote?.color ?? color;
-  const deleteLabel = selectedStroke
-    ? "Delete highlight"
-    : selectedImage
-      ? "Delete picture"
-      : selectedAssistant
-        ? "Delete assistant"
-        : selectedVideo
-          ? "Delete video"
-          : selectedChecklist
-            ? "Delete checklist"
-            : selectedModel
-              ? "Delete model"
-              : selectedWidget
-                ? "Delete widget"
-                : selectedDiagram
-                  ? "Delete diagram"
-                  : "Delete note";
+  const deleteLabel = selectedShape
+    ? `Delete ${SHAPE_NAMES[selectedShape.type].toLowerCase()}`
+    : selectedStroke
+      ? "Delete highlight"
+      : selectedImage
+        ? "Delete picture"
+        : selectedAssistant
+          ? "Delete assistant"
+          : selectedVideo
+            ? "Delete video"
+            : selectedChecklist
+              ? "Delete checklist"
+              : selectedModel
+                ? "Delete model"
+                : selectedWidget
+                  ? "Delete widget"
+                  : selectedDiagram
+                    ? "Delete diagram"
+                    : "Delete note";
   const anySelected = !!(
     selectedNote ||
     selectedDiagram ||
@@ -436,7 +470,8 @@ export function ContextToolbar({
     selectedStroke ||
     selectedVideo ||
     selectedImage ||
-    selectedAssistant
+    selectedAssistant ||
+    selectedShape
   );
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
@@ -463,6 +498,7 @@ export function ContextToolbar({
     !selectedVideo &&
     !selectedImage &&
     !selectedAssistant &&
+    !selectedShape &&
     !forHighlighter &&
     !forEraser
   )
@@ -557,6 +593,8 @@ export function ContextToolbar({
             </>
           )}
         </>
+      ) : selectedShape ? (
+        <ShapeOptions shape={selectedShape} onChange={onShapeChange} onEdit={onEditShape} disabled={disabled} />
       ) : selectedAssistant ? null : selectedImage ? (
         <Tooltip label="Open full size" detail="The picture on its own, in a new tab">
           <a
@@ -698,6 +736,139 @@ export function ContextToolbar({
         </>
       )}
     </div>
+  );
+}
+
+/** Fills offered for a box, and colours for a line: light fills that keep dark text readable, then a dark one and white. */
+export const SHAPE_FILLS = ["#dbeafe", "#dcfce7", "#fef9c3", "#fee2e2", "#ede9fe", "#ffffff", "#1d1d1f"] as const;
+export const SHAPE_LINE_COLORS = ["#3b82f6", "#22c55e", "#eab308", "#ef4444", "#8b5cf6", "#1d1d1f"] as const;
+const SHAPE_FONT_SIZES = [12, 16, 20, 24, 32, 48, 64, 96] as const;
+const ALIGN_NEXT = { left: "center", center: "right", right: "left" } as const;
+
+/** The selected shape's options: its type, fill (or a line's colour), and its text's size, weight and alignment. */
+function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onChange: (fields: ShapeFields) => void; onEdit: () => void; disabled: boolean }) {
+  const isLine = shape.type === "line";
+  const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
+    <Tooltip key={c ?? "none"} label={label}>
+      <button
+        role="radio"
+        aria-checked={current === c}
+        aria-label={label}
+        disabled={disabled}
+        onClick={set}
+        className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
+      >
+        <span
+          className={`size-5 rounded-full border border-black/15 ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
+          style={c ? { backgroundColor: c } : undefined}
+        />
+      </button>
+    </Tooltip>
+  );
+  return (
+    <>
+      <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
+        {(["rect", "ellipse", "line", "text"] as const).map((t) => (
+          <Tooltip key={t} label={SHAPE_NAMES[t]}>
+            <button
+              aria-label={SHAPE_NAMES[t]}
+              className={BUTTON}
+              aria-pressed={shape.type === t}
+              disabled={disabled}
+              onClick={() => onChange({ shapeType: t })}
+            >
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                {t === "rect" ? (
+                  <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                ) : t === "ellipse" ? (
+                  <ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                ) : t === "line" ? (
+                  <path d="M5 19L19 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                ) : (
+                  <path d="M6 7V5h12v2M12 5v14M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                )}
+              </svg>
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+      <span className="mx-1 h-6 w-px bg-line" />
+      {isLine ? (
+        <div role="radiogroup" aria-label="Line colour" className="flex items-center">
+          {swatch(null, shape.stroke, "Default colour", () => onChange({ stroke: null }))}
+          {SHAPE_LINE_COLORS.map((c) => swatch(c, shape.stroke, c, () => onChange({ stroke: c })))}
+        </div>
+      ) : (
+        <div role="radiogroup" aria-label="Fill" className="flex items-center">
+          {swatch(null, shape.fill, "No fill", () => onChange({ fill: null }))}
+          {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c, ...(c === "#1d1d1f" && { textColor: "#ffffff" }) })))}
+        </div>
+      )}
+      {!isLine && (
+        <>
+          <span className="mx-1 h-6 w-px bg-line" />
+          <Tooltip label="Text size">
+            <select
+              aria-label="Text size"
+              className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
+              value={shape.fontSize}
+              disabled={disabled}
+              onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+            >
+              {[...new Set([...SHAPE_FONT_SIZES, shape.fontSize])]
+                .sort((a, b) => a - b)
+                .map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+            </select>
+          </Tooltip>
+          <Tooltip label="Bold">
+            <button
+              className={BUTTON}
+              aria-pressed={shape.fontWeight >= 600}
+              aria-label="Bold"
+              disabled={disabled}
+              onClick={() => onChange({ fontWeight: shape.fontWeight >= 600 ? 400 : 700 })}
+            >
+              <span className="text-sm font-bold">B</span>
+            </button>
+          </Tooltip>
+          <Tooltip label={`Aligned ${shape.align}`} detail="Click for the next way">
+            <button
+              className={BUTTON}
+              aria-label={`Text aligned ${shape.align}; change`}
+              disabled={disabled}
+              onClick={() => onChange({ align: ALIGN_NEXT[shape.align] })}
+            >
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d={
+                    shape.align === "left"
+                      ? "M4 6h16M4 10h10M4 14h16M4 18h10"
+                      : shape.align === "center"
+                        ? "M4 6h16M7 10h10M4 14h16M7 18h10"
+                        : "M4 6h16M10 10h10M4 14h16M10 18h10"
+                  }
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          </Tooltip>
+          <Tooltip label="Edit text" keys={["Enter"]} detail="Or double-click it">
+            <button className={BUTTON} aria-label="Edit text" disabled={disabled} onClick={onEdit}>
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </>
+      )}
+    </>
   );
 }
 

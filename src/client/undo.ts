@@ -3,6 +3,9 @@ import type {
   Assistant,
   Canvas,
   CanvasImage,
+  Shape,
+  ShapeFieldsInput,
+  ShapeType,
   CanvasModel,
   CanvasOptions,
   Checklist,
@@ -63,6 +66,9 @@ export type Step =
   | { kind: "image"; imageId: string; fields: ImageFields }
   | { kind: "imageDelete"; imageId: string }
   | { kind: "imageRestore"; imageId: string }
+  | { kind: "shape"; shapeId: string; fields: ShapeFields }
+  | { kind: "shapeDelete"; shapeId: string }
+  | { kind: "shapeRestore"; shapeId: string }
   | { kind: "assistant"; assistantId: string; fields: AssistantFields }
   | { kind: "assistantDelete"; assistantId: string }
   | { kind: "assistantRestore"; assistantId: string }
@@ -75,6 +81,11 @@ export type NoteFields = Partial<Pick<Note, "text" | "color" | "x" | "y" | "z">>
 export type DiagramFields = Partial<Pick<Diagram, "source" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a video a step can set. */
 export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z">>;
+/** The parts of a shape a step can set: any, as shape.update names them (its type is `shapeType`). */
+export type ShapeFields = Omit<ShapeFieldsInput, "type"> & { shapeType?: ShapeType };
+/** A shape's fields as shape.update names them, to compare and copy. */
+const shapeView = (shape: Shape): ShapeFields => ({ ...shape, shapeType: shape.type });
+
 /** The parts of a picture a step can set: not its file. */
 export type ImageFields = Partial<Pick<CanvasImage, "x" | "y" | "w" | "h" | "z">>;
 /** The parts of an AI assistant a step can set: not its conversation, which can't be undone. */
@@ -114,6 +125,7 @@ export interface State {
   videos: ReadonlyMap<string, Video>;
   images: ReadonlyMap<string, CanvasImage>;
   assistants: ReadonlyMap<string, Assistant>;
+  shapes: ReadonlyMap<string, Shape>;
   canvas: Canvas | null;
 }
 
@@ -128,7 +140,7 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | ImageFields | AssistantFields>(
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | ImageFields | AssistantFields | ShapeFields>(
   item: { x: number; y: number },
   fields: F,
 ): F => ("x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields);
@@ -271,6 +283,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "imageRestore":
       if (state.images.has(step.imageId)) return "unchanged";
       return { type: "image.restore", imageId: step.imageId };
+    case "shape": {
+      const shape = state.shapes.get(step.shapeId);
+      if (!shape) return { type: "shape.update", shapeId: step.shapeId, ...step.fields }; // gone: the server says so
+      const fields = differing(shapeView(shape), step.fields);
+      if (Object.keys(fields).length === 0) return "unchanged";
+      return { type: "shape.update", shapeId: step.shapeId, ...withBothCoordinates(shape, fields) };
+    }
+    case "shapeDelete":
+      if (!state.shapes.has(step.shapeId)) return "unchanged";
+      return { type: "shape.delete", shapeId: step.shapeId };
+    case "shapeRestore":
+      if (state.shapes.has(step.shapeId)) return "unchanged";
+      return { type: "shape.restore", shapeId: step.shapeId };
     case "assistant": {
       const assistant = state.assistants.get(step.assistantId);
       if (!assistant) return { type: "assistant.update", assistantId: step.assistantId, ...step.fields }; // gone: the server says so
@@ -421,6 +446,14 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "imageRestore", imageId: step.imageId };
     case "imageRestore":
       return { kind: "imageDelete", imageId: step.imageId };
+    case "shape": {
+      const shape = state.shapes.get(step.shapeId);
+      return shape ? { ...step, fields: currentOf(shapeView(shape), withBothCoordinates(shape, step.fields)) } : null;
+    }
+    case "shapeDelete":
+      return { kind: "shapeRestore", shapeId: step.shapeId };
+    case "shapeRestore":
+      return { kind: "shapeDelete", shapeId: step.shapeId };
     case "assistant": {
       const assistant = state.assistants.get(step.assistantId);
       return assistant ? { ...step, fields: currentOf(assistant, assistantPairs(assistant, step.fields)) } : null;
@@ -550,6 +583,23 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "image.delete":
       return state.images.has(msg.imageId) ? { step: { kind: "imageRestore", imageId: msg.imageId }, label: "delete picture" } : null;
+    case "shape.update": {
+      const { type: _type, shapeId, ...fields } = msg;
+      const step = inverse({ kind: "shape", shapeId, fields }, state);
+      const label =
+        "text" in fields
+          ? "shape text"
+          : "x" in fields
+            ? "move shape"
+            : "z" in fields
+              ? "layer order"
+              : "w" in fields || "h" in fields
+                ? "resize shape"
+                : "shape style";
+      return step && { step, label };
+    }
+    case "shape.delete":
+      return state.shapes.has(msg.shapeId) ? { step: { kind: "shapeRestore", shapeId: msg.shapeId }, label: "delete shape" } : null;
     case "assistant.update": {
       const { type: _type, assistantId, ...fields } = msg;
       const step = inverse({ kind: "assistant", assistantId, fields }, state);
