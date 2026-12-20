@@ -1337,6 +1337,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** history gets noisy from group moves (then one `items.moved` entry with a count), or people ask for a selection box without Shift (then a Hand tool for panning).
 
+### 131. Mentioning an assistant in a comment runs it on the server, as the writer, and it replies as their assistant
+
+**Decision:** A comment or reply that mentions `@Claude`, `@ChatGPT` or `@Gemini` asks that provider to act on its thread, with the writer's own key and as the writer, using the same tools as the assistant's panel. It's told the thread, what it's pinned to and the canvas, and the mentioning comment is the only part taken as a request. It shows as typing in the thread while it works. Its answer is posted as a reply by "✨ Ada's assistant", the name its presence already has. Usernames starting with "✨ " are now refused, and the writer can delete (not edit) the reply. When it can't run, only the writer is told, with an `error` that answers no request, and the comment stays posted. This is step 1 of the Canvas Comment project's `spec-comment-steered-agents.md` (roadmap item 3).
+
+**Why:**
+- **Point and ask:** comments are already pinned to items, so a mention says what to change without describing where it is. That's how people ask a colleague, and pen.dev doesn't do it.
+- **On the server first:** the built-in assistant needs nothing pushed to it, so this works with no client attached. Outside agents, which MCP can only answer, come in a later step.
+- **Its own name:** a reply in the writer's own name would look like the writer answering themselves. Reserving the "✨ " names keeps people from posing as an assistant.
+- **No new message:** an `error` with no request id already shows as the banner, to that connection only.
+
+**Cost:**
+- **Lost on restart:** a mention being answered when the server restarts is dropped, with no reply.
+- **Only the first counts:** a comment can't ask two assistants.
+- **Names:** a person who already chose a name starting with "✨ " keeps it until they change it.
+- **Pins:** it can only change notes, checklists, diagrams and shapes, as the MCP tools can.
+
+**Revisit when:** people want to stop an answer (step 2 adds **Stop**), or want their own agents mentioned (step 3, through MCP).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

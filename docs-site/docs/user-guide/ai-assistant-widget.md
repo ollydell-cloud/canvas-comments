@@ -62,6 +62,19 @@ The assistant can also make changes when you ask it to: add, change, move and de
 
 On a locked canvas, it can only change things if the canvas is yours.
 
+## Ask in a comment
+
+You don't need an assistant on the canvas to ask for help. Write **@Claude**, **@ChatGPT** or **@Gemini** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
+
+- **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
+- **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
+- **Everyone watches:** while it works, the thread shows **✨ *your name*'s assistant is typing…**, and its pointer moves to what it changes.
+- **Its reply** comes from **✨ *your name*'s assistant**, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **One at a time per thread:** while it's working in a thread, another mention there has to wait.
+- Mentions of the three names show in blue in comments. Only the first one in a comment counts, and editing a comment doesn't ask again.
+
+Names starting with ✨ are kept for assistants, so nobody can choose one as their username.
+
 ## Choose who answers
 
 At the top left of the assistant, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)** or **Gemini (Google)**. Everyone sees the change, and each person asks with their own key for the chosen service.

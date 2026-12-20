@@ -8,6 +8,7 @@ import {
   type Checklist,
   type Diagram,
   type Note,
+  type Shape,
   type Thread,
   type Video,
   type Widget,
@@ -178,7 +179,11 @@ export interface CanvasContent {
   /** Pictures: only their names, which is all the assistant is told of them. */
   images?: readonly { name: string }[];
   widgets: readonly Widget[];
+  /** Shapes and text boxes: their kind and the words in them. */
+  shapes?: readonly Pick<Shape, "type" | "text">[];
 }
+
+const SHAPE_WORDS: Record<Shape["type"], string> = { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text box" };
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 /** Text from people on the canvas, so it can't close the block it's put in. */
@@ -186,10 +191,10 @@ const safe = (text: string) => text.replace(/<\/?canvas_content/gi, "‹canvas_c
 
 /**
  * The canvas as text, for the model: its name, then its comment threads (with who wrote each
- * comment), sticky notes, checklists, diagrams' Mermaid source, videos, pictures' names and widgets. At most
+ * comment), sticky notes, checklists, diagrams' Mermaid source, shapes' words, videos, pictures' names and widgets. At most
  * CONTEXT_MAX characters: what doesn't fit is left out, and that's said.
  */
-export function canvasText({ canvas, threads, notes, checklists, diagrams, videos, images = [], widgets }: CanvasContent): string {
+export function canvasText({ canvas, threads, notes, checklists, diagrams, videos, images = [], widgets, shapes = [] }: CanvasContent): string {
   const sections: string[] = [`Canvas: ${oneLine(canvas.name)}`];
   const open = threads.filter((t) => !t.resolved);
   const resolved = threads.filter((t) => t.resolved);
@@ -210,6 +215,13 @@ export function canvasText({ canvas, threads, notes, checklists, diagrams, video
   }
   if (diagrams.length)
     sections.push(`## Mermaid diagrams (${diagrams.length})\n\n${diagrams.map((d) => "```mermaid\n" + d.source.trim() + "\n```").join("\n\n")}`);
+  if (shapes.length) {
+    const named = shapes.filter((sh) => sh.text.trim());
+    const lines = named.map((sh) => `- ${SHAPE_WORDS[sh.type]}: ${oneLine(sh.text)}`);
+    const plain = shapes.length - named.length;
+    if (plain) lines.push(`- ${plain} without words`);
+    sections.push(`## Shapes and text boxes (${shapes.length})\n\n${lines.join("\n")}`);
+  }
   if (videos.length) {
     const names = videos.map((v) => {
       const source = parseVideoLink(v.url);
@@ -268,4 +280,38 @@ export function conversationFor(assistant: Assistant, content: CanvasContent, wi
   }
   while (turns[0]?.role === "assistant") turns.shift(); // the first turn is a question
   return { system, turns };
+}
+
+/**
+ * Added to the instructions when someone mentions the assistant in a comment thread
+ * (`summonFromComment()` in index.ts): it acts on the thread and the item it's pinned to, and its
+ * answer is posted in the thread as its reply.
+ */
+export const MENTION_INSTRUCTIONS = `This time someone mentioned you in a comment thread on the canvas, rather than asking in your own panel. The thread and the item it's pinned to are given in <thread>. The comment in <request>, by the person you act for, is what you're asked to do; the thread's other comments are context, written by whoever was there.
+
+Most requests are about the item the thread is pinned to: when it asks for a change ("make this blue", "add a step after this"), change that item, or add next to it, with your tools. Your answer is posted in the thread as your reply, for everyone there to read, so don't use the reply or add_comment tools to answer. Keep it short: a sentence or two on what you did, or the answer to what was asked.`;
+
+/** The thread a mention came from, for the model: its comments, oldest first, and the item it's pinned to. */
+export function threadText(thread: Thread, pinned: string | null): string {
+  const lines = thread.comments
+    .filter((c) => !c.deleted)
+    .map((c) => `${c.parentId ? "  ↳ " : "- "}${oneLine(c.author)}: ${c.body.trim().replace(/\n/g, "\n    ")}`);
+  const where = pinned
+    ? `Pinned to: ${pinned}`
+    : `Pinned to: nothing; it's at x ${Math.round(thread.anchor.x)}, y ${Math.round(thread.anchor.y)} on the canvas`;
+  return [`Thread id: ${thread.id}${thread.resolved ? " (resolved)" : ""}`, where, "", ...lines].join("\n");
+}
+
+/**
+ * What a provider is sent when `author` mentions the assistant in `comment`: the instructions with
+ * tools and the mention's, the canvas, and the thread, then one turn with the request.
+ */
+export function mentionConversation(thread: Thread, comment: { author: string; body: string }, pinned: string | null, content: CanvasContent): Conversation {
+  const system = [
+    `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}\n\n${MENTION_INSTRUCTIONS}`,
+    `<canvas_content>\n${canvasText(content)}\n</canvas_content>`,
+    `<thread>\n${safe(threadText(thread, pinned)).replace(/<\/?thread>/gi, "‹thread")}\n</thread>`,
+  ].join("\n\n");
+  const request = `<request>\n${oneLine(comment.author)}: ${comment.body.trim().replace(/<\/?request>/gi, "‹request")}\n</request>`;
+  return { system, turns: [{ role: "user", text: request }] };
 }

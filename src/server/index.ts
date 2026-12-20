@@ -19,6 +19,7 @@ import {
   type ImageFileType,
   SIM_AIRCRAFT_FEED,
   type ServerMessage,
+  type Comment,
   type Thread,
   TRANSIT_ID,
   TRANSIT_ROUTE_FEEDS,
@@ -29,7 +30,9 @@ import {
   feedInfo,
   isAircraftFeed,
   isWallpaperFile,
+  agentNameFor,
 } from "../shared/protocol.js";
+import { mentionedProvider } from "../shared/mentions.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
 import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
@@ -161,17 +164,18 @@ import {
   cleanQuestion,
   conversationFor,
   createAssistant,
+  mentionConversation,
   publicAssistant,
   type StoredAssistant,
   updateAssistant,
 } from "./assistants.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
 import { AiError, answer, checkKey } from "./aiProviders.js";
-import { AI_PROVIDER_INFO } from "../shared/ai.js";
+import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { type ChangedItem, handleMcp, type ItemChanges, type McpData, type McpWrites, type PinAt, readTools, writeTools } from "./mcp.js";
+import { type ChangedItem, handleMcp, type ItemChanges, itemView, type McpData, type McpWrites, type PinAt, readTools, writeTools } from "./mcp.js";
 import { assistantTools, changeSummary } from "./assistantTools.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
@@ -1841,6 +1845,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       videos: videos.live(canvasId),
       images: images.live(canvasId),
       widgets: widgets.live(canvasId),
+      shapes: shapes.live(canvasId),
     };
     // It may change the canvas, as the person who asked, through the MCP endpoint's own tools (assistantTools.ts).
     const toolContext = { data: MCP_DATA, writes: MCP_WRITES, origin: "", version: RELEASE.version ?? "dev" };
@@ -1870,6 +1875,118 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
   current.pending = null;
   await assistants.put(current);
   if (current.deletedAt === null) broadcast({ type: "assistant.upsert", assistant: publicAssistant(current) }, canvasId);
+}
+
+/**
+ * Threads where a mentioned assistant is working: thread id → whose. Memory only: a restart drops
+ * the answer, as it does a panel assistant's.
+ */
+const mentionsRunning = new Map<string, string>();
+/** At most this many mentions run at once for one person, whatever threads they're in. */
+const MENTIONS_PER_PERSON = 2;
+
+/**
+ * A comment that mentions @Claude, @ChatGPT or @Gemini (shared/mentions.ts) asks that assistant to act
+ * on its thread, with the writer's own key, as the writer (answerMention()). When it can't, only the
+ * writer is told why, with an error that answers no request; the comment stays posted either way.
+ */
+function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment, author: string): void {
+  const provider = mentionedProvider(comment.body);
+  if (!provider) return;
+  const { company, assistant: name } = AI_PROVIDER_INFO[provider];
+  const tell = (why: string) => send(ws, { type: "error", message: `${why} Your comment was posted.` });
+  if (!apiKeys) return tell(`This server can't use API keys, so ${name} can't answer here.`);
+  const account = signedIn.get(ws);
+  if (!account) return tell(`Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`);
+  const key = apiKeys.get(account.id, provider);
+  if (!key) return tell(`Add your ${company} API key under API keys on the dashboard to ask ${name}.`);
+  if (mentionsRunning.has(thread.id)) return tell(`An assistant is already working in this thread. Mention ${name} again once it has replied.`);
+  if ([...mentionsRunning.values()].filter((who) => who === author).length >= MENTIONS_PER_PERSON) {
+    return tell(`Your assistants are already working in ${MENTIONS_PER_PERSON} threads. Mention ${name} again once one has replied.`);
+  }
+  mentionsRunning.set(thread.id, author);
+  void answerMention(thread.id, comment.id, provider, account.id, key, author).finally(() => mentionsRunning.delete(thread.id));
+}
+
+/** The item a thread is pinned to, in words for an assistant: as the MCP tools show it, or its kind and id. */
+function pinnedText(canvasId: string, objectId: string | null): string | null {
+  if (!objectId) return null;
+  const found = mcpItem(canvasId, objectId);
+  if (found) return JSON.stringify(itemView(mcpPublic(found)));
+  const other =
+    (videos.find(canvasId, objectId) && "a video") ||
+    (images.find(canvasId, objectId) && "a picture") ||
+    (widgets.find(canvasId, objectId) && "a live data widget") ||
+    (models.find(canvasId, objectId) && "a 3D model") ||
+    (assistants.find(canvasId, objectId) && "an AI assistant") ||
+    "one of the canvas type's fixed items";
+  return `${other} (id ${objectId}), which your tools can't change`;
+}
+
+/**
+ * Answers a mention: shows the assistant typing in the thread, runs the provider with the MCP tools as
+ * the writer (like answerQuestion()), then replies to the mentioning comment as "✨ Ada's assistant".
+ */
+async function answerMention(threadId: string, commentId: string, provider: AiProvider, accountId: string, key: string, author: string): Promise<void> {
+  const name = agentNameFor(author);
+  const start = store.get(threadId);
+  if (!start) return;
+  const canvasId = start.canvasId;
+  const typingNow = (on: boolean) => {
+    const here = robotTyping.get(canvasId) ?? new Map<string, string>();
+    if (on) here.set(name, threadId);
+    else here.delete(name);
+    if (here.size) robotTyping.set(canvasId, here);
+    else robotTyping.delete(canvasId);
+    broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
+  };
+  typingNow(true);
+  let text: string;
+  try {
+    const canvas = canvases.get(canvasId);
+    const comment = start.comments.find((c) => c.id === commentId);
+    if (!canvas || !comment) throw new AiError("The comment is no longer there.");
+    const content = {
+      canvas,
+      threads: store.list(canvasId),
+      notes: notes.live(canvasId),
+      checklists: checklists.live(canvasId),
+      diagrams: diagrams.live(canvasId),
+      videos: videos.live(canvasId),
+      images: images.live(canvasId),
+      widgets: widgets.live(canvasId),
+      shapes: shapes.live(canvasId),
+    };
+    const toolContext = { data: MCP_DATA, writes: MCP_WRITES, origin: "", version: RELEASE.version ?? "dev" };
+    const tools = assistantTools(
+      [...readTools(toolContext), ...writeTools(toolContext, author, "edit")],
+      canvasId,
+      (id) => store.get(id)?.canvasId === canvasId,
+    );
+    const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content);
+    const got = await answer(provider, key, conversation, fetch, tools);
+    apiKeys?.checked(accountId, provider);
+    text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
+  } catch (err) {
+    if (!(err instanceof AiError)) console.error("Answering a mention failed:", err instanceof Error ? err.name : "unknown");
+    text = err instanceof AiError ? err.message : "Something went wrong getting an answer. Try again.";
+  } finally {
+    typingNow(false);
+  }
+  try {
+    const thread = store.get(threadId);
+    if (!thread) return; // deleted meanwhile
+    const parent = thread.comments.find((c) => c.id === commentId && !c.deleted);
+    const body = text.length > LIMITS.bodyMax ? `${text.slice(0, LIMITS.bodyMax - 1)}…` : text;
+    addComment(thread, name, cleanBody(body), parent?.id ?? null);
+    await store.save(thread);
+    broadcast({ type: "thread.upsert", thread }, canvasId);
+    broadcastCanvases();
+    const reply = thread.comments.at(-1)!;
+    await record(canvasId, "comment.added", name, { ...about(thread), to: excerpt(reply.body) }, reply.createdAt);
+  } catch (err) {
+    if (!(err instanceof UserError)) console.error("Posting a mention's reply failed:", err instanceof Error ? err.name : "unknown");
+  }
 }
 
 /** Sends a widget change to the canvas's clients; the sender's copy carries the request id. */
@@ -2495,6 +2612,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await store.save(thread);
       publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
       await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
+      summonFromComment(ws, thread, thread.comments[0]!, author);
       return;
     }
     case "comment.add": {
@@ -2505,6 +2623,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       setTyping(ws, null); // the comment has arrived, so stop showing "typing"
       const comment = thread.comments.at(-1)!;
       await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+      summonFromComment(ws, thread, comment, author);
       return;
     }
     case "comment.edit": {

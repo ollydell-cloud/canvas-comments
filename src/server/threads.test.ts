@@ -48,6 +48,11 @@ describe("cleanAuthor", () => {
     expect(cleanAuthor("  Ann \u0007  Lee \n")).toBe("Ann Lee");
   });
 
+  it("keeps names starting with ✨ for AI assistants", () => {
+    expect(() => cleanAuthor("✨ Ada's assistant")).toThrow("kept for AI assistants");
+    expect(cleanAuthor("Ada ✨")).toBe("Ada ✨");
+  });
+
   it.each([undefined, 42, "", "   ", "\u0001"])("rejects %j", (value) => {
     expect(() => cleanAuthor(value)).toThrow(UserError);
   });
@@ -319,6 +324,15 @@ describe("deleteComment", () => {
   it("says the thread is empty when its only comment goes", () => {
     const { thread, ids } = threadWith();
     expect(deleteComment(thread, "Ann", ids[0])).toBe(false);
+  });
+
+  it("lets someone delete their assistant's reply to them, but not another's", () => {
+    const { thread, ids } = threadWith();
+    addComment(thread, "✨ Ann's assistant", "Done: it's blue now.", ids[0]);
+    const reply = thread.comments.at(-1)!.id;
+    expect(() => deleteComment(thread, "Bob", reply)).toThrow("You can only delete your own comments.");
+    expect(deleteComment(thread, "Ann", reply)).toBe(true);
+    expect(thread.comments.some((c) => c.id === reply)).toBe(false);
   });
 
   it("only lets the author delete", () => {

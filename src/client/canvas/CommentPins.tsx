@@ -106,7 +106,7 @@ export function CommentPins({
             <div className="absolute top-0 left-10 w-72 rounded-xl border border-line bg-card p-3 shadow-lg" role="dialog" aria-label="New comment">
               <Composer
                 autoFocus
-                placeholder="Add a comment…"
+                placeholder="Add a comment, or ask @Claude…"
                 disabled={disabled}
                 onSubmit={onDraftSubmit}
                 onCancel={onDraftCancel}
