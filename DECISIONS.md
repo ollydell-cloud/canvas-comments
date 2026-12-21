@@ -1405,6 +1405,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask an assistant to add pictures, videos or widgets, or to change what they show.
 
+### 135. Aircraft move on between polls by dead reckoning in the browser, and glide to each new position
+
+**Decision:** Aircraft maps and the 3D view draw each aircraft where it should be by now (`src/client/canvas/motion.ts`): from its last position along its track at its ground speed, on a steady turn when it's banked (g·tan(roll)/speed), its altitude changing at its climb rate. When a new position arrives, the marker moves in a straight line from where it was drawn to the new forecast over a second (`GLIDE_MS`). The forecast stops when the widget would say **Paused** (`pausedAfterMs()`). Only aircraft feeds; nothing with reduced motion.
+
+**Why:**
+- **No more requests:** adsb.lol allows 500 requests a day per IP without a key, so a 15-second poll can't get faster. Every position already carries speed, track, bank and climb, which is enough to forecast 15 seconds well.
+- **In the browser:** the server sends nothing new, and each view works out its own frames, so a slow connection or many viewers cost nothing.
+- **A glide, not a jump:** a forecast is never exactly right; a straight-line glide over a second corrects it without the marker teleporting, and the trail stays the positions reported, joined by straight lines.
+- **Aircraft only:** buses and trains follow roads and rails, which a straight line cuts across.
+
+**Cost:**
+- **Positions shown are estimates** for up to 15 seconds: an aircraft that turns without banking data, or levels off, is drawn a little off until the next position. The table and summary still show what was reported.
+- **Frames:** an aircraft map redraws about 30 times a second instead of once per poll (`MOTION_FRAME_MS`), and the 3D view too.
+
+**Revisit when:** a feed sends positions every second or two (then the forecast does little), or the redraws show up in `npm run bench:canvas` with many aircraft widgets on one canvas.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

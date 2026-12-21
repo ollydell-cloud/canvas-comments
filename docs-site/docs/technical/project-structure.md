@@ -279,6 +279,8 @@ sidebar_label: Project structure
 │           ├── TailFin.tsx         An airline's tail fin (its Soaring Symbols drawing, or its colours), for an aircraft's summary
 │           ├── aircraftShapes.ts   Aircraft drawings from their proportions: sideView(), and the map's markers seen from above
 │           ├── aircraftShapes.test.ts  Tests that every type draws in its box, and the markers' kinds and sizes
+│           ├── motion.ts           Aircraft between polls: forecast() (dead reckoning from speed, track, bank and climb) and Motion, the glide to each new position
+│           ├── motion.test.ts      Tests for the forecast, the glide and when it stops
 │           ├── markers.ts          Map markers seen from above for aircraft and vehicles (car, truck, bus, tram, train, boat, ship…): markerFor()
 │           ├── markers.test.ts     Tests that every kind has a marker, and which marker a point gets
 │           ├── markerGroups.ts     Colour groups for map markers by a pattern in the label (a train's type, a line, a route): MARKER_GROUPS

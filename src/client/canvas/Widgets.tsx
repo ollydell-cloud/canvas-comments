@@ -1,5 +1,6 @@
 import { Suspense, lazy, memo, use, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useWheelScroll } from "./wheelScroll.js";
+import { MOTION_FRAME_MS, forecasts, motionFor } from "./motion.js";
 import {
   type FeedEvent,
   type FeedKind,
@@ -52,7 +53,7 @@ import {
 } from "../speedUnits.js";
 import { useDragCursor } from "../dragCursor.js";
 import { type FeedData, type FeedStore, orderedKeys } from "../feeds.js";
-import { TOUCH, WIDE, useMediaQuery } from "../media.js";
+import { STILL, TOUCH, WIDE, useMediaQuery } from "../media.js";
 import { useTheme } from "../theme.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
@@ -708,7 +709,10 @@ function RadioMast() {
 /** A position feed before its first data, for a map that draws its area anyway. */
 const NO_POSITIONS: FeedData = { kind: "geo_point", keys: new Map(), receivedAt: null, version: 0, trails: new Map() };
 
-/** `empty`: drawn with this before the feed has any data, rather than left blank. */
+/**
+ * `empty`: drawn with this before the feed has any data, rather than left blank. `animate`: drawn
+ * again every MOTION_FRAME_MS as well, for markers that move between positions (motion.ts).
+ */
 function useDrawing(
   feeds: FeedStore,
   feedId: string,
@@ -717,6 +721,7 @@ function useDrawing(
   draw: (ctx: CanvasRenderingContext2D, feed: FeedData) => void,
   extra: unknown,
   empty: FeedData | null = null,
+  animate = false,
 ) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const theme = useTheme();
@@ -738,12 +743,21 @@ function useDrawing(
   });
   useEffect(() => {
     let frame = 0;
+    let painted = 0;
+    // A change from the feed paints on the next frame; while animating, every frame paints too, at most every MOTION_FRAME_MS.
+    let changed = true;
+    const tick = (at: number) => {
+      frame = 0;
+      if (changed || at - painted >= MOTION_FRAME_MS) {
+        changed = false;
+        painted = at;
+        paint(w, h, [theme, extra]);
+      }
+      if (animate) frame = requestAnimationFrame(tick);
+    };
     const schedule = () => {
-      if (!frame)
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          paint(w, h, [theme, extra]);
-        });
+      changed = true;
+      if (!frame) frame = requestAnimationFrame(tick);
     };
     schedule();
     const unsubscribe = feeds.subscribe(feedId, schedule);
@@ -751,7 +765,7 @@ function useDrawing(
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, feedId, w, h, theme, extra]);
+  }, [feeds, feedId, w, h, theme, extra, animate]);
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
@@ -969,6 +983,13 @@ function MapArea({
   // An aircraft or flight map marks the airports the app watches (AIRPORTS), each with its own aircraft widget.
   const airports = isAircraftFeed(widget.feedId) || widget.feedId.startsWith(FLIGHT_FEED) ? AIRPORTS : null;
   const words = info?.words ?? GEO_WORDS;
+  // Aircraft move on between positions (motion.ts), drawn where they should be by now; not for people who'd rather have less motion.
+  const still = useMediaQuery(STILL);
+  const forecasting = forecasts(widget.feedId) && !still && Boolean(info);
+  const [motion, setMotion] = useState(() => ({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) }));
+  if (motion.feedId !== widget.feedId) setMotion({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) });
+  /** The points as last drawn (forecast and searched): what pointing at the map finds. */
+  const drawnPoints = useRef<readonly FeedEvent<"geo_point">[] | null>(null);
   // The points in the table's order, as they are now: the summary's previous and next go through them.
   // Only while one is open: sorting them on every message isn't needed otherwise.
   const order = picked && feed ? searchRows(tableOrder(feed, info?.ranked), search).map((e) => e.key) : [];
@@ -1075,9 +1096,12 @@ function MapArea({
         area.current = next;
         setShownArea(next);
       }
+      // Fitted to the positions reported, drawn where they should be by now.
+      const drawn = forecasting ? motion.motion.at(points, data.trails) : points;
+      drawnPoints.current = drawn;
       drawMap(
         ctx,
-        points,
+        drawn,
         area.current,
         w,
         bodyH,
@@ -1093,15 +1117,26 @@ function MapArea({
         homeRange(info),
       );
     },
-    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${trackFor}-${docked}-${below ? h : 0}-${hoverAirport?.code}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}`,
+    `${hover?.key}-${picked}-${tiled}-${search}-${transitRoute?.id}-${routeFor}-${trackFor}-${docked}-${below ? h : 0}-${hoverAirport?.code}-${chosen?.lat}-${chosen?.lon}-${chosen?.zoom}-${forecasting}`,
     NO_POSITIONS,
+    forecasting,
   );
   const pointer = usePointer(origin);
   // How near a point the pointer must be, in the body's pixels: farther for a finger, and the same on screen at any zoom.
   const reach = () => (touch ? 22 : 12) / world.zoom();
   // `at` is in the window's pixels: the map's own are `offset` further down.
   const nearest = (at: { x: number; y: number }) =>
-    feed ? pointNear(searchRows(mapPoints(feed), search), area.current, w, bodyH, at.x, at.y + offset, reach()) : null;
+    feed
+      ? pointNear(
+          forecasting && drawnPoints.current ? drawnPoints.current : searchRows(mapPoints(feed), search),
+          area.current,
+          w,
+          bodyH,
+          at.x,
+          at.y + offset,
+          reach(),
+        )
+      : null;
   const nearAirport = (at: { x: number; y: number }) => (airports ? airportNear(airports, area.current, w, bodyH, at.x, at.y + offset, reach()) : null);
   // Selecting an airport on a widget's own page opens its aircraft (not this map's own airport); on a canvas it stays put.
   const opensAirport = (code: string) => alone && airportFeedId(code) !== widget.feedId;
