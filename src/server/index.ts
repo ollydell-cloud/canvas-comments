@@ -177,7 +177,19 @@ import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
-import { type ChangedItem, handleMcp, type ItemChanges, itemView, type McpData, type McpWrites, type PinAt, readTools, threadView, writeTools } from "./mcp.js";
+import {
+  type ChangedItem,
+  handleMcp,
+  type ItemChanges,
+  itemView,
+  type McpData,
+  type McpWrites,
+  pairedSize,
+  type PinAt,
+  readTools,
+  threadView,
+  writeTools,
+} from "./mcp.js";
 import { assistantTools, changeSummary } from "./assistantTools.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
@@ -960,6 +972,7 @@ function itemAt(canvasId: string, itemId: string): { x: number; y: number } | un
     images.live(canvasId),
     widgets.live(canvasId),
     models.live(canvasId),
+    assistants.live(canvasId),
     shapes.live(canvasId).map((s) => ({ ...s, ...shapeBox(s) })),
   ]) {
     const item = items.find((i) => i.id === itemId);
@@ -1004,17 +1017,17 @@ function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing"
 /** The middle of a box, where an assistant's pointer goes for a change to it. */
 const middleOf = (b: WorldBox): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
-/** The box a note, checklist, diagram or shape takes on the canvas, as clients draw it. */
+/** The box an item takes on the canvas, as clients draw it. */
 function boxOf(f: McpItem): WorldBox {
   switch (f.kind) {
     case "note":
       return { x: f.item.x, y: f.item.y, w: NOTE_SIZE, h: NOTE_SIZE };
     case "checklist":
       return { x: f.item.x, y: f.item.y, w: f.item.w, h: checklistHeight(f.item) };
-    case "diagram":
-      return { x: f.item.x, y: f.item.y, w: f.item.w, h: f.item.h };
     case "shape":
       return shapeBox(f.item);
+    default:
+      return { x: f.item.x, y: f.item.y, w: f.item.w, h: f.item.h };
   }
 }
 
@@ -1266,8 +1279,9 @@ const MCP_WRITES: McpWrites = {
       const f = found[i];
       return !f || f.item.deletedAt !== null;
     });
-    if (missing.length > 0)
-      throw new UserError(`Nothing was deleted: these aren't notes, checklists, diagrams or shapes on this canvas: ${missing.join(", ")}.`);
+    if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't items on this canvas: ${missing.join(", ")}.`);
+    const answering = (found as McpItem[]).find((f) => f.kind === "assistant" && f.item.pending !== null);
+    if (answering) throw new UserError(`Nothing was deleted: the AI assistant ${answering.item.id} is answering a question. Try again once it has answered.`);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
     const befores = (found as McpItem[]).map(snapshot);
@@ -1304,12 +1318,10 @@ const MCP_WRITES: McpWrites = {
     });
     if (lost.length > 0) throw new UserError(`Nothing was restored: these weren't deleted recently from this canvas: ${lost.join(", ")}.`);
     const back = (found as McpItem[]).filter((f) => f.item.deletedAt !== null);
-    const adding = (kind: McpItem["kind"]) => back.filter((f) => f.kind === kind).length;
-    if (notes.count(canvas.id) + adding("note") > LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
-    if (checklists.count(canvas.id) + adding("checklist") > LIMITS.checklistsMax)
-      throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
-    if (diagrams.count(canvas.id) + adding("diagram") > LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
-    if (shapes.count(canvas.id) + adding("shape") > LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
+    for (const [kind, room] of Object.entries(ROOM) as [McpItem["kind"], (typeof ROOM)[McpItem["kind"]]][]) {
+      const adding = back.filter((f) => f.kind === kind).length;
+      if (adding > 0 && room.count(canvas.id) + adding > room.max) throw new UserError(`A canvas can hold at most ${room.max} ${room.name}.`);
+    }
     back.forEach(() => limitWrite(author, "notes"));
     const befores = back.map(snapshot);
     for (const f of back) await bringBack(author, canvas.id, f);
@@ -1336,14 +1348,20 @@ const MCP_WRITES: McpWrites = {
   },
 };
 
-/** A note, checklist or diagram as stored (deleted ones too), with its kind: what the MCP item tools change. */
+/** An item of any kind as stored (deleted ones too), with its kind: what the MCP item tools change. */
 type McpItem =
   | { kind: "note"; item: StoredNote }
   | { kind: "checklist"; item: StoredChecklist }
   | { kind: "diagram"; item: StoredDiagram }
-  | { kind: "shape"; item: StoredShape };
+  | { kind: "shape"; item: StoredShape }
+  | { kind: "image"; item: StoredImage }
+  | { kind: "video"; item: StoredVideo }
+  | { kind: "widget"; item: StoredWidget }
+  | { kind: "model"; item: StoredModel }
+  | { kind: "stroke"; item: StoredStroke }
+  | { kind: "assistant"; item: StoredAssistant };
 
-/** The note, checklist or diagram with this id on the canvas, deleted or not; undefined if there's none. */
+/** The item of any kind with this id on the canvas, deleted or not; undefined if there's none. */
 function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
   const note = notes.find(canvasId, itemId);
   if (note) return { kind: "note", item: note };
@@ -1353,8 +1371,34 @@ function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
   if (diagram) return { kind: "diagram", item: diagram };
   const shape = shapes.find(canvasId, itemId);
   if (shape) return { kind: "shape", item: shape };
+  const image = images.find(canvasId, itemId);
+  if (image) return { kind: "image", item: image };
+  const video = videos.find(canvasId, itemId);
+  if (video) return { kind: "video", item: video };
+  const widget = widgets.find(canvasId, itemId);
+  if (widget) return { kind: "widget", item: widget };
+  const model = models.find(canvasId, itemId);
+  if (model) return { kind: "model", item: model };
+  const stroke = strokes.find(canvasId, itemId);
+  if (stroke) return { kind: "stroke", item: stroke };
+  const assistant = assistants.find(canvasId, itemId);
+  if (assistant) return { kind: "assistant", item: assistant };
   return undefined;
 }
+
+/** How many items of each kind a canvas has, and may have: for bringing items back. */
+const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: number; name: string }> = {
+  note: { count: (c) => notes.count(c), max: LIMITS.notesMax, name: "notes" },
+  checklist: { count: (c) => checklists.count(c), max: LIMITS.checklistsMax, name: "checklists" },
+  diagram: { count: (c) => diagrams.count(c), max: LIMITS.diagramsMax, name: "diagrams" },
+  shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
+  image: { count: (c) => images.count(c), max: LIMITS.imagesMax, name: "pictures" },
+  video: { count: (c) => videos.count(c), max: LIMITS.videosMax, name: "videos" },
+  widget: { count: (c) => widgets.count(c), max: LIMITS.widgetsMax, name: "widgets" },
+  model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
+  stroke: { count: (c) => strokes.count(c), max: LIMITS.strokesMax, name: "highlighter strokes" },
+  assistant: { count: (c) => assistants.count(c), max: LIMITS.assistantsMax, name: "AI assistants" },
+};
 
 /** An item as the MCP tools answer with it: as clients see it. */
 function mcpPublic(f: McpItem): ChangedItem {
@@ -1367,6 +1411,18 @@ function mcpPublic(f: McpItem): ChangedItem {
       return { kind: "diagram", item: publicDiagram(f.item) };
     case "shape":
       return { kind: "shape", item: publicShape(f.item) };
+    case "image":
+      return { kind: "image", item: publicImage(f.item) };
+    case "video":
+      return { kind: "video", item: publicVideo(f.item) };
+    case "widget":
+      return { kind: "widget", item: publicWidget(f.item) };
+    case "model":
+      return { kind: "model", item: publicModel(f.item) };
+    case "stroke":
+      return { kind: "stroke", item: publicStroke(f.item) };
+    case "assistant":
+      return { kind: "assistant", item: publicAssistant(f.item) };
   }
 }
 
@@ -1376,24 +1432,54 @@ const newTaskId = () => randomUUID().slice(0, 8) + randomUUID().slice(0, 4);
 /** A copy of an item as it is now, for undoing an assistant's change (lastBatches). */
 const snapshot = (f: McpItem): McpItem => structuredClone(f);
 
-/** The live note, checklist or diagram with this id on the canvas, or a UserError the assistant can read. */
+/** The live item with this id on the canvas, or a UserError the assistant can read. */
 function liveItem(canvasId: string, itemId: string): McpItem {
   const found = mcpItem(canvasId, itemId);
-  if (!found || found.item.deletedAt !== null)
-    throw new UserError(`There's no note, checklist, diagram or shape with the id ${itemId} on this canvas. Use get_canvas to see them.`);
+  if (!found || found.item.deletedAt !== null) throw new UserError(`There's no item with the id ${itemId} on this canvas. Use get_canvas to see them.`);
   return found;
 }
 
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
 function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style", unknown>>): void {
-  const allowed = { note: ["text", "color"], checklist: ["w", "title", "tasks"], diagram: ["w", "h", "mermaid"], shape: ["w", "h", "text", "style"] }[
-    found.kind
-  ];
+  const sized = ["w", "h"];
+  const allowed = (<Record<McpItem["kind"], string[]>>{
+    note: ["text", "color"],
+    checklist: ["w", "title", "tasks"],
+    diagram: ["w", "h", "mermaid"],
+    shape: ["w", "h", "text", "style"],
+    image: sized,
+    video: sized,
+    widget: sized,
+    model: sized,
+    assistant: sized,
+    stroke: [],
+  })[found.kind];
   const given = Object.entries(fields)
     .filter(([name, value]) => value !== undefined && !allowed.includes(name))
     .map(([name]) => name);
-  if (given.length > 0) throw new UserError(`A ${found.kind} has no ${given.join(" or ")}.`);
+  if (given.length === 0) return;
+  const only =
+    found.kind === "stroke"
+      ? ": the tools only move it and change its layer"
+      : allowed.length === 2 && allowed[0] === "w" && allowed[1] === "h"
+        ? ": the tools only move, resize and layer it"
+        : "";
+  throw new UserError(`${KIND_NAMES[found.kind]} has no ${given.join(" or ")}${only}.`);
 }
+
+/** What the tools call each kind in a refusal. */
+const KIND_NAMES: Record<McpItem["kind"], string> = {
+  note: "A note",
+  checklist: "A checklist",
+  diagram: "A diagram",
+  shape: "A shape",
+  image: "A picture",
+  video: "A video",
+  widget: "A widget",
+  model: "A 3D model",
+  stroke: "A highlighter stroke",
+  assistant: "An AI assistant",
+};
 
 /**
  * Changes some of a live note's, checklist's or diagram's fields, as `author`, with the same rules,
@@ -1471,11 +1557,78 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
+    // The rest only move, resize and change layer, with the same rules as their WebSocket updates.
+    case "image": {
+      const image = found.item;
+      const from = { x: image.x, y: image.y };
+      const done = updateImage(image, cleanImageFields({ x, y, z, ...pairedSize(image, w, h, true) }), author);
+      if (done.length === 0) return false;
+      await images.put(image);
+      broadcast({ type: "image.upsert", image: publicImage(image) }, canvasId);
+      if (done.includes("position")) await moveThreads(image.id, from, image);
+      for (const c of done) await recordImageChange(image, c, author);
+      return true;
+    }
+    case "video": {
+      const video = found.item;
+      const from = { x: video.x, y: video.y };
+      const done = updateVideo(video, cleanVideoFields({ x, y, z, ...pairedSize(video, w, h, false) }), author);
+      if (done.length === 0) return false;
+      await videos.put(video);
+      broadcast({ type: "video.upsert", video: publicVideo(video) }, canvasId);
+      if (done.includes("position")) await moveThreads(video.id, from, video);
+      for (const c of done) await recordVideoChange(video, c, author);
+      return true;
+    }
+    case "widget": {
+      const widget = found.item;
+      const from = { x: widget.x, y: widget.y };
+      const done = updateWidget(widget, cleanWidgetFields({ x, y, z, ...pairedSize(widget, w, h, false) }), author);
+      if (done.length === 0) return false;
+      await widgets.put(widget);
+      broadcast({ type: "widget.upsert", widget: publicWidget(widget) }, canvasId);
+      if (done.includes("position")) await moveThreads(widget.id, from, widget);
+      for (const c of done) await recordWidgetChange(widget, c, author);
+      return true;
+    }
+    case "model": {
+      const model = found.item;
+      const from = { x: model.x, y: model.y };
+      const done = updateModel(model, cleanModelFields({ x, y, z, ...pairedSize(model, w, h, false) }), author);
+      if (done.length === 0) return false;
+      await models.put(model);
+      broadcast({ type: "model.upsert", model: publicModel(model) }, canvasId);
+      if (done.includes("position")) await moveThreads(model.id, from, model);
+      for (const c of done) await recordModelChange(model, c, author);
+      return true;
+    }
+    case "assistant": {
+      const assistant = found.item;
+      const from = { x: assistant.x, y: assistant.y, provider: assistant.provider };
+      const done = updateAssistant(assistant, cleanAssistantFields({ x, y, z, ...pairedSize(assistant, w, h, false) }), author);
+      if (done.length === 0) return false;
+      await assistants.put(assistant);
+      broadcast({ type: "assistant.upsert", assistant: publicAssistant(assistant) }, canvasId);
+      if (done.includes("position")) await moveThreads(assistant.id, from, assistant);
+      for (const c of done) await recordAssistantChange(assistant, c, author, from.provider);
+      return true;
+    }
+    case "stroke": {
+      // As stroke.update: a stroke carries no pinned comments.
+      const stroke = found.item;
+      const done = updateStroke(stroke, cleanStrokeFields({ x, y, z }), author);
+      if (done.length === 0) return false;
+      await strokes.put(stroke);
+      broadcast({ type: "stroke.upsert", stroke: publicStroke(stroke) }, canvasId);
+      for (const c of done) await recordStrokeChange(stroke, c, author);
+      return true;
+    }
   }
 }
 
 /** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
 async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
+  const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   const at = new Date().toISOString();
   f.item.deletedAt = at;
   f.item.deletedBy = author;
@@ -1500,11 +1653,44 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
       await record(canvasId, "shape.deleted", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) }, at);
       break;
+    case "image":
+      await images.put(f.item);
+      broadcast({ type: "image.remove", imageId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "image.deleted", author, { imageId: f.item.id, subject: f.item.name }, at);
+      break;
+    case "video":
+      await videos.put(f.item);
+      broadcast({ type: "video.remove", videoId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "video.deleted", author, { videoId: f.item.id, subject: videoSubject(f.item) }, at);
+      break;
+    case "widget": {
+      await widgets.put(f.item);
+      broadcast({ type: "widget.remove", widgetId: f.item.id, by: author }, canvasId);
+      widgetsChanged(canvasId, feedsBefore!); // its feed stops if nothing else on the canvas shows it, as widget.delete
+      await record(canvasId, "widget.deleted", author, { widgetId: f.item.id, subject: excerpt(widgetSubject(f.item)) }, at);
+      break;
+    }
+    case "model":
+      await models.put(f.item);
+      broadcast({ type: "model.remove", modelId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "model.deleted", author, { modelId: f.item.id, subject: modelSubject(f.item) }, at);
+      break;
+    case "stroke":
+      await strokes.put(f.item);
+      broadcast({ type: "stroke.remove", strokeId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "stroke.deleted", author, { strokeId: f.item.id }, at);
+      break;
+    case "assistant":
+      await assistants.put(f.item);
+      broadcast({ type: "assistant.remove", assistantId: f.item.id, by: author }, canvasId);
+      await record(canvasId, "assistant.deleted", author, { assistantId: f.item.id, subject: assistantSubject(f.item) }, at);
+      break;
   }
 }
 
 /** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
 async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
+  const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   f.item.deletedAt = null;
   f.item.deletedBy = null;
   switch (f.kind) {
@@ -1527,6 +1713,38 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await shapes.put(f.item);
       broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
       await record(canvasId, "shape.restored", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) });
+      break;
+    case "image":
+      await images.put(f.item);
+      broadcast({ type: "image.upsert", image: publicImage(f.item) }, canvasId);
+      await record(canvasId, "image.restored", author, { imageId: f.item.id, subject: f.item.name });
+      break;
+    case "video":
+      await videos.put(f.item);
+      broadcast({ type: "video.upsert", video: publicVideo(f.item) }, canvasId);
+      await record(canvasId, "video.restored", author, { videoId: f.item.id, subject: videoSubject(f.item) });
+      break;
+    case "widget": {
+      await widgets.put(f.item);
+      broadcast({ type: "widget.upsert", widget: publicWidget(f.item) }, canvasId);
+      widgetsChanged(canvasId, feedsBefore!); // its feed starts again, as widget.restore
+      await record(canvasId, "widget.restored", author, { widgetId: f.item.id, subject: excerpt(widgetSubject(f.item)) });
+      break;
+    }
+    case "model":
+      await models.put(f.item);
+      broadcast({ type: "model.upsert", model: publicModel(f.item) }, canvasId);
+      await record(canvasId, "model.restored", author, { modelId: f.item.id, subject: modelSubject(f.item) });
+      break;
+    case "stroke":
+      await strokes.put(f.item);
+      broadcast({ type: "stroke.upsert", stroke: publicStroke(f.item) }, canvasId);
+      await record(canvasId, "stroke.restored", author, { strokeId: f.item.id });
+      break;
+    case "assistant":
+      await assistants.put(f.item);
+      broadcast({ type: "assistant.upsert", assistant: publicAssistant(f.item) }, canvasId);
+      await record(canvasId, "assistant.restored", author, { assistantId: f.item.id, subject: assistantSubject(f.item) });
       break;
   }
 }
@@ -1556,6 +1774,10 @@ function fieldsOf(f: McpItem): ItemChanges & { z: number } {
       const { x, y, z, w, h, text, type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } = f.item;
       return { x, y, z, w, h, text, style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } };
     }
+    case "stroke":
+      return { x: f.item.x, y: f.item.y, z: f.item.z };
+    default:
+      return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h };
   }
 }
 
@@ -1582,11 +1804,7 @@ async function undoBatch(owner: string, canvasId: string, by: string): Promise<{
     if (!wasLive && isLive) {
       await softDelete(by, canvasId, current); // it was added or brought back
     } else if (wasLive && !isLive) {
-      const full =
-        (current.kind === "note" && notes.count(canvasId) >= LIMITS.notesMax) ||
-        (current.kind === "checklist" && checklists.count(canvasId) >= LIMITS.checklistsMax) ||
-        (current.kind === "diagram" && diagrams.count(canvasId) >= LIMITS.diagramsMax) ||
-        (current.kind === "shape" && shapes.count(canvasId) >= LIMITS.shapesMax);
+      const full = ROOM[current.kind].count(canvasId) >= ROOM[current.kind].max;
       if (!restorable(current.item) || full) {
         skipped++;
         continue;
@@ -1634,6 +1852,7 @@ const MCP_DATA: McpData = {
   models: (id) => models.live(id),
   assistants: (id) => assistants.live(id),
   shapes: (id) => shapes.live(id),
+  strokes: (id) => strokes.live(id),
 };
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
@@ -2022,14 +2241,7 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
   if (!objectId) return null;
   const found = mcpItem(canvasId, objectId);
   if (found) return JSON.stringify(itemView(mcpPublic(found)));
-  const other =
-    (videos.find(canvasId, objectId) && "a video") ||
-    (images.find(canvasId, objectId) && "a picture") ||
-    (widgets.find(canvasId, objectId) && "a live data widget") ||
-    (models.find(canvasId, objectId) && "a 3D model") ||
-    (assistants.find(canvasId, objectId) && "an AI assistant") ||
-    "one of the canvas type's fixed items";
-  return `${other} (id ${objectId}), which your tools can't change`;
+  return `one of the canvas type's fixed items (id ${objectId}), which your tools can't change`;
 }
 
 /**

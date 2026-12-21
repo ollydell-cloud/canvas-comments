@@ -17,6 +17,11 @@ describe("agentStatus", () => {
     expect(agentStatus("moving", ["note", "note"])).toBe("moving 2 notes");
     expect(agentStatus("arranging", ["diagram"])).toBe("arranging a diagram");
     expect(agentStatus("adding", ["shape", "shape"])).toBe("adding 2 shapes");
+    expect(agentStatus("moving", ["image"])).toBe("moving a picture");
+    expect(agentStatus("arranging", ["image", "image"])).toBe("arranging 2 pictures");
+    expect(agentStatus("moving", ["assistant"])).toBe("moving an assistant");
+    expect(agentStatus("deleting", ["stroke"])).toBe("deleting a highlight");
+    expect(agentStatus("moving", ["model", "model"])).toBe("moving 2 3D models");
   });
 });
 

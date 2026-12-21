@@ -1390,6 +1390,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** providers publish a stable way to list prices (then fetch the list), or people want a model per assistant rather than per person.
 
+### 134. Assistants can move, resize, layer and delete every kind of item, but only add and edit the ones they can write
+
+**Decision:** The item tools (`update_item`, `move_items`, `arrange_items`, `align_items`, `delete_items`, `restore_items`, `undo_last_change`) work on pictures, videos, widgets, 3D models, highlighter strokes and AI assistants as well as notes, checklists, diagrams and shapes (`PLACE_KINDS` in `mcp.ts`). For those six they change only place, size and layer (a stroke: place and layer), through the same `update*()` rules, broadcasts and history as each kind's WebSocket update. `add_item` still adds only notes, checklists, diagrams and shapes. `get_canvas` now lists strokes and assistants, so `otherItems` holds only the canvas type's fixed items.
+
+**Why:**
+- **Arranging a board is about everything on it:** "put the picture behind the notes" or "line these up" failed as soon as one item was a picture or video, and the assistant had no way to tidy a canvas people had filled with them.
+- **Place, size and layer are the same for every kind:** they need no new rules, only the existing ones without a connection, so the risk is small. A picture given only a width keeps its shape, as when it's resized in the app.
+- **Adding needs more:** a picture needs an upload fetched and checked against the quota, a video a link, a widget a feed, a model a library id; each is its own design, left for later.
+
+**Cost:**
+- **An AI assistant can be moved or deleted by another:** one answering a question can't be deleted (it would lose the answer), but can be moved.
+- **Strokes now take space:** `find_space` steps around highlights, which sometimes marked something rather than sitting beside it.
+
+**Revisit when:** people ask an assistant to add pictures, videos or widgets, or to change what they show.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

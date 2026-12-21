@@ -1224,7 +1224,7 @@ export type Avatars = Record<string, string>;
 /**
  * What an access token lets an AI assistant do, as its owner: `comment` adds comments and replies,
  * resolves threads and adds sticky notes; `edit` also adds, changes, moves, deletes and restores
- * notes, checklists and diagrams, and undoes them. Tokens made before scopes existed are `comment`.
+ * notes, checklists, diagrams and shapes, moves, resizes, layers, deletes and restores every other item, and undoes them. Tokens made before scopes existed are `comment`.
  */
 export const TOKEN_SCOPES = ["comment", "edit"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
