@@ -6,6 +6,7 @@ describe("mentionedProvider", () => {
     expect(mentionedProvider("@Claude make this blue")).toBe("anthropic");
     expect(mentionedProvider("Can you help, @chatgpt?")).toBe("openai");
     expect(mentionedProvider("cc @GEMINI.")).toBe("gemini");
+    expect(mentionedProvider("@openrouter tidy these up")).toBe("openrouter");
   });
 
   it("takes the first when several are mentioned", () => {
@@ -46,6 +47,7 @@ describe("mentionReplyName", () => {
   it("names the model and whom it's for, and reads the person back", () => {
     expect(mentionReplyName("anthropic", "Ada")).toBe("Claude (for Ada)");
     expect(mentionReplyName("openai", "Ada Lovelace")).toBe("ChatGPT (for Ada Lovelace)");
+    expect(mentionReplyName("openrouter", "Ada")).toBe("OpenRouter (for Ada)");
     expect(mentionReplyOwner("Gemini (for Bo (Design))")).toBe("Bo (Design)");
     expect(mentionReplyOwner("claude (for ada)")).toBe("ada");
   });

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AiProvider } from "../shared/ai.js";
-import { ApiKeyError, ApiKeyStore, cleanApiKey, handleApiKeys } from "./apiKeys.js";
+import { ApiKeyError, ApiKeyStore, cleanApiKey, cleanModel, handleApiKeys } from "./apiKeys.js";
 
 const SECRET = "a-test-secret-that-is-long-enough-1234";
 const KEY = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz-WXYZ";
@@ -36,7 +36,13 @@ describe("ApiKeyStore", () => {
     const keys = open();
     await keys.load();
     const info = keys.set("github:1", "anthropic", KEY, new Date("2026-12-01T00:00:00Z"));
-    expect(info).toEqual({ provider: "anthropic", hint: "WXYZ", addedAt: "2026-12-01T00:00:00.000Z", checkedAt: "2026-12-01T00:00:00.000Z" });
+    expect(info).toEqual({
+      provider: "anthropic",
+      hint: "WXYZ",
+      addedAt: "2026-12-01T00:00:00.000Z",
+      checkedAt: "2026-12-01T00:00:00.000Z",
+      model: "claude-haiku-5-5",
+    });
     expect(keys.list("github:1")).toEqual([info]);
     expect(keys.list("github:2")).toEqual([]);
     expect(keys.get("github:1", "anthropic")).toBe(KEY);
@@ -52,6 +58,22 @@ describe("ApiKeyStore", () => {
     const again = open();
     await again.load();
     expect(again.get("github:1", "anthropic")).toBe(KEY);
+  });
+
+  it("keeps a key's chosen model, also when the key is replaced, and goes back to the default", async () => {
+    const keys = open();
+    await keys.load();
+    expect(keys.setModel("github:1", "anthropic", "claude-sonnet-5-5")).toBeNull();
+    keys.set("github:1", "anthropic", KEY);
+    expect(keys.setModel("github:1", "anthropic", "claude-sonnet-5-5")?.model).toBe("claude-sonnet-5-5");
+    keys.set("github:1", "anthropic", "sk-ant-another-key-1234");
+    expect(keys.model("github:1", "anthropic")).toBe("claude-sonnet-5-5");
+    await keys.flush();
+    const again = open();
+    await again.load();
+    expect(again.model("github:1", "anthropic")).toBe("claude-sonnet-5-5");
+    again.setModel("github:1", "anthropic", null);
+    expect(again.model("github:1", "anthropic")).toBe("claude-haiku-5-5");
   });
 
   it("can't read keys with another secret, or moved to another account", async () => {
@@ -92,6 +114,18 @@ describe("cleanApiKey", () => {
     expect(() => cleanApiKey("openai", 42)).toThrow(/Paste your OpenAI API key/);
     expect(() => cleanApiKey("openai", "sk abc")).toThrow(/no spaces/);
     expect(() => cleanApiKey("openai", "x".repeat(301))).toThrow(/longer/);
+  });
+});
+
+describe("cleanModel", () => {
+  it("takes the server's models, any OpenRouter id with a slash, or null for the default", () => {
+    expect(cleanModel("openai", "gpt-6.1-terra")).toBe("gpt-6.1-terra");
+    expect(cleanModel("openai", null)).toBeNull();
+    expect(cleanModel("openrouter", " qwen/qwen3.8-flash ")).toBe("qwen/qwen3.8-flash");
+    expect(() => cleanModel("openai", "gpt-made-up")).toThrow("This server doesn't offer gpt-made-up for OpenAI.");
+    expect(() => cleanModel("openrouter", "qwen")).toThrow(ApiKeyError);
+    expect(() => cleanModel("openrouter", "a/b c")).toThrow(ApiKeyError);
+    expect(() => cleanModel("gemini", 3)).toThrow(ApiKeyError);
   });
 });
 
@@ -139,6 +173,22 @@ describe("handleApiKeys", () => {
     const removed = await fetch(`${base}/api/keys/anthropic`, { method: "DELETE", headers: { origin: ORIGIN } });
     expect(removed.status).toBe(200);
     expect(keys!.list("github:1")).toEqual([]);
+  });
+
+  it("chooses a key's model, only for a key it has", async () => {
+    const patch = (provider: string, body: unknown) =>
+      fetch(`${base}/api/keys/${provider}`, { method: "PATCH", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify(body) });
+    expect((await patch("openrouter", { model: "qwen/qwen3.8-flash" })).status).toBe(404);
+    await put("openrouter", { key: "sk-or-v1-abcdef" });
+    const chosen = await patch("openrouter", { model: "qwen/qwen3.8-flash" });
+    expect(chosen.status).toBe(200);
+    expect(((await chosen.json()) as { info: { model: string } }).info.model).toBe("qwen/qwen3.8-flash");
+    expect(keys!.model("github:1", "openrouter")).toBe("qwen/qwen3.8-flash");
+    expect((await patch("openai", { model: "gpt-6-luna" })).status).toBe(404);
+    const bad = await patch("openrouter", { model: "no slash" });
+    expect(bad.status).toBe(400);
+    expect((await patch("openrouter", { model: null })).status).toBe(200);
+    expect(keys!.model("github:1", "openrouter")).toBe("anthropic/claude-haiku-5.5");
   });
 
   it("doesn't keep a key the provider refuses", async () => {

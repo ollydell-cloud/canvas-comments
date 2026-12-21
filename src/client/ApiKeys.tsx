@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider, type ApiKeyInfo } from "../shared/ai.js";
+import { AI_MODELS, AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider, type ApiKeyInfo, customModels, defaultModel, modelPrice } from "../shared/ai.js";
 import { refreshApiKeys, useApiKeys } from "./useApiKeys.js";
 import { CloseButton } from "./CloseButton.js";
 import { useConfig } from "./config.js";
@@ -9,8 +9,9 @@ import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
 
 /**
  * **API keys** in the dashboard's top bar, for a signed-in person, when the server can keep keys
- * (`KEYS_SECRET`): their own keys for Anthropic, OpenAI and Google Gemini, which the AI assistant on
- * a canvas answers their questions with (PUT/DELETE /api/keys, src/server/apiKeys.ts).
+ * (`KEYS_SECRET`): their own keys for Anthropic, OpenAI, Google Gemini and OpenRouter, which the AI
+ * assistant on a canvas answers their questions with, and the model each key uses (PUT/PATCH/DELETE
+ * /api/keys, src/server/apiKeys.ts).
  */
 export function ApiKeysButton() {
   const { apiKeys } = useConfig();
@@ -18,7 +19,11 @@ export function ApiKeysButton() {
   if (!apiKeys) return null;
   return (
     <>
-      <Tooltip side="bottom" label="API keys" detail="Your own keys for Claude, ChatGPT and Gemini, for the AI assistant on a canvas">
+      <Tooltip
+        side="bottom"
+        label="API keys"
+        detail="Your own keys for Claude, ChatGPT, Gemini and OpenRouter, and which model each uses, for the AI assistant on a canvas"
+      >
         <button className={btnLink} onClick={() => setOpen(true)}>
           API keys
         </button>
@@ -84,6 +89,10 @@ function ApiKeys({ titleId, onClose, start }: { titleId: string; onClose: () => 
       <p className={hint}>
         Keys are kept encrypted and are never shown again, only their last four characters. Use a personal key with a spending limit, not one shared with your
         team or used in production.
+      </p>
+      <p className={hint}>
+        Each key starts on its service&apos;s cheapest model. Choose a bigger one under <strong className="font-medium text-fg">Model</strong> for harder
+        questions. Prices are the service&apos;s, in US dollars per million tokens sent and received.
       </p>
       {keys === null ? (
         <p className={hint}>Loading…</p>
@@ -153,7 +162,8 @@ function ProviderRow({ provider, info, autoFocus }: { provider: AiProvider; info
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="font-medium">
-            {company} <span className="font-normal text-muted">· {assistant}</span>
+            {company}
+            {assistant !== company && <span className="font-normal text-muted"> · {assistant}</span>}
           </div>
           {info ? (
             <div className={hint}>
@@ -190,6 +200,7 @@ function ProviderRow({ provider, info, autoFocus }: { provider: AiProvider; info
           </div>
         )}
       </div>
+      {info && !editing && <ModelChoice provider={provider} current={info.model} />}
       {showForm && (
         <form onSubmit={save} className="flex flex-col gap-1.5">
           <label htmlFor={id} className="sr-only">
@@ -233,5 +244,110 @@ function ProviderRow({ provider, info, autoFocus }: { provider: AiProvider; info
         </p>
       )}
     </li>
+  );
+}
+
+/** The select's value for **Other model…**: a space, which no model id has. */
+const OTHER = " other";
+
+/** **Model** for a provider with a key: the listed models with their prices; OpenRouter also takes any id it serves. */
+function ModelChoice({ provider, current }: { provider: AiProvider; current: string }) {
+  const id = useId();
+  const otherId = useId();
+  const listed = AI_MODELS[provider];
+  const known = listed.some((m) => m.id === current);
+  const custom = customModels(provider);
+  const [other, setOther] = useState(!known && custom);
+  const [typed, setTyped] = useState(known ? "" : current);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const choose = async (model: string) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const res = await fetch(`/api/keys/${provider}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: model === defaultModel(provider) ? null : model }),
+      });
+      if (!res.ok) return setProblem(await errorOf(res));
+      await refreshApiKeys();
+    } catch {
+      setProblem("Couldn't reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-2">
+        <label htmlFor={id} className="shrink-0 text-[13px] text-muted">
+          Model
+        </label>
+        <select
+          id={id}
+          className={`${field} min-w-0 cursor-pointer py-1 text-[13px]`}
+          value={other ? OTHER : current}
+          disabled={busy}
+          onChange={(e) => {
+            if (e.target.value === OTHER) return (setOther(true), setProblem(null));
+            setOther(false);
+            void choose(e.target.value);
+          }}
+        >
+          {/* A model set on the server (AI_MODEL_*) that isn't listed. */}
+          {!known && !custom && <option value={current}>{current}</option>}
+          {listed.map((m, i) => (
+            <option key={m.id} value={m.id}>
+              {m.name} · {modelPrice(m)}
+              {i === 0 ? " · cheapest" : ""}
+            </option>
+          ))}
+          {custom && <option value={OTHER}>Other model…</option>}
+        </select>
+      </div>
+      {other && (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (typed.trim() && typed.trim() !== current) void choose(typed.trim());
+          }}
+        >
+          <label htmlFor={otherId} className="sr-only">
+            OpenRouter model id
+          </label>
+          <input
+            id={otherId}
+            className={`${field} font-mono text-[13px]`}
+            placeholder="vendor/model"
+            value={typed}
+            maxLength={100}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <button type="submit" className={`${btn} shrink-0`} disabled={busy || !typed.trim() || typed.trim() === current}>
+            Use it
+          </button>
+        </form>
+      )}
+      {other && (
+        <p className={hint}>
+          Any model from{" "}
+          <a href="https://openrouter.ai/models?supported_parameters=tools" target="_blank" rel="noopener noreferrer" className="underline hover:text-accent">
+            OpenRouter&apos;s list
+          </a>{" "}
+          that can use tools, by its id.
+        </p>
+      )}
+      {problem && (
+        <p role="alert" className="text-xs text-danger">
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }

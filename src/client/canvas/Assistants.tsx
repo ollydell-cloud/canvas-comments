@@ -198,7 +198,9 @@ const AssistantFrame = memo(function AssistantFrame({
           >
             {AI_PROVIDERS.map((p) => (
               <option key={p} value={p}>
-                {AI_PROVIDER_INFO[p].assistant} ({AI_PROVIDER_INFO[p].company})
+                {AI_PROVIDER_INFO[p].assistant === AI_PROVIDER_INFO[p].company
+                  ? AI_PROVIDER_INFO[p].assistant
+                  : `${AI_PROVIDER_INFO[p].assistant} (${AI_PROVIDER_INFO[p].company})`}
               </option>
             ))}
           </select>

@@ -218,7 +218,7 @@ interface Assistant {
   y: number;
   w: number;               // the frame's size, 240–2,000 (LIMITS.assistantSizeMin/Max); new ones 420 × 480 (ASSISTANT_DEFAULT_SIZE)
   h: number;
-  provider: "anthropic" | "openai" | "gemini"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
+  provider: "anthropic" | "openai" | "gemini" | "openrouter"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
   messages: AssistantMessage[]; // the conversation, oldest first, at most 40
   pending: { by: string; at: string } | null; // a question being answered: who asked, and when
   z: number;               // layer order, shared with the other items (see Sticky note)

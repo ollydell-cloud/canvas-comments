@@ -1908,7 +1908,9 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       canvasId,
       (threadId) => store.get(threadId)?.canvasId === canvasId,
     );
-    const got = await actingAs.run(mentionReplyName(provider, author), () => answer(provider, key, conversationFor(assistant, content, true), fetch, tools));
+    const got = await actingAs.run(mentionReplyName(provider, author), () =>
+      answer(provider, key, conversationFor(assistant, content, true), fetch, tools, apiKeys?.model(accountId, provider)),
+    );
     apiKeys?.checked(accountId, provider);
     const changed = changeSummary(got.used ?? []);
     const text = [got.text, changed].filter(Boolean).join("\n\n");
@@ -1940,7 +1942,7 @@ const mentionsRunning = new Map<string, { author: string; stop: AbortController 
 const MENTIONS_PER_PERSON = 2;
 
 /**
- * A comment that mentions @Claude, @ChatGPT or @Gemini (shared/mentions.ts) asks that assistant to act
+ * A comment that mentions @Claude, @ChatGPT, @Gemini or @OpenRouter (shared/mentions.ts) asks that assistant to act
  * on its thread, with the writer's own key, as the writer (answerMention()), reopening the thread if
  * it was resolved. When it can't, only the writer is told why, with an error that answers no request,
  * and the thread is left as it was; the comment stays posted either way.
@@ -2081,7 +2083,7 @@ async function answerMention(
     ).map((tool) => ({ ...tool, run: (args: unknown) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : tool.run(args)) }));
     const stoppable: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
     const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content);
-    const got = await actingAs.run(name, () => answer(provider, key, conversation, stoppable, tools));
+    const got = await actingAs.run(name, () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)));
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
   } catch (err) {

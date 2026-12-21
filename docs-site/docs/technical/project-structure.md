@@ -27,7 +27,7 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
-│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini): mentionedProvider() for the server, mentionParts() for highlighting
+│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter): mentionedProvider() for the server, mentionParts() for highlighting
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
@@ -50,7 +50,7 @@ sidebar_label: Project structure
 │   │   ├── assistantTools.ts  The canvas assistant's tools: the MCP endpoint's own, tied to its canvas, and the summary of what it changed
 │   │   ├── assistantTools.test.ts Tests for the assistant's tools
 │   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
-│   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI and Gemini with a person's key: answer(), checkKey(), the models (AI_MODEL_*), problems in words
+│   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI, Gemini and OpenRouter with a person's key and model: answer(), checkKey(), modelFor() (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change
@@ -127,7 +127,7 @@ sidebar_label: Project structure
 │   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
 │   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
-│   │   ├── apiKeys.ts         People's own AI API keys: ApiKeyStore (secrets/api-keys.json, AES-256-GCM under KEYS_SECRET), /api/keys
+│   │   ├── apiKeys.ts         People's own AI API keys: ApiKeyStore (secrets/api-keys.json, AES-256-GCM under KEYS_SECRET, each key's model), /api/keys
 │   │   ├── apiKeys.test.ts    Tests for the key encryption and routes
 │   │   ├── tokens.test.ts     Tests for making, checking, expiring and revoking tokens, and their routes
 │   │   ├── auth.test.ts       Tests for signing, names, profiles and the sign-in flow

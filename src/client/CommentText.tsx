@@ -2,7 +2,7 @@ import { memo } from "react";
 import { mentionParts } from "../shared/mentions.js";
 
 /**
- * A comment's words, with mentions of the assistants (`@Claude`, `@ChatGPT`, `@Gemini`) in the accent
+ * A comment's words, with mentions of the assistants (`@Claude`, `@ChatGPT`, `@Gemini`, `@OpenRouter`) in the accent
  * colour: the same ones the server answers to (shared/mentions.ts).
  */
 export const CommentText = memo(function CommentText({ body }: { body: string }) {

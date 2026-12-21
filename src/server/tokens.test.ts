@@ -154,6 +154,7 @@ describe("handles", () => {
   it("refuses the built-in assistants' names and the owner's other handles", () => {
     expect(() => cleanTokenHandle("claude")).toThrow("canvas's own assistant");
     expect(() => cleanTokenHandle("ChatGPT")).toThrow("canvas's own assistant");
+    expect(() => cleanTokenHandle("openrouter")).toThrow("canvas's own assistant");
     expect(() => cleanTokenHandle("cursor", ["Cursor"])).toThrow("already @cursor");
   });
 

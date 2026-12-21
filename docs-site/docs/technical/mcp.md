@@ -108,7 +108,7 @@ A signed-in person reaches their own agent from a comment by writing its token's
 - `PATCH /api/tokens/<id>` with JSON `{ "handle": "…" | null }`: changes or removes a token's handle (`setHandle()`); 404 for a token that isn't theirs.
 - `DELETE /api/tokens/<id>`: revokes one at once.
 
-A **handle** (`cleanTokenHandle()`) is one word: a letter, then letters, digits, `_` or `-`, at most `TOKEN_HANDLE_MAX` (20), without the `@`. It can't be Claude, ChatGPT or Gemini (those are the canvas's own assistant, [AI assistant](ai-assistant.md#mentions-in-comments)), or another of the person's tokens' handles, in any case. See [Mentions](#mentions).
+A **handle** (`cleanTokenHandle()`) is one word: a letter, then letters, digits, `_` or `-`, at most `TOKEN_HANDLE_MAX` (20), without the `@`. It can't be Claude, ChatGPT, Gemini or OpenRouter (those are the canvas's own assistant, [AI assistant](ai-assistant.md#mentions-in-comments)), or another of the person's tokens' handles, in any case. See [Mentions](#mentions).
 
 Rules:
 

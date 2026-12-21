@@ -5,7 +5,7 @@ sidebar_label: Ask AI about a canvas
 
 # Ask AI about a canvas
 
-An **AI assistant** is a box on a canvas where you ask Claude, ChatGPT or Gemini about what's on it. For example:
+An **AI assistant** is a box on a canvas where you ask Claude, ChatGPT, Gemini or another model about what's on it. For example:
 
 - "What did we decide about the launch date?"
 - "Which questions are still open?"
@@ -25,11 +25,17 @@ You need to:
 1. **[Sign in](index.md#sign-in-with-google-or-github)** with Google or GitHub.
 2. **Add an API key** for the service you want to ask: on the dashboard, select **API keys**.
 
-In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenAI** (ChatGPT) and **Google** (Gemini). Each has a link to where you make a key. Paste your key and select **Add key**. The key is checked with the service before it's kept, so a mistyped key is turned away at once.
+In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenAI** (ChatGPT), **Google** (Gemini) and **OpenRouter**. OpenRouter is one key for models from many companies, including cheap open models such as DeepSeek and Qwen. Each has a link to where you make a key. Paste your key and select **Add key**. The key is checked with the service before it's kept, so a mistyped key is turned away at once.
 
 - **Your key stays private.** It's kept encrypted, and it's never shown again, not even to you: you see only its last four characters. To change it, select **Replace**; to stop using it, select **Remove**, then **Really remove?**.
 - **Use a personal key**, ideally with a spending limit set at the service. Don't use a key shared with your team, or one used for anything in production.
 - **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos, pictures and widgets to the service (not the pictures themselves). When it uses its tools, it's sent more of the same, such as where items are. Don't ask about a canvas holding anything you wouldn't send to that service.
+
+### Choose a model
+
+Each key starts on its service's cheapest model, such as **Claude Haiku 5.5**, which is fine for most questions and changes. Once you've added a key, choose another under **Model** in its row for harder questions. The list shows each model's price, in US dollars per million tokens sent and received: a question about a busy canvas sends a few thousand tokens. Your choice is kept, also if you replace the key, and only your own questions use it.
+
+For OpenRouter, choose **Other model…** to use any model on [OpenRouter's list](https://openrouter.ai/models?supported_parameters=tools) that can use tools: type its id, such as `deepseek/deepseek-v4.1-flash`, and select **Use it**.
 
 If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
 
@@ -48,13 +54,13 @@ Your question appears for everyone, followed by "Claude is answering" and your n
 
 The assistant reads the canvas as it is when you ask, and remembers the conversation so far, so you can ask follow-up questions such as "And who raised that?".
 
-Under each answer is the model that wrote it, such as **claude-opus-5-5**. Hover over it to see whose key paid for it.
+Under each answer is the model that wrote it, such as **claude-haiku-5-5**. Hover over it to see whose key paid for it. Each person's questions are answered with the model they chose, so the models can differ.
 
 ## Ask it to change the canvas
 
 The assistant can also make changes when you ask it to: add, change, move and delete sticky notes, checklists and diagrams, add comments and replies, and resolve threads. For example, "Move the yellow notes into a row" or "Reply to Priya's question with the date we agreed".
 
-- **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **Claude (for *your name*)** (or ChatGPT or Gemini) shows on the canvas, pointing at each thing it changes.
+- **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **Claude (for *your name*)** (or ChatGPT, Gemini or OpenRouter) shows on the canvas, pointing at each thing it changes.
 - **Only this canvas,** and only when your question asks for a change. It won't delete anything you didn't clearly ask it to.
 - **At most 25 steps per question.** For bigger jobs, ask in parts.
 - **It says what it did.** The answer ends with a line such as "On this canvas, it added an item (3 times)."
@@ -64,12 +70,12 @@ On a locked canvas, it can only change things if the canvas is yours.
 
 ## Ask in a comment
 
-You don't need an assistant on the canvas to ask for help. Write **@Claude**, **@ChatGPT** or **@Gemini** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
+You don't need an assistant on the canvas to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
 
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
 - **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
-- **Its reply** comes from **Claude (for *your name*)**, or ChatGPT or Gemini, under your comment, and says what it changed. You can delete it; nobody can edit it.
+- **Its reply** comes from **Claude (for *your name*)**, or ChatGPT, Gemini or OpenRouter, under your comment, and says what it changed. You can delete it; nobody can edit it.
 - **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
 - **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
 - **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
@@ -80,7 +86,7 @@ Names starting with ✨, and names like **Claude (for Ada)**, are kept for assis
 
 ## Choose who answers
 
-At the top left of the assistant, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)** or **Gemini (Google)**. Everyone sees the change, and each person asks with their own key for the chosen service.
+At the top left of the assistant, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)**, **Gemini (Google)** or **OpenRouter**. Everyone sees the change, and each person asks with their own key for the chosen service.
 
 If you don't have a key for it, the assistant says so, with **Add a key**, which opens **API keys**.
 
