@@ -1,4 +1,3 @@
-import { type FlightStatus, fetchFlightStatus } from "./feeds/adsbLol.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -18,18 +17,14 @@ import {
   LIMITS,
   IMAGE_FILE,
   type ImageFileType,
-  SIM_AIRCRAFT_FEED,
   type ServerMessage,
   type Comment,
   type Thread,
-  TRANSIT_ID,
-  TRANSIT_ROUTE_FEEDS,
   type Typing,
   NOTE_SIZE,
   type Point,
   type WorldBox,
   feedInfo,
-  isAircraftFeed,
   isWallpaperFile,
   agentNameFor,
 } from "../shared/protocol.js";
@@ -138,10 +133,9 @@ import {
 import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
-import { RouteBook } from "./feeds/routes.js";
-import { TransitRouteBook } from "./feeds/transitRoutes.js";
-import { TrainTimetables } from "./feeds/trainTimetables.js";
-import { trafikverketLookup } from "./feeds/trafikverket.js";
+import { type FeedApiAnswer, FeedApis, isFeedApiPath } from "./feeds/apis.js";
+import { bearer, isLocalFeed } from "./feeds/link.js";
+import { type FeedRunner, RemoteFeeds, SplitFeeds } from "./feeds/remote.js";
 import type { Presence } from "./feeds/presence.js";
 import {
   type NoteChange,
@@ -194,8 +188,6 @@ import { assistantTools, changeSummary } from "./assistantTools.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
-import { WeatherBook } from "./weather.js";
-import { REACH_MAX_KM, REACH_MIN_KM, WEATHER_SETS, type WeatherSet } from "../shared/weather.js";
 import {
   UserError,
   addComment,
@@ -218,6 +210,13 @@ import {
 const PORT = Number(process.env.PORT ?? 3001);
 // On Railway, attach a volume and its mount path is used automatically.
 const DATA_ROOT = process.env.DATA_DIR ?? process.env.RAILWAY_VOLUME_MOUNT_PATH ?? "data";
+/**
+ * The feeds service (feeds/service.ts), when the live data feeds run there: its address, such as
+ * http://feeds.railway.internal:3002 on Railway's private network. Without it, this server runs them itself.
+ */
+const FEEDS_URL = process.env.FEEDS_URL?.trim().replace(/\/+$/, "") || null;
+/** The shared secret the feeds service asks for (its FEEDS_TOKEN). */
+const FEEDS_TOKEN = process.env.FEEDS_TOKEN?.trim() || null;
 const THREADS_DIR = path.resolve(DATA_ROOT, "threads");
 const CANVASES_DIR = path.resolve(DATA_ROOT, "canvases");
 const THUMBNAILS_DIR = path.resolve(DATA_ROOT, "thumbnails");
@@ -337,7 +336,8 @@ await apiKeys?.load();
 /** Times each account added an API key in the last hour (handleApiKeys). */
 const recentKeyAdds = new Map<string, number[]>();
 const CLIENT_CONFIG: ClientConfig = {
-  keyedFeeds: keyedFeeds(process.env),
+  // With a feeds service, the keys are its: it says which it has when the link opens (RemoteFeeds' keyedFeeds).
+  keyedFeeds: FEEDS_URL ? [] : keyedFeeds(process.env),
   mapKey: process.env.CARTO_API_KEY?.trim() || null,
   apiKeys: apiKeys !== null,
 };
@@ -516,29 +516,18 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/threads") return sendJson(res, 200, store.list(url.searchParams.get("canvas") ?? undefined));
   if (url.pathname === "/api/canvases") return sendJson(res, 200, summaries());
   if (url.pathname === "/api/config") return sendJson(res, 200, CLIENT_CONFIG);
-  // The flight search: a flight number or callsign to the callsign to follow, its airline and route.
-  if (url.pathname === "/api/flight") {
-    const q = (url.searchParams.get("q") ?? "").slice(0, 16);
+  // Live data lookups (feeds/apis.ts): flights, flight statuses, transit routes and weather. Run here,
+  // or passed on to the feeds service; limited here either way, by visitor.
+  if (isFeedApiPath(url.pathname)) {
     const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
     if (!allowed.ok) {
       res.setHeader("retry-after", String(allowed.retryAfterS));
-      return sendJson(res, 429, { error: "Too many searches. Try again in a moment." });
+      const searching = url.pathname.startsWith("/api/flight");
+      return sendJson(res, 429, { error: searching ? "Too many searches. Try again in a moment." : "Too many lookups. Try again in a moment." });
     }
-    const match = await routeBook.resolve(q);
-    if (!match) return sendJson(res, 404, { error: "Not a flight number." });
-    return sendJson(res, 200, match);
-  }
-  // A flight's status now (airborne, on the ground, not seen), asked after the search card is shown: it waits on adsb.lol.
-  if (url.pathname === "/api/flight/status") {
-    const callsign = (url.searchParams.get("callsign") ?? "").toUpperCase();
-    if (!/^[A-Z0-9]{2,8}$/.test(callsign)) return sendJson(res, 400, { error: "Not a callsign." });
-    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
-    if (!allowed.ok) {
-      res.setHeader("retry-after", String(allowed.retryAfterS));
-      return sendJson(res, 429, { error: "Too many searches. Try again in a moment." });
-    }
-    res.setHeader("cache-control", "no-store");
-    return sendJson(res, 200, { status: await flightStatusFor(callsign) });
+    const answer = await feedApiAnswer(url.pathname, url.searchParams);
+    for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
+    return sendJson(res, answer.status, answer.body);
   }
   // Where the visitor roughly is, from their address (DB-IP's database, on this server), for "Use my location" when the device can't say.
   if (url.pathname === "/api/locate") {
@@ -551,59 +540,6 @@ const server = http.createServer(async (req, res) => {
     }
     const place = ipLocator.locate(address);
     return place ? sendJson(res, 200, place) : sendJson(res, 404, { error: "Couldn't tell where your network is." });
-  }
-  // A transit route's details (name, shape, stops), for drawing a vehicle's route: TransitRouteBook.
-  if (url.pathname === "/api/transit/route") {
-    const feed = url.searchParams.get("feed") ?? "";
-    const id = url.searchParams.get("id") ?? "";
-    if (!TRANSIT_ROUTE_FEEDS.includes(feed) || !TRANSIT_ID.test(id)) return sendJson(res, 400, { error: "Not a route this server can look up." });
-    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
-    if (!allowed.ok) {
-      res.setHeader("retry-after", String(allowed.retryAfterS));
-      return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
-    }
-    try {
-      const route =
-        feed === "digitraffic.trains"
-          ? await trainTimetables.get(id)
-          : feed === "oxyfi.trains"
-            ? await (swedishTimetables?.get(id) ?? null)
-            : await transitRoutes.get(id);
-      if (route) res.setHeader("cache-control", route.refreshMs ? "no-cache" : "public, max-age=3600");
-      return route ? sendJson(res, 200, route) : sendJson(res, 404, { error: "No such route." });
-    } catch {
-      res.setHeader("retry-after", "60");
-      return sendJson(res, 503, { error: "The timetable service didn't answer. Try again in a minute." });
-    }
-  }
-  // Weather over an aircraft feed's map or 3D view (WeatherBook): one set (`set`: winds, air or surface),
-  // `reach` km each way from `lat`, `lon`; made up for the simulated aircraft.
-  if (url.pathname === "/api/weather") {
-    const set = url.searchParams.get("set") as WeatherSet;
-    const lat = Number(url.searchParams.get("lat"));
-    const lon = Number(url.searchParams.get("lon"));
-    const reach = Number(url.searchParams.get("reach"));
-    const feed = url.searchParams.get("feed") ?? "";
-    if (
-      !WEATHER_SETS.includes(set) ||
-      !isAircraftFeed(feed) ||
-      !(Math.abs(lat) <= 85) ||
-      !(Math.abs(lon) <= 180) ||
-      !(reach >= REACH_MIN_KM && reach <= REACH_MAX_KM)
-    )
-      return sendJson(res, 400, { error: "Not weather this server can give." });
-    const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "lookups");
-    if (!allowed.ok) {
-      res.setHeader("retry-after", String(allowed.retryAfterS));
-      return sendJson(res, 429, { error: "Too many lookups. Try again in a moment." });
-    }
-    const grid = await weatherBook.get(set, lat, lon, Math.round(reach), feed === SIM_AIRCRAFT_FEED);
-    if (grid === "busy" || grid === null) {
-      res.setHeader("retry-after", grid === "busy" ? "600" : "60");
-      return sendJson(res, 503, { error: "The weather isn't available just now. Try again later." });
-    }
-    res.setHeader("cache-control", "public, max-age=600");
-    return sendJson(res, 200, grid);
   }
   // The MCP endpoint for AI assistants: read-only tools over the same data as the two routes above (mcp.ts).
   if (url.pathname === "/mcp") {
@@ -2527,6 +2463,21 @@ function deliverFeed(feedId: string, events: FeedEvent[]): void {
   }
 }
 
+/** A feed's whole state again, to everyone it goes to: after the feeds service sent a fresh snapshot of it. */
+function resendFeed(feedId: string): void {
+  const uses = new Map<string, boolean>();
+  for (const [client, canvasId] of rooms) {
+    if (client.readyState !== WebSocket.OPEN) continue;
+    if (watching.get(client) !== feedId) {
+      if (!canvasId) continue;
+      if (!uses.has(canvasId)) uses.set(canvasId, feedsOn(canvasId).has(feedId));
+      if (!uses.get(canvasId)) continue;
+    }
+    behind.get(client)?.delete(feedId);
+    sendFeedSnapshot(client, feedId);
+  }
+}
+
 /** A feed's problems, and its recovery (no error). */
 const logFeed = (message: string, err: unknown) => (err == null ? console.log(message) : console.error(message, err));
 
@@ -2541,36 +2492,54 @@ function presence(): Presence {
   };
 }
 
-/** Weather for aircraft feeds' maps and 3D views, from Open-Meteo, kept an hour (weather.ts). */
-const weatherBook = new WeatherBook({ log: logFeed });
+/** The live data lookups, when this server runs the feeds itself (no FEEDS_URL). */
+const feedApis = FEEDS_URL ? null : new FeedApis({ env: process.env, cacheDir: path.join(DATA_ROOT, CACHE_DIR), log: logFeed });
 
-/** Flights' routes, for aircraft feeds and the flight search (feeds/routes.ts). */
-// Its files are kept in DATA_DIR/cache/routes (left out of backups), so a restart doesn't fetch them again.
-const routeBook = new RouteBook({ log: logFeed, dir: path.join(DATA_ROOT, CACHE_DIR, "routes") });
-/** Flight statuses by callsign, kept 30 s so searches don't spend adsb.lol's daily allowance. */
-const flightStatuses = new Map<string, { at: number; status: Promise<FlightStatus | null> }>();
-function flightStatusFor(callsign: string): Promise<FlightStatus | null> {
-  const now = Date.now();
-  const kept = flightStatuses.get(callsign);
-  if (kept && now - kept.at < 30_000) return kept.status;
-  for (const [k, v] of flightStatuses) if (now - v.at >= 30_000) flightStatuses.delete(k);
-  const status = fetchFlightStatus(callsign, process.env.ADSBLOL_API_KEY?.trim() || null);
-  flightStatuses.set(callsign, { at: now, status });
-  return status;
+/** A live data lookup (FEED_API_PATHS): answered by feedApis, or asked of the feeds service. */
+async function feedApiAnswer(pathname: string, params: URLSearchParams): Promise<FeedApiAnswer> {
+  if (feedApis) return (await feedApis.answer(pathname, params)) ?? { status: 404, body: { error: "Not found." } };
+  try {
+    const response = await fetch(`${FEEDS_URL}${pathname}?${params}`, {
+      headers: FEEDS_TOKEN ? { authorization: bearer(FEEDS_TOKEN) } : {},
+      signal: AbortSignal.timeout(30_000),
+    });
+    const headers: Record<string, string> = {};
+    for (const name of ["cache-control", "retry-after"]) {
+      const value = response.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    return { status: response.status, body: await response.json(), headers };
+  } catch (err) {
+    logFeed(`The feeds service didn't answer ${pathname}`, err);
+    return { status: 503, body: { error: "Live data isn't available just now. Try again in a minute." }, headers: { "retry-after": "60" } };
+  }
 }
-const trainTimetables = new TrainTimetables({ log: logFeed });
-// Sweden's, for Oxyfi's trains, only with a Trafikverket key.
-const trafikverketKey = process.env.TRAFIKVERKET_API_KEY?.trim();
-const swedishTimetables = trafikverketKey
-  ? new TrainTimetables({ lookup: trafikverketLookup({ apiKey: trafikverketKey }), service: "Trafikverket", log: logFeed })
-  : null;
-const transitRoutes = new TransitRouteBook({ apiKey: process.env.MBTA_API_KEY?.trim() || null, log: logFeed });
 
-const feedHub = new FeedHub({
-  sources: feedSources(logFeed, presence, process.env, routeBook),
+/**
+ * Runs the feeds: all of them here, or, with FEEDS_URL, only the app's own people online here and
+ * every other on the feeds service, mirrored by RemoteFeeds. Either way, deliverFeed() sends them on.
+ */
+const localSources = feedSources(logFeed, presence, process.env, feedApis?.routeBook);
+const localFeeds = new FeedHub({
+  sources: FEEDS_URL ? (feedId) => (isLocalFeed(feedId) ? localSources(feedId) : undefined) : localSources,
   deliver: deliverFeed,
   log: logFeed,
 });
+const feedHub: FeedRunner = FEEDS_URL
+  ? new SplitFeeds(
+      localFeeds,
+      new RemoteFeeds({
+        url: FEEDS_URL,
+        token: FEEDS_TOKEN,
+        deliver: deliverFeed,
+        reset: resendFeed,
+        keyedFeeds: (ids) => void (CLIENT_CONFIG.keyedFeeds = ids),
+        log: logFeed,
+      }),
+      isLocalFeed,
+    )
+  : localFeeds;
+if (FEEDS_URL) console.log(`Live data feeds from the feeds service at ${FEEDS_URL}`);
 
 /**
  * After a canvas's widgets changed: runs the feeds they now use, and sends any feed new to the

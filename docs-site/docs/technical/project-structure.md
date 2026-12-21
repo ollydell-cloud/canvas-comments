@@ -74,6 +74,10 @@ sidebar_label: Project structure
 │   │   ├── modelLibrary.test.ts  Tests that every library model has its .glb and picture, and is in the AsyncAPI document
 │   │   ├── feeds/             Live data (see Live data)
 │   │   │   ├── hub.ts         FeedHub: runs feeds while watched, batches every 250 ms, keeps snapshots, idle stop
+│   │   │   ├── service.ts     The feeds service: its own process (npm run dev:feeds), the feeds and lookups for the canvas server
+│   │   │   ├── link.ts        The canvas server's link to the feeds service: its messages, and the feeds kept local
+│   │   │   ├── remote.ts      RemoteFeeds (feeds mirrored from the service) and SplitFeeds (local and remote together)
+│   │   │   ├── apis.ts        FeedApis: the flight search, flight status, transit routes and weather lookups
 │   │   │   ├── normalize.ts   Checking and tidying each source event into a FeedEvent
 │   │   │   ├── buffer.ts      FeedBuffer (each key's latest and recent events) and PendingBatch (merging between batches)
 │   │   │   ├── simulated.ts   The simulated feeds: buses, prices, alerts, riders, and aircraft from simulatedAircraft.ts
@@ -364,6 +368,7 @@ sidebar_label: Project structure
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
+├── railway.feeds.json         The same for the feeds service, Railway's second service
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)
 ├── REVIEWERS.md               A guide for reviewers: the submitted version, where to look first, what came after
 ├── DECISIONS.md               Product and technical decisions, with reasons

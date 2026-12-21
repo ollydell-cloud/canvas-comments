@@ -32,6 +32,20 @@ export class FeedBuffer {
     }
   }
 
+  /**
+   * Fills an empty buffer from a feed.snapshot made by another server's buffer (the feeds service,
+   * mirrored by RemoteFeeds): its events, then its longer trails in place of those the events give.
+   */
+  restore(events: readonly FeedEvent[], trails: Readonly<Record<string, readonly TrailPoint[]>> = {}): void {
+    for (const event of events) this.add(event);
+    for (const [key, trail] of Object.entries(trails))
+      if (this.keys.has(key))
+        this.trailsByKey.set(
+          key,
+          trail.map((p) => [...p] as TrailPoint),
+        );
+  }
+
   private forget(key: string): void {
     this.keys.delete(key);
     this.trailsByKey.delete(key);

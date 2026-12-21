@@ -15,6 +15,29 @@ source ──raw events──▶ normalize() ──▶ FeedHub ──batch every
 
 The server is in `src/server/feeds/`; the client side in `src/client/feeds.ts` and `src/client/canvas/Widgets.tsx`.
 
+## The feeds service
+
+The feeds can run in the canvas server, or in their own process, the **feeds service** (`src/server/feeds/service.ts`), deployed as a second Railway service (see [Deployment](deployment.md#the-feeds-service)). Which one is decided by `FEEDS_URL` on the canvas server:
+
+- **Not set** (local development, and the default): the canvas server runs every feed itself, as above, and answers the live data lookups (`/api/flight`, `/api/flight/status`, `/api/transit/route`, `/api/weather`) with `FeedApis` (`apis.ts`).
+- **Set** to the service's address: the canvas server runs only **People online** (`app.online`, which counts its own connections: `LOCAL_FEEDS` in `link.ts`) and gets every other feed from the service.
+
+```
+browser ──/ws──▶ canvas server ──one WebSocket, /ws──▶ feeds service ──▶ adsb.lol, MBTA, Oxyfi, …
+        ◀feed.*─ RemoteFeeds (mirror)  ◀feed.snapshot/batch─ FeedHub
+        ──/api/weather…──▶ (rate limit) ──HTTP, passed on──▶ FeedApis
+```
+
+Browsers don't see the difference: they keep asking the canvas server, in the same messages, and the widgets are drawn on the canvas as before. Only the canvas server talks to the service:
+
+- **The link** (`link.ts`): the canvas server opens one WebSocket to the service's `/ws` and sends `feeds.want` with every feed it wants, the whole set each time (`syncFeeds()` decides, as above). The service answers with `feeds.hello` (the keyed feeds it has keys for, which become `keyedFeeds` in `GET /api/config`), a `feed.snapshot` of each newly wanted feed, then its `feed.batch`es.
+- **The mirror** (`RemoteFeeds` in `remote.ts`): keeps each wanted feed in a `FeedBuffer`, filled from the service's snapshot (`restore()`, trails included) and batches, so a browser's `feed.snapshot` is answered at once. When a fresh snapshot arrives, the canvas server sends it to every browser showing that feed (`resendFeed()`). `SplitFeeds` sends `app.online` to the local `FeedHub` and the rest to the mirror.
+- **Losing the link:** the mirror keeps what it has, and reconnects after 1, 2, 5, 10, then every 30 seconds; once back it asks again for every feed and passes the new snapshots on. Lookups answer 503 while the service is unreachable.
+- **Lookups:** the canvas server still applies the per-visitor limits, then passes the request on and copies the answer, its `cache-control` and `retry-after` included.
+- **Security:** with `FEEDS_TOKEN` set on both, the canvas server sends it as a bearer token, and the service refuses the link and the lookups without it. The service has no other routes but `/healthz`.
+
+The feeds' keys (`ADSBLOL_API_KEY`, `OXYFI_API_KEY`, `TRAFIKVERKET_API_KEY`, `MBTA_API_KEY`) belong on whichever server runs the feeds. "Use my location" (`/api/locate`) stays on the canvas server: it needs the visitor's own address.
+
 ## Feeds and kinds
 
 Every feed is listed in `FEEDS` in `src/shared/protocol.ts`, with its id, name, a sentence about it, and its **kind**. The kind decides the shape of the payload and which views can show it (`VIEWS_FOR_KIND`):
@@ -65,7 +88,7 @@ Every `LIMITS.feedBatchMs` (250 ms) the hub adds each pending batch to its buffe
 
 - A wanted feed that isn't running starts: its source's `start(emit)` is called.
 - A feed no longer wanted keeps running for `LIMITS.feedIdleMs` (30 s), so a reload or a quick visit elsewhere doesn't reconnect to a service; then it's stopped and its buffer dropped.
-- On shutdown, `feedHub.stopAll()` stops every source.
+- On shutdown, `feedHub.stopAll()` stops every source (with the feeds service: closes the link; the service keeps a feed running for its own idle time, then stops it).
 
 ## Snapshot, then batches
 
