@@ -1356,6 +1356,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want their own agents mentioned (step 3, through MCP). Step 2 added choosing a name from a list after `@`, and **Stop**, which only the writer sees and which drops the reply; what was already changed stays, for **Undo its last change**.
 
+### 133. Each person picks a model per key, starting on the cheapest; OpenRouter is a fourth provider
+
+**Decision:** Every API key has a model, chosen in **API keys** from a short list per provider (`AI_MODELS` in `src/shared/ai.ts`, with prices), cheapest first. The first is the default: Claude Haiku 5.5, GPT-6 Luna, Gemini 3.5 Flash-Lite, and Claude Haiku 5.5 through OpenRouter. OpenRouter is added as a provider through its OpenAI-style chat completions, and takes any model id it serves. `AI_MODEL_*` now sets only the default for people who haven't chosen.
+
+**Why:**
+- **Cost:** the old defaults were each provider's top model (Claude Opus 5.5 at $4 / $20 per million tokens, GPT-6.3 Astra at $8 / $40). Questions about a canvas and small edits work well on the small models, which cost 10 to 80 times less, and the person paying should choose.
+- **Per key, not per assistant:** each person pays for their own questions, so the model is theirs to choose, like the key. An assistant on a shared canvas can be answered by different models; each answer names its own.
+- **A list, not free text, for the three direct providers:** a typo would only fail at the first question, and the list shows prices. OpenRouter has hundreds of models, so it also takes any id.
+- **OpenRouter:** one key for many companies' models, including cheap open ones (DeepSeek, Qwen, GLM), without the app calling each company.
+
+**Cost:**
+- **Prices go stale:** the list's prices are copied from the providers (December 2026) and must be updated by hand, with the list itself as models come and go. A dropped model falls back to the default.
+- **Smaller models do less:** a long or tricky change may need a bigger model, chosen by the person.
+- **OpenRouter models vary:** some handle tools badly; a 400 for tools still answers without them (decision 128), and **Other model…** points to its tool-capable list.
+- **@OpenRouter:** the mention names the service, not the model, since the model is each writer's own.
+
+**Revisit when:** providers publish a stable way to list prices (then fetch the list), or people want a model per assistant rather than per person.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -113,7 +113,7 @@ How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state 
 [AI assistants](ai-assistant.md) answer with each person's own API key, kept encrypted on the volume. They're off until `KEYS_SECRET` is set on the service, and need sign-in (above):
 
 1. Run `openssl rand -base64 48` and set the result as `KEYS_SECRET` in Railway (the service's **Variables**). Keep a copy in a password manager: **changing or losing it makes every stored key unreadable**, and people have to add theirs again.
-2. Optionally, set `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI` or `AI_MODEL_GEMINI` to change a provider's model without a release.
+2. Optionally, set `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` or `AI_MODEL_OPENROUTER` to change a provider's default model without a release (people can still choose another under **API keys**).
 3. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` includes `"apiKeys":true`, and the dashboard shows **API keys** once signed in.
 
 The keys are in `/data/secrets/api-keys.json`, or with `STORAGE=postgres` in the `secrets` table, still encrypted under `KEYS_SECRET`; the nightly backup leaves either out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.
