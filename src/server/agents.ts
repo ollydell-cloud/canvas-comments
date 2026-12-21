@@ -111,10 +111,14 @@ export class AgentPresence {
 
 /** How an MCP change is described next to the assistant's pointer: "adding a note", "deleting 3 items". */
 export function agentStatus(verb: "adding" | "editing" | "deleting" | "restoring" | "moving" | "arranging", kinds: readonly string[]): string {
-  if (kinds.length === 1) return `${verb} ${kinds[0] === "item" ? "an item" : `a ${kinds[0]}`}`;
-  const one = kinds.every((k) => k === kinds[0]) ? kinds[0] : "item";
-  return `${verb} ${kinds.length} ${one === "item" || one === undefined ? "items" : `${one}s`}`;
+  const named = kinds.map((k) => KIND_LABELS[k] ?? k);
+  if (named.length === 1) return `${verb} ${/^[aeiou]/.test(named[0]!) ? "an" : "a"} ${named[0]}`;
+  const one = named.every((k) => k === named[0]) ? named[0] : "item";
+  return `${verb} ${named.length} ${one === "item" || one === undefined ? "items" : `${one}s`}`;
 }
+
+/** What the pointer's label calls an item kind, where it isn't the kind's own name. */
+const KIND_LABELS: Record<string, string> = { image: "picture", model: "3D model", stroke: "highlight" };
 
 /** How long an assistant's last change can be undone. */
 export const UNDO_TTL_MS = 30 * 60_000;

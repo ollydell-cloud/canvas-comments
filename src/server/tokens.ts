@@ -8,7 +8,7 @@ import { CONTROL_CHARS } from "./threads.js";
 /**
  * Personal access tokens: a signed-in person makes one for an AI assistant, which sends it to the
  * MCP endpoint (`Authorization: Bearer ccp_…`) to comment, reply, resolve and add notes as them,
- * and with the `edit` scope to change notes, checklists and diagrams too (DECISIONS.md, 127).
+ * and with the `edit` scope to change items on canvases too (DECISIONS.md, 127).
  * Only a SHA-256 hash of each token is kept, in `<DATA_DIR>/tokens.json`: the token itself is shown
  * once, when it's made. Tokens expire after TOKEN_TTL_MS and can be revoked. See DECISIONS.md (112).
  */

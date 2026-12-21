@@ -10,7 +10,7 @@ import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
  * **AI access** in the dashboard's top bar, for a signed-in person: the MCP endpoint's address, and
  * their personal access tokens (GET/POST/DELETE /api/tokens, src/server/tokens.ts), which let an AI
  * assistant comment, reply, resolve threads and add notes as them, and with **Can also edit**
- * change, move and delete notes, checklists and diagrams too. A new token is shown once.
+ * change, move and delete what's on the canvas too. A new token is shown once.
  */
 export function AiAccessButton({ author }: { author: string }) {
   const [open, setOpen] = useState(false);
@@ -165,7 +165,7 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
       <p className="text-muted">
         Connect an AI assistant, such as Claude, ChatGPT or Cursor, to read canvases and their comments. With an access token, it can also add comments, reply,
         resolve threads and add sticky notes, as <strong className="font-medium text-fg">{author}</strong>. A token that can also edit lets it change, move and
-        delete notes, checklists and diagrams.
+        delete what's on the canvas.
       </p>
 
       <CopyField
@@ -241,7 +241,10 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
               <input type="radio" name={`${titleId}-scope`} className="mt-1" checked={scope === "edit"} onChange={() => setScope("edit")} />
               <span>
                 <span className="font-medium">Can also edit</span>
-                <span className={`${hint} block`}>Also add, change, move and delete notes, checklists and diagrams, and undo its last change.</span>
+                <span className={`${hint} block`}>
+                  Also add, change, move and delete notes, checklists, diagrams and shapes, move, resize, layer and delete anything else, and undo its last
+                  change.
+                </span>
               </span>
             </label>
           </fieldset>

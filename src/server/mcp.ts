@@ -18,6 +18,7 @@ import {
   SHAPE_TYPES,
   type Shape,
   type ShapeType,
+  type Stroke,
   type TokenScope,
   type Thread,
   type Video,
@@ -57,6 +58,7 @@ export interface McpData {
   models(canvasId: string): CanvasModel[];
   assistants(canvasId: string): Assistant[];
   shapes(canvasId: string): Shape[];
+  strokes(canvasId: string): Stroke[];
 }
 
 /** Where a new thread is pinned: a point, and the item it's on (a note, checklist… id from get_canvas), if any. */
@@ -76,9 +78,9 @@ export interface McpWrites {
   reply(author: string, threadId: string, text: string, replyTo: string | null): Promise<Thread>;
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
-  /** A new note, checklist, diagram or shape on the canvas, on top of the others. */
+  /** A new note, checklist, diagram or shape on the canvas, on top of the others (ADD_KINDS). */
   addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
-  /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind. */
+  /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind (PLACE_KINDS: only its place and size). */
   updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
   /** Deletes items (kept for a while, so restore_items can bring them back). All are checked before any is deleted. */
   deleteItems(author: string, canvasId: string, itemIds: string[]): Promise<{ id: string; kind: ItemKind }[]>;
@@ -119,8 +121,17 @@ export interface ItemMove {
   h?: number;
 }
 
-/** The kinds of item the item tools can add, change and delete. */
-export const ITEM_KINDS = ["note", "checklist", "diagram", "shape"] as const;
+/** The kinds of item add_item can add, and update_item can change all of. */
+export const ADD_KINDS = ["note", "checklist", "diagram", "shape"] as const;
+/**
+ * The kinds of item the tools can move, resize, layer, line up, delete and bring back, but not add or
+ * change otherwise: a picture's file, a video's link, a widget's feed, a 3D model's look, a
+ * highlighter stroke's line and an AI assistant's conversation stay as people made them.
+ */
+export const PLACE_KINDS = ["image", "video", "widget", "model", "stroke", "assistant"] as const;
+/** Every kind of item the item tools work on. */
+export const ITEM_KINDS = [...ADD_KINDS, ...PLACE_KINDS] as const;
+export type AddKind = (typeof ADD_KINDS)[number];
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
 /** A shape's look, for the item tools: any of its fields but place, size and text (shapes.ts checks them). */
@@ -144,7 +155,10 @@ export type NewItem =
   | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string }
   | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle };
 
-/** updateItem's fields: each only for the kinds that have it (text: notes and shapes; color: notes; title and tasks: checklists; mermaid: diagrams; h: diagrams and shapes; style: shapes). */
+/**
+ * updateItem's fields: each only for the kinds that have it (text: notes and shapes; color: notes; title and tasks: checklists;
+ * mermaid: diagrams; w: all but notes and strokes; h: all but notes, checklists and strokes; style: shapes). x and y go together.
+ */
 export interface ItemChanges {
   style?: ShapeStyle;
   x?: number;
@@ -161,7 +175,16 @@ export interface ItemChanges {
 
 /** An item as it is after a change, with its kind. */
 export type ChangedItem =
-  { kind: "note"; item: Note } | { kind: "checklist"; item: Checklist } | { kind: "diagram"; item: Diagram } | { kind: "shape"; item: Shape };
+  | { kind: "note"; item: Note }
+  | { kind: "checklist"; item: Checklist }
+  | { kind: "diagram"; item: Diagram }
+  | { kind: "shape"; item: Shape }
+  | { kind: "image"; item: CanvasImage }
+  | { kind: "video"; item: Video }
+  | { kind: "widget"; item: Widget }
+  | { kind: "model"; item: CanvasModel }
+  | { kind: "stroke"; item: Stroke }
+  | { kind: "assistant"; item: Assistant };
 
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
@@ -248,6 +271,7 @@ export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSum
     ...data.models(canvasId).map((m) => box("model", m)),
     ...data.assistants(canvasId).map((a) => box("assistant", a)),
     ...data.shapes(canvasId).map((s) => box("shape", { id: s.id, ...shapeBox(s) })),
+    ...data.strokes(canvasId).map((s) => box("stroke", s)),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
 }
@@ -311,8 +335,16 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
       .shapes(canvasId)
       .filter((s) => inRegion(shapeBox(s)))
       .map((s) => shapeView(s)),
-    /** Other things taking space, which the tools can't change: AI assistants, and the canvas type's fixed items. */
-    otherItems: boxes.filter((b) => (b.kind === "assistant" || b.kind === "template") && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
+    strokes: data
+      .strokes(canvasId)
+      .filter(inRegion)
+      .map((s) => ({ id: s.id, ...place(s), color: s.color })),
+    assistants: data
+      .assistants(canvasId)
+      .filter(inRegion)
+      .map((a) => ({ id: a.id, ...place(a), provider: a.provider })),
+    /** Other things taking space, which the tools can't change: the canvas type's fixed items. */
+    otherItems: boxes.filter((b) => b.kind === "template" && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
 }
 
@@ -440,7 +472,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
               "that can also edit, under AI access on the dashboard. "
-            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to add, change, move and delete notes, checklists, diagrams and shapes. ") +
+            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to add, change, move and delete notes, checklists, diagrams and shapes, and to move, resize, layer and delete everything else. ") +
         UNTRUSTED,
     },
   );
@@ -529,9 +561,9 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
       title: "Read a canvas",
       description:
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
-        `and its sticky notes, checklists, Mermaid diagrams, video links, pictures (their names and links), live data widgets and 3D models, ` +
-        `each with its top left corner x, y and size w, h. bounds is the box around everything on the canvas; otherItems are things that take space ` +
-        `but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
+        `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
+        `3D models, highlighter strokes and AI assistants, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
+        `on the canvas; otherItems are things that take space but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -729,10 +761,11 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
         "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style. " +
+        "Pictures, videos, widgets, 3D models, highlighter strokes and AI assistants can't be added here, only moved, resized, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
-        kind: z.enum(ITEM_KINDS).describe("What to add."),
+        kind: z.enum(ADD_KINDS).describe("What to add."),
         x: coordinate.describe("Its left edge."),
         y: coordinate.describe("Its top edge."),
         w: length.optional().describe("Its width (checklists, diagrams and shapes)."),
@@ -756,18 +789,20 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   add(
     "update_item",
     {
-      title: "Change a note, checklist, diagram or shape",
+      title: "Change an item",
       description:
-        `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for a diagram or shape). ` +
+        `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for all but checklists). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields, its type too). Comments pinned to an item move with it.",
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields, its type too). " +
+        "Pictures, videos, widgets, 3D models and AI assistants: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
+        "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
       inputSchema: {
         canvasId,
         itemId: z.string().max(100).describe("The item's id, from get_canvas."),
         x: coordinate.optional().describe("Its new left edge (with y)."),
         y: coordinate.optional().describe("Its new top edge (with x)."),
-        w: length.optional().describe("Its new width (checklists, diagrams and shapes)."),
-        h: length.optional().describe("Its new height (diagrams and shapes)."),
+        w: length.optional().describe("Its new width (any item but a note or highlighter stroke)."),
+        h: length.optional().describe("Its new height (any item but a note, checklist or highlighter stroke)."),
         text: z.string().max(5000).optional().describe("A note's or shape's new text."),
         color: z.enum(NOTE_COLORS).optional().describe("A note's new colour."),
         title: z.string().min(1).max(200).optional().describe("A checklist's new title."),
@@ -775,7 +810,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's new Mermaid source."),
         style: style.optional(),
       },
-      annotations: { title: "Change a note, checklist, diagram or shape", ...WRITES, idempotentHint: true },
+      annotations: { title: "Change an item", ...WRITES, idempotentHint: true },
     },
     async ({ canvasId, itemId, ...changes }) =>
       change(async () => {
@@ -787,12 +822,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   add(
     "delete_items",
     {
-      title: "Delete notes, checklists, diagrams or shapes",
+      title: "Delete items",
       description:
-        `Deletes items from a canvas, as ${author}. They can be brought back for a while with restore_items, and people can undo it in the app's history. ` +
-        "If any id isn't a note, checklist, diagram or shape on the canvas, nothing is deleted. Only delete what the user asked you to.",
+        `Deletes items of any kind from a canvas, as ${author}. They can be brought back for a while with restore_items, and people can undo it in the app's history. ` +
+        "If any id isn't an item on the canvas, nothing is deleted. Only delete what the user asked you to.",
       inputSchema: { canvasId, itemIds },
-      annotations: { title: "Delete notes, checklists, diagrams or shapes", ...WRITES, destructiveHint: true, idempotentHint: true },
+      annotations: { title: "Delete items", ...WRITES, destructiveHint: true, idempotentHint: true },
     },
     async ({ canvasId, itemIds }) =>
       change(async () => {
@@ -805,7 +840,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     "restore_items",
     {
       title: "Bring back deleted items",
-      description: `Brings back notes, checklists, diagrams or shapes deleted from a canvas recently (by delete_items or in the app), as ${author}. If any can't be brought back, none is.`,
+      description: `Brings back items deleted from a canvas recently (by delete_items or in the app), as ${author}. If any can't be brought back, none is.`,
       inputSchema: { canvasId, itemIds },
       annotations: { title: "Bring back deleted items", ...WRITES, idempotentHint: true },
     },
@@ -819,11 +854,13 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   add(
     "move_items",
     {
-      title: "Move notes, checklists, diagrams or shapes",
+      title: "Move or resize items",
       description:
-        `Moves several items on a canvas at once, as ${author}, in one change that undo_last_change can undo: each to a new top left corner x, y, ` +
-        "and optionally a new width w (checklists, diagrams and shapes) and height h (diagrams and shapes). Comments pinned to an item move with it. " +
-        "If any id isn't a note, checklist, diagram or shape on the canvas, or has a size its kind doesn't, nothing moves. Use find_space or get_canvas's sizes to avoid covering other items.",
+        `Moves several items of any kind on a canvas at once (notes, checklists, diagrams, shapes, pictures, videos, widgets, 3D models, highlighter strokes, AI assistants), ` +
+        `as ${author}, in one change that undo_last_change can undo: each to a new top left corner x, y, and optionally a new width w ` +
+        "(any but notes and highlighter strokes) and height h (any but notes, checklists and highlighter strokes; a picture given only w or h keeps its shape). " +
+        "Comments pinned to an item move with it. If any id isn't an item on the canvas, or has a size its kind doesn't, nothing moves. " +
+        "Use find_space or get_canvas's sizes to avoid covering other items.",
       inputSchema: {
         canvasId,
         moves: z
@@ -832,7 +869,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
           .max(MAX_BATCH)
           .describe(`Where each item goes, at most ${MAX_BATCH}.`),
       },
-      annotations: { title: "Move notes, checklists, diagrams or shapes", ...WRITES, idempotentHint: true },
+      annotations: { title: "Move or resize items", ...WRITES, idempotentHint: true },
     },
     async ({ canvasId, moves }) =>
       change(async () => {
@@ -846,7 +883,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     {
       title: "Bring to front or send to back",
       description:
-        `Brings items in front of everything else on a canvas, or sends them behind it, as ${author}. ` +
+        `Brings items of any kind in front of everything else on a canvas, or sends them behind it, as ${author}: a picture behind the notes on it, say. ` +
         "Among themselves they keep the order given: the last id ends up on top of them.",
       inputSchema: {
         canvasId,
@@ -867,7 +904,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     {
       title: "Line up or space out items",
       description:
-        `Lines up notes, checklists, diagrams and shapes on a canvas, as ${author}: their left edges, centres or right edges across, or their ` +
+        `Lines up items of any kind on a canvas, as ${author}: their left edges, centres or right edges across, or their ` +
         "top edges, middles or bottom edges down, against the box round them all (align); or spaces them out so the gaps between them are " +
         "equal, keeping the first and last where they are (distribute, three or more). Give align or distribute. One change, undone with undo_last_change.",
       inputSchema: {
@@ -919,9 +956,21 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   return tools;
 }
 
+/**
+ * A new width and height for an item sized with both together (pictures, videos, widgets, 3D models,
+ * assistants), from the w and/or h an assistant gave: a picture given one keeps its shape, another
+ * keeps the size not given. Empty if neither was given.
+ */
+export function pairedSize(item: { w: number; h: number }, w: number | undefined, h: number | undefined, keepShape: boolean): { w?: number; h?: number } {
+  if (w === undefined && h === undefined) return {};
+  if (w !== undefined && h !== undefined) return { w, h };
+  if (!keepShape) return { w: w ?? item.w, h: h ?? item.h };
+  return w !== undefined ? { w, h: (w * item.h) / item.w } : { w: (h! * item.w) / item.h, h };
+}
+
 /** add_item's arguments as the item for its kind: fields of other kinds are refused, so a mistake isn't silently ignored. */
 export function newItem(args: {
-  kind: ItemKind;
+  kind: AddKind;
   x: number;
   y: number;
   w?: number;
@@ -1006,6 +1055,30 @@ export function itemView(changed: ChangedItem) {
     case "diagram": {
       const d = changed.item;
       return { kind: "diagram" as const, id: d.id, ...at, w: Math.round(d.w), h: Math.round(d.h), mermaid: d.source };
+    }
+    case "image": {
+      const i = changed.item;
+      return { kind: "image" as const, id: i.id, ...at, w: Math.round(i.w), h: Math.round(i.h), name: i.name };
+    }
+    case "video": {
+      const v = changed.item;
+      return { kind: "video" as const, id: v.id, ...at, w: Math.round(v.w), h: Math.round(v.h), url: v.url };
+    }
+    case "widget": {
+      const w = changed.item;
+      return { kind: "widget" as const, id: w.id, ...at, w: Math.round(w.w), h: Math.round(w.h), feed: w.feedId, view: w.view };
+    }
+    case "model": {
+      const m = changed.item;
+      return { kind: "model" as const, id: m.id, ...at, w: Math.round(m.w), h: Math.round(m.h), model: m.assetId, name: modelName(m) };
+    }
+    case "stroke": {
+      const s = changed.item;
+      return { kind: "stroke" as const, id: s.id, ...at, w: Math.round(s.w), h: Math.round(s.h), color: s.color };
+    }
+    case "assistant": {
+      const a = changed.item;
+      return { kind: "assistant" as const, id: a.id, ...at, w: Math.round(a.w), h: Math.round(a.h), provider: a.provider };
     }
   }
 }

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Assistant, CanvasSummary, Checklist, Comment, Diagram, Note, Thread } from "../shared/protocol.js";
+import type { Assistant, CanvasImage, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
 import {
   FIND_SPACE_GAP,
   MAX_BATCH,
@@ -19,6 +19,7 @@ import {
   type McpContext,
   type McpData,
   type McpWrites,
+  pairedSize,
   threadView,
   writeTools,
 } from "./mcp.js";
@@ -92,8 +93,42 @@ function data(threads: Thread[]): McpData {
     models: () => [],
     assistants: () => [],
     shapes: () => [],
+    strokes: () => [],
   };
 }
+
+const image: CanvasImage = {
+  id: "i1",
+  canvasId: "a",
+  x: 600,
+  y: 0,
+  w: 400,
+  h: 300,
+  file: "abc.png",
+  name: "Moodboard",
+  z: 0,
+  createdBy: "Ada",
+  createdAt: "2026-02-01T00:00:00.000Z",
+  updatedBy: "Ada",
+  updatedAt: "2026-02-01T00:00:00.000Z",
+};
+
+const stroke: Stroke = {
+  id: "s9",
+  canvasId: "a",
+  x: -100,
+  y: 500,
+  w: 50,
+  h: 20,
+  points: [0, 0, 50, 20],
+  color: "yellow",
+  width: 8,
+  z: 5,
+  createdBy: "Ada",
+  createdAt: "2026-02-01T00:00:00.000Z",
+  updatedBy: "Ada",
+  updatedAt: "2026-02-01T00:00:00.000Z",
+};
 
 const THREADS = [
   thread("t1", "a", [
@@ -135,14 +170,23 @@ describe("readCanvas", () => {
       ...data(THREADS),
       checklists: (id) => (id === "a" ? [checklist] : []),
       diagrams: (id) => (id === "a" ? [diagram] : []),
-      assistants: (id) => (id === "a" ? [{ id: "ai1", canvasId: "a", x: -500, y: 0, w: 300, h: 400 } as Assistant] : []),
+      assistants: (id) => (id === "a" ? [{ id: "ai1", canvasId: "a", x: -500, y: 0, w: 300, h: 400, provider: "anthropic" } as Assistant] : []),
     };
     const result = readCanvas(d, ORIGIN, "a", false)!;
     expect(result.checklists[0]).toMatchObject({ id: "k1", x: 300, y: 0, w: 280 });
     expect(result.checklists[0]!.h).toBeGreaterThan(0);
     expect(result.diagrams[0]).toMatchObject({ x: 0, y: 400, w: 400, h: 300 });
-    expect(result.otherItems).toEqual([{ id: "ai1", kind: "assistant", x: -500, y: 0, w: 300, h: 400 }]);
+    expect(result.assistants).toEqual([{ id: "ai1", x: -500, y: 0, w: 300, h: 400, provider: "anthropic" }]);
+    expect(result.otherItems).toEqual([]);
     expect(result.bounds).toEqual({ x: -500, y: 0, w: 1080, h: 700 });
+  });
+
+  it("lists highlighter strokes and pictures with their boxes, and counts them as taking space", () => {
+    const d: McpData = { ...data([]), images: (id) => (id === "a" ? [image] : []), strokes: (id) => (id === "a" ? [stroke] : []) };
+    const result = readCanvas(d, ORIGIN, "a", false)!;
+    expect(result.strokes).toEqual([{ id: "s9", x: -100, y: 500, w: 50, h: 20, color: "yellow" }]);
+    expect(result.images).toEqual([{ id: "i1", x: 600, y: 0, w: 400, h: 300, name: "Moodboard", url: "https://example.test/api/images/abc.png" }]);
+    expect(result.bounds).toEqual({ x: -100, y: 0, w: 1100, h: 520 });
   });
 
   it("reads only what's in a region, when given one", () => {
@@ -298,7 +342,37 @@ describe("newItem", () => {
   });
 });
 
+describe("pairedSize", () => {
+  const item = { w: 400, h: 300 };
+  it("keeps both sizes given, and gives nothing when neither is", () => {
+    expect(pairedSize(item, 200, 100, true)).toEqual({ w: 200, h: 100 });
+    expect(pairedSize(item, undefined, undefined, true)).toEqual({});
+  });
+  it("keeps a picture's shape when given one size", () => {
+    expect(pairedSize(item, 200, undefined, true)).toEqual({ w: 200, h: 150 });
+    expect(pairedSize(item, undefined, 600, true)).toEqual({ w: 800, h: 600 });
+  });
+  it("keeps the other size of anything else", () => {
+    expect(pairedSize(item, 200, undefined, false)).toEqual({ w: 200, h: 300 });
+    expect(pairedSize(item, undefined, 100, false)).toEqual({ w: 400, h: 100 });
+  });
+});
+
 describe("itemView", () => {
+  it("shows the items the tools only move with their place, size and what they are", () => {
+    expect(itemView({ kind: "image", item: image })).toEqual({ kind: "image", id: "i1", x: 600, y: 0, w: 400, h: 300, name: "Moodboard" });
+    expect(itemView({ kind: "stroke", item: stroke })).toEqual({ kind: "stroke", id: "s9", x: -100, y: 500, w: 50, h: 20, color: "yellow" });
+    expect(itemView({ kind: "assistant", item: { id: "ai1", x: 1, y: 2, w: 300, h: 400, provider: "anthropic" } as Assistant })).toEqual({
+      kind: "assistant",
+      id: "ai1",
+      x: 1,
+      y: 2,
+      w: 300,
+      h: 400,
+      provider: "anthropic",
+    });
+  });
+
   it("shows each kind with its kind and rounded positions", () => {
     expect(itemView({ kind: "note", item: note })).toEqual({ kind: "note", id: "n1", x: 1, y: 2, color: "yellow", text: "Remember the launch" });
     expect(itemView({ kind: "checklist", item: checklist })).toEqual({
@@ -650,6 +724,7 @@ describe("handleMcp over HTTP", () => {
     expect(wrongKind.isError).toBe(true);
     expect(result(wrongKind).error).toContain("A note has no mermaid");
     expect((await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "video", x: 0, y: 0 } })).isError).toBe(true);
+    expect((await client.callTool({ name: "add_item", arguments: { canvasId: "a", kind: "image", x: 0, y: 0 } })).isError).toBe(true);
     expect((await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: [] } })).isError).toBe(true);
     const tooMany = Array.from({ length: MAX_BATCH + 1 }, (_, i) => `n${i}`);
     expect((await client.callTool({ name: "delete_items", arguments: { canvasId: "a", itemIds: tooMany } })).isError).toBe(true);
@@ -712,6 +787,8 @@ describe("align_items", () => {
   const two: McpData = {
     ...data([]),
     notes: (id) => (id === "a" ? [note, { ...note, id: "n2", x: 300, y: 50 }] : []),
+    images: (id) => (id === "a" ? [image] : []),
+    strokes: (id) => (id === "a" ? [stroke] : []),
   };
   const tool = writeTools({ data: two, writes: fake.writes, origin: ORIGIN, version: "1" }, "Ada", "edit").find((t) => t.name === "align_items")!;
   const answer = async (args: Record<string, unknown>) => {
@@ -724,6 +801,11 @@ describe("align_items", () => {
     expect(fake.calls.at(-1)).toEqual(["moveItems", "Ada", "a", [{ itemId: "n2", x: 1, y: 50 }]]);
     await answer({ canvasId: "a", itemIds: ["n1", "n2"], align: "bottom" });
     expect(fake.calls.at(-1)).toEqual(["moveItems", "Ada", "a", [{ itemId: "n1", x: 1, y: 50 }]]);
+  });
+
+  it("lines up pictures and highlighter strokes too", async () => {
+    await answer({ canvasId: "a", itemIds: ["i1", "s9"], align: "top" });
+    expect(fake.calls.at(-1)).toEqual(["moveItems", "Ada", "a", [{ itemId: "s9", x: -100, y: 0 }]]);
   });
 
   it("says when nothing moves, and refuses both or neither, and items that aren't there", async () => {
