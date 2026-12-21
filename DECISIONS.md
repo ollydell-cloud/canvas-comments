@@ -1439,7 +1439,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 ### 137. Live data feeds can run as their own service, behind the canvas server
 
-**Decision:** The feeds and their lookups (flights, transit routes, weather) can run in a second process, the feeds service (`src/server/feeds/service.ts`), deployed as a second Railway service from the same repository (`railway.feeds.json`). With `FEEDS_URL` set, the canvas server keeps one WebSocket to it, mirrors the feeds its canvases want (`RemoteFeeds`), and passes lookups on; without it, it runs the feeds itself, as before. Browsers still talk only to the canvas server, and widgets are still drawn on the canvas. **People online** stays on the canvas server.
+**Decision:** The feeds and their lookups (flights, transit routes, weather) can run in a second process, the feeds service (`src/server/feeds/service.ts`), deployed as a second Railway service from the same repository, set up in its Railway settings (Railway no longer lets new services read a config file). With `FEEDS_URL` set, the canvas server keeps one WebSocket to it, mirrors the feeds its canvases want (`RemoteFeeds`), and passes lookups on; without it, it runs the feeds itself, as before. Browsers still talk only to the canvas server, and widgets are still drawn on the canvas. **People online** stays on the canvas server.
 
 **Why:**
 - **Widgets' data has little to do with comments:** outside services, keys, polling budgets and caches, and most of the code that changes for reasons of its own. Apart, a stuck or busy feed can't slow the canvas, and a feed fix doesn't restart everyone's canvas.

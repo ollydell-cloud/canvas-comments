@@ -25,6 +25,8 @@ Website: https://canvas-comments-production.up.railway.app. The app is at `/dash
 | Health check | `/healthz` |
 | Restart policy | On failure |
 
+**Before 1 January 2027:** `railway.json` is Railway's Config as Code, which is deprecated: Railway stops reading it after its cutoff, given as 1 January 2027 in its [Config as Code docs](https://docs.railway.com/deploy/config-as-code). Before then, enter the four settings above in the canvas service's **Settings** (or move them to Railway's Infrastructure as Code, `.railway/railway.ts`, with `railway config migrate`), clear its config file path, then delete `railway.json`. Until that's done, the file overrides those settings.
+
 **Node version:** 26, the current LTS. Railway's builder, [Railpack](https://railpack.com/languages/node), takes it from `engines.node` in `package.json` (`^26`: the latest 26.x), which it reads before `.nvmrc`; CI and `nvm` read `.nvmrc` (`26`). So all three run the same major version and pick up its patch releases. Railpack skips releases less than two weeks old, so a new patch reaches Railway a little later. The build log shows the version it installed. A `RAILPACK_NODE_VERSION` variable in Railway would override both. To move to a new major version, change `.nvmrc` and `engines.node` in both `package.json` files together.
 
 On the service:
@@ -38,23 +40,25 @@ On the service:
 
 The live data feeds can run as a second service in the same Railway project, from the same repository (see [Live data](live-data.md#the-feeds-service)). Until it's set up, the canvas server runs them itself, so nothing breaks before or during the move.
 
-`railway.feeds.json`:
+Railway no longer lets a new service read a config file such as `railway.json` (its Config as Code is deprecated, and new services can't opt in), so the feeds service's settings are entered in its **Settings** in Railway:
 
 | Setting | Value |
 |---|---|
-| Build command | `npm run build:feeds`: the server code only, no client, docs or website |
-| Watch paths | `src/server/**`, `src/shared/**`, `package.json`, `package-lock.json`, `tsconfig.server.json`, `railway.feeds.json`: changes to the client, docs or website don't redeploy it |
-| Start command | `node dist/node/server/feeds/service.js` |
-| Health check | `/healthz` |
+| **Build → Custom Build Command** | `npm run build:feeds`: the server code only, no client, docs or website |
+| **Build → Watch Paths** | `/src/server/**`, `/src/shared/**`, `/package.json`, `/package-lock.json`, `/tsconfig.server.json`: changes to the client, docs or website don't redeploy it |
+| **Deploy → Custom Start Command** | `node dist/node/server/feeds/service.js`: Node directly, as on the canvas service ([Clean shutdown](#clean-shutdown)) |
+| **Deploy → Healthcheck Path** | `/healthz` |
+| **Deploy → Restart Policy** | On failure |
+| **Source** | `main` branch, **Wait for CI** on |
+| **Networking** | No public domain: the canvas server reaches it at `feeds.railway.internal` on the private network |
 
 To set it up:
 
 1. **New service:** in the Railway project, **New → GitHub Repo**, this repository. Name it `feeds`.
-2. **Config file:** in its **Settings → Config-as-code**, set the path to `/railway.feeds.json`. Turn on **Wait for CI** under **Source**, as on the canvas service.
-3. **No public domain:** leave **Networking** without one. The canvas server reaches it at `feeds.railway.internal` on the private network.
-4. **Variables on `feeds`:** `PORT=3002`, so its private address has a known port; `FEEDS_TOKEN`, a random string of 32 characters or more (`openssl rand -hex 32`), and move the feeds' keys here from the canvas service: `ADSBLOL_API_KEY`, `OXYFI_API_KEY`, `TRAFIKVERKET_API_KEY`, `MBTA_API_KEY`. Move Oxyfi's key, don't copy it: a key serves one connection, so two services with it take turns cutting each other off.
-5. **Variables on the canvas service:** `FEEDS_URL=http://feeds.railway.internal:3002` and the same `FEEDS_TOKEN`. Railway redeploys it.
-6. **Check:** the canvas service's **Deploy Logs** say `Live data feeds from the feeds service at …`, with no `Feeds service link failed` after it; `GET /api/config` lists the keyed feeds in `keyedFeeds`; and a widget, such as `/widgets/sim.aircraft`, moves. The feeds service's logs show each feed starting.
+2. **Settings:** enter the ones in the table above. The top of its first build log names any config file it read; it should name none, and run `npm run build:feeds`.
+3. **Variables on `feeds`:** `PORT=3002`, so its private address has a known port; `FEEDS_TOKEN`, a random string of 32 characters or more (`openssl rand -hex 32`), and move the feeds' keys here from the canvas service: `ADSBLOL_API_KEY`, `OXYFI_API_KEY`, `TRAFIKVERKET_API_KEY`, `MBTA_API_KEY`. Move Oxyfi's key, don't copy it: a key serves one connection, so two services with it take turns cutting each other off.
+4. **Variables on the canvas service:** `FEEDS_URL=http://feeds.railway.internal:3002` and the same `FEEDS_TOKEN`. Railway redeploys it.
+5. **Check:** the canvas service's **Deploy Logs** say `Live data feeds from the feeds service at …`, with no `Feeds service link failed` after it; `GET /api/config` lists the keyed feeds in `keyedFeeds`; and a widget, such as `/widgets/sim.aircraft`, moves. The feeds service's logs show `canvas-comments feeds service listening on :3002`.
 
 **Volume:** none needed. The flight routes' files are kept in `<DATA_DIR>/cache/routes/` when there's a volume, and fetched again after each deploy when there isn't.
 
