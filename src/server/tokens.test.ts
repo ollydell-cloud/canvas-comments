@@ -4,7 +4,17 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_TOKENS_PER_ACCOUNT, TOKEN_PREFIX, TOKEN_TTL_MS, TokenStore, bearerToken, cleanTokenName, cleanTokenScope, handleTokens } from "./tokens.js";
+import {
+  MAX_TOKENS_PER_ACCOUNT,
+  TOKEN_PREFIX,
+  TOKEN_TTL_MS,
+  TokenStore,
+  bearerToken,
+  cleanTokenHandle,
+  cleanTokenName,
+  cleanTokenScope,
+  handleTokens,
+} from "./tokens.js";
 
 let dir: string;
 let file: string;
@@ -50,7 +60,7 @@ describe("TokenStore", () => {
     tokens.verify(token, NOW + 1000);
     const [listed] = tokens.list("github:1", NOW + 2000);
     expect(listed!.lastUsedAt).toBe(new Date(NOW + 1000).toISOString());
-    expect(Object.keys(listed!).sort()).toEqual(["createdAt", "expiresAt", "hint", "id", "lastUsedAt", "name", "scope"]);
+    expect(Object.keys(listed!).sort()).toEqual(["createdAt", "expiresAt", "handle", "hint", "id", "lastUsedAt", "name", "scope"]);
   });
 
   it("makes a token that comments, unless it's asked to edit too, and says which", () => {
@@ -59,8 +69,8 @@ describe("TokenStore", () => {
     const editing = tokens.create("github:1", "b", NOW, "edit");
     expect(commenting.info.scope).toBe("comment");
     expect(editing.info.scope).toBe("edit");
-    expect(tokens.check(commenting.token, NOW)).toEqual({ accountId: "github:1", scope: "comment" });
-    expect(tokens.check(editing.token, NOW)).toEqual({ accountId: "github:1", scope: "edit" });
+    expect(tokens.check(commenting.token, NOW)).toEqual({ id: commenting.info.id, accountId: "github:1", scope: "comment" });
+    expect(tokens.check(editing.token, NOW)).toEqual({ id: editing.info.id, accountId: "github:1", scope: "edit" });
     expect(tokens.check("nope", NOW)).toBeNull();
     expect(() => tokens.create("github:1", "c", NOW, "admin")).toThrow(/comment/);
     expect(cleanTokenScope(undefined)).toBe("comment");
@@ -127,6 +137,51 @@ describe("TokenStore", () => {
     for (let i = 0; i < MAX_TOKENS_PER_ACCOUNT; i++) tokens.create("github:1", `t${i}`, NOW);
     expect(() => tokens.create("github:1", "one more", NOW)).toThrow(/at most/);
     expect(() => tokens.create("google:2", "another account", NOW)).not.toThrow();
+  });
+});
+
+describe("handles", () => {
+  it("takes one word, without the @, and none when empty", () => {
+    expect(cleanTokenHandle("Cursor")).toBe("Cursor");
+    expect(cleanTokenHandle(" @cursor_2 ")).toBe("cursor_2");
+    expect(cleanTokenHandle("")).toBeNull();
+    expect(cleanTokenHandle(null)).toBeNull();
+    expect(() => cleanTokenHandle("Claude Code")).toThrow("one word");
+    expect(() => cleanTokenHandle("2fast")).toThrow("starting with a letter");
+    expect(() => cleanTokenHandle("x".repeat(21))).toThrow("at most 20");
+  });
+
+  it("refuses the built-in assistants' names and the owner's other handles", () => {
+    expect(() => cleanTokenHandle("claude")).toThrow("canvas's own assistant");
+    expect(() => cleanTokenHandle("ChatGPT")).toThrow("canvas's own assistant");
+    expect(() => cleanTokenHandle("openrouter")).toThrow("canvas's own assistant");
+    expect(() => cleanTokenHandle("cursor", ["Cursor"])).toThrow("already @cursor");
+  });
+
+  it("keeps a handle per token, lets it change, and gives older tokens none", async () => {
+    const store = open();
+    const a = store.create("github:1", "Cursor on my laptop", NOW, "edit", "Cursor");
+    const b = store.create("github:1", "Claude Code", NOW, "comment");
+    expect(a.info.handle).toBe("Cursor");
+    expect(b.info.handle).toBeNull();
+    expect(() => store.create("github:1", "Another", NOW, "comment", "cursor")).toThrow("already @cursor");
+    expect(store.create("github:2", "Someone else's", NOW, "comment", "Cursor").info.handle).toBe("Cursor");
+    expect(store.setHandle("github:1", b.info.id, "Coder", NOW)?.handle).toBe("Coder");
+    expect(store.setHandle("github:2", b.info.id, "Mine", NOW)).toBeNull();
+    expect(
+      store
+        .handles("github:1", NOW)
+        .map((h) => h.handle)
+        .sort(),
+    ).toEqual(["Coder", "Cursor"]);
+    expect(store.check(a.token, NOW)?.id).toBe(a.info.id);
+    await store.flush();
+
+    const old = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>[];
+    await writeFile(file, JSON.stringify(old.map(({ handle: _handle, ...rest }) => rest)));
+    const reloaded = new TokenStore(file);
+    await reloaded.load(NOW);
+    expect(reloaded.list("github:1", NOW).map((t) => t.handle)).toEqual([null, null]);
   });
 });
 
@@ -208,6 +263,20 @@ describe("handleTokens", () => {
     expect(tokens.check(made.token)?.scope).toBe("edit");
     const bad = await post({ name: "x", scope: "everything" });
     expect(bad.status).toBe(400);
+  });
+
+  it("sets a handle when making a token, and changes it with PATCH", async () => {
+    const made = (await (await post({ name: "Cursor on my laptop", handle: "Cursor" })).json()) as { info: { id: string; handle: string } };
+    expect(made.info.handle).toBe("Cursor");
+    const patch = (id: string, body: unknown, origin = ORIGIN) =>
+      fetch(`${base}/api/tokens/${id}`, { method: "PATCH", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const changed = await patch(made.info.id, { handle: "Cur" });
+    expect(changed.status).toBe(200);
+    expect(((await changed.json()) as { info: { handle: string } }).info.handle).toBe("Cur");
+    expect((await patch(made.info.id, { handle: "Gemini" })).status).toBe(400);
+    expect((await patch(made.info.id, { handle: "x" }, "https://evil.example")).status).toBe(403);
+    expect((await patch("nope", { handle: "x" })).status).toBe(404);
+    expect(((await (await patch(made.info.id, { handle: null })).json()) as { info: { handle: null } }).info.handle).toBeNull();
   });
 
   it("says what's wrong with a name", async () => {

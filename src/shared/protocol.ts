@@ -1233,6 +1233,11 @@ export interface AccessToken {
   id: string;
   /** What it's for, such as "Claude Code on my laptop". */
   name: string;
+  /**
+   * The one word its owner mentions it by in a comment, "@Cursor" for "Cursor", so an agent using this
+   * token hears about it (get_mentions); null if it has none. Unique among the owner's tokens.
+   */
+  handle: string | null;
   /** What it lets an assistant do (TOKEN_SCOPES). */
   scope: TokenScope;
   /** The token's last 4 characters, to tell tokens apart. */

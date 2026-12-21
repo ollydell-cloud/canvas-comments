@@ -66,6 +66,9 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
   const [tokens, setTokens] = useState<AccessToken[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [handle, setHandle] = useState("");
+  /** The token whose handle is being changed, and what's typed. */
+  const [renaming, setRenaming] = useState<{ id: string; handle: string } | null>(null);
   const [scope, setScope] = useState<TokenScope>("comment");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<{ token: string; name: string; scope: TokenScope } | null>(null);
@@ -103,17 +106,39 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
     setBusy(true);
     setProblem(null);
     try {
-      const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, scope }) });
+      const res = await fetch("/api/tokens", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, scope, handle }),
+      });
       if (!res.ok) return setProblem(await errorOf(res));
       const body = (await res.json()) as { token: string; info: AccessToken };
       setMade({ token: body.token, name: body.info.name, scope: body.info.scope });
       setName("");
+      setHandle("");
       setScope("comment");
       await load();
     } catch {
       setProblem("Couldn't reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveHandle = async () => {
+    if (!renaming) return;
+    setProblem(null);
+    try {
+      const res = await fetch(`/api/tokens/${encodeURIComponent(renaming.id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ handle: renaming.handle }),
+      });
+      if (!res.ok) return setProblem(await errorOf(res));
+      setRenaming(null);
+      await load();
+    } catch {
+      setProblem("Couldn't reach the server. Check your connection and try again.");
     }
   };
 
@@ -182,6 +207,27 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
               Create token
             </button>
           </div>
+          <label htmlFor={`${titleId}-handle`} className="mt-1 font-medium">
+            Mention as <span className="font-normal text-muted">(optional)</span>
+          </label>
+          <div className="flex items-center gap-1">
+            <span className="text-muted" aria-hidden="true">
+              @
+            </span>
+            <input
+              id={`${titleId}-handle`}
+              className={`${field} max-w-48`}
+              placeholder="Cursor"
+              value={handle}
+              maxLength={20}
+              autoComplete="off"
+              aria-describedby={`${titleId}-handle-hint`}
+              onChange={(e) => setHandle(e.target.value)}
+            />
+          </div>
+          <p id={`${titleId}-handle-hint`} className={hint}>
+            One word. Write it after @ in a comment, and the assistant using this token can pick it up with get_mentions. Only your own comments reach it.
+          </p>
           <fieldset className="mt-1 flex flex-col gap-1">
             <legend className="sr-only">What it can do</legend>
             <label className="flex items-start gap-2">
@@ -225,6 +271,42 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
                     {t.name} <span className="font-mono text-xs font-normal text-muted">…{t.hint}</span>
                   </div>
                   <div className={hint}>{t.scope === "edit" ? "Can comment and edit" : "Can comment"}</div>
+                  {renaming?.id === t.id ? (
+                    <form
+                      className="mt-1 flex items-center gap-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveHandle();
+                      }}
+                    >
+                      <span className="text-muted" aria-hidden="true">
+                        @
+                      </span>
+                      <input
+                        className={`${field} max-w-40 py-1 text-xs`}
+                        aria-label={`Mention ${t.name} as`}
+                        placeholder="None"
+                        value={renaming.handle}
+                        maxLength={20}
+                        autoComplete="off"
+                        // oxlint-disable-next-line jsx-a11y/no-autofocus -- it opens on purpose, from Change
+                        autoFocus
+                        onChange={(e) => setRenaming({ id: t.id, handle: e.target.value })}
+                        onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), setRenaming(null))}
+                      />
+                      <button type="submit" className={`${btnLink} text-xs`}>
+                        Save
+                      </button>
+                    </form>
+                  ) : (
+                    <div className={hint}>
+                      {t.handle ? <>Mention as @{t.handle}</> : "No handle"}
+                      {" · "}
+                      <button type="button" className={`${btnLink} text-xs`} onClick={() => setRenaming({ id: t.id, handle: t.handle ?? "" })}>
+                        {t.handle ? "Change" : "Add one"}
+                      </button>
+                    </div>
+                  )}
                   <div className={hint}>
                     <Tooltip label="Created" detail={dateTime(t.createdAt)}>
                       <span>Created {timeAgo(t.createdAt)}</span>

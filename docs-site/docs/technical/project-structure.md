@@ -124,6 +124,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
+│   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
+│   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
 │   │   ├── apiKeys.ts         People's own AI API keys: ApiKeyStore (secrets/api-keys.json, AES-256-GCM under KEYS_SECRET, each key's model), /api/keys
 │   │   ├── apiKeys.test.ts    Tests for the key encryption and routes

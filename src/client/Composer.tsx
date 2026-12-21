@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { LIMITS } from "../shared/protocol.js";
 import { TOUCH, useMediaQuery } from "./media.js";
 import { type MentionOption, mentionAt, mentionOptions, useMentionables } from "./mentionsContext.js";
@@ -54,14 +55,15 @@ export function Composer({
     if (!picking || !el) return;
     const caret = el.selectionStart;
     const next = (body.slice(0, picking.start) + option.insert + body.slice(caret)).slice(0, LIMITS.bodyMax);
-    setBody(next);
-    setPicking(null);
+    // The new text is in the box before the caret moves, both before the next key is read.
+    flushSync(() => {
+      setBody(next);
+      setPicking(null);
+    });
     onTyping?.(true);
     const at = Math.min(picking.start + option.insert.length, next.length);
-    requestAnimationFrame(() => {
-      el.focus({ preventScroll: true });
-      el.setSelectionRange(at, at);
-    });
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(at, at);
   };
   // Touch keyboards have no Shift + Enter: there Return adds a line and a button sends.
   const touch = useMediaQuery(TOUCH);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
+import { handlesMentioned, isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
 
 describe("mentionedProvider", () => {
   it("finds each assistant's name, in any case", () => {
@@ -67,5 +67,13 @@ describe("isAssistantName", () => {
     expect(isAssistantName("Claude (for Ada)")).toBe(true);
     expect(isAssistantName("Ada")).toBe(false);
     expect(isAssistantName("Claude")).toBe(false);
+  });
+});
+
+describe("handlesMentioned", () => {
+  it("finds a person's agents by handle, as whole words, in any case", () => {
+    expect(handlesMentioned("@cursor and @Coder-2, please", ["Cursor", "Coder-2", "Other"])).toEqual(["Cursor", "Coder-2"]);
+    expect(handlesMentioned("@Cursory look, me@Cursor", ["Cursor"])).toEqual([]);
+    expect(handlesMentioned("nothing here", [])).toEqual([]);
   });
 });

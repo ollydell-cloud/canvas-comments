@@ -19,6 +19,7 @@ import {
   type McpContext,
   type McpData,
   type McpWrites,
+  threadView,
   writeTools,
 } from "./mcp.js";
 import { UserError } from "./threads.js";
@@ -409,6 +410,22 @@ function fakeWrites() {
       if (canvasId === "b") throw new UserError("There's nothing of the assistant's to undo here.");
       return { undone: 2, skipped: 1 };
     },
+    async mentions(author, tokenId, canvasId, waitMs) {
+      calls.push(["mentions", author, tokenId, canvasId, waitMs]);
+      return [
+        {
+          mentionId: "m1",
+          canvasId: "a",
+          thread: threadView(thread("t1", "a", [comment("c1", author, "@Cursor make it blue", "2026-05-01T00:00:00.000Z")])),
+          pinnedTo: null,
+          request: { commentId: "c1", author, text: "@Cursor make it blue" },
+        },
+      ];
+    },
+    async markMention(author, tokenId, mentionId) {
+      calls.push(["markMention", author, tokenId, mentionId]);
+      return mentionId === "m1";
+    },
   };
   return { calls, writes };
 }
@@ -416,6 +433,8 @@ function fakeWrites() {
 const TOKEN = "ccp_valid";
 /** A token that can only comment and add notes. */
 const COMMENT_TOKEN = "ccp_comment";
+/** A token whose owner mentions it by its handle: it gets get_mentions and mark_mention. */
+const MENTION_TOKEN = "ccp_mention";
 
 describe("handleMcp over HTTP", () => {
   let server: http.Server;
@@ -424,7 +443,14 @@ describe("handleMcp over HTTP", () => {
   const ctx: McpContext = {
     data: data(THREADS),
     writes: fake.writes,
-    author: (token) => (token === TOKEN ? { name: "Ada", scope: "edit" } : token === COMMENT_TOKEN ? { name: "Ada", scope: "comment" } : null),
+    author: (token) =>
+      token === TOKEN
+        ? { name: "Ada", scope: "edit" }
+        : token === COMMENT_TOKEN
+          ? { name: "Ada", scope: "comment" }
+          : token === MENTION_TOKEN
+            ? { name: "Ada", scope: "comment", tokenId: "tok1" }
+            : null,
     origin: ORIGIN,
     version: "1.2.3",
   };
@@ -465,6 +491,24 @@ describe("handleMcp over HTTP", () => {
     const region = result(await client.callTool({ name: "get_canvas", arguments: { canvasId: "a", region: { x: 5000, y: 5000, w: 10, h: 10 } } }));
     expect(region.notes).toEqual([]);
     await client.close();
+  });
+
+  it("with a token's id, adds get_mentions and mark_mention, for that token", async () => {
+    const client = await connect(MENTION_TOKEN);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("get_mentions");
+    expect(names).toContain("mark_mention");
+    const got = result(await client.callTool({ name: "get_mentions", arguments: { wait: 2.5, canvasId: "a" } }));
+    expect(got.mentions[0]).toMatchObject({ mentionId: "m1", request: { text: "@Cursor make it blue" } });
+    expect(fake.calls.at(-1)).toEqual(["mentions", "Ada", "tok1", "a", 2500]);
+    expect(result(await client.callTool({ name: "mark_mention", arguments: { mentionId: "m1" } }))).toEqual({ mentionId: "m1", status: "done" });
+    expect((await client.callTool({ name: "mark_mention", arguments: { mentionId: "gone" } })).isError).toBe(true);
+    expect((await client.callTool({ name: "get_mentions", arguments: { wait: 60 } })).isError).toBe(true);
+    await client.close();
+    const plain = await connect(TOKEN);
+    expect((await plain.listTools()).tools.map((t) => t.name)).not.toContain("get_mentions");
+    await plain.close();
+    fake.calls.length = 0; // the next test reads the calls from scratch
   });
 
   it("with a valid token, adds the write tools, which act as the token's owner", async () => {

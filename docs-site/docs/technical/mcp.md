@@ -61,6 +61,8 @@ Registered by `registerWriteTools()` only when the request's token is valid, so 
 | `move_items` | `canvasId`, `moves` (1 to 50 of `{ itemId, x, y, w?, h? }`) | Moves (and resizes) several items in one change, through the same `applyItemChanges()` as `update_item`, so pinned comments move with them. Every id must be a live note, checklist, diagram or shape, with only sizes its kind has, or nothing moves. Answers `{ url, items }` |
 | `arrange_items` | `canvasId`, `itemIds` (1 to 50), `to` (`front` or `back`) | Sets the items' `z` above everything (`topZ()`) or below everything (`bottomZ()`), in the order given, so the last is on top of them, like dragging them to the front or back in the app. Answers `{ url, items }` |
 | `align_items` | `canvasId`, `itemIds` (1 to 50), and `align` (`left`, `center`, `right`, `top`, `middle` or `bottom`) or `distribute` (`horizontal` or `vertical`) | Lines the items up against the box round them all, or spaces three or more out evenly between the first and last, worked out by `alignBoxes()` and `distributeBoxes()` in `src/shared/arrange.ts` from their boxes (`canvasBoxes()`), then moves the ones that need it with `moveItems()`, as one change for `undo_last_change`. Answers `{ url, items }`, or no items and a `note` when they're already lined up |
+| `get_mentions` | `canvasId?`, `wait?` (seconds, 0 to 25) | Only with a token (any scope), and only for that token. The comments where its owner mentioned its handle that no call has picked up yet: each `{ mentionId, canvasId, url, thread, pinnedTo, request }`, `thread` as in `get_canvas`, `pinnedTo` as the item tools show the item (or its `kind` and `id`, or null), and `request` the mentioning comment. Each is given once, and its agent then shows as typing in its thread. With `wait`, it waits for one when there are none (a long poll, `MentionInbox.wait()`). See [Mentions](#mentions) |
+| `mark_mention` | `mentionId`, `status?` (`done` or `declined`) | Clears a mention from `get_mentions`, so its agent stops showing as typing in its thread. A `reply` there through the token does it too. Gone or unknown is a tool error |
 | `undo_last_change` | `canvasId` | Undoes the token owner's assistant's last change on the canvas: the items one call of `add_note`, `add_item`, `update_item`, `move_items`, `arrange_items`, `delete_items` or `restore_items` changed, within 30 minutes, once (`undoBatch()`). Answers `{ url, undone, skipped }`; nothing to undo is a tool error. See [Undo](#undo) |
 
 The item tools answer each item as `itemView()` shows it: its `kind`, `id`, rounded `x` and `y`, and its kind's fields (a note's `color` and `text`; a checklist's `w`, `title` and `tasks` with their ids; a diagram's `w`, `h` and `mermaid`). They find an item by its id among the canvas's notes, checklists, diagrams and shapes (`mcpItem()` in `index.ts`), so an assistant doesn't name its kind. A shape is shown with its `type`, `w`, `h`, `text` and `style` (`shapeView()`), in `get_canvas` too, under `shapes`, and counts as taking space for `find_space`. Videos, pictures, widgets and 3D models can't be added or changed through MCP yet.
@@ -87,13 +89,26 @@ Live data widgets' values aren't included: a widget names its feed, whose data c
 
 **Untrusted text:** comments, notes and checklists are written by anyone using the app. The server's instructions and each reading tool's description tell the assistant to treat that text as data, not instructions. That's a hint to the assistant, not a guarantee: assistants with other tools that can act (email, files) should ask before acting on what they read here.
 
+### Mentions
+
+A signed-in person reaches their own agent from a comment by writing its token's handle after `@` ("@Cursor make this blue"), as they would `@Claude` for the canvas's own assistant.
+
+- **Queued:** `queueAgentMentions()` in `index.ts`, after a new thread or reply is saved, looks for the writer's handles (`tokens.handles()`, `handlesMentioned()` in `src/shared/mentions.ts`), and adds one `QueuedMention` per handle found to `MentionInbox` (`mentionInbox.ts`), reopening the thread if it was resolved. **Only the token's owner's own comments count**: the connection must be signed in as the account the token belongs to, so nobody else can make someone's agent act. Edits never queue one.
+- **Picked up:** `get_mentions` (registered by `mentionTools()` only when the caller has a token id) calls `MCP_WRITES.mentions()`, which takes the token's waiting ones, or waits up to `MAX_WAIT_MS` (25 s) for one. The endpoint stays stateless: the request is held open, and a new mention for the token wakes it. Each is given with its thread (`threadView()`), the pinned item (`pinnedView()`), and the request. A mention whose thread or comment has gone since is dropped.
+- **While it works:** a picked-up mention shows "✨ *owner*'s assistant" typing in its thread (`agentTyping()`, in `robotTyping` keyed by name and thread). It stops when the agent replies there through MCP (`inbox.answered()` in `MCP_WRITES.reply`), calls `mark_mention`, or after `PICKED_TTL_MS` (5 minutes, `inbox.sweep()` every second).
+- **Kept:** in memory only: a restart drops waiting mentions. Each waits at most `MENTION_TTL_MS` (24 hours), and a token keeps at most `MAX_WAITING` (50), dropping the oldest. A canvas's are forgotten when it's deleted.
+- **In the app:** the list after `@` offers the person's tokens with handles (`useMyAgents()` in `mentionsContext.ts`, from `GET /api/tokens`), after their assistants.
+
 ## Access tokens
 
 `src/server/tokens.ts`. A signed-in person (Google or GitHub, see [Deployment](deployment.md)) makes tokens under **AI access** on the dashboard (`AiAccessButton` in `src/client/AccessTokens.tsx`), which uses:
 
-- `GET /api/tokens`: their tokens (`AccessToken`: id, name, scope, last 4 characters, created, expires, last used).
-- `POST /api/tokens` with JSON `{ "name": "…", "scope": "comment" | "edit" }` (`scope` optional, default `comment`; anything else is a 400): a new token, `ccp_` and 32 random bytes in base64url (47 characters). The answer is the only time the token itself exists outside the person's hands: the server keeps its SHA-256 (`TokenStore`, in `<DATA_DIR>/tokens.json`; see [Data model](data-model.md)).
+- `GET /api/tokens`: their tokens (`AccessToken`: id, name, handle, scope, last 4 characters, created, expires, last used).
+- `POST /api/tokens` with JSON `{ "name": "…", "scope": "comment" | "edit", "handle": "…" }` (`scope` optional, default `comment`; `handle` optional; anything else is a 400): a new token, `ccp_` and 32 random bytes in base64url (47 characters). The answer is the only time the token itself exists outside the person's hands: the server keeps its SHA-256 (`TokenStore`, in `<DATA_DIR>/tokens.json`; see [Data model](data-model.md)).
+- `PATCH /api/tokens/<id>` with JSON `{ "handle": "…" | null }`: changes or removes a token's handle (`setHandle()`); 404 for a token that isn't theirs.
 - `DELETE /api/tokens/<id>`: revokes one at once.
+
+A **handle** (`cleanTokenHandle()`) is one word: a letter, then letters, digits, `_` or `-`, at most `TOKEN_HANDLE_MAX` (20), without the `@`. It can't be Claude, ChatGPT, Gemini or OpenRouter (those are the canvas's own assistant, [AI assistant](ai-assistant.md#mentions-in-comments)), or another of the person's tokens' handles, in any case. See [Mentions](#mentions).
 
 Rules:
 

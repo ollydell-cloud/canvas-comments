@@ -53,3 +53,14 @@ export function mentionParts(body: string): { text: string; mention: AiProvider 
   if (at < body.length) parts.push({ text: body.slice(at), mention: null });
   return parts;
 }
+
+/**
+ * Which of `handles` (a person's agents, by their tokens' handles: "Cursor") a comment mentions,
+ * as "@Cursor", in any case, as a whole word: each one once, as given.
+ */
+export function handlesMentioned(body: string, handles: readonly string[]): string[] {
+  return handles.filter((h) => {
+    const escaped = h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}_@.])@${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(body);
+  });
+}

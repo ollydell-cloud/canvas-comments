@@ -1356,6 +1356,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want their own agents mentioned (step 3, through MCP). Step 2 added choosing a name from a list after `@`, and **Stop**, which only the writer sees and which drops the reply; what was already changed stays, for **Undo its last change**.
 
+### 132. A person reaches their own agent from a comment by its token's handle, and the agent listens with a long poll
+
+**Decision:** A personal access token can have a handle, one word such as "Cursor", set under **AI access**. When its owner writes "@Cursor" in a comment or reply, the mention waits in memory (`MentionInbox`) for an agent using that token. The agent picks it up with the MCP tool `get_mentions`, which can wait up to 25 seconds for one. It does what was asked, replies, and clears it with `mark_mention` (a reply clears it too). Only the owner's own comments count. While the agent works, the thread shows it typing. This is step 3 of the Canvas Comment project's `spec-comment-steered-agents.md`.
+
+**Why:**
+- **Owner only:** a mention makes the agent act with the owner's account and tools, so letting anyone trigger it would let others act as them.
+- **A handle, not the token's name:** names are free text ("Claude Code on my laptop") and could start with "Claude", which already asks the canvas's own assistant. One word, unique per person and kept apart from the built-in names, is unambiguous to type and to find.
+- **A long poll:** MCP stays stateless and answers requests only. A held request that a new mention wakes gives agents near-real-time pickup, with no sessions, webhooks or outbound requests to secure.
+
+**Cost:**
+- **Lost on restart:** waiting mentions are in memory only.
+- **Has to be listening:** an agent hears about a mention only when it calls `get_mentions`. Nothing tells the writer whether one is listening.
+- **No highlight:** mentions of handles aren't highlighted in comments, as `@Claude` is.
+
+**Revisit when:** agents that can't hold a request open need mentions (then signed webhooks per token), or people want others to mention their agent (then a per-token setting, with the owner's approval).
+
 ### 133. Each person picks a model per key, starting on the cheapest; OpenRouter is a fourth provider
 
 **Decision:** Every API key has a model, chosen in **API keys** from a short list per provider (`AI_MODELS` in `src/shared/ai.ts`, with prices), cheapest first. The first is the default: Claude Haiku 5.5, GPT-6 Luna, Gemini 3.5 Flash-Lite, and Claude Haiku 5.5 through OpenRouter. OpenRouter is added as a provider through its OpenAI-style chat completions, and takes any model id it serves. `AI_MODEL_*` now sets only the default for people who haven't chosen.

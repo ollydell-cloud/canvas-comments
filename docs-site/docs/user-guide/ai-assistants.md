@@ -84,12 +84,24 @@ You need to be signed in with Google or GitHub.
 3. Choose what it can do:
    - **Comment only**: add comments and replies, resolve threads, and add sticky notes.
    - **Can also edit**: also add, change, move and delete notes, checklists and diagrams, and undo its last change.
-4. Select **Create token**.
-5. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
+4. If you'd like to ask it from comments, give it a handle under **Mention as**: one word, such as **Cursor** (see [Ask it from a comment](#ask-it-from-a-comment)).
+5. Select **Create token**.
+6. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
 
 Treat a token like a password: anyone who has it can comment as you, and edit as you if it **Can also edit**. Don't paste it into a chat, a shared document or a screenshot.
 
 Each token lasts **90 days**, and you can have up to 10. **Your tokens** lists them, with what each can do and when it was last used. You can't change what a token can do: make a new one and revoke the old one. Select **Revoke**, then **Really revoke?**, to stop one working at once, for example if you think someone else has it.
+
+### Ask it from a comment
+
+If a token has a handle, you can ask the assistant using it to do something by writing **@** and the handle in a comment, like **@Cursor make this blue** on a comment pinned to a shape. Type **@** and you can choose it from the list too.
+
+- **Only you can.** Your mentions reach your own assistant; when someone else writes **@Cursor**, nothing happens.
+- **Your assistant has to be listening.** It picks mentions up with its **get_mentions** tool, so ask it to "watch for mentions on Canvas Comments", or to check now and then. A mention waits for it for a day.
+- **You see it working:** once it has picked one up, the thread shows **✨ *your name*'s assistant is typing…** until it replies, for at most 5 minutes.
+- A mention in a resolved thread reopens it.
+
+To add or change a handle later, select **Add one** or **Change** next to a token in **Your tokens**, type it, and select **Save**. Leave it empty to remove it.
 
 ### Claude
 

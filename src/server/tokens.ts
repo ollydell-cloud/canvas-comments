@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { textFileFor, type TextFile } from "./persistence.js";
 import { type AccessToken, TOKEN_SCOPES, type TokenScope } from "../shared/protocol.js";
+import { AI_PROVIDERS, AI_PROVIDER_INFO } from "../shared/ai.js";
 import { CONTROL_CHARS } from "./threads.js";
 
 /**
@@ -16,6 +17,7 @@ export const TOKEN_PREFIX = "ccp_";
 export const TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const MAX_TOKENS_PER_ACCOUNT = 10;
 export const TOKEN_NAME_MAX = 60;
+export const TOKEN_HANDLE_MAX = 20;
 /** How often a token's "last used" time is saved: on every use, but written at most this often. */
 const LAST_USED_SAVE_MS = 60 * 60 * 1000;
 
@@ -28,8 +30,28 @@ export interface StoredToken extends AccessToken {
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** What the browser is shown about a token: never its hash or account. */
-function info({ id, name, scope, hint, createdAt, expiresAt, lastUsedAt }: StoredToken): AccessToken {
-  return { id, name, scope, hint, createdAt, expiresAt, lastUsedAt };
+function info({ id, name, handle, scope, hint, createdAt, expiresAt, lastUsedAt }: StoredToken): AccessToken {
+  return { id, name, handle, scope, hint, createdAt, expiresAt, lastUsedAt };
+}
+
+/**
+ * A token's handle from a request: null (none) or one word, a letter then letters, digits, "_" or "-",
+ * at most TOKEN_HANDLE_MAX, that isn't one of the built-in assistants' names (they're @Claude…) or
+ * already another of the owner's tokens' (`taken`, any case).
+ */
+export function cleanTokenHandle(value: unknown, taken: readonly string[] = []): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") throw new TokenError("A handle is one word, such as Cursor.");
+  const handle = value.trim().replace(/^@/, "");
+  if (!handle) return null;
+  if (!/^\p{L}[\p{L}\p{N}_-]*$/u.test(handle)) throw new TokenError("A handle is one word, starting with a letter, such as Cursor.");
+  if (handle.length > TOKEN_HANDLE_MAX) throw new TokenError(`A handle can be at most ${TOKEN_HANDLE_MAX} characters.`);
+  const lower = handle.toLowerCase();
+  if (AI_PROVIDERS.some((p) => AI_PROVIDER_INFO[p].assistant.toLowerCase() === lower)) {
+    throw new TokenError(`@${handle} asks the canvas's own assistant. Choose another handle.`);
+  }
+  if (taken.some((t) => t.toLowerCase() === lower)) throw new TokenError(`Another of your tokens is already @${handle}.`);
+  return handle;
 }
 
 /** A token's scope from a request: `comment` (the default) or `edit`. */
@@ -78,7 +100,14 @@ export class TokenStore {
       if (Array.isArray(data)) {
         for (const t of data) {
           // Tokens made before scopes could only comment and add notes: they keep doing just that.
-          if (isStored(t) && Date.parse(t.expiresAt) > now) this.byHash.set(t.hash, { ...t, scope: TOKEN_SCOPES.includes(t.scope) ? t.scope : "comment" });
+          // Tokens made before handles have none.
+          if (isStored(t) && Date.parse(t.expiresAt) > now) {
+            this.byHash.set(t.hash, {
+              ...t,
+              scope: TOKEN_SCOPES.includes(t.scope) ? t.scope : "comment",
+              handle: typeof t.handle === "string" ? t.handle : null,
+            });
+          }
         }
       }
       if (Array.isArray(data) && data.length !== this.byHash.size) this.save(); // dropped expired ones
@@ -96,9 +125,13 @@ export class TokenStore {
   }
 
   /** Makes a token. `token` is the only time it exists outside the person's hands. */
-  create(accountId: string, name: unknown, now = Date.now(), scope: unknown = "comment"): { token: string; info: AccessToken } {
+  create(accountId: string, name: unknown, now = Date.now(), scope: unknown = "comment", handle: unknown = null): { token: string; info: AccessToken } {
     const clean = cleanTokenName(name);
     const cleanScope = cleanTokenScope(scope);
+    const cleanHandle = cleanTokenHandle(
+      handle,
+      this.handles(accountId, now).map((h) => h.handle),
+    );
     if (this.list(accountId, now).length >= MAX_TOKENS_PER_ACCOUNT) {
       throw new TokenError(`You can have at most ${MAX_TOKENS_PER_ACCOUNT} tokens. Revoke one you no longer use first.`);
     }
@@ -107,6 +140,7 @@ export class TokenStore {
       id: randomUUID(),
       accountId,
       name: clean,
+      handle: cleanHandle,
       scope: cleanScope,
       hint: token.slice(-4),
       hash: hashOf(token),
@@ -117,6 +151,24 @@ export class TokenStore {
     this.byHash.set(stored.hash, stored);
     this.save();
     return { token, info: info(stored) };
+  }
+
+  /** Changes the handle of one of the account's tokens (null removes it). Null if it has no such token. */
+  setHandle(accountId: string, id: string, handle: unknown, now = Date.now()): AccessToken | null {
+    const stored = [...this.byHash.values()].find((t) => t.id === id && t.accountId === accountId && Date.parse(t.expiresAt) > now);
+    if (!stored) return null;
+    const others = this.handles(accountId, now).filter((h) => h.id !== id);
+    stored.handle = cleanTokenHandle(
+      handle,
+      others.map((h) => h.handle),
+    );
+    this.save();
+    return info(stored);
+  }
+
+  /** The handles of an account's live tokens, to find mentions of its agents in a comment. */
+  handles(accountId: string, now = Date.now()): { id: string; handle: string }[] {
+    return this.list(accountId, now).flatMap((t) => (t.handle ? [{ id: t.id, handle: t.handle }] : []));
   }
 
   /** Revokes one of the account's tokens. False if it has no such token. */
@@ -137,14 +189,14 @@ export class TokenStore {
   }
 
   /** The account a token belongs to and what it may do, or null, as verify(). Notes when it was used. */
-  check(token: string, now = Date.now()): { accountId: string; scope: TokenScope } | null {
+  check(token: string, now = Date.now()): { id: string; accountId: string; scope: TokenScope } | null {
     if (!token.startsWith(TOKEN_PREFIX) || token.length > 100) return null;
     const stored = this.byHash.get(hashOf(token));
     if (!stored || Date.parse(stored.expiresAt) <= now) return null;
     const last = stored.lastUsedAt ? Date.parse(stored.lastUsedAt) : 0;
     stored.lastUsedAt = new Date(now).toISOString();
     if (now - last >= LAST_USED_SAVE_MS) this.save();
-    return { accountId: stored.accountId, scope: stored.scope };
+    return { id: stored.id, accountId: stored.accountId, scope: stored.scope };
   }
 
   private save(): void {
@@ -209,9 +261,20 @@ export async function handleTokens(req: IncomingMessage, res: ServerResponse, ur
   if (parts.length === 2 && req.method === "POST") {
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
     try {
-      const body = (await readJson(req)) as { name?: unknown; scope?: unknown } | null;
-      const made = deps.tokens.create(deps.accountId, body?.name, Date.now(), body?.scope);
+      const body = (await readJson(req)) as { name?: unknown; scope?: unknown; handle?: unknown } | null;
+      const made = deps.tokens.create(deps.accountId, body?.name, Date.now(), body?.scope, body?.handle);
       return (json(res, 201, { token: made.token, info: made.info }), true);
+    } catch (err) {
+      if (err instanceof TokenError) return (json(res, 400, { error: err.message }), true);
+      throw err;
+    }
+  }
+  if (parts.length === 3 && req.method === "PATCH") {
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
+    try {
+      const body = (await readJson(req)) as { handle?: unknown } | null;
+      const changed = deps.tokens.setHandle(deps.accountId, decodeURIComponent(parts[2]!), body?.handle ?? null);
+      return changed ? (json(res, 200, { info: changed }), true) : (json(res, 404, { error: "No such token." }), true);
     } catch (err) {
       if (err instanceof TokenError) return (json(res, 400, { error: err.message }), true);
       throw err;

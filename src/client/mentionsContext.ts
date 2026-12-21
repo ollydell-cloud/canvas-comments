@@ -1,4 +1,5 @@
-import { createContext, use } from "react";
+import { createContext, use, useEffect, useState } from "react";
+import type { AccessToken } from "../shared/protocol.js";
 import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 
 /**
@@ -8,6 +9,8 @@ import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 export interface Mentionables {
   /** The assistants I can ask: the providers I have an API key for. */
   assistants: readonly AiProvider[];
+  /** My own agents, by their tokens' handles (`@Cursor`), for get_mentions. */
+  agents: readonly { handle: string; name: string }[];
   /** People on the canvas, me and assistants left out. */
   people: readonly string[];
   me: string;
@@ -51,10 +54,30 @@ export function mentionOptions(m: Mentionables, query: string): MentionOption[] 
       insert: `@${info.assistant} `,
       assistant: p,
     }));
+  const agents = m.agents
+    .filter((a) => matches(a.handle))
+    .map((a) => ({ id: `agent-${a.handle}`, label: a.handle, detail: `Your agent: ${a.name}`, insert: `@${a.handle} `, assistant: null }));
   const people = m.people
     .filter(matches)
     .map((name) => ({ id: `person-${name}`, label: name, detail: "On this canvas", insert: `@${name} `, assistant: null }));
-  return [...assistants, ...people].slice(0, 8);
+  return [...assistants, ...agents, ...people].slice(0, 8);
+}
+
+/** My tokens that have a handle (GET /api/tokens), for the list after "@"; none when not signed in. */
+export function useMyAgents(signedIn: boolean): readonly { handle: string; name: string }[] {
+  const [agents, setAgents] = useState<readonly { handle: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!signedIn) return;
+    let live = true;
+    fetch("/api/tokens")
+      .then((res) => (res.ok ? (res.json() as Promise<{ tokens: AccessToken[] }>) : { tokens: [] }))
+      .then(({ tokens }) => live && setAgents(tokens.flatMap((t) => (t.handle ? [{ handle: t.handle, name: t.name }] : []))))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [signedIn]);
+  return signedIn ? agents : [];
 }
 
 /** The `@` being typed just before the caret, if any: where it starts, and the letters after it. */
