@@ -21,6 +21,7 @@ import {
   sceneHeight,
   altitudeLabel,
   clampOrbit,
+  panOrbit,
   extendLongTrail,
   groundPicture,
   worldPicture,
@@ -34,7 +35,7 @@ import { cancelMap, renderMap } from "./vectorMap.js";
 import { FlightScene, type Plane3D, type SceneColors, type ScreenPoint } from "./flightScene.js";
 import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
 import { registerSnapshot } from "./thumbnail.js";
-import { mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
+import { BELOW_GAP, BELOW_MIN, mapHeight, mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
 import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, useWeather } from "./Weather.js";
 import { layerInfo } from "./weatherLayer.js";
@@ -48,7 +49,10 @@ interface Props {
   origin: { x: number; y: number };
   /** The canvas's comment tool is on: a click comments, so a drag doesn't turn the view. */
   commenting?: boolean;
-  /** On its own page: a drag turns the view and the wheel zooms it. On a canvas, the buttons do, and then a drag. */
+  /**
+   * On its own page: a drag turns the view, a right-drag or Shift + drag pans it, two fingers pan and
+   * pinch it, and the wheel zooms it. On a canvas, the buttons do, and then the drags.
+   */
   alone?: boolean;
   /** The aircraft to open with, its summary open and the view on it: chosen in the map or table before. */
   pick?: string | null;
@@ -119,6 +123,8 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   if (fitPicked !== picked) {
     setFitPicked(picked);
     setFit(null);
+    // Centred on the newly open aircraft (or the scene), not moved off it by an earlier pan.
+    setOrbit((o) => (o.pan ? { ...o, pan: undefined } : o));
   }
   /** Where the open aircraft was last drawn, for its summary beside it. */
   const [pickedAt, setPickedAt] = useState<{ x: number; y: number } | null>(null);
@@ -140,6 +146,13 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const [motion, setMotion] = useState(() => ({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) }));
   if (motion.feedId !== widget.feedId) setMotion({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) });
   const colors = useRef<{ theme: unknown; scene: SceneColors; series: ReturnType<typeof widgetColors> } | null>(null);
+  // A tall, narrow view, or any view taller than wide on a narrow screen (a phone held upright): the
+  // summary goes below the scene rather than over it, as on the map, and the scene gets shorter to
+  // make room, down to a square, or less if the summary needs it (mapHeight()).
+  const below = !docked && (h - w >= BELOW_MIN || (!wide && h > w));
+  const [summaryHeight, setSummaryHeight] = useState(0);
+  /** The scene's height: the body's, or with a summary below, the part above it. */
+  const shownH = below && picked !== null && feeds.get(widget.feedId)?.keys.has(picked) ? mapHeight(w, h, summaryHeight) : h;
 
   /**
    * `_cause` names what called for the redraw: the effect's dependencies. "moving" while the camera
@@ -203,7 +216,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       picked,
     );
     view.glideTurn = turnGlides;
-    placed.current = view.draw(w, h, resolution(), orbit, hoverKey);
+    placed.current = view.draw(w, shownH, resolution(), orbit, hoverKey);
     // The winds' streaks blow on, frame by frame, while they're shown.
     const moving = view.moving || view.blowing;
     const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
@@ -255,7 +268,9 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       view.frameCentre = framed.centre;
       // A track is seen from ahead of the aircraft, looking back over it; a route from where the camera is.
       setOrbit((o) =>
-        f?.kind === "track" ? aheadOrbit(p?.heading ?? null, framed.distance, o, a.radiusKm) : clampOrbit({ ...o, distance: framed.distance }, a.radiusKm),
+        f?.kind === "track"
+          ? aheadOrbit(p?.heading ?? null, framed.distance, o, a.radiusKm)
+          : clampOrbit({ ...o, distance: framed.distance, pan: undefined }, a.radiusKm),
       );
     } else view.frameCentre = null;
   });
@@ -347,7 +362,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
         return;
       }
       painted = at;
-      const next = paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
+      const next = paint([w, shownH, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
       // Again next frame while the camera glides to (or from) the open aircraft; a little later while aircraft only move on.
       now = next === "moving";
       if (next) frame = requestAnimationFrame(tick);
@@ -362,7 +377,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
+  }, [feeds, widget.feedId, w, shownH, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
 
   // A person's own turn is drawn at once; following an aircraft's turn glides (FlightScene.glideTurn).
   const steer = () => setTurnGlides(false);
@@ -386,29 +401,60 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     return best;
   };
 
-  // A drag turns the view (sideways) and tilts it (up and down); a click (not a drag) opens the
-  // aircraft under it, or closes the open one. On a canvas the frame captures the pointer, so the
-  // moves and the release are heard on the window.
+  // The gesture under way: the pointers down on the view (two make a pinch), whether it has moved, which
+  // makes it a drag rather than a click, and whether it pans rather than turns. One set of window listeners serves it all.
+  const gesture = useRef<{ fingers: Map<number, { x: number; y: number }>; dragged: boolean; pans: boolean } | null>(null);
+  // A drag turns the view (sideways) and tilts it (up and down); a right-drag or Shift + drag pans it
+  // over the ground; two fingers pan it and pinch to zoom. A click (not a drag) opens the aircraft
+  // under it, or closes the open one. On a canvas the frame captures the pointer, so the moves and
+  // the release are heard on the window.
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || commenting) return;
-    const start = { x: e.clientX, y: e.clientY };
-    const at = toBody(e.clientX, e.clientY);
-    let last = start;
-    let dragged = false;
+    if (commenting) return;
+    if (e.button !== 0 && !(e.button === 2 && orbits)) return;
+    const { pointerId, clientX, clientY } = e;
+    if (gesture.current) {
+      // A second finger: a pinch, never a click.
+      if (orbits) gesture.current.fingers.set(pointerId, { x: clientX, y: clientY });
+      gesture.current.dragged = true;
+      return;
+    }
+    const at = toBody(clientX, clientY);
+    const g = { fingers: new Map([[pointerId, { x: clientX, y: clientY }]]), dragged: false, pans: e.button === 2 || e.shiftKey };
+    gesture.current = g;
     const move = (m: PointerEvent) => {
-      if (!dragged && Math.hypot(m.clientX - start.x, m.clientY - start.y) <= CLICK_SLOP) return;
-      dragged = true;
+      const before = g.fingers.get(m.pointerId);
+      if (!before) return;
+      if (!g.dragged && Math.hypot(m.clientX - clientX, m.clientY - clientY) <= CLICK_SLOP) return;
+      g.dragged = true;
       if (!orbits) return;
+      const now = { x: m.clientX, y: m.clientY };
+      g.fingers.set(m.pointerId, now);
       const zoom = world.zoom();
-      const dx = (m.clientX - last.x) / zoom;
-      const dy = (m.clientY - last.y) / zoom;
-      last = { x: m.clientX, y: m.clientY };
+      const dx = (now.x - before.x) / zoom;
+      const dy = (now.y - before.y) / zoom;
+      const r = area.current?.radiusKm;
       setHover(null);
       steer();
-      setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }, area.current?.radiusKm));
+      if (g.fingers.size >= 2) {
+        // A pinch: zoom by the change in the first two fingers' distance, and pan with their midpoint.
+        const [a, b] = [...g.fingers.keys()];
+        if (!r || (m.pointerId !== a && m.pointerId !== b)) return;
+        const other = g.fingers.get(m.pointerId === a ? b! : a!)!;
+        const d0 = Math.hypot(before.x - other.x, before.y - other.y);
+        const d1 = Math.hypot(now.x - other.x, now.y - other.y);
+        if (d0 < 1 || d1 < 1) return;
+        setOrbit((o) => panOrbit(clampOrbit({ ...o, distance: (o.distance * d0) / d1 }, r), dx / 2, dy / 2, w, shownH, r));
+        return;
+      }
+      if (g.pans) {
+        if (r) setOrbit((o) => panOrbit(o, dx, dy, w, shownH, r));
+      } else setOrbit((o) => clampOrbit({ ...o, turn: o.turn - dx * DRAG_TURN, tilt: o.tilt + dy * DRAG_TILT }, r));
     };
     const up = (u: PointerEvent) => {
-      if (u.type === "pointerup" && !dragged) setPicked(nearest(at)?.key ?? null);
+      g.fingers.delete(u.pointerId);
+      if (u.pointerId === pointerId && u.type === "pointerup" && !g.dragged) setPicked(nearest(at)?.key ?? null);
+      if (g.fingers.size > 0) return;
+      gesture.current = null;
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", up, true);
@@ -463,61 +509,132 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     return (key && feed && mapPoints(feed).find((e) => e.key === key)) || null;
   };
   const point = hovered?.kind === "geo_point" ? hovered.payload : null;
-  const home = orbit.turn === HOME_ORBIT.turn && orbit.tilt === HOME_ORBIT.tilt && orbit.distance === HOME_ORBIT.distance;
+  const home = orbit.turn === HOME_ORBIT.turn && orbit.tilt === HOME_ORBIT.tilt && orbit.distance === HOME_ORBIT.distance && !orbit.pan;
   const button =
     "flex h-7 min-w-7 cursor-pointer items-center justify-center px-1.5 text-sm text-muted hover:bg-accent/10 hover:text-fg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
-  const how = alone ? "Or drag to turn and tilt it, and scroll to zoom" : "Then drag to turn and tilt it";
+  const how = !alone
+    ? "Then drag to turn and tilt it, and right-drag or Shift + drag to move it"
+    : touch
+      ? "Or drag to turn and tilt it, and use two fingers to move it and pinch to zoom"
+      : "Or drag to turn and tilt it, right-drag or Shift + drag to move it, and scroll to zoom";
   const words = info?.words ?? { one: "aircraft", many: "aircraft" };
 
   return (
     <div className="relative size-full overflow-hidden rounded-md">
-      <canvas
-        ref={canvas}
-        role="img"
-        aria-label={count === null ? "Aircraft in 3D, waiting for data" : `${count} ${count === 1 ? words.one : words.many} in 3D, at their altitudes`}
-        className={`block size-full ${alone ? "touch-none" : ""} ${orbits && !commenting ? "cursor-grab active:cursor-grabbing" : ""}`}
-        data-pans={orbits && !commenting ? "" : undefined}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerLeave={() => setHover(null)}
-      />
-      {count === null || count === 0 ? (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted">
-          <span className="max-w-80 rounded-md bg-card/90 px-3 py-2 shadow-sm">
-            {count === 0 ? (info?.waiting ?? "No aircraft yet.") : "Waiting for aircraft…"}
-          </span>
-        </div>
-      ) : null}
-      {hover && point && (
-        <div
-          className="pointer-events-none absolute z-10 rounded-md border border-line bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md"
-          style={{ top: hover.y + 10, ...(hover.x > w / 2 ? { right: w - hover.x + 10 } : { left: hover.x + 10 }) }}
-        >
-          <div className="font-medium">{point.label ?? hover.key}</div>
-          <PlaneLine label={point.label} type={point.aircraft?.type ?? null} />
-          {point.aircraft?.route && <div>{routeLabel(point.aircraft.route)}</div>}
-          <div className="text-muted">
-            {hover.key} ·{" "}
-            {point.speed === null
-              ? "speed unknown"
-              : point.speed === 0
-                ? "stopped"
-                : `${Math.round(speedIn(point.speed, system))} ${system === "imperial" ? "mph" : "km/h"}`}{" "}
-            · {altitudeLabel(point.aircraft?.altitude ?? null, point.aircraft?.ground, system) ?? "altitude unknown"}
+      {/* The scene: the body's height, or the part above a summary below it. */}
+      <div className="relative overflow-hidden rounded-md" style={{ height: shownH }}>
+        <canvas
+          ref={canvas}
+          role="img"
+          aria-label={count === null ? "Aircraft in 3D, waiting for data" : `${count} ${count === 1 ? words.one : words.many} in 3D, at their altitudes`}
+          className={`block size-full ${alone ? "touch-none" : ""} ${orbits && !commenting ? "cursor-grab active:cursor-grabbing" : ""}`}
+          data-pans={orbits && !commenting ? "" : undefined}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerLeave={() => setHover(null)}
+          // A right-drag pans the view, so no menu.
+          onContextMenu={orbits && !commenting ? (e) => e.preventDefault() : undefined}
+        />
+        {count === null || count === 0 ? (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted">
+            <span className="max-w-80 rounded-md bg-card/90 px-3 py-2 shadow-sm">
+              {count === 0 ? (info?.waiting ?? "No aircraft yet.") : "Waiting for aircraft…"}
+            </span>
           </div>
-        </div>
-      )}
-      {/* Docked, it stays open while its aircraft is out of view; beside it, it needs where the aircraft is. */}
-      {pickedEvent && (pickedAt || docked) && (
+        ) : null}
+        {hover && point && (
+          <div
+            className="pointer-events-none absolute z-10 rounded-md border border-line bg-card px-2 py-1 text-xs whitespace-nowrap shadow-md"
+            style={{ top: hover.y + 10, ...(hover.x > w / 2 ? { right: w - hover.x + 10 } : { left: hover.x + 10 }) }}
+          >
+            <div className="font-medium">{point.label ?? hover.key}</div>
+            <PlaneLine label={point.label} type={point.aircraft?.type ?? null} />
+            {point.aircraft?.route && <div>{routeLabel(point.aircraft.route)}</div>}
+            <div className="text-muted">
+              {hover.key} ·{" "}
+              {point.speed === null
+                ? "speed unknown"
+                : point.speed === 0
+                  ? "stopped"
+                  : `${Math.round(speedIn(point.speed, system))} ${system === "imperial" ? "mph" : "km/h"}`}{" "}
+              · {altitudeLabel(point.aircraft?.altitude ?? null, point.aircraft?.ground, system) ?? "altitude unknown"}
+            </div>
+          </div>
+        )}
+        {shownH >= 90 && (
+          <div className={`absolute bottom-2 left-2 z-10 flex gap-2 ${w < NARROW_CONTROLS ? "flex-col-reverse items-start" : "items-end"}`}>
+            <div role="group" aria-label="Turn and zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
+              <Tooltip label="Turn left" detail={how}>
+                <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>
+                  <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                    <path d="M3 4.5A4 4 0 1 1 2.5 8" />
+                    <path d="M2.5 1.5v3h3" />
+                  </svg>
+                </button>
+              </Tooltip>
+              <Tooltip label="Turn right" detail={how}>
+                <button type="button" aria-label="Turn right" className={button} onClick={() => change({ turn: orbit.turn + TURN_STEP })}>
+                  <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                    <path d="M9 4.5A4 4 0 1 0 9.5 8" />
+                    <path d="M9.5 1.5v3h-3" />
+                  </svg>
+                </button>
+              </Tooltip>
+              <Tooltip label="Zoom out" detail={how}>
+                <button type="button" aria-label="Zoom out" className={button} onClick={() => change({ distance: orbit.distance * ZOOM_STEP })}>
+                  <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                    <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </Tooltip>
+              <Tooltip label="Zoom in" detail={how}>
+                <button type="button" aria-label="Zoom in" className={button} onClick={() => change({ distance: orbit.distance / ZOOM_STEP })}>
+                  <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+                    <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </button>
+              </Tooltip>
+              {!home && (
+                <Tooltip label="Reset" detail="Look from the south again, as at first">
+                  <button
+                    type="button"
+                    className={`${button} text-xs`}
+                    onClick={() => {
+                      setOrbit(HOME_ORBIT);
+                      setFit(null);
+                      if (!alone) setTurned(false);
+                    }}
+                  >
+                    Reset
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+            {onLayers && <LayersControl choice={layers} onChange={onLayers} />}
+          </div>
+        )}
+        {layer && <LayerKey layer={layer} grid={weatherGrid} failed={weather.failed} hPa={level} dark={dark} />}
+        {groundDrawn > 0 && <MapCredit />}
+        {exaggeration !== null && exaggeration > 1 && (
+          <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">
+            <span className={`absolute right-2 z-10 rounded bg-card/80 px-1.5 py-0.5 text-xs text-muted ${groundDrawn > 0 ? "bottom-6" : "bottom-2"}`}>
+              Heights ×{exaggeration}
+            </span>
+          </Tooltip>
+        )}
+      </div>
+      {/* Docked or below, it stays open while its aircraft is out of view; beside it, it needs where the aircraft is. */}
+      {pickedEvent && (pickedAt || docked || below) && (
         <PointSummary
           event={pickedEvent}
           x={pickedAt?.x ?? w}
-          y={pickedAt?.y ?? 0}
+          y={below ? shownH + BELOW_GAP : (pickedAt?.y ?? 0)}
           w={w}
           h={h}
           one={words.one}
           topSpeed={info?.topSpeed ?? AIRCRAFT_TOP_SPEED}
-          placement={docked ? "docked" : "beside"}
+          placement={below ? "below" : docked ? "docked" : "beside"}
+          onHeight={setSummaryHeight}
           position={{ index: order.indexOf(pickedEvent.key), count: order.length }}
           neighbours={{ prev: neighbour(-1), next: neighbour(1) }}
           onStep={(by) => picked && setPicked(stepKey(order, picked, by))}
@@ -529,67 +646,6 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           trackShown={fit?.kind === "track" && fit.key === pickedEvent.key}
           onShowTrack={() => setFit(fit?.kind === "track" && fit.key === pickedEvent.key ? null : { kind: "track", key: pickedEvent.key })}
         />
-      )}
-      {h >= 90 && (
-        <div className={`absolute bottom-2 left-2 z-10 flex gap-2 ${w < NARROW_CONTROLS ? "flex-col-reverse items-start" : "items-end"}`}>
-          <div role="group" aria-label="Turn and zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
-            <Tooltip label="Turn left" detail={how}>
-              <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>
-                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                  <path d="M3 4.5A4 4 0 1 1 2.5 8" />
-                  <path d="M2.5 1.5v3h3" />
-                </svg>
-              </button>
-            </Tooltip>
-            <Tooltip label="Turn right" detail={how}>
-              <button type="button" aria-label="Turn right" className={button} onClick={() => change({ turn: orbit.turn + TURN_STEP })}>
-                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                  <path d="M9 4.5A4 4 0 1 0 9.5 8" />
-                  <path d="M9.5 1.5v3h-3" />
-                </svg>
-              </button>
-            </Tooltip>
-            <Tooltip label="Zoom out" detail={how}>
-              <button type="button" aria-label="Zoom out" className={button} onClick={() => change({ distance: orbit.distance * ZOOM_STEP })}>
-                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-                  <path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </button>
-            </Tooltip>
-            <Tooltip label="Zoom in" detail={how}>
-              <button type="button" aria-label="Zoom in" className={button} onClick={() => change({ distance: orbit.distance / ZOOM_STEP })}>
-                <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
-                  <path d="M2 6h8M6 2v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </button>
-            </Tooltip>
-            {!home && (
-              <Tooltip label="Reset" detail="Look from the south again, as at first">
-                <button
-                  type="button"
-                  className={`${button} text-xs`}
-                  onClick={() => {
-                    setOrbit(HOME_ORBIT);
-                    setFit(null);
-                    if (!alone) setTurned(false);
-                  }}
-                >
-                  Reset
-                </button>
-              </Tooltip>
-            )}
-          </div>
-          {onLayers && <LayersControl choice={layers} onChange={onLayers} />}
-        </div>
-      )}
-      {layer && <LayerKey layer={layer} grid={weatherGrid} failed={weather.failed} hPa={level} dark={dark} />}
-      {groundDrawn > 0 && <MapCredit />}
-      {exaggeration !== null && exaggeration > 1 && (
-        <Tooltip label={`Heights ×${exaggeration}`} detail="Altitudes are drawn taller than life, so climbing and cruising can be told apart">
-          <span className={`absolute right-2 z-10 rounded bg-card/80 px-1.5 py-0.5 text-xs text-muted ${groundDrawn > 0 ? "bottom-6" : "bottom-2"}`}>
-            Heights ×{exaggeration}
-          </span>
-        </Tooltip>
       )}
     </div>
   );

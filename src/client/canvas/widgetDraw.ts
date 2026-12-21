@@ -385,6 +385,8 @@ export function stepKey(keys: readonly string[], current: string, step: 1 | -1):
 
 /** Between a map and a summary below it. */
 export const BELOW_GAP = 8;
+/** A map (or 3D view) at least this much taller than wide shows a point's summary below itself, not over it. */
+export const BELOW_MIN = 160;
 
 /**
  * A map's height with a summary `needed` pixels tall below it, in a body `w` × `bodyH`: what's left

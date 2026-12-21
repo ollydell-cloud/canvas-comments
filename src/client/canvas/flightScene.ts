@@ -12,6 +12,7 @@ import { type WeatherGrid, levelOf } from "../../shared/weather.js";
 import { ISOBAR_STEP, type LayerId, STREAKS, STREAK_TAIL, WindStreaks, contours, layerColor, layerEdge, layerInfo, layerValue } from "./weatherLayer.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import {
+  CAMERA_FOV,
   LONG_TRAIL_POINTS,
   type Orbit,
   type SceneArea,
@@ -19,6 +20,7 @@ import {
   SCALE_TOP_FT,
   cameraPosition,
   distanceKm,
+  drawnDistance,
   feetHeight,
   groundKm,
   headingRotation,
@@ -95,8 +97,6 @@ const OTHERS_LABEL_ALPHA = 0.3;
 const LOOK_AT_FT = 4_000;
 /** How far the camera's target moves towards the open aircraft (or back) each frame: a glide of about half a second. */
 const GLIDE = 0.15;
-/** A frame narrower than this (width over height) has the camera further back. */
-const NARROW = 1.4;
 const LABEL_FONT = "11px system-ui, sans-serif";
 
 /** A weather layer's squares along each side: fine enough that its colours change smoothly between the grid's points. */
@@ -152,7 +152,7 @@ export function ringStepNm(radiusKm: number): number {
 
 export class FlightScene {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 1000);
+  private readonly camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 1000);
   private readonly planes: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly stalks: THREE.LineSegments;
@@ -648,8 +648,8 @@ export class FlightScene {
     const r = area.radiusKm;
     const look = feetHeight(LOOK_AT_FT, area.exaggeration);
     // Further back in a narrow frame (a phone held upright), so the ground's width still fits.
-    const distance = orbit.distance * Math.max(1, NARROW / (width / height));
-    // The camera orbits the open aircraft, so it stays in the middle as it flies, or else the centre;
+    const distance = drawnDistance(orbit, width, height);
+    // The camera orbits the open aircraft, so it stays in the middle as it flies, or else the centre,
     // gliding from one to the other (at once with reduced motion, or on the first frame).
     const open = this.focus === null ? undefined : this.shown.find((p) => p.key === this.focus);
     const want = this.frameCentre
@@ -662,7 +662,10 @@ export class FlightScene {
     else this.target.lerp(desired, GLIDE);
     this.moving = this.target.distanceTo(desired) > r * 0.001;
     if (!this.moving) this.target.copy(desired);
-    const target = this.target;
+    // Moved over the ground by a pan (panOrbit()), at once: it follows the pointer, not the glide.
+    const target = this.target.clone();
+    target.x += orbit.pan?.x ?? 0;
+    target.z += orbit.pan?.z ?? 0;
     if (this.shownTurn === null || !this.glideTurn || matchMedia("(prefers-reduced-motion: reduce)").matches) this.shownTurn = orbit.turn;
     else {
       const turning = glideTurn(this.shownTurn, orbit.turn, GLIDE);

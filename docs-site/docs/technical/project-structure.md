@@ -239,13 +239,13 @@ sidebar_label: Project structure
 │           ├── modelScene.ts       Drawing every library model (or one of its parts) into its own 2D canvas with the shared renderer; loading .glb files; where each part is drawn, for taking a model apart
 │           ├── extractLayout.ts    The frames for a model's parts when it's taken apart: each its size and height, side by side
 │           ├── glRenderer.ts       The page's one WebGL renderer, shared by everything drawn in 3D (renderInto)
-│           ├── Flights3D.tsx       An aircraft feed's 3D view: turning, zooming, hover tips and summaries (lazy-loaded with three.js)
+│           ├── Flights3D.tsx       An aircraft feed's 3D view: turning, panning, zooming (pinch too), hover tips and summaries, below it on a phone (lazy-loaded with three.js)
 │           ├── flightScene.ts      The 3D view's scene: ground, rings, altitude scale, aircraft, shadows and trails, the weather layer's slab, wind streaks and isobars, and its labels
 │           ├── Weather.tsx         The weather layers' menu (LayersControl), key (LayerKey) and data (useWeather()), for an aircraft map and 3D view
 │           ├── weatherLayer.ts     The layers (LAYERS) as both views draw them: their colours, the fading edge, isobars (contours()) and the wind's streaks (WindStreaks); no three.js
 │           ├── weatherLayer.test.ts Tests for it
 │           ├── MapWeather.tsx      A weather layer on an aircraft map: the colour field, isobars and streaks, on a canvas between the basemap and the positions
-│           ├── flight3d.ts         The 3D view's maths: the scene's area and height scale, positions, the camera's orbit, long trails
+│           ├── flight3d.ts         The 3D view's maths: the scene's area and height scale, positions, the camera's orbit and pan (panOrbit()), long trails
 │           ├── reshape.ts          Stretching, pinching, bulging and twisting a model's vertices, fitted back into its frame
 │           ├── explode.ts          A model's pieces (its parts, and each part's pieces that don't touch; a one-piece model's faces), pulled apart from its centre
 │           ├── explode.test.ts     Tests for exploding

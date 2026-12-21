@@ -100,6 +100,39 @@ export interface Orbit {
   turn: number;
   tilt: number;
   distance: number;
+  /** How far what the camera orbits is moved over the ground, km (x east, z south): panned by a drag (panOrbit()). None: not moved. */
+  pan?: { x: number; z: number };
+}
+
+/** The camera's vertical field of view, degrees (FlightScene's camera). */
+export const CAMERA_FOV = 40;
+/** A frame narrower than this (width over height) puts the camera further back, so the ground's width still fits. */
+export const NARROW_ASPECT = 1.4;
+/** How far the view can be panned from what it orbits, in scene radii. */
+export const PAN_REACH = 3;
+
+/** The camera's distance in scene radii as drawn in a frame `width` × `height`: further back in a narrow one. */
+export const drawnDistance = (o: Orbit, width: number, height: number): number => o.distance * Math.max(1, NARROW_ASPECT / (width / height));
+
+/**
+ * The orbit panned by a drag of `dx`, `dy` screen pixels in a frame `width` × `height`, in a scene
+ * reaching `radiusKm`: the ground follows the pointer, so what the camera looks at moves the other way,
+ * along the ground as the camera faces it. Up and down move further the lower the camera looks (the ground is foreshortened).
+ */
+export function panOrbit(o: Orbit, dx: number, dy: number, width: number, height: number, radiusKm: number): Orbit {
+  if (height <= 0 || width <= 0) return o;
+  const kmPerPx = (2 * drawnDistance(o, width, height) * radiusKm * Math.tan((CAMERA_FOV * Math.PI) / 360)) / height;
+  const turn = (o.turn * Math.PI) / 180;
+  const tilt = (o.tilt * Math.PI) / 180;
+  const across = -dx * kmPerPx;
+  const ahead = (dy * kmPerPx) / Math.max(0.3, Math.sin(tilt));
+  // Facing (sin t, −cos t) on the ground; its right is (cos t, sin t).
+  const from = o.pan ?? { x: 0, z: 0 };
+  const pan = {
+    x: from.x + Math.cos(turn) * across + Math.sin(turn) * ahead,
+    z: from.z + Math.sin(turn) * across - Math.cos(turn) * ahead,
+  };
+  return clampOrbit({ ...o, pan }, radiusKm);
 }
 
 export const HOME_ORBIT: Orbit = { turn: 0, tilt: 30, distance: 2.4 };
@@ -115,13 +148,23 @@ export function distanceMax(radiusKm?: number): number {
   return radiusKm ? Math.max(DISTANCE_MAX, WORLD_VIEW_KM / radiusKm) : DISTANCE_MAX;
 }
 
-/** An orbit kept within its limits (its distance within distanceMax() of a scene reaching `radiusKm`), its turn between 0 and 360. */
+/**
+ * An orbit kept within its limits (its distance within distanceMax() of a scene reaching `radiusKm`,
+ * its pan within PAN_REACH radii), its turn between 0 and 360.
+ */
 export function clampOrbit(o: Orbit, radiusKm?: number): Orbit {
-  return {
+  const clamped: Orbit = {
     turn: ((o.turn % 360) + 360) % 360,
     tilt: Math.min(TILT_MAX, Math.max(TILT_MIN, o.tilt)),
     distance: Math.min(distanceMax(radiusKm), Math.max(DISTANCE_MIN, o.distance)),
   };
+  if (o.pan && (o.pan.x !== 0 || o.pan.z !== 0)) {
+    const length = Math.hypot(o.pan.x, o.pan.z);
+    const most = radiusKm ? radiusKm * PAN_REACH : Infinity;
+    const k = length > most ? most / length : 1;
+    clamped.pan = { x: o.pan.x * k, z: o.pan.z * k };
+  }
+  return clamped;
 }
 
 /**
