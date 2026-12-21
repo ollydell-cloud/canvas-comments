@@ -5,7 +5,8 @@ import { airlineFor, aircraftType } from "../aircraft.js";
 import type { FeedStore } from "../feeds.js";
 import { type TrailPoint, trailPoint } from "../../shared/feeds.js";
 import { useTheme } from "../theme.js";
-import { TOUCH, WIDE, useMediaQuery } from "../media.js";
+import { STILL, TOUCH, WIDE, useMediaQuery } from "../media.js";
+import { MOTION_FRAME_MS, forecasts, motionFor } from "./motion.js";
 import { PointSummary } from "./PointSummary.js";
 import { routeLabel } from "./FlightRoute.js";
 import { routeNear } from "../../shared/geo.js";
@@ -133,10 +134,19 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   const theme = useTheme();
   const world = use(WorldContext);
   const info = feedInfo(widget.feedId);
+  // Aircraft move on between positions (motion.ts), as on the map; not for people who'd rather have less motion.
+  const still = useMediaQuery(STILL);
+  const forecasting = forecasts(widget.feedId) && !still && Boolean(info);
+  const [motion, setMotion] = useState(() => ({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) }));
+  if (motion.feedId !== widget.feedId) setMotion({ feedId: widget.feedId, motion: motionFor(info?.everyMs ?? 0) });
   const colors = useRef<{ theme: unknown; scene: SceneColors; series: ReturnType<typeof widgetColors> } | null>(null);
 
-  /** `_cause` names what called for the redraw: the effect's dependencies. True while the camera is still gliding. */
-  const paint = useEffectEvent((_cause: unknown): boolean => {
+  /**
+   * `_cause` names what called for the redraw: the effect's dependencies. "moving" while the camera
+   * is still gliding or the winds blow (every frame), "forecast" while aircraft move on between
+   * positions (every MOTION_FRAME_MS), false when nothing changes until something else does.
+   */
+  const paint = useEffectEvent((_cause: unknown): "moving" | "forecast" | false => {
     const view = scene.current;
     if (!view) return false;
     if (colors.current?.theme !== theme) {
@@ -173,8 +183,10 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       const now = new Set(points.map((e) => e.key));
       for (const key of long.keys()) if (!now.has(key)) long.delete(key);
     }
+    // Where each should be by now; the area and long trails go by the positions reported.
+    const drawn = forecasting ? motion.motion.at(points, feed?.trails ?? null) : points;
     view.setPlanes(
-      points.map((e): Plane3D => ({
+      drawn.map((e): Plane3D => ({
         key: e.key,
         label: e.payload.label,
         lat: e.payload.lat,
@@ -197,7 +209,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     const at = picked ? placed.current.find((p) => p.key === picked) : undefined;
     setPickedAt((was) => (!at ? null : was && Math.abs(was.x - at.x) < 0.5 && Math.abs(was.y - at.y) < 0.5 ? was : { x: at.x, y: at.y }));
     setCount(feed ? points.length : null);
-    return moving;
+    return moving ? "moving" : forecasting && drawn.length ? "forecast" : false;
   });
 
   useEffect(() => {
@@ -325,13 +337,24 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
   // Drawn again on the next frame when the feed, the size, the theme, the view, the hovered aircraft or the ground's map changes.
   useEffect(() => {
     let frame = 0;
+    let painted = 0;
+    // Whether to paint on the next frame whatever the time: something changed, or the camera is gliding.
+    let now = true;
+    const tick = (at: number) => {
+      frame = 0;
+      if (!now && at - painted < MOTION_FRAME_MS) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      painted = at;
+      const next = paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
+      // Again next frame while the camera glides to (or from) the open aircraft; a little later while aircraft only move on.
+      now = next === "moving";
+      if (next) frame = requestAnimationFrame(tick);
+    };
     const schedule = () => {
-      if (!frame)
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          // Again next frame while the camera glides to (or from) the open aircraft.
-          if (paint([w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level])) schedule();
-        });
+      now = true;
+      if (!frame) frame = requestAnimationFrame(tick);
     };
     schedule();
     const unsubscribe = feeds.subscribe(widget.feedId, schedule);
@@ -339,7 +362,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
       unsubscribe();
       cancelAnimationFrame(frame);
     };
-  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level]);
+  }, [feeds, widget.feedId, w, h, theme, orbit, hoverKey, picked, groundDrawn, fit, weatherShown, layer, level, forecasting]);
 
   // A person's own turn is drawn at once; following an aircraft's turn glides (FlightScene.glideTurn).
   const steer = () => setTurnGlides(false);
