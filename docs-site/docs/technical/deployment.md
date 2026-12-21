@@ -34,6 +34,34 @@ On the service:
 - **Settings → Source:** `main` branch, auto-deploy on, **Wait for CI** on.
 - **Settings → Networking:** a public domain.
 
+## The feeds service
+
+The live data feeds can run as a second service in the same Railway project, from the same repository (see [Live data](live-data.md#the-feeds-service)). Until it's set up, the canvas server runs them itself, so nothing breaks before or during the move.
+
+`railway.feeds.json`:
+
+| Setting | Value |
+|---|---|
+| Build command | `npm run build:feeds`: the server code only, no client, docs or website |
+| Watch paths | `src/server/**`, `src/shared/**`, `package.json`, `package-lock.json`, `tsconfig.server.json`, `railway.feeds.json`: changes to the client, docs or website don't redeploy it |
+| Start command | `node dist/node/server/feeds/service.js` |
+| Health check | `/healthz` |
+
+To set it up:
+
+1. **New service:** in the Railway project, **New → GitHub Repo**, this repository. Name it `feeds`.
+2. **Config file:** in its **Settings → Config-as-code**, set the path to `/railway.feeds.json`. Turn on **Wait for CI** under **Source**, as on the canvas service.
+3. **No public domain:** leave **Networking** without one. The canvas server reaches it at `feeds.railway.internal` on the private network.
+4. **Variables on `feeds`:** `PORT=3002`, so its private address has a known port; `FEEDS_TOKEN`, a random string of 32 characters or more (`openssl rand -hex 32`), and move the feeds' keys here from the canvas service: `ADSBLOL_API_KEY`, `OXYFI_API_KEY`, `TRAFIKVERKET_API_KEY`, `MBTA_API_KEY`. Move Oxyfi's key, don't copy it: a key serves one connection, so two services with it take turns cutting each other off.
+5. **Variables on the canvas service:** `FEEDS_URL=http://feeds.railway.internal:3002` and the same `FEEDS_TOKEN`. Railway redeploys it.
+6. **Check:** the canvas service's **Deploy Logs** say `Live data feeds from the feeds service at …`, with no `Feeds service link failed` after it; `GET /api/config` lists the keyed feeds in `keyedFeeds`; and a widget, such as `/widgets/sim.aircraft`, moves. The feeds service's logs show each feed starting.
+
+**Volume:** none needed. The flight routes' files are kept in `<DATA_DIR>/cache/routes/` when there's a volume, and fetched again after each deploy when there isn't.
+
+**Going back:** remove `FEEDS_URL` from the canvas service (and put the keys back there): it runs the feeds itself again.
+
+**Cost:** on Railway's Free plan, a project has 3 services; the canvas server, the feeds service and Postgres use them all. Free services sleep when idle, which the canvas server's live connections don't suit: plan on Hobby.
+
 ## Clean shutdown
 
 When Railway replaces or stops a version, it sends `SIGTERM` to the container's main process. The server handles it: it closes WebSocket connections with code 1012, waits for queued file writes (`flush()`), logs `SIGTERM received, shutting down`, and exits.

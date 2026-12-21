@@ -1437,6 +1437,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** busy scenes are hard to read from 15°, or the clouds layer should darken the sky.
 
+### 137. Live data feeds can run as their own service, behind the canvas server
+
+**Decision:** The feeds and their lookups (flights, transit routes, weather) can run in a second process, the feeds service (`src/server/feeds/service.ts`), deployed as a second Railway service from the same repository (`railway.feeds.json`). With `FEEDS_URL` set, the canvas server keeps one WebSocket to it, mirrors the feeds its canvases want (`RemoteFeeds`), and passes lookups on; without it, it runs the feeds itself, as before. Browsers still talk only to the canvas server, and widgets are still drawn on the canvas. **People online** stays on the canvas server.
+
+**Why:**
+- **Widgets' data has little to do with comments:** outside services, keys, polling budgets and caches, and most of the code that changes for reasons of its own. Apart, a stuck or busy feed can't slow the canvas, and a feed fix doesn't restart everyone's canvas.
+- **Not iframes:** widgets share the canvas's renderer (maps, the 3D view), selection, undo, pins and MCP tools. Moving only the data keeps all that, where embedding each widget as its own app would lose it.
+- **Same repository:** the link's messages and the feeds' types are shared code (`protocol.ts`), so a change to them ships in one pull request, and the canvas server can still run everything for local development.
+
+**Cost:**
+- **Another service:** another deploy, its logs, and on Railway's Free plan the last of its 3 services.
+- **One more hop:** about a millisecond on the private network, and a mirror of each running feed in the canvas server's memory.
+- **A dropped link** freezes widgets until it's back (reconnecting within 30 s at most); lookups answer 503 meanwhile.
+
+**Revisit when:** Feeds need to scale apart from the canvas (several canvas servers sharing one feeds service already works: each opens its own link), or another app wants the feeds, when the service would need its own public API.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

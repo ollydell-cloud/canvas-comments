@@ -27,6 +27,24 @@ describe("FeedBuffer", () => {
     expect(points.trails()).toEqual({});
   });
 
+  it("restore() takes another buffer's events and its longer trails", () => {
+    const source = new FeedBuffer("geo_point");
+    for (let i = 0; i <= 4; i++) source.add(point("bus", i * TRAIL_STEP_MS, i));
+    source.add(point("gone", 0));
+    const mirror = new FeedBuffer("geo_point");
+    mirror.restore(source.events(), {
+      ...source.trails(),
+      ghost: [
+        [1, 1, 0],
+        [2, 2, 1],
+      ],
+    });
+    expect(mirror.events()).toEqual(source.events());
+    expect(mirror.trails()).toEqual(source.trails()); // the bus's whole trail, not just its latest place; none for keys it hasn't
+    mirror.add(point("bus", 5 * TRAIL_STEP_MS, 5));
+    expect(mirror.trails().bus).toHaveLength(6);
+  });
+
   it("prune() forgets positions not updated for 5 minutes, and never prices", () => {
     const points = new FeedBuffer("geo_point");
     points.add(point("old", 0));
