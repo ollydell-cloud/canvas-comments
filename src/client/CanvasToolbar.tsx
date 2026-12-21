@@ -219,7 +219,7 @@ const TOOLS: {
     tool: "assistant",
     label: "AI assistant",
     key: "A",
-    title: "Ask Claude, ChatGPT or Gemini about this canvas, with your own API key: click where it goes",
+    title: "Ask Claude, ChatGPT, Gemini or a model through OpenRouter about this canvas, with your own API key: click where it goes",
     icon: (
       <>
         <path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />

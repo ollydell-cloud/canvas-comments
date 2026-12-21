@@ -5,7 +5,7 @@ sidebar_label: AI assistant and API keys
 
 # AI assistant and API keys
 
-The **AI assistant** is a canvas item where people ask Claude, ChatGPT or Gemini about the canvas. Each question is answered with the asking person's own API key ("bring your own key"): the server holds no key of its own, and a person pays the provider for what they ask. How people use it is in the user guide, [Ask AI about a canvas](../user-guide/ai-assistant-widget.md). Why it works this way is in `DECISIONS.md` (119).
+The **AI assistant** is a canvas item where people ask Claude, ChatGPT, Gemini or a model through OpenRouter about the canvas. Each question is answered with the asking person's own API key ("bring your own key"): the server holds no key of its own, and a person pays the provider for what they ask. How people use it is in the user guide, [Ask AI about a canvas](../user-guide/ai-assistant-widget.md). Why it works this way is in `DECISIONS.md` (119).
 
 It has two parts:
 
@@ -17,7 +17,7 @@ It has two parts:
 | Variable | Meaning |
 |---|---|
 | `KEYS_SECRET` | At least 32 characters. Encrypts people's keys. Without it (or shorter), there are no keys: `GET /api/config` says `apiKeys: false`, the dashboard shows no **API keys**, `/api/keys` answers 503, and an assistant says nobody can ask. Assistants can still be added, moved and read. |
-| `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` | The model each provider answers with, to follow new models without a release. Defaults in `DEFAULT_MODELS` (`aiProviders.ts`): `claude-opus-5-5`, `gpt-6.3-astra`, `gemini-helium`. A value that isn't a plain model id (letters, digits, `.`, `_`, `:`, `-`) is ignored. |
+| `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI`, `AI_MODEL_OPENROUTER` | The model a provider answers with for people who haven't chosen one, to follow new models without a release. Without it, the provider's cheapest model in `AI_MODELS` (`DEFAULT_MODELS` in `aiProviders.ts`): `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `anthropic/claude-haiku-5.5`. A value that isn't a model id (`isModelId()`: letters, digits, `.`, `_`, `:`, `/`, `~`, `-`) is ignored. |
 
 Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECRET` makes every stored key unreadable** (`get()` returns null, and people are asked to add their key again). Use a different secret locally from production's. Sign-in must be set up too (`SESSION_SECRET` and a provider; see [Local development](local-development.md)), since only signed-in people have keys.
 
@@ -25,19 +25,21 @@ Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECR
 
 `ApiKeyStore` keeps one key per account and provider in `<DATA_DIR>/secrets/api-keys.json`, written with mode `0600` through a temporary file, like `tokens.json`.
 
-- **Encryption:** AES-256-GCM with a random 12-byte nonce per key, under a key derived from `KEYS_SECRET` with HKDF-SHA256 (`"api-keys v1"`). The additional authenticated data is the account id and provider, so a ciphertext copied onto another account's entry fails to decrypt. The file holds the nonce, tag and ciphertext, the key's last four characters (`hint`), and `addedAt` and `checkedAt`.
-- **Never sent back:** `GET /api/keys` lists `ApiKeyInfo` (provider, hint, dates) only. A decrypted key exists only while a request to the provider is made; it isn't logged, and errors carry only the provider's HTTP status.
+- **Encryption:** AES-256-GCM with a random 12-byte nonce per key, under a key derived from `KEYS_SECRET` with HKDF-SHA256 (`"api-keys v1"`). The additional authenticated data is the account id and provider, so a ciphertext copied onto another account's entry fails to decrypt. The file holds the nonce, tag and ciphertext, the key's last four characters (`hint`), `addedAt` and `checkedAt`, and the chosen `model` if there is one.
+- **Never sent back:** `GET /api/keys` lists `ApiKeyInfo` (provider, hint, dates, the model it answers with) only. A decrypted key exists only while a request to the provider is made; it isn't logged, and errors carry only the provider's HTTP status.
 - **Not backed up:** `exportData()` (`backup.ts`) skips the `secrets` folder (`SECRETS_DIR`) as it skips `cache`, so `GET /api/export` and the nightly backup never hold keys, even encrypted. After a restore, people add their keys again. Railway's own volume snapshots do include the file, encrypted.
 - **Checked when added:** `PUT /api/keys/<provider>` cleans the key (`cleanApiKey()`: trimmed, printable ASCII without spaces, at most 300 characters), then `checkKey()` lists the provider's models with it, which costs nothing. Only a key the provider accepts is kept. Adding is limited to 10 an hour per account (`recentAdds` in `index.ts`), since each one calls the provider.
+- **Model:** each key has a model, chosen in the dialog (`ModelChoice` in `ApiKeys.tsx`) from `AI_MODELS` in `src/shared/ai.ts`: four or more per provider, cheapest first, with their prices per million tokens. The first is the default, so a new key starts cheap. OpenRouter also takes any id it serves (`customModels()`), typed under **Other model…**. `cleanModel()` refuses ids the server doesn't offer, and OpenRouter ids without a `/`. `modelFor()` in `aiProviders.ts` turns a stored choice into the model asked: a choice that's no longer offered (a model dropped from `AI_MODELS`) falls back to the default, as no choice does. Replacing a key keeps its model.
 - **Routes** (`handleApiKeys()`), like `/api/tokens`: the session cookie names the account; changes need the site's own `Origin` and JSON.
 
 | Route | Does |
 |---|---|
 | `GET /api/keys` | `{ keys: ApiKeyInfo[] }` |
 | `PUT /api/keys/<provider>` `{ key }` | Adds or replaces the key once the provider accepts it: `{ info }`, or 400 with the problem in words |
+| `PATCH /api/keys/<provider>` `{ model }` | Chooses the key's model, or the default with `null`: `{ info }`, 400 for a model it doesn't offer, or 404 with no key |
 | `DELETE /api/keys/<provider>` | Removes it: `{ ok: true }`, or 404 |
 
-`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistants, refreshed after a change and when the tab comes back into view.
+`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`, `openrouter`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistants, refreshed after a change and when the tab comes back into view.
 
 ## The assistant
 
@@ -47,7 +49,7 @@ Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `Assi
 
 1. The server checks the canvas isn't locked to the sender, the question (`cleanQuestion()`: 1–2,000 characters), that `KEYS_SECRET` is set, that the connection is signed in (`signedIn`, from the session cookie when the WebSocket opened), that the account has a key for the assistant's provider, and that no question is pending. Each failure is an `error` in words, shown under the question box.
 2. It adds the question, sets `pending` (`{ by, at }`), saves, sends `assistant.upsert` to everyone (the sender's copy answers the request), and records `assistant.asked`.
-3. `answerQuestion()` runs without holding up the connection: it builds the conversation (`conversationFor()`) and calls `answer()` with the decrypted key. When it returns, it re-reads the assistant: if `pending.at` no longer matches (the conversation was cleared meanwhile), the answer is dropped. Otherwise it adds the answer, or the problem as a message with `error: true`, clears `pending`, saves and sends `assistant.upsert`. A deleted assistant keeps the answer for a restore, without sending it.
+3. `answerQuestion()` runs without holding up the connection: it builds the conversation (`conversationFor()`) and calls `answer()` with the decrypted key and the asker's model (`ApiKeyStore.model()`), so two people asking the same assistant may be answered by different models; each answer names its own. When it returns, it re-reads the assistant: if `pending.at` no longer matches (the conversation was cleared meanwhile), the answer is dropped. Otherwise it adds the answer, or the problem as a message with `error: true`, clears `pending`, saves and sends `assistant.upsert`. A deleted assistant keeps the answer for a restore, without sending it.
 4. A question still pending when the server stops is never answered: on loading, `upgradeAssistant()` clears `pending` and adds an error message ("The server restarted…").
 
 `assistant.ask` counts against the `actions` rate limit (30 a minute); the other `assistant.*` messages against the items' limit, like videos.
@@ -62,7 +64,7 @@ The canvas is read fresh for each question, so answers follow the canvas as it c
 
 ## Mentions in comments
 
-A new thread's first comment, or a reply, that mentions `@Claude`, `@ChatGPT` or `@Gemini` (`mentionedProvider()` in `src/shared/mentions.ts`: the first `AI_PROVIDER_INFO[…].assistant` name after an `@` with nothing word-like either side, in any case) asks that provider to act on the thread. `comment.edit` never does.
+A new thread's first comment, or a reply, that mentions `@Claude`, `@ChatGPT`, `@Gemini` or `@OpenRouter` (`mentionedProvider()` in `src/shared/mentions.ts`: the first `AI_PROVIDER_INFO[…].assistant` name after an `@` with nothing word-like either side, in any case) asks that provider to act on the thread. `comment.edit` never does.
 
 1. **Checks** (`summonFromComment()` in `index.ts`, after the comment is saved, broadcast and recorded): `KEYS_SECRET` set, the connection signed in, the writer's key for that provider, no mention already running in the thread (`mentionsRunning`, memory only) and at most `MENTIONS_PER_PERSON` (2) running for the writer. A failure is an `error` with no `requestId` (the comment's request is already answered by its `thread.upsert`), so only the writer sees it, as the error banner; it ends "Your comment was posted." A resolved thread is left resolved then. Otherwise a resolved thread is reopened by the writer (`setResolved()`, `thread.upsert`, `thread.reopened` in History) before the assistant starts.
 2. **Typing:** `answerMention()` puts "Claude (for *writer*)" (`mentionReplyName()` in `src/shared/mentions.ts`, with the provider's `AI_PROVIDER_INFO[…].assistant`) in `robotTyping` for the thread and broadcasts `typing`, so it shows like a robot user typing, until it's done.
@@ -92,13 +94,14 @@ The assistant can also change the canvas, as the person who asked, with the [MCP
 
 ## Providers
 
-`aiProviders.ts` has one function per provider behind `answer()` and `checkKey()`. Each call uses a 180-second timeout (15 seconds to check a key), at most 16,000 output tokens, and turns a failure into words with `problemFor()` (`AiError`): 401 or 403, the key was refused; 402 or 429, a rate limit or no credit; 404, the model isn't available to the key; no answer, the provider couldn't be reached.
+`aiProviders.ts` has one function per provider behind `answer()` and `checkKey()`. Each call uses a 180-second timeout (15 seconds to check a key), at most 16,000 output tokens, and turns a failure into words with `problemFor()` (`AiError`): 401 or 403, the key was refused; 402 or 429, a rate limit or no credit; 404, the model isn't available to the key; no answer, the provider couldn't be reached. Each gets the model chosen for the asker's key (`modelFor()`), and a 404 names it.
 
 | Provider | How | Notes |
 |---|---|---|
 | Anthropic | The official SDK (`@anthropic-ai/sdk`), `client.beta.messages.stream(…).finalMessage()` | Tools as `tools` (`input_schema`); while it stops with `tool_use`, its whole turn (thinking included) goes back with a `tool_result` for each call. Adaptive thinking at `medium` effort. Streamed so a long answer doesn't hit a request timeout; only the whole answer is used. Server-side fallbacks (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`): if the model declines, the API retries on another model in the same call, and the answer names the model that wrote it. A `refusal` stop reason is shown as "Claude declined to answer that." Keys are checked with `models.list()`. |
 | OpenAI | `POST https://api.openai.com/v1/responses` with `instructions`, `input` and `store: false` | Tools as `function` tools (`parameters`, `strict: false`), with `include: ["reasoning.encrypted_content"]`, since nothing is stored: each round sends back its output items (reasoning included) and a `function_call_output` per call. The text is the `output_text` parts of the `message` items; a `refusal` part is shown as declined. Keys are checked with `GET /v1/models`. |
 | Google Gemini | `POST …/v1beta/models/<model>:generateContent` with `systemInstruction`, the key in `x-goog-api-key` (never in the address) | Tools as `functionDeclarations` (`parametersJsonSchema`); each round sends back its `model` turn (thought signatures included) and a `functionResponse` per call. Turns are `user` and `model`; parts marked `thought` are left out. A blocked prompt or a `SAFETY` finish is shown as declined. Gemini answers a bad key with 400, which is read as refused. Keys are checked with `GET /v1beta/models`. |
+| OpenRouter | `POST https://openrouter.ai/api/v1/chat/completions` (OpenAI's chat format), the key as `Authorization: Bearer`, the app named in `X-OpenRouter-Title` | One key for many companies' models; the model is `vendor/model`. The instructions are the first, `system`, message. Tools as `function` tools (`parameters`); each round sends back the assistant message (with `tool_calls` and any reasoning details) and a `tool` message per call. It can answer 200 with an `error` (the model's own provider failed), read like that status. 402 is no credit. Keys are checked with `GET /api/v1/key`, since its model list needs no key. |
 
 `aiProviders.test.ts` checks each provider's request and how its answer is read against a fake `fetch`, including Claude's server-sent events, and each provider's tool loop (a call, its result sent back, and stopping after `MAX_TOOL_CALLS`). `assistantTools.test.ts` checks which tools are offered, `canvasId` left out and filled in, arguments and threads checked, and the summary line.
 

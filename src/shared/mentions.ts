@@ -2,7 +2,7 @@ import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider } from "./ai.js";
 import { isAgentName } from "./protocol.js";
 
 /**
- * Mentions of the built-in assistants in a comment: `@Claude`, `@ChatGPT` or `@Gemini`
+ * Mentions of the built-in assistants in a comment: `@Claude`, `@ChatGPT`, `@Gemini` or `@OpenRouter`
  * (AI_PROVIDER_INFO's names), in any case, as a whole word. A comment that mentions one asks that
  * assistant to act on its thread (`summonFromComment()` in src/server/index.ts). Shared, so the app
  * highlights exactly what the server answers to.

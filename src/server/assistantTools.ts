@@ -4,7 +4,7 @@ import type { CanvasTool } from "./mcp.js";
 
 /**
  * The canvas's AI assistant's tools: the MCP endpoint's own (readTools() and writeTools() in mcp.ts,
- * one list), offered to Claude, ChatGPT or Gemini while it answers, run as the person who asked.
+ * one list), offered to Claude, ChatGPT, Gemini or an OpenRouter model while it answers, run as the person who asked.
  * Tied to the assistant's canvas: `canvasId` is left out of every schema and filled in, and a
  * thread must be on that canvas, so text on the canvas can't steer it to change another one.
  * See DECISIONS.md (128) and docs-site/docs/technical/ai-assistant.md, Tools.

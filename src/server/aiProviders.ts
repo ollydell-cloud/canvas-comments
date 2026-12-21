@@ -1,27 +1,36 @@
 import Anthropic, { APIConnectionError, APIError } from "@anthropic-ai/sdk";
-import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
+import { AI_MODELS, AI_PROVIDER_INFO, type AiProvider, customModels, defaultModel, isModelId } from "../shared/ai.js";
 
 /**
  * The AI services the canvas's AI assistant answers with, each called with the asking person's own
- * key (apiKeys.ts): Anthropic through its SDK, OpenAI (the Responses API) and Google Gemini
- * (generateContent) over HTTPS. `checkKey()` asks a service whether a key works, without spending
- * anything (it lists the service's models); `answer()` sends the conversation.
+ * key (apiKeys.ts): Anthropic through its SDK, OpenAI (the Responses API), Google Gemini
+ * (generateContent) and OpenRouter (its OpenAI-style chat completions) over HTTPS. `checkKey()` asks a
+ * service whether a key works, without spending anything (it lists the service's models, or reads
+ * the key's limits); `answer()` sends the conversation.
  *
- * The model each one uses can be changed with `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI` and
- * `AI_MODEL_GEMINI`, so a new model needs no new release. Nothing here logs or returns a key: errors
- * carry only the service's HTTP status, turned into words for people.
+ * Each person picks a model per key (AI_MODELS in shared/ai.ts, cheapest first). Without a choice,
+ * a provider answers with `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` or
+ * `AI_MODEL_OPENROUTER`, or else its cheapest listed model. Nothing here logs or returns a key:
+ * errors carry only the service's HTTP status, turned into words for people.
  */
 
-export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  anthropic: "claude-opus-5-5",
-  openai: "gpt-6.3-astra",
-  gemini: "gemini-helium",
-};
+/** Each provider's model when nobody chose one and no environment variable is set: its cheapest listed. */
+export const DEFAULT_MODELS = Object.fromEntries(Object.keys(AI_MODELS).map((p) => [p, defaultModel(p as AiProvider)])) as Record<AiProvider, string>;
 
-/** The model a provider answers with: its environment variable, or the default. */
-export function modelFor(provider: AiProvider, env: Record<string, string | undefined> = process.env): string {
+/** A provider's default model: its environment variable when that looks like a model id, or DEFAULT_MODELS. */
+export function serverDefaultModel(provider: AiProvider, env: Record<string, string | undefined> = process.env): string {
   const set = env[`AI_MODEL_${provider.toUpperCase()}`]?.trim();
-  return set && /^[\w.:-]{1,100}$/.test(set) ? set : DEFAULT_MODELS[provider];
+  return isModelId(set) ? set : DEFAULT_MODELS[provider];
+}
+
+/**
+ * The model a provider answers with: the person's choice while it's one this server offers (any id
+ * for OpenRouter), or the default. A choice that's no longer offered falls back to the default.
+ */
+export function modelFor(provider: AiProvider, chosen?: string | null, env: Record<string, string | undefined> = process.env): string {
+  const fallback = serverDefaultModel(provider, env);
+  if (!isModelId(chosen)) return fallback;
+  return customModels(provider) || chosen === fallback || AI_MODELS[provider].some((m) => m.id === chosen) ? chosen : fallback;
 }
 
 /** The most an answer may be, in tokens: room for a long answer, and a cap on what one question can cost. */
@@ -110,13 +119,13 @@ export class AiError extends Error {
 type Fetch = typeof fetch;
 
 /** What a status from a provider means for the person whose key it is. */
-function problemFor(provider: AiProvider, status: number | undefined): string {
+function problemFor(provider: AiProvider, status: number | undefined, model = modelFor(provider)): string {
   const name = AI_PROVIDER_INFO[provider].company;
   if (status === 401 || status === 403) return `${name} refused the API key. Replace it under API keys on the dashboard.`;
   if (status === 402 || status === 429)
     return `${name} is turning the key's requests away: it may have hit its rate limit or run out of credit. Try again later.`;
   if (status === 400) return `${name} couldn't take the question (it said 400). It may be too long for the model.`;
-  if (status === 404) return `${name} doesn't know the model ${modelFor(provider)} for this key.`;
+  if (status === 404) return `${name} doesn't know the model ${model} for this key. Choose another under API keys on the dashboard.`;
   if (status === undefined) return `Couldn't reach ${name}. Try again in a moment.`;
   return `${name} couldn't answer just now (it said ${status}). Try again in a moment.`;
 }
@@ -151,7 +160,10 @@ export async function checkKey(provider: AiProvider, key: string, fetchFn: Fetch
   const request =
     provider === "openai"
       ? { url: "https://api.openai.com/v1/models", headers: { authorization: `Bearer ${key}` } }
-      : { url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers: { "x-goog-api-key": key } };
+      : provider === "openrouter"
+        ? // Its model list needs no key, so this reads the key's own limits instead.
+          { url: "https://openrouter.ai/api/v1/key", headers: { authorization: `Bearer ${key}` } }
+        : { url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", headers: { "x-goog-api-key": key } };
   let res: Response;
   try {
     res = await fetchFn(request.url, { headers: request.headers, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
@@ -165,8 +177,9 @@ export async function checkKey(provider: AiProvider, key: string, fetchFn: Fetch
 }
 
 /**
- * Asks a provider to answer the conversation's last question, with the person's key. With `tools`,
- * the provider may call them (at most MAX_TOOL_CALLS), and `used` says which calls worked. Throws AiError.
+ * Asks a provider to answer the conversation's last question, with the person's key and model
+ * (modelFor()). With `tools`, the provider may call them (at most MAX_TOOL_CALLS), and `used` says
+ * which calls worked. Throws AiError.
  */
 export async function answer(
   provider: AiProvider,
@@ -174,14 +187,16 @@ export async function answer(
   conversation: Conversation,
   fetchFn: Fetch = fetch,
   tools: ProviderTool[] = [],
+  model: string = modelFor(provider),
 ): Promise<Answer> {
-  const model = modelFor(provider);
   const ask = (withTools: ProviderTool[], runner: ToolRunner | null) =>
     provider === "anthropic"
       ? answerWithClaude(key, model, conversation, fetchFn, withTools, runner)
       : provider === "openai"
         ? answerWithOpenAI(key, model, conversation, fetchFn, withTools, runner)
-        : answerWithGemini(key, model, conversation, fetchFn, withTools, runner);
+        : provider === "openrouter"
+          ? answerWithOpenRouter(key, model, conversation, fetchFn, withTools, runner)
+          : answerWithGemini(key, model, conversation, fetchFn, withTools, runner);
   if (tools.length === 0) return ask([], null);
   const runner = new ToolRunner(tools);
   try {
@@ -225,7 +240,7 @@ async function answerWithClaude(
         .finalMessage();
     } catch (err) {
       const status = anthropicStatus(err);
-      throw new AiError(problemFor("anthropic", status), status);
+      throw new AiError(problemFor("anthropic", status, model), status);
     }
     const uses = message.content.flatMap((b) => (b.type === "tool_use" ? [b] : []));
     if (!runner || message.stop_reason !== "tool_use" || uses.length === 0 || !runner.canContinue) break;
@@ -247,7 +262,7 @@ async function answerWithClaude(
   return { text, model: message.model };
 }
 
-async function postJson(provider: AiProvider, url: string, headers: Record<string, string>, body: unknown, fetchFn: Fetch): Promise<unknown> {
+async function postJson(provider: AiProvider, model: string, url: string, headers: Record<string, string>, body: unknown, fetchFn: Fetch): Promise<unknown> {
   let res: Response;
   try {
     res = await fetchFn(url, {
@@ -257,16 +272,16 @@ async function postJson(provider: AiProvider, url: string, headers: Record<strin
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    throw new AiError(problemFor(provider, undefined));
+    throw new AiError(problemFor(provider, undefined, model));
   }
   if (!res.ok) {
     void res.body?.cancel();
-    throw new AiError(problemFor(provider, res.status), res.status);
+    throw new AiError(problemFor(provider, res.status, model), res.status);
   }
   try {
     return await res.json();
   } catch {
-    throw new AiError(problemFor(provider, 502));
+    throw new AiError(problemFor(provider, 502, model));
   }
 }
 
@@ -288,6 +303,7 @@ async function answerWithOpenAI(
   for (;;) {
     body = (await postJson(
       "openai",
+      model,
       "https://api.openai.com/v1/responses",
       { authorization: `Bearer ${key}` },
       {
@@ -349,6 +365,7 @@ async function answerWithGemini(
   for (;;) {
     body = (await postJson(
       "gemini",
+      model,
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       { "x-goog-api-key": key },
       {
@@ -383,4 +400,71 @@ async function answerWithGemini(
   if (!text && (body.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY")) throw new AiError("Gemini declined to answer that.");
   if (!text && !runner?.used.length) throw new AiError("Gemini gave no answer. Try asking another way.");
   return { text, model: typeof body.modelVersion === "string" ? body.modelVersion : model };
+}
+
+interface OpenRouterToolCall {
+  id?: string;
+  type?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+interface OpenRouterResponse {
+  model?: string;
+  error?: { code?: number; message?: string };
+  choices?: {
+    finish_reason?: string;
+    error?: { code?: number };
+    message?: { role?: string; content?: string | null; refusal?: string | null; tool_calls?: OpenRouterToolCall[] };
+  }[];
+}
+
+/**
+ * OpenRouter: one key for many companies' models, through its OpenAI-style chat completions. The
+ * model id is `vendor/model`. It can answer 200 with an `error` when the model's own provider fails.
+ */
+async function answerWithOpenRouter(
+  key: string,
+  model: string,
+  { system, turns }: Conversation,
+  fetchFn: Fetch,
+  tools: ProviderTool[],
+  runner: ToolRunner | null,
+): Promise<Answer> {
+  const messages: unknown[] = [{ role: "system", content: system }, ...turns.map((t) => ({ role: t.role, content: t.text }))];
+  let body: OpenRouterResponse;
+  for (;;) {
+    body = (await postJson(
+      "openrouter",
+      model,
+      "https://openrouter.ai/api/v1/chat/completions",
+      { authorization: `Bearer ${key}`, "x-openrouter-title": "Canvas Comments" },
+      {
+        model,
+        messages,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        ...(tools.length > 0 && {
+          tools: tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } })),
+        }),
+      },
+      fetchFn,
+    )) as OpenRouterResponse;
+    const failed = body.error?.code ?? body.choices?.[0]?.error?.code;
+    if (failed !== undefined)
+      throw new AiError(problemFor("openrouter", typeof failed === "number" ? failed : 502, model), typeof failed === "number" ? failed : undefined);
+    const message = body.choices?.[0]?.message;
+    const calls = (message?.tool_calls ?? []).filter((c) => typeof c.id === "string" && typeof c.function?.name === "string");
+    if (!runner || !message || calls.length === 0 || !runner.canContinue) break;
+    // Its whole turn goes back (reasoning details included), then each call's result.
+    messages.push(message);
+    for (const call of calls) {
+      const args = parseArguments(call.function!.arguments);
+      const result = args === null ? { text: "The arguments weren't JSON.", isError: true } : await runner.call(call.function!.name!, args);
+      messages.push({ role: "tool", tool_call_id: call.id, content: result.isError ? `Error: ${result.text}` : result.text });
+    }
+  }
+  const message = body.choices?.[0]?.message;
+  const text = (typeof message?.content === "string" ? message.content : "").trim();
+  if (!text && message?.refusal) throw new AiError("The model declined to answer that.");
+  if (!text && !runner?.used.length) throw new AiError("OpenRouter gave no answer. Try asking another way, or choose another model.");
+  return { text, model: typeof body.model === "string" ? body.model : model };
 }

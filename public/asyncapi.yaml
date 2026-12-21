@@ -2149,7 +2149,7 @@ components:
       name: mention.stop
       title: mention.stop
       summary: >-
-        Stop the assistant answering your mention of @Claude, @ChatGPT or @Gemini in a thread: the
+        Stop the assistant answering your mention of @Claude, @ChatGPT, @Gemini or @OpenRouter in a thread: the
         answer still coming is dropped, and changes it already made stay. Answered with ok.
       payload:
         type: object
@@ -3214,7 +3214,7 @@ components:
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
-    AiProvider: { type: string, enum: [anthropic, openai, gemini], description: "The AI service: Anthropic (Claude), OpenAI (ChatGPT) or Google (Gemini)." }
+    AiProvider: { type: string, enum: [anthropic, openai, gemini, openrouter], description: "The AI service: Anthropic (Claude), OpenAI (ChatGPT), Google (Gemini) or OpenRouter (many companies' models)." }
     AssistantSize: { type: number, minimum: 240, maximum: 2000, description: World units, rounded. }
     AssistantMessage:
       type: object

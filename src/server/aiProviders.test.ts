@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiError, DEFAULT_MODELS, MAX_TOOL_CALLS, type ProviderTool, answer, checkKey, modelFor } from "./aiProviders.js";
+import { AI_MODELS, AI_PROVIDERS, modelPrice } from "../shared/ai.js";
 
 interface Seen {
   url: string;
@@ -94,10 +95,33 @@ const conversation = {
 };
 
 describe("modelFor", () => {
+  it("defaults to each provider's cheapest listed model", () => {
+    for (const p of AI_PROVIDERS) {
+      const cheapest = [...AI_MODELS[p]].sort((a, b) => a.price[0] + a.price[1] - (b.price[0] + b.price[1]))[0]!;
+      expect(DEFAULT_MODELS[p]).toBe(AI_MODELS[p][0]!.id);
+      expect(AI_MODELS[p][0]!.price[0] + AI_MODELS[p][0]!.price[1]).toBe(cheapest.price[0] + cheapest.price[1]);
+    }
+    expect(DEFAULT_MODELS.anthropic).toBe("claude-haiku-5-5");
+  });
+
+  it("shows prices with cents only when there are some", () => {
+    expect(modelPrice({ id: "a", name: "A", price: [0.1, 0.5] })).toBe("$0.10 / $0.50");
+    expect(modelPrice({ id: "b", name: "B", price: [2, 10] })).toBe("$2 / $10");
+    expect(modelPrice({ id: "c", name: "C", price: [1.5, 7.5] })).toBe("$1.50 / $7.50");
+  });
+
   it("uses the environment's model when it looks like one", () => {
-    expect(modelFor("openai", {})).toBe(DEFAULT_MODELS.openai);
-    expect(modelFor("openai", { AI_MODEL_OPENAI: " gpt-x-1 " })).toBe("gpt-x-1");
-    expect(modelFor("gemini", { AI_MODEL_GEMINI: "../../evil?x" })).toBe(DEFAULT_MODELS.gemini);
+    expect(modelFor("openai", null, {})).toBe(DEFAULT_MODELS.openai);
+    expect(modelFor("openai", null, { AI_MODEL_OPENAI: " gpt-x-1 " })).toBe("gpt-x-1");
+    expect(modelFor("gemini", null, { AI_MODEL_GEMINI: "../../evil?x" })).toBe(DEFAULT_MODELS.gemini);
+  });
+
+  it("uses a person's choice while the server offers it, and any id for OpenRouter", () => {
+    expect(modelFor("anthropic", "claude-sonnet-5-5", {})).toBe("claude-sonnet-5-5");
+    expect(modelFor("anthropic", "claude-retired-1", {})).toBe(DEFAULT_MODELS.anthropic);
+    expect(modelFor("openai", "gpt-x-1", { AI_MODEL_OPENAI: "gpt-x-1" })).toBe("gpt-x-1");
+    expect(modelFor("openrouter", "meta/some-new-model:free", {})).toBe("meta/some-new-model:free");
+    expect(modelFor("openrouter", "bad model", {})).toBe(DEFAULT_MODELS.openrouter);
   });
 });
 
@@ -112,6 +136,11 @@ describe("checkKey", () => {
     expect(await checkKey("gemini", "AIza-test", gemini.fn)).toBeNull();
     expect(gemini.seen[0]!.headers.get("x-goog-api-key")).toBe("AIza-test");
     expect(gemini.seen[0]!.url).not.toContain("AIza-test");
+
+    const openrouter = fakeFetch(() => json({ data: { label: "sk-or-…", limit: null } }));
+    expect(await checkKey("openrouter", "sk-or-test", openrouter.fn)).toBeNull();
+    expect(openrouter.seen[0]!.url).toBe("https://openrouter.ai/api/v1/key");
+    expect(openrouter.seen[0]!.headers.get("authorization")).toBe("Bearer sk-or-test");
 
     const claude = fakeFetch(() => json({ data: [], has_more: false, first_id: null, last_id: null }));
     expect(await checkKey("anthropic", "sk-ant-test", claude.fn)).toBeNull();
@@ -131,6 +160,7 @@ describe("checkKey", () => {
       throw new TypeError("fetch failed");
     }) as typeof fetch;
     expect(await checkKey("openai", "x", offline)).toMatch(/Couldn't reach OpenAI/);
+    expect(await checkKey("openrouter", "x", fakeFetch(() => json({ error: {} }, 401)).fn)).toMatch(/OpenRouter didn't accept/);
   });
 });
 
@@ -142,7 +172,7 @@ describe("answer", () => {
     expect(sent.url).toContain("/v1/messages");
     expect(sent.headers.get("anthropic-beta")).toContain("server-side-fallback-2026-07-01");
     expect(sent.body).toMatchObject({
-      model: "claude-opus-5-5",
+      model: "claude-haiku-5-5",
       stream: true,
       thinking: { type: "adaptive" },
       fallbacks: "default",
@@ -153,6 +183,45 @@ describe("answer", () => {
         { role: "user", content: "What's on it?" },
       ],
     });
+  });
+
+  it("asks with the model it's given, and names it when the provider doesn't know it", async () => {
+    const claude = fakeFetch(() => claudeStream("Hi."));
+    await answer("anthropic", "k", conversation, claude.fn, [], "claude-sonnet-5-5");
+    expect(claude.seen[0]!.body).toMatchObject({ model: "claude-sonnet-5-5" });
+    await expect(answer("openai", "k", conversation, fakeFetch(() => json({}, 404)).fn, [], "gpt-6.1-terra")).rejects.toThrow(
+      "OpenAI doesn't know the model gpt-6.1-terra for this key.",
+    );
+  });
+
+  it("asks OpenRouter's chat completions with the system message first", async () => {
+    const openrouter = fakeFetch(() =>
+      json({ model: "deepseek/deepseek-v4.1-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: " Two. " } }] }),
+    );
+    expect(await answer("openrouter", "sk-or-k", conversation, openrouter.fn, [], "deepseek/deepseek-v4.1-flash")).toEqual({
+      text: "Two.",
+      model: "deepseek/deepseek-v4.1-flash",
+    });
+    const sent = openrouter.seen[0]!;
+    expect(sent.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(sent.headers.get("authorization")).toBe("Bearer sk-or-k");
+    expect(sent.body).toMatchObject({
+      model: "deepseek/deepseek-v4.1-flash",
+      messages: [
+        { role: "system", content: "Answer about the canvas." },
+        { role: "user", content: "First?" },
+        { role: "assistant", content: "One." },
+        { role: "user", content: "What's on it?" },
+      ],
+    });
+    expect(sent.body).not.toHaveProperty("tools");
+  });
+
+  it("turns OpenRouter's errors into problems, also when it answers 200", async () => {
+    await expect(answer("openrouter", "k", conversation, fakeFetch(() => json({}, 402)).fn)).rejects.toThrow(/run out of credit/);
+    await expect(answer("openrouter", "k", conversation, fakeFetch(() => json({ error: { code: 502, message: "upstream" } })).fn)).rejects.toThrow(
+      "OpenRouter couldn't answer just now (it said 502). Try again in a moment.",
+    );
   });
 
   it("turns Claude's refusal into a problem", async () => {
@@ -280,5 +349,42 @@ describe("answer with tools", () => {
     expect(got).toMatchObject({ text: "Plain answer", used: [] });
     expect(gemini.seen).toHaveLength(2);
     expect(gemini.seen[1]!.body).not.toHaveProperty("tools");
+  });
+});
+
+describe("answer with tools through OpenRouter", () => {
+  it("runs the model's tool calls and sends their results back as tool messages", async () => {
+    const calls: unknown[] = [];
+    let turn = 0;
+    const openrouter = fakeFetch(() =>
+      json(
+        turn++ === 0
+          ? {
+              model: "anthropic/claude-haiku-5.5",
+              choices: [
+                {
+                  finish_reason: "tool_calls",
+                  message: {
+                    role: "assistant",
+                    content: null,
+                    tool_calls: [{ id: "call_1", type: "function", function: { name: "add_item", arguments: '{"x":4}' } }],
+                  },
+                },
+              ],
+            }
+          : { model: "anthropic/claude-haiku-5.5", choices: [{ finish_reason: "stop", message: { role: "assistant", content: "Added a note." } }] },
+      ),
+    );
+    const got = await answer("openrouter", "k", conversation, openrouter.fn, [noteTool(calls)], "anthropic/claude-haiku-5.5");
+    expect(got).toEqual({ text: "Added a note.", model: "anthropic/claude-haiku-5.5", used: ["add_item"] });
+    expect(calls).toEqual([{ x: 4 }]);
+    expect(openrouter.seen[0]!.body).toMatchObject({
+      tools: [{ type: "function", function: { name: "add_item", description: "Adds an item.", parameters: { type: "object" } } }],
+    });
+    const second = openrouter.seen[1]!.body as { messages: unknown[] };
+    expect(second.messages.slice(-2)).toEqual([
+      { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "add_item", arguments: '{"x":4}' } }] },
+      { role: "tool", tool_call_id: "call_1", content: '{"id":"n9"}' },
+    ]);
   });
 });

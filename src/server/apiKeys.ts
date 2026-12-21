@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { textFileFor, type TextFile } from "./persistence.js";
-import { AI_PROVIDER_INFO, API_KEY_MAX, type AiProvider, type ApiKeyInfo, isAiProvider } from "../shared/ai.js";
+import { AI_PROVIDER_INFO, API_KEY_MAX, type AiProvider, type ApiKeyInfo, customModels, isAiProvider, isModelId } from "../shared/ai.js";
+import { modelFor } from "./aiProviders.js";
 
 /**
  * People's own API keys for AI services ("bring your own key"): a signed-in person adds one on the
@@ -30,6 +31,8 @@ interface StoredKey {
   data: string;
   addedAt: string;
   checkedAt: string;
+  /** The model the person chose for it; absent for the default. Kept when the key is replaced. */
+  model?: string;
 }
 
 export class ApiKeyError extends Error {}
@@ -40,11 +43,18 @@ const isStored = (k: unknown): k is StoredKey => {
     typeof s === "object" &&
     s !== null &&
     isAiProvider(s.provider) &&
-    [s.accountId, s.hint, s.iv, s.tag, s.data, s.addedAt, s.checkedAt].every((v) => typeof v === "string")
+    [s.accountId, s.hint, s.iv, s.tag, s.data, s.addedAt, s.checkedAt].every((v) => typeof v === "string") &&
+    (s.model === undefined || isModelId(s.model))
   );
 };
 
-const info = ({ provider, hint, addedAt, checkedAt }: StoredKey): ApiKeyInfo => ({ provider, hint, addedAt, checkedAt });
+const info = ({ provider, hint, addedAt, checkedAt, model }: StoredKey): ApiKeyInfo => ({
+  provider,
+  hint,
+  addedAt,
+  checkedAt,
+  model: modelFor(provider, model),
+});
 /** Binds a ciphertext to its account and provider: one can't be moved to another account. */
 const aadOf = (accountId: string, provider: AiProvider) => Buffer.from(`${accountId}\n${provider}`, "utf8");
 
@@ -59,6 +69,19 @@ export function cleanApiKey(provider: AiProvider, value: unknown): string {
   if (key.length > API_KEY_MAX) throw new ApiKeyError(`That's longer than any ${name} API key.`);
   if (!/^[\x21-\x7e]+$/.test(key)) throw new ApiKeyError(`That isn't a ${name} API key: keys have no spaces.`);
   return key;
+}
+
+/**
+ * A model as chosen, checked: one the server offers for the provider (AI_MODELS), or for OpenRouter
+ * any id that looks like one. Null asks for the default.
+ */
+export function cleanModel(provider: AiProvider, value: unknown): string | null {
+  if (value === null) return null;
+  const id = typeof value === "string" ? value.trim() : "";
+  if (!isModelId(id)) throw new ApiKeyError("That isn't a model id: letters, digits and . _ : / ~ - only, at most 100.");
+  if (modelFor(provider, id) !== id) throw new ApiKeyError(`This server doesn't offer ${id} for ${AI_PROVIDER_INFO[provider].company}.`);
+  if (customModels(provider) && !id.includes("/")) throw new ApiKeyError("OpenRouter's model ids have a slash, like deepseek/deepseek-v4.1-flash.");
+  return id;
 }
 
 /** Encrypted API keys, in memory and in one JSON file, by account and provider. */
@@ -102,6 +125,7 @@ export class ApiKeyStore {
     cipher.setAAD(aadOf(accountId, provider));
     const data = Buffer.concat([cipher.update(key, "utf8"), cipher.final()]);
     const at = now.toISOString();
+    const model = this.keys.get(ApiKeyStore.id(accountId, provider))?.model;
     const stored: StoredKey = {
       accountId,
       provider,
@@ -111,6 +135,7 @@ export class ApiKeyStore {
       data: data.toString("base64"),
       addedAt: at,
       checkedAt: at,
+      ...(model && { model }),
     };
     this.keys.set(ApiKeyStore.id(accountId, provider), stored);
     this.save();
@@ -129,6 +154,21 @@ export class ApiKeyStore {
     } catch {
       return null;
     }
+  }
+
+  /** The model an account's key answers with: its choice, or the default. */
+  model(accountId: string, provider: AiProvider): string {
+    return modelFor(provider, this.keys.get(ApiKeyStore.id(accountId, provider))?.model);
+  }
+
+  /** Chooses the model for an account's key (null: the default). Null if it has no key for the provider. */
+  setModel(accountId: string, provider: AiProvider, model: string | null): ApiKeyInfo | null {
+    const stored = this.keys.get(ApiKeyStore.id(accountId, provider));
+    if (!stored) return null;
+    if (model === null) delete stored.model;
+    else stored.model = model;
+    this.save();
+    return info(stored);
   }
 
   /** Notes that the provider accepted the key just now. Saved at most hourly. */
@@ -193,7 +233,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 /**
  * /api/keys for the signed-in person: GET lists their keys (provider, last four characters, dates),
- * PUT /api/keys/<provider> `{ key }` adds or replaces one once the provider accepts it, DELETE
+ * PUT /api/keys/<provider> `{ key }` adds or replaces one once the provider accepts it (keeping
+ * its model), PATCH /api/keys/<provider> `{ model }` chooses its model (null for the default), DELETE
  * /api/keys/<provider> removes one. Changes must come from this site (the Origin header) as JSON,
  * on top of the session cookie being SameSite=Lax. Returns false for other paths.
  */
@@ -224,6 +265,17 @@ export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, u
       const problem = await deps.check(provider, key);
       if (problem) return (json(res, 400, { error: problem }), true);
       return (json(res, 200, { info: deps.keys.set(deps.accountId, provider, key, new Date(now)) }), true);
+    } catch (err) {
+      if (err instanceof ApiKeyError) return (json(res, 400, { error: err.message }), true);
+      throw err;
+    }
+  }
+  if (req.method === "PATCH") {
+    if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
+    try {
+      const body = (await readJson(req)) as { model?: unknown } | null;
+      const updated = deps.keys.setModel(deps.accountId, provider, cleanModel(provider, body?.model));
+      return updated ? (json(res, 200, { info: updated }), true) : (json(res, 404, { error: "Add a key first." }), true);
     } catch (err) {
       if (err instanceof ApiKeyError) return (json(res, 400, { error: err.message }), true);
       throw err;
