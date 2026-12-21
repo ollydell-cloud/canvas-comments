@@ -368,7 +368,6 @@ sidebar_label: Project structure
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
-├── railway.feeds.json         The same for the feeds service, Railway's second service
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)
 ├── REVIEWERS.md               A guide for reviewers: the submitted version, where to look first, what came after
 ├── DECISIONS.md               Product and technical decisions, with reasons
