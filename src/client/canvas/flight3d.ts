@@ -135,7 +135,11 @@ export function panOrbit(o: Orbit, dx: number, dy: number, width: number, height
   return clampOrbit({ ...o, pan }, radiusKm);
 }
 
-export const HOME_ORBIT: Orbit = { turn: 0, tilt: 30, distance: 2.4 };
+/**
+ * Where the view starts: from the south, tilted 15° (less than half CAMERA_FOV), so the horizon and a
+ * band of sky (skyDome.ts) show along the top of the frame.
+ */
+export const HOME_ORBIT: Orbit = { turn: 0, tilt: 15, distance: 2.4 };
 export const TILT_MIN = 5;
 export const TILT_MAX = 89;
 export const DISTANCE_MIN = 0.03;

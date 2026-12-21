@@ -15,6 +15,7 @@ import {
   aheadOrbit,
   AHEAD_TILT,
   AHEAD_SIDE,
+  CAMERA_FOV,
   HOME_ORBIT,
   TILT_MAX,
   TILT_MIN,
@@ -105,6 +106,10 @@ describe("the camera", () => {
     expect(at.x).toBeCloseTo(0);
     expect(at.z).toBeGreaterThan(0);
     expect(at.y).toBeGreaterThan(0);
+  });
+  it("starts low enough that the horizon and some sky show", () => {
+    // The top of the frame is half the field of view above where the camera looks, tilt° below level.
+    expect(CAMERA_FOV / 2 - HOME_ORBIT.tilt).toBeGreaterThanOrEqual(4);
   });
   it("turned 90°, looks from the west", () => {
     expect(cameraPosition({ ...HOME_ORBIT, turn: 90 }, 100, 0).x).toBeLessThan(0);

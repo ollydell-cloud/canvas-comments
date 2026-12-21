@@ -1431,11 +1431,11 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **One shader, not a sky library:** a gradient, a glow and a disc, with keyframed colours, is enough at this size, and stays readable behind labels in both themes; three.js's physical `Sky` needs tone mapping the rest of the scene doesn't use.
 
 **Cost:**
-- **Hidden in the home view:** looking down at 30° with a 40° field of view, the horizon is just above the frame; the sky shows when tilted lower.
+- **A flatter home view:** to show the sky from the start, the home view was lowered from 30° to 15°, so the ground's area is more foreshortened and its labels closer together.
 - **Not the weather:** the sky is clear whatever the clouds layer says, and there's no moon.
 - **The browser's clock:** a wrong clock shows the wrong sky.
 
-**Revisit when:** the home view changes, or the clouds layer should darken the sky.
+**Revisit when:** busy scenes are hard to read from 15°, or the clouds layer should darken the sky.
 
 ## Not done yet
 
