@@ -1421,6 +1421,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a feed sends positions every second or two (then the forecast does little), or the redraws show up in `npm run bench:canvas` with many aircraft widgets on one canvas.
 
+### 136. The 3D view's sky and light follow the real sun, worked out in the browser
+
+**Decision:** The aircraft 3D view has a sky dome round the camera, coloured for the sun's elevation over the scene's centre now (`sunPosition()` in `src/shared/sun.ts`, `skyLook()` in `sky.ts`), with the sun's disc where it really is, stars at night, and the scene's directional light coming from the sun (`SkyDome` in `skyDome.ts`). Always on; no setting.
+
+**Why:**
+- **True to the place:** a widget round Tokyo shows night while one round Boston shows day, and the aircraft are lit from where the sun is, so the view says what time it is there at a glance.
+- **No requests:** the sun's position is a few lines of maths (the Astronomical Almanac's low-precision formulae, about 0.01°), from the browser's clock, so nothing new comes from the server or a third party.
+- **One shader, not a sky library:** a gradient, a glow and a disc, with keyframed colours, is enough at this size, and stays readable behind labels in both themes; three.js's physical `Sky` needs tone mapping the rest of the scene doesn't use.
+
+**Cost:**
+- **Hidden in the home view:** looking down at 30° with a 40° field of view, the horizon is just above the frame; the sky shows when tilted lower.
+- **Not the weather:** the sky is clear whatever the clouds layer says, and there's no moon.
+- **The browser's clock:** a wrong clock shows the wrong sky.
+
+**Revisit when:** the home view changes, or the clouds layer should darken the sky.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

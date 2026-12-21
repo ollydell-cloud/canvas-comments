@@ -21,6 +21,8 @@ sidebar_label: Project structure
 │   │   ├── diagramTitle.ts    A Mermaid diagram's name: its title, or its first line (canvas, History, file names)
 │   │   ├── modelLibrary.ts    The 3D model library: MODEL_ASSETS (id, name, category, colour, finish), finishes, shapes and their limits (no imports: scripts read it)
 │   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
+│   │   ├── sun.ts             Where the sun is in the sky from a place at a time (sunPosition()), and towards it in the 3D view (sunVector())
+│   │   ├── sun.test.ts        Tests for it
 │   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, air: temperature and cloud, surface), the grid's points and bounds, sampleField(), sampleWind(), windShear(), simulatedWeather()
 │   │   ├── weather.test.ts    Tests for the weather's maths
 │   │   ├── ai.ts              AI providers shared by client and server: AI_PROVIDERS, each one's company, assistant and where to make a key; ApiKeyInfo
@@ -241,6 +243,9 @@ sidebar_label: Project structure
 │           ├── glRenderer.ts       The page's one WebGL renderer, shared by everything drawn in 3D (renderInto)
 │           ├── Flights3D.tsx       An aircraft feed's 3D view: turning, panning, zooming (pinch too), hover tips and summaries, below it on a phone (lazy-loaded with three.js)
 │           ├── flightScene.ts      The 3D view's scene: ground, rings, altitude scale, aircraft, shadows and trails, the weather layer's slab, wind streaks and isobars, and its labels
+│           ├── skyDome.ts          The 3D view's sky (SkyDome): a dome round the camera coloured for the sun now, its disc and glow, stars at night, and the sunlight
+│           ├── sky.ts              The sky's colours, stars and daylight for the sun's height (skyLook()); no three.js
+│           ├── sky.test.ts         Tests for it
 │           ├── Weather.tsx         The weather layers' menu (LayersControl), key (LayerKey) and data (useWeather()), for an aircraft map and 3D view
 │           ├── weatherLayer.ts     The layers (LAYERS) as both views draw them: their colours, the fading edge, isobars (contours()) and the wind's streaks (WindStreaks); no three.js
 │           ├── weatherLayer.test.ts Tests for it

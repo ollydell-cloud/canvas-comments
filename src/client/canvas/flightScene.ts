@@ -1,7 +1,8 @@
 // An aircraft feed's 3D view (Flights3D.tsx), drawn with three.js by the page's shared renderer
 // (glRenderer.ts) into the widget's 2D canvas, then labelled on that canvas: the ground round the
 // airport with range rings, an altitude scale, and each aircraft as a simple model at its altitude,
-// turned to its heading and tilted to its pitch and bank, with a line down to its shadow on the ground. Loaded lazily, with three.js.
+// turned to its heading and tilted to its pitch and bank, with a line down to its shadow on the ground,
+// under the sky as it is now over the centre, lit by the sun (skyDome.ts). Loaded lazily, with three.js.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AIRPORTS } from "../../shared/airports.js";
@@ -11,6 +12,7 @@ import type { TrailPoint } from "../../shared/feeds.js";
 import { type WeatherGrid, levelOf } from "../../shared/weather.js";
 import { ISOBAR_STEP, type LayerId, STREAKS, STREAK_TAIL, WindStreaks, contours, layerColor, layerEdge, layerInfo, layerValue } from "./weatherLayer.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
+import { SkyDome } from "./skyDome.js";
 import {
   CAMERA_FOV,
   LONG_TRAIL_POINTS,
@@ -188,6 +190,10 @@ export class FlightScene {
   private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture; sea: string | null } | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
+  /** The sky, the sun and its light, as they are now over the centre. */
+  private readonly sky = new SkyDome();
+  /** What the sky shows below the horizon, where no ground is drawn: the open sea's colour, else the ground's. */
+  private readonly beyond = new THREE.Color();
   /**
    * The weather layer, while shown: its grid, which layer and level, the slab (at the level, or on the
    * ground), and its lines: the streaks blowing over winds, or pressure's isobars.
@@ -228,10 +234,7 @@ export class FlightScene {
     this.trails = new THREE.LineSegments(trails, new THREE.LineBasicMaterial({ vertexColors: true }));
     this.trails.frustumCulled = false;
     this.scene.add(this.grid, this.planes, this.shadows, this.stalks, this.trails);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x667788, 2.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(-1, 3, 2);
-    this.scene.add(sun);
+    this.scene.add(this.sky.group);
   }
 
   /** The area shown and the theme's colours: the ground is rebuilt when either changes. */
@@ -685,6 +688,8 @@ export class FlightScene {
     camera.lookAt(target);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    this.beyond.set(this.worldMap?.sea ?? colors.bg);
+    this.sky.update(area, camera, this.beyond, colors.dark, s);
     // The winds' streaks move on by the time since the last frame (none with reduced motion; a long pause doesn't make them jump).
     if (this.weather) {
       const now = performance.now();
@@ -803,6 +808,7 @@ export class FlightScene {
 
   dispose(): void {
     this.setWeather(null, null, 0);
+    this.sky.dispose();
     this.groundMap?.texture.dispose();
     this.worldMap?.texture.dispose();
     if (this.route) disposeGroup(this.route.lines);
