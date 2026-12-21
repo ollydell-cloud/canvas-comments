@@ -21,6 +21,8 @@ import {
   altitudeLabel,
   cameraPosition,
   clampOrbit,
+  panOrbit,
+  PAN_REACH,
   LONG_TRAIL_MS,
   LONG_TRAIL_POINTS,
   distanceKm,
@@ -329,5 +331,41 @@ describe("attitude", () => {
     expect(attitude({ climb: 3, speed: 0, roll: null, ground: false }).pitch).toBe(0);
     expect(attitude({ climb: 3, speed: 200, roll: 10, ground: true })).toEqual({ pitch: 0, roll: 0 });
     expect(attitude({ climb: 90, speed: 10, roll: -85, ground: false })).toEqual({ pitch: rad(ATTITUDE_MAX), roll: rad(ATTITUDE_MAX) });
+  });
+});
+
+describe("panOrbit", () => {
+  const level = { turn: 0, tilt: 90, distance: 1 };
+  it("moves what the camera looks at against the drag, along the ground as the camera faces it", () => {
+    // Looking north: dragging right moves the view west; dragging down moves it north (−z).
+    const right = panOrbit(level, 100, 0, 400, 400, 100).pan!;
+    expect(right.x).toBeLessThan(0);
+    expect(right.z).toBeCloseTo(0);
+    const down = panOrbit(level, 0, 100, 400, 400, 100).pan!;
+    expect(down.z).toBeLessThan(0);
+    expect(down.x).toBeCloseTo(0);
+    // Turned to look east (turn 90): dragging down moves the view east.
+    const east = panOrbit({ ...level, turn: 90 }, 0, 100, 400, 400, 100).pan!;
+    expect(east.x).toBeGreaterThan(0);
+    expect(east.z).toBeCloseTo(0);
+  });
+
+  it("moves as far as the pointer on the ground, looking straight down", () => {
+    // A wide frame 400 px high shows 2 · d · tan(20°) km at the target; a narrower one is seen from further back (NARROW_ASPECT).
+    const kmPerPx = (2 * 100 * Math.tan((20 * Math.PI) / 180)) / 400;
+    expect(panOrbit(level, -10, 0, 800, 400, 100).pan!.x).toBeCloseTo(10 * kmPerPx);
+    expect(panOrbit(level, -10, 0, 400, 400, 100).pan!.x).toBeCloseTo(10 * kmPerPx * 1.4);
+  });
+
+  it("adds to an earlier pan and stays within reach", () => {
+    const twice = panOrbit(panOrbit(level, -10, 0, 400, 400, 100), -10, 0, 400, 400, 100).pan!;
+    expect(twice.x).toBeCloseTo(2 * panOrbit(level, -10, 0, 400, 400, 100).pan!.x);
+    const far = panOrbit(level, -1e6, 0, 400, 400, 100).pan!;
+    expect(Math.hypot(far.x, far.z)).toBeCloseTo(100 * PAN_REACH);
+  });
+
+  it("is kept by clampOrbit, and left out when there is none", () => {
+    expect(clampOrbit({ ...level, pan: { x: 5, z: -3 } }, 100).pan).toEqual({ x: 5, z: -3 });
+    expect(clampOrbit({ ...level, pan: { x: 0, z: 0 } }, 100)).not.toHaveProperty("pan");
   });
 });

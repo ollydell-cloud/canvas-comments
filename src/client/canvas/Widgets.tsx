@@ -79,6 +79,7 @@ import {
   stepKey,
   tableOrder,
   BELOW_GAP,
+  BELOW_MIN,
   mapHeight,
   valueOf,
   widgetColors,
@@ -124,8 +125,6 @@ const resolution = () => Math.min(3, (window.devicePixelRatio || 1) * 1.5);
 /** Re-renders when the feed changes; returns its data (mutated in place: read it now, don't keep it). */
 /** A map at least this wide (CSS pixels) shows a point's summary as a panel at its right, leaving most of the map in view. */
 const DOCK_MIN_WIDTH = 560;
-/** A map at least this much taller than wide shows a point's summary below itself, not over it. */
-const BELOW_MIN = 160;
 
 function useFeed(feeds: FeedStore, feedId: string): FeedData | undefined {
   useSyncExternalStore(
