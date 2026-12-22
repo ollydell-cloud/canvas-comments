@@ -132,7 +132,10 @@ export type ChecklistFields = Partial<Pick<Checklist, "title" | "tasks" | "x" | 
 export type StrokeFields = Partial<Pick<Stroke, "color" | "x" | "y" | "z">>;
 /** The parts of a 3D model a step can set. */
 export type ModelFields = Partial<
-  Pick<CanvasModel, "assetId" | "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z">
+  Pick<
+    CanvasModel,
+    "assetId" | "part" | "piece" | "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z"
+  >
 >;
 
 /** A step on the undo or redo list, with what the person did, for the buttons: "reply", "resolve". */
@@ -191,18 +194,28 @@ const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
     ? { ...fields, feedId: fields.feedId ?? widget.feedId, view: fields.view ?? widget.view, key: fields.key !== undefined ? fields.key : widget.key }
     : fields;
 const widgetPairs = (widget: Widget, fields: WidgetFields) => withWholeSetup(widget, withBothSizes(widget, withBothCoordinates(widget, fields)));
-const modelPairs = (model: CanvasModel, fields: ModelFields) => withBothSizes(model, withBothCoordinates(model, fields));
+/** The part and piece shown go with the library model: another one is whole, so undoing that must say which part it was. */
+const withWholeAsset = (model: CanvasModel, fields: ModelFields): ModelFields =>
+  "assetId" in fields || "part" in fields || "piece" in fields
+    ? { ...fields, assetId: fields.assetId ?? model.assetId, part: fields.part ?? null, piece: fields.piece ?? null }
+    : fields;
+const modelPairs = (model: CanvasModel, fields: ModelFields) => withWholeAsset(model, withBothSizes(model, withBothCoordinates(model, fields)));
 /** A model's fields that differ from `fields`: its materials, shape and orientation are objects, compared by their values. */
-const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields =>
-  Object.fromEntries(
+const modelDiffering = (model: CanvasModel, fields: ModelFields): ModelFields => {
+  // Which library model, part and piece go together: all of them, if any differs.
+  const whole = (["assetId", "part", "piece"] as const).some((key) => key in fields && fields[key] !== model[key]);
+  return Object.fromEntries(
     Object.entries(fields).filter(([key, value]) =>
-      key === "materials"
-        ? !sameMaterials(model.materials, value as Record<string, string>)
-        : key === "shape" || key === "orientation"
-          ? JSON.stringify(model[key]) !== JSON.stringify(value)
-          : model[key as keyof CanvasModel] !== value,
+      key === "assetId" || key === "part" || key === "piece"
+        ? whole
+        : key === "materials"
+          ? !sameMaterials(model.materials, value as Record<string, string>)
+          : key === "shape" || key === "orientation"
+            ? JSON.stringify(model[key]) !== JSON.stringify(value)
+            : model[key as keyof CanvasModel] !== value,
     ),
   ) as ModelFields;
+};
 /** A checklist's fields that differ from `fields`: its tasks are compared by their ids and text (ticks are their own steps). */
 const taskWords = (tasks: readonly { id: string; text: string }[]) => JSON.stringify(tasks.map((t) => [t.id, t.text]));
 const checklistDiffering = (checklist: Checklist, fields: ChecklistFields): ChecklistFields =>
@@ -647,15 +660,19 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const { type: _type, shapeId, ...fields } = msg;
       const step = inverse({ kind: "shape", shapeId, fields }, state);
       const label =
-        "text" in fields
-          ? "shape text"
-          : "x" in fields
-            ? "move shape"
-            : "z" in fields
-              ? "layer order"
+        "shapeType" in fields
+          ? "shape type"
+          : "text" in fields
+            ? "shape text"
+            : "rotation" in fields
+              ? "turn shape"
               : "w" in fields || "h" in fields
                 ? "resize shape"
-                : "shape style";
+                : "x" in fields
+                  ? "move shape"
+                  : "z" in fields
+                    ? "layer order"
+                    : "shape style";
       return step && { step, label };
     }
     case "shape.delete":

@@ -1,20 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { MODEL_ASSETS, MODEL_CATEGORIES, type ModelAsset, type ModelCategory, modelUrl } from "../shared/modelLibrary.js";
+import { MODEL_ASSETS, MODEL_CATEGORIES, type ModelCategory, modelUrl, searchModels } from "../shared/modelLibrary.js";
 import { CloseButton } from "./CloseButton.js";
 import { field } from "./ui.js";
 import { TOUCH } from "./media.js";
 
 /** A library model's picture, made by scripts/model-previews.mjs. */
 export const previewUrl = (id: string) => `/models/${encodeURIComponent(id)}.webp`;
-
-/** Library models matching a search: by name, category, description or tags. */
-export function searchModels(query: string, category: ModelCategory | null = null): ModelAsset[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return MODEL_ASSETS.filter(
-    (a) =>
-      (!category || a.category === category) && words.every((w) => [a.name, a.category, a.about, ...a.tags].some((text) => text.toLowerCase().includes(w))),
-  );
-}
 
 interface Props {
   open: boolean;

@@ -14,6 +14,7 @@ import type { CanvasTool } from "./mcp.js";
 export const ASSISTANT_TOOLS = [
   "get_canvas",
   "find_space",
+  "list_models",
   "add_comment",
   "reply",
   "resolve_thread",
@@ -54,7 +55,10 @@ export function changeSummary(used: readonly string[]): string | null {
 
 /** A tool's argument schema as JSON Schema, without `canvasId`, for a provider. */
 function schemaOf(shape: z.ZodRawShape): Record<string, unknown> {
-  const { $schema: _schema, ...schema } = z.toJSONSchema(z.object(shape)) as Record<string, unknown>;
+  const { $schema: _schema, ...schema } = z.toJSONSchema(z.object(shape), {
+    // A record's keys are always strings in JSON: a keyword not every provider knows, for nothing.
+    override: ({ jsonSchema }) => void delete jsonSchema.propertyNames,
+  }) as Record<string, unknown>;
   return schema;
 }
 

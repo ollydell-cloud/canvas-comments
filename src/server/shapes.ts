@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { LIMITS, SHAPE_ALIGNS, SHAPE_COLOR, SHAPE_FONT_WEIGHTS, SHAPE_TYPES, type Shape, type ShapeType } from "../shared/protocol.js";
+import { SHAPE_DEFAULTS } from "../shared/shapeLook.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
@@ -17,36 +18,6 @@ export type ShapeChange = "edited" | "position" | "size" | "order";
 
 /** The fields of a shape.create or shape.update, cleaned; only the ones given. */
 export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
-
-/** What each type looks like when nothing else is said: the defaults for shape.create. */
-export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFields, "x" | "y" | "w" | "h" | "z">> = {
-  rect: {
-    fill: "#dbeafe",
-    stroke: "#3b82f6",
-    strokeWidth: 2,
-    radius: 8,
-    text: "",
-    fontSize: 20,
-    fontWeight: 400,
-    align: "center",
-    textColor: "#1d1d1f",
-    rotation: 0,
-  },
-  ellipse: {
-    fill: "#dcfce7",
-    stroke: "#22c55e",
-    strokeWidth: 2,
-    radius: 0,
-    text: "",
-    fontSize: 20,
-    fontWeight: 400,
-    align: "center",
-    textColor: "#1d1d1f",
-    rotation: 0,
-  },
-  line: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
-  text: { fill: null, stroke: null, strokeWidth: 0, radius: 0, text: "Text", fontSize: 24, fontWeight: 400, align: "left", textColor: null, rotation: 0 },
-};
 
 export function cleanShapeType(value: unknown): ShapeType {
   if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line or text.");

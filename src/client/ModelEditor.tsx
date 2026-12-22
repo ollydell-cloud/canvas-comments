@@ -447,7 +447,8 @@ function usePieceCount(assetId: string, part: string | null, piece: number | nul
   return found?.key === key ? found.pieces : null;
 }
 
-function SliderRow({
+/** A labelled slider with its value, in the model and shape editors: three cells of a grid. */
+export function SliderRow({
   label,
   value,
   step,

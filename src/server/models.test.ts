@@ -293,5 +293,12 @@ describe("taking a model apart", () => {
     const seat = createModel("c1", "Ann", { x: 0, y: 0, assetId: "bar-stool", part: "seat" });
     expect(updateModel(seat, { assetId: "sofa" }, "Bo")).toEqual(["look"]);
     expect(seat.part).toBe(null);
+    // Undoing the replacement names the part; the whole model can replace one of its own parts.
+    expect(updateModel(seat, { assetId: "bar-stool", part: "legs", piece: 2 }, "Bo")).toEqual(["look"]);
+    expect(seat).toMatchObject({ assetId: "bar-stool", part: "legs", piece: 2 });
+    expect(() => updateModel(seat, { part: "cushions" }, "Bo")).toThrow(/no part/);
+    expect(() => updateModel(seat, { part: "seat", piece: 1 }, "Bo")).toThrow(/no such piece/);
+    expect(updateModel(seat, { part: null }, "Bo")).toEqual(["look"]);
+    expect(seat).toMatchObject({ assetId: "bar-stool", part: null, piece: null });
   });
 });

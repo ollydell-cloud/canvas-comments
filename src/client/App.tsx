@@ -59,7 +59,7 @@ import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagram
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
 import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
-import { ShapesLayer, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
+import { type ShapePreview, ShapesLayer, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantsLayer, assistantItems as assistantsAsItems } from "./canvas/Assistants.js";
@@ -87,6 +87,7 @@ import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } fro
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
 import { ModelBrowser } from "./ModelBrowser.js";
 import { ModelEditor } from "./ModelEditor.js";
+import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
@@ -280,6 +281,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The selected shape or text box, and the one being written in. */
   const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
+  /** The shape whose look is open in the editor: shown while it's the selected one. And its change not yet sent. */
+  const [shapeLookId, setShapeLookId] = useState<string | null>(null);
+  const [shapePreview, setShapePreview] = useState<ShapePreview | null>(null);
   const selectedShape = rt.shapes.find((s) => s.id === selectedShapeId) ?? null;
   /** Several items selected at once, with Shift or ⌘/Ctrl + A: their ids. One selected item uses its kind's own state. */
   const [group, setGroup] = useState<string[]>([]);
@@ -741,7 +745,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setBrowsing(null);
     if (selectedModel && !place) {
       // Parts the new model shares (a chair's legs and a sofa's) keep their material; with it, undo brings back the old ones.
-      if (selectedModel.assetId !== assetId) void updateModel(selectedModel.id, { assetId, materials: materialsFor(assetId, selectedModel.materials) });
+      // One part of a model is replaced by a whole one, its own whole model too.
+      if (selectedModel.assetId !== assetId || selectedModel.part !== null)
+        void updateModel(selectedModel.id, { assetId, part: null, piece: null, materials: materialsFor(assetId, selectedModel.materials) });
       return;
     }
     setModelAssetId(assetId);
@@ -1936,6 +1942,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedId={selectedShapeId}
                             editingId={editingShapeId}
                             onEdit={editShape}
+                            preview={shapePreview}
                             layers={layers}
                             readOnly={notesReadOnly}
                             onSelect={selectShape}
@@ -2200,6 +2207,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedShape={selectedShape}
                             onShapeChange={(fields) => selectedShape && void updateShape(selectedShape.id, fields)}
                             onEditShape={() => selectedShape && editShape(selectedShape.id)}
+                            onEditShapeLook={() => selectedShape && setShapeLookId((was) => (was === selectedShape.id ? null : selectedShape.id))}
+                            editingShapeLook={selectedShape !== null && shapeLookId === selectedShape.id}
                             onChangeVideo={() => setVideoDialog({ place: null })}
                             highlighterColor={highlighterColor}
                             onHighlighterColor={pickHighlighterColor}
@@ -2236,6 +2245,18 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onChangeModel={() => setBrowsing({ place: null })}
                         onExtract={extractParts}
                         onClose={() => setEditingModel(false)}
+                      />
+                    </div>
+                  )}
+                  {selectedShape && shapeLookId === selectedShape.id && !notesReadOnly && !playback && (
+                    // Where the model editor goes.
+                    <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
+                      <ShapeEditor
+                        key={selectedShape.id}
+                        shape={selectedShape}
+                        onPreview={setShapePreview}
+                        onChange={updateShape}
+                        onClose={() => setShapeLookId(null)}
                       />
                     </div>
                   )}

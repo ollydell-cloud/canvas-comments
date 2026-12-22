@@ -241,6 +241,15 @@ export const MODEL_ASSETS: readonly ModelAsset[] = [
 /** A library model by its id, or undefined. */
 export const modelAsset = (id: string): ModelAsset | undefined => MODEL_ASSETS.find((a) => a.id === id);
 
+/** Library models matching a search: by name, category, description or tags. */
+export function searchModels(query: string, category: ModelCategory | null = null): ModelAsset[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return MODEL_ASSETS.filter(
+    (a) =>
+      (!category || a.category === category) && words.every((w) => [a.name, a.category, a.about, ...a.tags].some((text) => text.toLowerCase().includes(w))),
+  );
+}
+
 /** One part of a library model, by its id, or undefined (no such part, or a model without parts). */
 export const modelPart = (assetId: string, part: string): ModelPart | undefined => modelAsset(assetId)?.parts?.find((p) => p.id === part);
 
