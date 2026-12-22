@@ -4476,6 +4476,9 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
 }
 
 wss.on("connection", (ws, req) => {
+  // A message that's too big or isn't valid WebSocket data: ws closes the connection by itself, and says so here. Without
+  // a listener, Node would stop the whole server, for everyone.
+  ws.on("error", (err) => console.warn("Closed a connection after a bad message:", err.message));
   const visitor = visitorAddress(req, ADDRESS_SOURCE);
   if (connectionsFrom(visitor) >= RATE_LIMITS.connections) {
     ws.close(1008, "Too many connections");
