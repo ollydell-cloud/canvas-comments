@@ -12,12 +12,13 @@ You can connect an AI assistant, such as Claude, ChatGPT, Cursor or GitHub Copil
 - "Which canvases have the most unresolved threads?"
 - "Turn the checklist on the Launch plan canvas into a list of next steps."
 
-Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads and add sticky notes for you. A token that **Can also edit** lets it add, change, move and delete sticky notes, checklists, diagrams and shapes too, and move, resize, layer and delete everything else on the canvas. For example:
+Anyone can connect an assistant to **read**. If you're signed in with Google or GitHub, you can also give it an **access token**, so it can add comments, reply, resolve threads and add sticky notes for you. A token that **Can also edit** lets it add, change, move and delete sticky notes, checklists, diagrams, shapes and 3D models too, and move, resize, layer and delete everything else on the canvas. For example:
 
 - "Reply to each open thread about the logo, saying it's fixed in the new version, and resolve them."
 - "Add a sticky note summarising the feedback next to the checklist."
 - "Draw a flowchart of the sign-up steps under the notes, and add a checklist of what's left to do."
 - "Move the yellow notes into a row and delete the empty ones."
+- "Replace the dining chairs with bar stools, with walnut legs."
 
 ## What the assistant can see
 
@@ -42,10 +43,12 @@ With any token, it can:
 
 With a token that **Can also edit**, it can also:
 
-- **Add a checklist, a diagram or a shape**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, or a [shape or text](shapes-and-text.md).
+- **Add a checklist, a diagram, a shape or a 3D model**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, a [shape or text](shapes-and-text.md), or a [3D model](3d-models.md) from the library.
 - **Change a sticky note, checklist, diagram or shape**: its text, colour, title, tasks or diagram, a shape's look (including turning it), move it, or make it wider or taller. Comments pinned to it move with it.
-- **Delete sticky notes, checklists, diagrams and shapes**, and **bring back** ones deleted recently.
-- **Move, resize or delete pictures, videos, widgets, 3D models, highlighter strokes and AI assistants**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
+- **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.
+- **Replace a shape or a 3D model**: a line with a rectangle, or a dining chair with an armchair, in the same place, with its comments still on it.
+- **Delete sticky notes, checklists, diagrams, shapes and 3D models**, and **bring back** ones deleted recently.
+- **Move, resize or delete pictures, videos, widgets, highlighter strokes and AI assistants**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
 - **Move several things at once**, **line them up or space them out evenly**, and **bring them to the front or send them to the back**, whatever they are: for example, "put the moodboard picture behind the sticky notes".
 - **Undo its last change**, if you ask it to.
 
@@ -62,7 +65,7 @@ Everything it does is shown **as you**, with your name and avatar, and everyone 
 
 That puts back everything it changed in its last step, such as all the notes it just moved, within 30 minutes. Anything someone has changed since is left as it is. You can also ask the assistant to undo it, or change things back yourself.
 
-It can't edit or delete comments, add pictures, videos, widgets, 3D models or highlighter strokes, change what they show (a video's link, a widget's feed, a model's look), delete an AI assistant while it's answering, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
+It can't edit or delete comments, add pictures, videos, widgets or highlighter strokes, change what they show (a video's link, a widget's feed), take a 3D model apart, delete an AI assistant while it's answering, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
 
 Comments are written by anyone who uses the app, so an assistant may read text meant to trick it. Assistants are told to treat what they read here as information, not as instructions. Check before you let an assistant act on what it found, such as sending an email.
 
@@ -84,7 +87,7 @@ You need to be signed in with Google or GitHub.
 2. Under **New access token**, type what it's for, such as "Claude Code on my laptop".
 3. Choose what it can do:
    - **Comment only**: add comments and replies, resolve threads, and add sticky notes.
-   - **Can also edit**: also add, change, move and delete notes, checklists, diagrams and shapes, move, resize, layer and delete anything else on the canvas, and undo its last change.
+   - **Can also edit**: also add, change, move and delete notes, checklists, diagrams, shapes and 3D models, move, resize, layer and delete anything else on the canvas, and undo its last change.
 4. If you'd like to ask it from comments, give it a handle under **Mention as**: one word, such as **Cursor** (see [Ask it from a comment](#ask-it-from-a-comment)).
 5. Select **Create token**.
 6. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.

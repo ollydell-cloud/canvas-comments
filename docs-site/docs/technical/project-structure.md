@@ -33,6 +33,7 @@ sidebar_label: Project structure
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
+│   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
@@ -181,6 +182,7 @@ sidebar_label: Project structure
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
 │       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
+│       ├── ShapeEditor.tsx    The selected shape's colours, outline, corners and angle
 │       ├── ModelEditor.tsx    The selected 3D model's colour, finish and shape (stretch, pinch, bulge, twist)
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code (CopyField, shared)
@@ -270,8 +272,8 @@ sidebar_label: Project structure
 │           ├── Videos.tsx          Videos on the canvas: title bar, picture and play button, the site's player once pressed (each person's own), dragging, resizing
 │           ├── Images.tsx          Pictures on the canvas: the image, dragging, resizing from the corner keeping its shape (keepShape()), imageUrl()
 │           ├── Shapes.tsx          Shapes and text boxes on the canvas: drawing each type, dragging, the eight handles (a line's two), writing in them (ShapeText)
-│           ├── shapeGeometry.ts    Resizing a box by a handle and moving a line's end: resizeBox(), moveLineEnd()
-│           ├── shapeGeometry.test.ts Tests for the resizing maths
+│           ├── shapeGeometry.ts    Resizing and turning a box by its handles and moving a line's end: resizeTurned(), turnedTo(), moveLineEnd()
+│           ├── shapeGeometry.test.ts Tests for the resizing and turning maths
 │           ├── Selection.tsx       Several selected items: an outline round each, the box round them all, dragging them together (SelectionGroup)
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
 │           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing

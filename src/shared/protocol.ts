@@ -1224,7 +1224,7 @@ export type Avatars = Record<string, string>;
 /**
  * What an access token lets an AI assistant do, as its owner: `comment` adds comments and replies,
  * resolves threads and adds sticky notes; `edit` also adds, changes, moves, deletes and restores
- * notes, checklists, diagrams and shapes, moves, resizes, layers, deletes and restores every other item, and undoes them. Tokens made before scopes existed are `comment`.
+ * notes, checklists, diagrams, shapes and 3D models, moves, resizes, layers, deletes and restores every other item, and undoes them. Tokens made before scopes existed are `comment`.
  */
 export const TOKEN_SCOPES = ["comment", "edit"] as const;
 export type TokenScope = (typeof TOKEN_SCOPES)[number];
@@ -1572,6 +1572,10 @@ export type ClientMessage =
       w?: number;
       h?: number;
       z?: number;
+      /** The one part of the library model it shows, or null for the whole; null if left out when `assetId` changes (undoing a part's replacement gives it). */
+      part?: string | null;
+      /** The one piece of that part, or null for the whole part. */
+      piece?: number | null;
       requestId?: string;
     }
   /** Deletes a model; the server keeps it for LIMITS.trashTtlMs, for model.restore. Answered with model.remove. */

@@ -58,7 +58,7 @@ Under each answer is the model that wrote it, such as **claude-haiku-5-5**. Hove
 
 ## Ask it to change the canvas
 
-The assistant can also make changes when you ask it to: add, change, move and delete sticky notes, checklists, diagrams and shapes; move, resize, delete and bring to the front or send to the back anything else, such as pictures, videos and widgets; add comments and replies, and resolve threads. For example, "Move the yellow notes into a row", "Send the photo behind the notes" or "Reply to Priya's question with the date we agreed".
+The assistant can also make changes when you ask it to: add, change, move and delete sticky notes, checklists, diagrams, shapes and 3D models; move, resize, delete and bring to the front or send to the back anything else, such as pictures, videos and widgets; add comments and replies, and resolve threads. For example, "Move the yellow notes into a row", "Replace the dining chair with an armchair in navy", "Send the photo behind the notes" or "Reply to Priya's question with the date we agreed".
 
 - **It acts as you.** Its changes are made with your name, like your own, and appear in **History**. While it works, **Claude (for *your name*)** (or ChatGPT, Gemini or OpenRouter) shows on the canvas, pointing at each thing it changes.
 - **Only this canvas,** and only when your question asks for a change. It won't delete anything you didn't clearly ask it to.

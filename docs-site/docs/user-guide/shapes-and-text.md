@@ -18,28 +18,39 @@ You can also drag **Shape** or **Text** from the toolbar and drop it where it sh
 
 Select a shape to open a bar with its options:
 
-- **Rectangle**, **Ellipse**, **Line** or **Text**: change what it is, keeping its place and size.
+- **Rectangle**, **Ellipse**, **Line** or **Text**: replace it with another kind, in the same place, with its look, text and comments. If it would be too thin to see, or have no colour, it's given some: a level line becomes a box you can write in.
 - **Fill**: its colour, or **No fill**. For a line, its colour.
 - For a shape with text: the **Text size**, **Bold**, and how the text is aligned (click to go from left to centre to right).
 - **Edit text**: write in it. You can also double-click it, or press **Enter**.
+- **Edit shape** (the sliders): more to change, below.
 - **Arrange** and **Delete**, as for other items.
+
+**Edit shape** opens an editor at the top left of the canvas (at the bottom on a phone):
+
+- **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none.
+- **Thickness**: how thick the outline is, or the line.
+- **Corners** (rectangles): from square to fully round.
+- **Angle**: turn it, from −180° to 179°. **Reset** makes it level again.
+
+For a line, it has its **Colour** and **Thickness**. Changes show at once, for everyone. Close the editor with its **×** or by pressing **Esc**.
 
 To write in a shape, double-click it. Your text is saved as you type. Press **Escape** or click elsewhere when you're done.
 
-## Move and resize
+## Move, resize and turn
 
 - **Move:** drag the shape. With **Snap to grid** on, it lines up with the grid.
 - **Resize:** select it, then drag one of the eight handles around it: the corners change both sides, the middles one side. Hold **Shift** while dragging a corner to keep its shape.
+- **Turn:** drag the round handle above it. Hold **Shift** to turn in steps of 15°.
 - **Lines:** drag the handle at either end.
 
 ## Undo
 
-**Undo** (**⌘ + Z** or **Ctrl + Z**) takes back adding, changing, moving, resizing or deleting a shape. Everything you type in one go is one step.
+**Undo** (**⌘ + Z** or **Ctrl + Z**) takes back adding, changing, replacing, moving, resizing, turning or deleting a shape. Everything you type in one go is one step.
 
 ## Comments and AI
 
-Click a shape with the **Comment** tool to pin a comment to it: the comment moves with the shape. AI assistants can add and change shapes too (see [Use it from an AI assistant](ai-assistants.md) and [Ask AI about a canvas](ai-assistant-widget.md)).
+Click a shape with the **Comment** tool to pin a comment to it: the comment moves with the shape. AI assistants can add, change and replace shapes too (see [Use it from an AI assistant](ai-assistants.md) and [Ask AI about a canvas](ai-assistant-widget.md)).
 
 ## Not yet
 
-You can't yet copy and paste shapes or turn a shape by hand. These are coming. To move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).
+You can't yet copy and paste shapes. This is coming. To move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).

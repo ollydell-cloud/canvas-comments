@@ -1526,7 +1526,7 @@ components:
         Change any of a 3D model's library shape, colour, finish, parts' materials (materials: the parts
         named; the others keep theirs, or take the library's when assetId changes), wireframe, explosion (explode), reshaping (shape, given whole),
         orientation (given whole), position, size or layer order (z); x with y, w with h. Comments pinned to the model move with
-        it (threads.upsert). A new assetId shows the whole of the new model (part and piece null). A change that changes nothing is answered with ok.
+        it (threads.upsert). A new assetId shows the whole of the new model (part and piece null), unless part is given (undoing a part's replacement). A change that changes nothing is answered with ok.
       payload:
         type: object
         additionalProperties: false
@@ -1548,6 +1548,8 @@ components:
           w: { $ref: "#/components/schemas/ModelSize" }
           h: { $ref: "#/components/schemas/ModelSize" }
           z: { $ref: "#/components/schemas/LayerOrder" }
+          part: { $ref: "#/components/schemas/ModelPart" }
+          piece: { $ref: "#/components/schemas/ModelPiece" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     modelDelete:
       name: model.delete

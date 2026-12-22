@@ -242,8 +242,8 @@ function AiAccess({ titleId, author, onClose }: { titleId: string; author: strin
               <span>
                 <span className="font-medium">Can also edit</span>
                 <span className={`${hint} block`}>
-                  Also add, change, move and delete notes, checklists, diagrams and shapes, move, resize, layer and delete anything else, and undo its last
-                  change.
+                  Also add, change, move and delete notes, checklists, diagrams, shapes and 3D models, move, resize, layer and delete anything else, and undo
+                  its last change.
                 </span>
               </span>
             </label>

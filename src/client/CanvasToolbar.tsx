@@ -22,6 +22,7 @@ import {
 } from "../shared/protocol.js";
 import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES } from "./canvas/Shapes.js";
+import { retypedFields } from "../shared/shapeLook.js";
 import { modelAsset } from "../shared/modelLibrary.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
@@ -66,6 +67,9 @@ interface ContextProps {
   onShapeChange: (fields: ShapeFields) => void;
   /** Starts writing in the selected shape. */
   onEditShape: () => void;
+  /** Opens or closes the shape editor for the selected shape. */
+  onEditShapeLook: () => void;
+  editingShapeLook: boolean;
   /** Opens the link dialog for the selected video. */
   onChangeVideo: () => void;
   /** The highlighter's colour, shown when no stroke is selected. */
@@ -421,6 +425,8 @@ export function ContextToolbar({
   selectedShape,
   onShapeChange,
   onEditShape,
+  onEditShapeLook,
+  editingShapeLook,
   onChangeVideo,
   highlighterColor,
   onHighlighterColor,
@@ -595,7 +601,14 @@ export function ContextToolbar({
           )}
         </>
       ) : selectedShape ? (
-        <ShapeOptions shape={selectedShape} onChange={onShapeChange} onEdit={onEditShape} disabled={disabled} />
+        <ShapeOptions
+          shape={selectedShape}
+          onChange={onShapeChange}
+          onEdit={onEditShape}
+          onEditLook={onEditShapeLook}
+          editingLook={editingShapeLook}
+          disabled={disabled}
+        />
       ) : selectedAssistant ? null : selectedImage ? (
         <Tooltip label="Open full size" detail="The picture on its own, in a new tab">
           <a
@@ -747,7 +760,22 @@ const SHAPE_FONT_SIZES = [12, 16, 20, 24, 32, 48, 64, 96] as const;
 const ALIGN_NEXT = { left: "center", center: "right", right: "left" } as const;
 
 /** The selected shape's options: its type, fill (or a line's colour), and its text's size, weight and alignment. */
-function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onChange: (fields: ShapeFields) => void; onEdit: () => void; disabled: boolean }) {
+function ShapeOptions({
+  shape,
+  onChange,
+  onEdit,
+  onEditLook,
+  editingLook,
+  disabled,
+}: {
+  shape: Shape;
+  onChange: (fields: ShapeFields) => void;
+  onEdit: () => void;
+  /** Opens or closes the shape editor (ShapeEditor.tsx). */
+  onEditLook: () => void;
+  editingLook: boolean;
+  disabled: boolean;
+}) {
   const isLine = shape.type === "line";
   const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
     <Tooltip key={c ?? "none"} label={label}>
@@ -770,13 +798,19 @@ function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onC
     <>
       <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
         {(["rect", "ellipse", "line", "text"] as const).map((t) => (
-          <Tooltip key={t} label={SHAPE_NAMES[t]}>
+          <Tooltip
+            key={t}
+            label={SHAPE_NAMES[t]}
+            detail={
+              shape.type === t ? undefined : `Replace it with ${t === "ellipse" ? "an" : "a"} ${t === "text" ? "text box" : SHAPE_NAMES[t].toLowerCase()}`
+            }
+          >
             <button
               aria-label={SHAPE_NAMES[t]}
               className={BUTTON}
               aria-pressed={shape.type === t}
               disabled={disabled}
-              onClick={() => onChange({ shapeType: t })}
+              onClick={() => onChange({ shapeType: t, ...retypedFields(shape, t) })}
             >
               <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
                 {t === "rect" ? (
@@ -869,6 +903,15 @@ function ShapeOptions({ shape, onChange, onEdit, disabled }: { shape: Shape; onC
           </Tooltip>
         </>
       )}
+      <Tooltip label="Edit shape" detail={isLine ? "Any colour, and its thickness" : "Any colour, outline, corners, text colour and turn"}>
+        <button className={BUTTON} onClick={onEditLook} aria-label="Edit shape" aria-pressed={editingLook} aria-haspopup="dialog" disabled={disabled}>
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+        </button>
+      </Tooltip>
     </>
   );
 }

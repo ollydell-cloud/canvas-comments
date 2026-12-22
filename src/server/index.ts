@@ -22,6 +22,7 @@ import {
   type Thread,
   type Typing,
   NOTE_SIZE,
+  MODEL_DEFAULT_SIZE,
   type Point,
   type WorldBox,
   feedInfo,
@@ -43,6 +44,8 @@ import { ROBOT_NAMES, Robots } from "./robots.js";
 import { AgentPresence, LastBatches, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, modelAsset } from "../shared/modelLibrary.js";
+import { retypedFields } from "../shared/shapeLook.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -179,6 +182,8 @@ import {
   type McpData,
   type McpWrites,
   pairedSize,
+  refuseLook,
+  wholeLook,
   type PinAt,
   readTools,
   threadView,
@@ -1121,6 +1126,27 @@ const MCP_WRITES: McpWrites = {
         agentAdded(canvas.id, author, { kind: "shape", item: shape });
         return { kind: "shape", item: publicShape(shape) };
       }
+      case "model": {
+        if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
+        refuseLook(cleanMcpModel(item.model), item.look);
+        const model = createModel(
+          canvas.id,
+          author,
+          cleanModelFields({
+            assetId: item.model,
+            x: item.x,
+            y: item.y,
+            ...pairedSize({ w: MODEL_DEFAULT_SIZE, h: MODEL_DEFAULT_SIZE }, item.w, item.h, true),
+            ...wholeLook(item.look, { shape: DEFAULT_SHAPE, orientation: DEFAULT_ORIENTATION }),
+          }),
+        );
+        model.z = topZ(canvas.id);
+        await models.put(model);
+        broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
+        await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
+        agentAdded(canvas.id, author, { kind: "model", item: model });
+        return { kind: "model", item: publicModel(model) };
+      }
     }
   },
   async updateItem(author, canvasId, itemId, changes) {
@@ -1128,6 +1154,10 @@ const MCP_WRITES: McpWrites = {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
     const found = liveItem(canvas.id, itemId);
+    if (found.kind === "model") {
+      const assetId = changes.model === undefined ? found.item.assetId : cleanMcpModel(changes.model);
+      refuseLook(assetId, changes.look);
+    }
     const before = snapshot(found);
     if (await applyItemChanges(author, canvas.id, found, changes)) {
       lastBatches.set(canvas.id, author, [{ before, after: snapshot(found) }]);
@@ -1376,7 +1406,10 @@ function liveItem(canvasId: string, itemId: string): McpItem {
 }
 
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
-function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style", unknown>>): void {
+function refuseFields(
+  found: McpItem,
+  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "model" | "look", unknown>>,
+): void {
   const sized = ["w", "h"];
   const allowed = (<Record<McpItem["kind"], string[]>>{
     note: ["text", "color"],
@@ -1386,7 +1419,7 @@ function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" 
     image: sized,
     video: sized,
     widget: sized,
-    model: sized,
+    model: ["w", "h", "model", "look"],
     assistant: sized,
     stroke: [],
   })[found.kind];
@@ -1401,6 +1434,19 @@ function refuseFields(found: McpItem, fields: Partial<Record<"w" | "h" | "text" 
         ? ": the tools only move, resize and layer it"
         : "";
   throw new UserError(`${KIND_NAMES[found.kind]} has no ${given.join(" or ")}${only}.`);
+}
+
+/** Fields applyItemChanges() takes besides the tools' own: the layer order, and a model's part and piece, which only undo brings back. */
+interface RestoredFields {
+  z?: number;
+  part?: string | null;
+  piece?: number | null;
+}
+
+/** A library model's id from an assistant, or an error that says where to find them. */
+function cleanMcpModel(id: string): string {
+  if (!modelAsset(id)) throw new UserError(`There's no "${id}" in the 3D model library. Use list_models to see the ids.`);
+  return id;
 }
 
 /** What the tools call each kind in a refusal. */
@@ -1422,9 +1468,9 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
  * saving, broadcast, pinned-comment moves and history as its WebSocket update (and checklist.tick
  * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
  */
-async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & { z?: number }): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, style, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style });
+async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
+  const { x, y, w, h, text, color, title, tasks, mermaid, style, model: assetId, look, part, piece, z } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, model: assetId, look });
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = async (id: string, from: Point, to: Point) => {
     const moved = moveNoteThreads(store.list(canvasId), id, to.x - from.x, to.y - from.y);
@@ -1485,7 +1531,10 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
     case "shape": {
       const shape = found.item;
       const from = { x: shape.x, y: shape.y };
-      const done = updateShape(shape, cleanShapeFields({ ...style, x, y, w, h, text, z }, style?.shapeType ?? shape.type), author);
+      // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
+      const type = style?.shapeType ?? shape.type;
+      const given = Object.fromEntries(Object.entries({ ...style, x, y, w, h, text, z }).filter(([, value]) => value !== undefined));
+      const done = updateShape(shape, cleanShapeFields({ ...retypedFields(shape, cleanShapeType(type)), ...given }, type), author);
       if (done.length === 0) return false;
       await shapes.put(shape);
       broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvasId);
@@ -1493,7 +1542,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
-    // The rest only move, resize and change layer, with the same rules as their WebSocket updates.
+    // Pictures, videos, widgets, assistants and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
     case "image": {
       const image = found.item;
       const from = { x: image.x, y: image.y };
@@ -1530,7 +1579,11 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
     case "model": {
       const model = found.item;
       const from = { x: model.x, y: model.y };
-      const done = updateModel(model, cleanModelFields({ x, y, z, ...pairedSize(model, w, h, false) }), author);
+      const done = updateModel(
+        model,
+        cleanModelFields({ assetId, part, piece, x, y, z, ...pairedSize(model, w, h, false), ...wholeLook(look, model) }),
+        author,
+      );
       if (done.length === 0) return false;
       await models.put(model);
       broadcast({ type: "model.upsert", model: publicModel(model) }, canvasId);
@@ -1698,7 +1751,7 @@ function agentAdded(canvasId: string, owner: string, f: McpItem): void {
 }
 
 /** The fields to put an item back as it was, for applyItemChanges(). */
-function fieldsOf(f: McpItem): ItemChanges & { z: number } {
+function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
   switch (f.kind) {
     case "note":
       return { x: f.item.x, y: f.item.y, z: f.item.z, text: f.item.text, color: f.item.color };
@@ -1709,6 +1762,10 @@ function fieldsOf(f: McpItem): ItemChanges & { z: number } {
     case "shape": {
       const { x, y, z, w, h, text, type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } = f.item;
       return { x, y, z, w, h, text, style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } };
+    }
+    case "model": {
+      const { x, y, z, w, h, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = f.item;
+      return { x, y, z, w, h, model: assetId, part, piece, look: { color, finish, materials, wireframe, explode, shape, orientation } };
     }
     case "stroke":
       return { x: f.item.x, y: f.item.y, z: f.item.z };

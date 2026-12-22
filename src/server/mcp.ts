@@ -27,7 +27,21 @@ import {
 } from "../shared/protocol.js";
 import { UserError } from "./threads.js";
 import { bearerToken } from "./tokens.js";
-import { modelName } from "../shared/modelLibrary.js";
+import {
+  EXPLODE_LIMITS,
+  FINISHES,
+  type Finish,
+  MODEL_CATEGORIES,
+  MODEL_MATERIALS,
+  type ModelCategory,
+  type ModelOrientation,
+  type ModelShape,
+  ORIENTATION_LIMITS,
+  SHAPE_LIMITS,
+  modelAsset,
+  modelName,
+  searchModels,
+} from "../shared/modelLibrary.js";
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, overlaps } from "./layout.js";
@@ -78,7 +92,7 @@ export interface McpWrites {
   reply(author: string, threadId: string, text: string, replyTo: string | null): Promise<Thread>;
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
-  /** A new note, checklist, diagram or shape on the canvas, on top of the others (ADD_KINDS). */
+  /** A new note, checklist, diagram, shape or 3D model on the canvas, on top of the others (ADD_KINDS). */
   addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
   /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind (PLACE_KINDS: only its place and size). */
   updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
@@ -122,13 +136,13 @@ export interface ItemMove {
 }
 
 /** The kinds of item add_item can add, and update_item can change all of. */
-export const ADD_KINDS = ["note", "checklist", "diagram", "shape"] as const;
+export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model"] as const;
 /**
  * The kinds of item the tools can move, resize, layer, line up, delete and bring back, but not add or
- * change otherwise: a picture's file, a video's link, a widget's feed, a 3D model's look, a
- * highlighter stroke's line and an AI assistant's conversation stay as people made them.
+ * change otherwise: a picture's file, a video's link, a widget's feed, a highlighter stroke's line
+ * and an AI assistant's conversation stay as people made them.
  */
-export const PLACE_KINDS = ["image", "video", "widget", "model", "stroke", "assistant"] as const;
+export const PLACE_KINDS = ["image", "video", "widget", "stroke", "assistant"] as const;
 /** Every kind of item the item tools work on. */
 export const ITEM_KINDS = [...ADD_KINDS, ...PLACE_KINDS] as const;
 export type AddKind = (typeof ADD_KINDS)[number];
@@ -148,19 +162,59 @@ export interface ShapeStyle {
   textColor?: string | null;
 }
 
+/**
+ * A 3D model's look, for the item tools: any of its fields but its library model, place and size
+ * (models.ts checks them). `shape` and `orientation` may name only some of their values: a changed
+ * model keeps the others, a new one starts with the defaults (wholeLook()).
+ */
+export interface ModelLook {
+  color?: string;
+  finish?: Finish;
+  materials?: Record<string, string>;
+  wireframe?: boolean;
+  explode?: number;
+  shape?: Partial<ModelShape>;
+  orientation?: Partial<ModelOrientation>;
+}
+
+/**
+ * Refuses a look the library model wouldn't show, so a mistake isn't silently ignored: a colour or
+ * finish on one made of parts (furniture), whose parts have materials instead.
+ */
+export function refuseLook(assetId: string, look: ModelLook | undefined): void {
+  const parts = modelAsset(assetId)?.parts;
+  if (!parts || !look || (look.color === undefined && look.finish === undefined)) return;
+  throw new UserError(`This model is made of parts: set look.materials for them (${parts.map((p) => p.id).join(", ")}), not color or finish.`);
+}
+
+/** A look with its shape and orientation whole, as the model's own rules want them: what isn't given comes from `base`. */
+export function wholeLook(look: ModelLook | undefined, base: { shape: ModelShape; orientation: ModelOrientation }) {
+  if (!look) return {};
+  const { shape, orientation, ...rest } = look;
+  return {
+    ...rest,
+    ...(shape && { shape: { ...base.shape, ...withoutUndefined(shape) } }),
+    ...(orientation && { orientation: { ...base.orientation, ...withoutUndefined(orientation) } }),
+  };
+}
+
 /** A new item for addItem: where it goes, and what it holds for its kind. */
 export type NewItem =
   | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
   | { kind: "checklist"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[] }
   | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string }
-  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle };
+  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle }
+  | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook };
 
 /**
  * updateItem's fields: each only for the kinds that have it (text: notes and shapes; color: notes; title and tasks: checklists;
- * mermaid: diagrams; w: all but notes and strokes; h: all but notes, checklists and strokes; style: shapes). x and y go together.
+ * mermaid: diagrams; w: all but notes and strokes; h: all but notes, checklists and strokes; style: shapes; model and look: 3D models). x and y go together.
  */
 export interface ItemChanges {
   style?: ShapeStyle;
+  /** Another library model in its place (modelAsset()). */
+  model?: string;
+  look?: ModelLook;
   x?: number;
   y?: number;
   w?: number;
@@ -330,7 +384,7 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     models: data
       .models(canvasId)
       .filter(inRegion)
-      .map((m) => ({ id: m.id, ...place(m), model: m.assetId, name: modelName(m) })),
+      .map((m) => modelView(m)),
     shapes: data
       .shapes(canvasId)
       .filter((s) => inRegion(shapeBox(s)))
@@ -402,6 +456,21 @@ export function searchComments(data: McpData, origin: string, query: string, can
   return matches.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
 }
 
+/** The 3D model library for list_models: the models matching, and the materials and finishes they can have. */
+export function listModels(query = "", category: ModelCategory | null = null) {
+  return {
+    models: searchModels(query, category).map((a) => ({
+      id: a.id,
+      name: a.name,
+      category: a.category,
+      about: a.about,
+      ...(a.parts ? { parts: a.parts.map((p) => ({ id: p.id, name: p.name, material: p.material })) } : { color: a.color, finish: a.finish }),
+    })),
+    materials: MODEL_MATERIALS.map((m) => ({ id: m.id, name: m.name, group: m.group })),
+    finishes: FINISHES,
+  };
+}
+
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -463,7 +532,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
     {
       instructions:
         "Canvas Comments: realtime threaded comments pinned to pan-and-zoom canvases. Start with list_canvases, " +
-        "then get_canvas for one canvas's comment threads, sticky notes, checklists, diagrams and shapes, or search_comments " +
+        "then get_canvas for one canvas's comment threads, sticky notes, checklists, diagrams, shapes and 3D models, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
           ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
@@ -472,7 +541,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
               "that can also edit, under AI access on the dashboard. "
-            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to add, change, move and delete notes, checklists, diagrams and shapes, and to move, resize, layer and delete everything else. ") +
+            : "Read-only: a personal access token adds tools to comment, reply, resolve and add notes, and one that can also edit adds tools to add, change, move and delete notes, checklists, diagrams, shapes and 3D models, and to move, resize, layer and delete everything else. ") +
         UNTRUSTED,
     },
   );
@@ -562,7 +631,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
       description:
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
-        `3D models, highlighter strokes and AI assistants, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
+        `3D models (their library model and look), highlighter strokes and AI assistants, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
         `on the canvas; otherItems are things that take space but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
@@ -613,6 +682,22 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         throw err;
       }
     },
+  );
+
+  add(
+    "list_models",
+    {
+      title: "List the 3D model library",
+      description:
+        "The 3D models that can go on a canvas (kind model in add_item) or replace one there (model in update_item): each one's id, name, category and what it is, " +
+        "and for one made of parts (furniture) its parts' ids with the material each starts in. With them, the materials for parts and the finishes for the rest.",
+      inputSchema: {
+        query: z.string().max(200).optional().describe("Only models matching these words, by name, category, description or tags. Default all."),
+        category: z.enum(MODEL_CATEGORIES).optional().describe("Only this section of the library."),
+      },
+      annotations: { title: "List the 3D model library", ...READ_ONLY },
+    },
+    async ({ query, category }) => json(listModels(query, category)),
   );
 
   add(
@@ -749,35 +834,65 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       textColor: z.string().max(7).nullable().optional().describe("Like #1d1d1f, or null for the theme's text colour."),
     })
     .describe("A shape's look: kind shape only.");
+  const reshaping = (key: keyof ModelShape) => z.number().min(SHAPE_LIMITS[key].min).max(SHAPE_LIMITS[key].max).optional();
+  const turn = z.number().min(ORIENTATION_LIMITS.min).max(ORIENTATION_LIMITS.max).optional();
+  const look = z
+    .object({
+      color: z.string().max(7).optional().describe("Like #3366ff. Not for a model with parts (furniture)."),
+      finish: z.enum(FINISHES).optional().describe("How its surface looks. Not for a model with parts."),
+      materials: z
+        .record(z.string().max(64), z.string().max(64))
+        .optional()
+        .describe("For a model with parts: part id to material id, both from list_models. Parts not named keep theirs."),
+      wireframe: z.boolean().optional().describe("Show only its edges."),
+      explode: z.number().min(EXPLODE_LIMITS.min).max(EXPLODE_LIMITS.max).optional().describe("How far its pieces are pulled apart, 0 to 1."),
+      shape: z
+        .object({
+          stretchX: reshaping("stretchX"),
+          stretchY: reshaping("stretchY"),
+          stretchZ: reshaping("stretchZ"),
+          pinch: reshaping("pinch"),
+          bulge: reshaping("bulge"),
+          twist: reshaping("twist"),
+        })
+        .optional()
+        .describe("Reshaping: stretch along each axis (1 for none), pinch, bulge, and twist in degrees (0 for none). Only the ones to change."),
+      orientation: z.object({ x: turn, y: turn, z: turn }).optional().describe("Which way it faces, in degrees about each axis. Only the ones to change."),
+    })
+    .describe("A 3D model's look: kind model only.");
+  const model = z.string().max(64);
   const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
   const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
 
   add(
     "add_item",
     {
-      title: "Add a note, checklist, diagram or shape",
+      title: "Add a note, checklist, diagram, shape or 3D model",
       description:
         `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
         "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style. " +
-        "Pictures, videos, widgets, 3D models, highlighter strokes and AI assistants can't be added here, only moved, resized, layered and deleted. " +
+        "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
+        "Pictures, videos, widgets, highlighter strokes and AI assistants can't be added here, only moved, resized, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
         kind: z.enum(ADD_KINDS).describe("What to add."),
         x: coordinate.describe("Its left edge."),
         y: coordinate.describe("Its top edge."),
-        w: length.optional().describe("Its width (checklists, diagrams and shapes)."),
-        h: length.optional().describe("Its height (diagrams and shapes)."),
+        w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
+        h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
         text: z.string().max(5000).optional().describe("A note's or shape's text."),
         color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
         title: z.string().min(1).max(200).optional().describe("A checklist's title."),
         tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
         mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
         style: style.optional(),
+        model: model.optional().describe("A 3D model's id in the library, from list_models."),
+        look: look.optional(),
       },
-      annotations: { title: "Add a note, checklist, diagram or shape", ...WRITES },
+      annotations: { title: "Add a note, checklist, diagram, shape or 3D model", ...WRITES },
     },
     async (args) =>
       change(async () => {
@@ -793,8 +908,9 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       description:
         `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for all but checklists). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields, its type too). " +
-        "Pictures, videos, widgets, 3D models and AI assistants: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). " +
+        "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
+        "Pictures, videos, widgets and AI assistants: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
       inputSchema: {
         canvasId,
@@ -809,6 +925,8 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         tasks: tasks.optional().describe("A checklist's whole list of tasks, in order."),
         mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's new Mermaid source."),
         style: style.optional(),
+        model: model.optional().describe("Another library model to put in a 3D model's place, from list_models."),
+        look: look.optional(),
       },
       annotations: { title: "Change an item", ...WRITES, idempotentHint: true },
     },
@@ -981,10 +1099,12 @@ export function newItem(args: {
   tasks?: { id?: string; text: string; done?: boolean }[];
   mermaid?: string;
   style?: ShapeStyle;
+  model?: string;
+  look?: ModelLook;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style })
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -1004,6 +1124,10 @@ export function newItem(args: {
     case "shape":
       others(["w", "h", "text", "style"]);
       return { kind, x, y, w, h, text, style };
+    case "model":
+      others(["w", "h", "model", "look"]);
+      if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");
+      return { kind, x, y, w, h, model, look };
   }
 }
 
@@ -1027,6 +1151,26 @@ function shapeView(s: Shape) {
       fontWeight: s.fontWeight,
       align: s.align,
       textColor: s.textColor,
+    },
+  };
+}
+
+/** A 3D model as the tools show it: its library model and name, place and size, and look (its parts' materials, or else its colour and finish). */
+function modelView(m: CanvasModel) {
+  return {
+    id: m.id,
+    x: Math.round(m.x),
+    y: Math.round(m.y),
+    w: Math.round(m.w),
+    h: Math.round(m.h),
+    model: m.assetId,
+    name: modelName(m),
+    look: {
+      ...(modelAsset(m.assetId)?.parts ? { materials: m.materials } : { color: m.color, finish: m.finish }),
+      wireframe: m.wireframe,
+      explode: m.explode,
+      shape: m.shape,
+      orientation: m.orientation,
     },
   };
 }
@@ -1068,10 +1212,8 @@ export function itemView(changed: ChangedItem) {
       const w = changed.item;
       return { kind: "widget" as const, id: w.id, ...at, w: Math.round(w.w), h: Math.round(w.h), feed: w.feedId, view: w.view };
     }
-    case "model": {
-      const m = changed.item;
-      return { kind: "model" as const, id: m.id, ...at, w: Math.round(m.w), h: Math.round(m.h), model: m.assetId, name: modelName(m) };
-    }
+    case "model":
+      return { kind: "model" as const, ...modelView(changed.item) };
     case "stroke": {
       const s = changed.item;
       return { kind: "stroke" as const, id: s.id, ...at, w: Math.round(s.w), h: Math.round(s.h), color: s.color };

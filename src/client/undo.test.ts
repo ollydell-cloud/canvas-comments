@@ -423,7 +423,7 @@ describe("3D models", () => {
     });
     expect(undoFor({ type: "model.update", modelId: "m1", finish: "metal" }, withModel(m1))).toMatchObject({ label: "model finish" });
     expect(undoFor({ type: "model.update", modelId: "m1", assetId: "gear" }, withModel(m1))).toMatchObject({
-      step: { fields: { assetId: "cube" } },
+      step: { fields: { assetId: "cube", part: null, piece: null } },
       label: "model shape",
     });
     expect(undoFor({ type: "model.update", modelId: "m1", shape: { ...DEFAULT_SHAPE, twist: 90 } }, withModel(m1))).toEqual({
@@ -450,6 +450,26 @@ describe("3D models", () => {
     });
 
     expect(undoFor({ type: "model.update", modelId: "m1", w: 400, h: 400 }, withModel(m1))).toMatchObject({ label: "resize model" });
+  });
+
+  it("brings back the part a replaced model showed, whatever it's replaced with", () => {
+    const seat: CanvasModel = { ...m1, assetId: "bar-stool", part: "seat", piece: null, materials: { seat: "oak", legs: "brass", footrest: "brass" } };
+    const undone = undoFor({ type: "model.update", modelId: "m1", assetId: "gear", part: null, piece: null, materials: {} }, withModel(seat));
+    expect(undone?.step).toEqual({
+      kind: "model",
+      modelId: "m1",
+      fields: { assetId: "bar-stool", part: "seat", piece: null, materials: seat.materials },
+    });
+    const gear: CanvasModel = { ...m1, assetId: "gear", materials: {} };
+    expect(messageFor(undone!.step, withModel(gear))).toEqual({
+      type: "model.update",
+      modelId: "m1",
+      assetId: "bar-stool",
+      part: "seat",
+      piece: null,
+      materials: seat.materials,
+    });
+    expect(messageFor(undone!.step, withModel(seat))).toBe("unchanged");
   });
 
   it("compares a shape by its values, and sends x with y", () => {
@@ -687,7 +707,7 @@ describe("shapes", () => {
     });
     expect(undoFor({ type: "shape.update", shapeId: "s1", shapeType: "ellipse", fill: null }, on(shape()))).toEqual({
       step: { kind: "shape", shapeId: "s1", fields: { shapeType: "rect", fill: "#dbeafe" } },
-      label: "shape style",
+      label: "shape type",
     });
     expect(undoFor({ type: "shape.update", shapeId: "s1", text: "Go" }, on(shape()))?.label).toBe("shape text");
     expect(messageFor({ kind: "shape", shapeId: "s1", fields: { shapeType: "ellipse", x: 99 } }, on(shape()))).toEqual({

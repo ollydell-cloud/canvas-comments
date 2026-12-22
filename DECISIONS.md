@@ -1403,6 +1403,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **An AI assistant can be moved or deleted by another:** one answering a question can't be deleted (it would lose the answer), but can be moved.
 - **Strokes now take space:** `find_space` steps around highlights, which sometimes marked something rather than sitting beside it.
 
+**Update:** Assistants can add, edit and replace 3D models too (139).
+
 **Revisit when:** people ask an assistant to add pictures, videos or widgets, or to change what they show.
 
 ### 135. Aircraft move on between polls by dead reckoning in the browser, and glide to each new position
@@ -1469,6 +1471,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Update:** turbulence, temperature and clouds do the same, asked for once winds had it: the same haze, with still marks in it (puffs for clouds, specks for the others) in place of the streaks, because haze alone doesn't show how high it is. Temperature is coloured against what's usual at each height, as absolute temperatures would show only that it's colder higher up. Precipitation and pressure stay on the ground: their data is for the surface only.
 
 **Revisit when:** it's slow on phones (fewer slabs, `HAZE_SLABS`, or motes, `MOTES`).
+
+### 139. Replacing a 3D model or shape changes the item in place, and assistants can do it too
+
+**Decision:** Putting another library model or another type of shape in one's place is an update of the same item (`model.update` with `assetId`, `shape.update` with `shapeType`), never a delete and an add. Assistants get the same: `add_item` and `update_item` take 3D models (`model`, the library id, and `look`), and a new read tool, `list_models`, gives the library's ids, parts and materials. What a new shape type needs to be seen (a line's box, a fill) is worked out by `retypedFields()` in `src/shared/shapeLook.ts`, sent by the client with the change, and applied by the server only for assistants.
+
+**Why:**
+- **What's attached to the item stays:** its comments, layer, place, size and history belong to its id. A comment such as "try something softer here" should still be on the chair after it becomes an armchair.
+- **One undo step:** the client's message names every field that changes, so undo sets them all back. If the server filled them in, undo would bring back only the type. For the same reason `model.update` takes `part` and `piece`: undoing a replaced part has to say which part it was.
+- **The library as a tool, not in every schema:** about 50 models with parts and 24 materials would be sent with every request to every provider; an assistant asks only when it needs them.
+
+**Cost:**
+- **An older client's or another API user's `shapeType` alone** can still leave a shape that's hard to see, as before.
+- **Furniture refuses a colour from an assistant** rather than keeping one that doesn't show; the assistant has to try again with materials.
+- **Only the library's models:** people's own glTF files would need uploads, checks and a quota, as pictures have.
+
+**Revisit when:** people ask to put their own 3D files on a canvas.
 
 ## Not done yet
 

@@ -3,7 +3,8 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Assistant, CanvasImage, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS } from "../shared/modelLibrary.js";
+import type { Assistant, CanvasImage, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
 import {
   FIND_SPACE_GAP,
   MAX_BATCH,
@@ -12,6 +13,7 @@ import {
   handleMcp,
   itemView,
   listCanvases,
+  listModels,
   newItem,
   readCanvas,
   searchComments,
@@ -20,7 +22,9 @@ import {
   type McpData,
   type McpWrites,
   pairedSize,
+  refuseLook,
   threadView,
+  wholeLook,
   writeTools,
 } from "./mcp.js";
 import { UserError } from "./threads.js";
@@ -342,6 +346,76 @@ describe("newItem", () => {
   });
 });
 
+describe("3D models", () => {
+  const cube = {
+    id: "m1",
+    x: 1.4,
+    y: 2,
+    w: 280,
+    h: 280,
+    assetId: "cube",
+    part: null,
+    piece: null,
+    color: "#f59f00",
+    finish: "matte",
+    materials: {},
+    wireframe: false,
+    explode: 0,
+    shape: DEFAULT_SHAPE,
+    orientation: DEFAULT_ORIENTATION,
+  } as unknown as CanvasModel;
+
+  it("lists the library, all of it or what matches, with parts for what's made of them", () => {
+    expect(listModels().models).toHaveLength(MODEL_ASSETS.length);
+    expect(listModels("kitchen counter").models).toEqual([
+      expect.objectContaining({ id: "bar-stool", parts: expect.arrayContaining([{ id: "footrest", name: "Footrest", material: "brass" }]) }),
+    ]);
+    expect(listModels("", "Polyhedra").models.every((m) => m.category === "Polyhedra")).toBe(true);
+    expect(listModels().materials).toContainEqual({ id: "oak", name: "Oak", group: "Wood" });
+  });
+
+  it("needs a library model to add one, and takes only its own fields", () => {
+    expect(newItem({ kind: "model", x: 1, y: 2, model: "gear", look: { finish: "metal" } })).toMatchObject({ kind: "model", model: "gear" });
+    expect(() => newItem({ kind: "model", x: 1, y: 2 })).toThrow(/list_models/);
+    expect(() => newItem({ kind: "model", x: 1, y: 2, model: "gear", style: { fill: null } })).toThrow("A model has no style.");
+    expect(() => newItem({ kind: "shape", x: 1, y: 2, model: "gear" })).toThrow("A shape has no model.");
+  });
+
+  it("fills in the parts of a shape and orientation not given, and leaves out what isn't changed", () => {
+    expect(wholeLook({ color: "#ff0000", shape: { twist: 90 }, orientation: { y: 10 } }, cube)).toEqual({
+      color: "#ff0000",
+      shape: { ...DEFAULT_SHAPE, twist: 90 },
+      orientation: { ...DEFAULT_ORIENTATION, y: 10 },
+    });
+    expect(wholeLook({ wireframe: true }, cube)).toEqual({ wireframe: true });
+    expect(wholeLook(undefined, cube)).toEqual({});
+  });
+
+  it("refuses a colour for furniture, which has materials instead", () => {
+    expect(() => refuseLook("bar-stool", { color: "#ff0000" })).toThrow(/seat, legs, footrest/);
+    expect(() => refuseLook("bar-stool", { materials: { seat: "oak" }, explode: 1 })).not.toThrow();
+    expect(() => refuseLook("cube", { color: "#ff0000" })).not.toThrow();
+  });
+
+  it("shows a model with its library model and look", () => {
+    expect(itemView({ kind: "model", item: cube })).toEqual({
+      kind: "model",
+      id: "m1",
+      x: 1,
+      y: 2,
+      w: 280,
+      h: 280,
+      model: "cube",
+      name: "Cube",
+      look: { color: "#f59f00", finish: "matte", wireframe: false, explode: 0, shape: DEFAULT_SHAPE, orientation: DEFAULT_ORIENTATION },
+    });
+    const chair = { ...cube, assetId: "coffee-table", materials: { top: "oak", base: "brass" } } as CanvasModel;
+    const { look } = itemView({ kind: "model", item: chair }) as { look: object };
+    expect(look).toMatchObject({ materials: { top: "oak", base: "brass" } });
+    expect(look).not.toHaveProperty("color");
+  });
+});
+
 describe("pairedSize", () => {
   const item = { w: 400, h: 300 };
   it("keeps both sizes given, and gives nothing when neither is", () => {
@@ -456,7 +530,7 @@ function fakeWrites() {
       calls.push(["addItem", author, canvasId, item]);
       if (item.kind === "diagram") return { kind: "diagram", item: { ...diagram, canvasId, x: item.x, y: item.y, source: item.mermaid } };
       if (item.kind === "checklist") return { kind: "checklist", item: { ...checklist, canvasId, x: item.x, y: item.y, title: item.title ?? "Checklist" } };
-      return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.text ?? "" } };
+      return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.kind === "model" ? item.model : (item.text ?? "") } };
     },
     async updateItem(author, canvasId, itemId, changes) {
       calls.push(["updateItem", author, canvasId, itemId, changes]);
@@ -549,7 +623,7 @@ describe("handleMcp over HTTP", () => {
     expect(client.getServerVersion()).toMatchObject({ name: "canvas-comments", version: "1.2.3" });
 
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "search_comments"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "list_models", "search_comments"]);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
 
     expect(result(await client.callTool({ name: "list_canvases", arguments: {} })).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
@@ -599,6 +673,7 @@ describe("handleMcp over HTTP", () => {
       "find_space",
       "get_canvas",
       "list_canvases",
+      "list_models",
       "move_items",
       "reply",
       "resolve_thread",
@@ -745,6 +820,7 @@ describe("handleMcp over HTTP", () => {
       "find_space",
       "get_canvas",
       "list_canvases",
+      "list_models",
       "reply",
       "resolve_thread",
       "search_comments",

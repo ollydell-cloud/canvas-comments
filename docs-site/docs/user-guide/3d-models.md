@@ -47,7 +47,7 @@ Select it with the **Select** tool (press **V**), then:
   - **Reset shape** puts back the library's own shape. **Change model…** opens the library.
 
   Changes show at once, for everyone. Close the editor with its **×** or by pressing **Esc**.
-- **Swap it for another model:** select the button with the model's name in the toolbar and pick another. It keeps its colour, finish, orientation and shape. Furniture keeps the material of any part the new piece also has (an armchair's legs become the sofa's legs); its other parts start in the library's materials.
+- **Swap it for another model:** select the button with the model's name in the toolbar and pick another. It keeps its colour, finish, orientation and shape. Furniture keeps the material of any part the new piece also has (an armchair's legs become the sofa's legs); its other parts start in the library's materials. A part you've [taken out](#take-furniture-apart) can be swapped for a whole model too, and **Undo** brings the part back.
 - **Move it:** drag it. Comments pinned to the model move with it.
 - **Resize it:** drag the square at its bottom right corner. Models stay square.
 - **Copy it:** press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V** to paste a copy a little down and to the right.

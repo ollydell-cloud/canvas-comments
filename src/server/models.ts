@@ -42,9 +42,9 @@ export interface ModelFields {
   w?: number;
   h?: number;
   z?: number;
-  /** Only this part of the library model (a pasted extracted part), or null for the whole; checked against the model's parts when it's created. */
+  /** Only this part of the library model (a pasted extracted part, or undoing its replacement), or null for the whole; checked against the model's parts when it's applied (checkPart()). */
   part?: string | null;
-  /** Only this piece of that part, or null for the whole part; checked against the part's pieces when it's created. */
+  /** Only this piece of that part, or null for the whole part; checked against the part's pieces when it's applied. */
   piece?: number | null;
 }
 
@@ -86,6 +86,12 @@ export function cleanMaterials(value: unknown): Record<string, string> {
 function checkParts(assetId: string, materials: Record<string, string>): void {
   const parts = new Set((modelAsset(assetId)?.parts ?? []).map((p) => p.id));
   for (const part of Object.keys(materials)) if (!parts.has(part)) throw new UserError(`This model has no part called "${part}".`);
+}
+
+/** Refuses a part the library model doesn't have, or a piece that part doesn't. */
+function checkPart(assetId: string, part: string | null | undefined, piece: number | null | undefined): void {
+  if (part && !modelPart(assetId, part)) throw new UserError(`This model has no part called "${part}".`);
+  if (typeof piece === "number" && (!part || piece >= modelPart(assetId, part)!.pieces)) throw new UserError("That part has no such piece.");
 }
 
 /** A whole shape: every reshaping, each a finite number within SHAPE_LIMITS, rounded to 1/1000 (twist to whole degrees). */
@@ -184,9 +190,7 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     throw new UserError("A new model needs a place and a shape from the library.");
   const asset = modelAsset(fields.assetId)!;
   if (fields.materials) checkParts(fields.assetId, fields.materials);
-  if (fields.part && !modelPart(fields.assetId, fields.part)) throw new UserError(`This model has no part called "${fields.part}".`);
-  if (typeof fields.piece === "number" && (!fields.part || fields.piece >= modelPart(fields.assetId, fields.part)!.pieces))
-    throw new UserError("That part has no such piece.");
+  checkPart(fields.assetId, fields.part, fields.piece);
   const at = now.toISOString();
   return {
     id: randomUUID(),
@@ -224,19 +228,22 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
   if (fields.materials) checkParts(assetId, fields.materials);
   // Parts not named keep their material, unless it's another library model: then they take its own.
   const materials = materialsFor(assetId, { ...(assetId === model.assetId ? model.materials : {}), ...fields.materials });
+  // Another library model is a whole one, unless a part is named (undoing a part's replacement).
+  const part = fields.part !== undefined ? fields.part : assetId === model.assetId ? model.part : null;
+  const piece = fields.piece !== undefined ? fields.piece : part === model.part && assetId === model.assetId ? model.piece : null;
+  checkPart(assetId, part, piece);
   if (
     assetId !== model.assetId ||
+    part !== model.part ||
+    piece !== model.piece ||
     (fields.color !== undefined && fields.color !== model.color) ||
     (fields.finish !== undefined && fields.finish !== model.finish) ||
     !sameMaterials(materials, model.materials) ||
     (fields.wireframe !== undefined && fields.wireframe !== model.wireframe)
   ) {
-    // Another library model is a whole one: the part shown was the old model's.
-    if (assetId !== model.assetId) {
-      model.part = null;
-      model.piece = null;
-    }
     model.assetId = assetId;
+    model.part = part;
+    model.piece = piece;
     model.color = fields.color ?? model.color;
     model.finish = fields.finish ?? model.finish;
     model.materials = materials;

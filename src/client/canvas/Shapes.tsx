@@ -4,13 +4,13 @@ import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
-import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, resizeBox } from "./shapeGeometry.js";
+import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
 import { WorldContext } from "./world.js";
 
 /**
  * Shapes and text boxes (rect, ellipse, line, text), in world space: drawn with the DOM like the
- * other items, moved by dragging, resized by eight handles (a line by its two ends), and written
- * in by double-clicking. See docs-site/docs/technical/canvas.md, Shapes.
+ * other items, moved by dragging, resized by eight handles (a line by its two ends), turned by one
+ * above it, and written in by double-clicking. See docs-site/docs/technical/canvas.md, Shapes.
  */
 
 /** A press that moves less than this many screen pixels is a click, not a drag. */
@@ -31,6 +31,9 @@ export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
   return shapes.map((s) => ({ id: s.id, kind: "shape", label: s.text || SHAPE_NAMES[s.type], type: s.type, fill: s.fill, ...shapeBox(s) }));
 }
 
+/** A change shown before it's sent, while its slider is dragged in the shape editor (ShapeEditor.tsx). */
+export type ShapePreview = { id: string } & Omit<ShapeFields, "shapeType">;
+
 export interface ShapeHandlers {
   onSelect: (id: string | null) => void;
   /** Changes a shape; resolves once the server has answered. `merge`: steps with the same key are one undo step. */
@@ -47,11 +50,13 @@ interface LayerProps extends ShapeHandlers {
   editingId: string | null;
   onEdit: (id: string | null) => void;
   readOnly: boolean;
+  /** A shape's change being made in the editor, shown before it's sent. */
+  preview: ShapePreview | null;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
-export function ShapesLayer({ shapes, selectedId, editingId, layers, ...rest }: LayerProps) {
+export function ShapesLayer({ shapes, selectedId, editingId, layers, preview, ...rest }: LayerProps) {
   return (
     <>
       {shapes.map((shape) => (
@@ -60,6 +65,7 @@ export function ShapesLayer({ shapes, selectedId, editingId, layers, ...rest }: 
           shape={shape}
           layer={layers.get(shape.id) ?? 0}
           selected={shape.id === selectedId}
+          preview={preview?.id === shape.id ? preview : null}
           editing={shape.id === editingId}
           {...rest}
         />
@@ -73,20 +79,23 @@ interface ViewProps extends ShapeHandlers {
   layer: number;
   selected: boolean;
   editing: boolean;
+  preview: ShapePreview | null;
   onEdit: (id: string | null) => void;
   tool: Tool;
   readOnly: boolean;
 }
 
-/** While dragged or resized: what's shown until the server has the change. */
-type Pending = Pick<Shape, "x" | "y" | "w" | "h">;
+/** While dragged, resized or turned: what's shown until the server has the change. */
+type Pending = Pick<Shape, "x" | "y" | "w" | "h"> | Pick<Shape, "rotation">;
+/** What a handle is: a box's side or corner, a line's end, or the one that turns a box. */
+type Grip = Handle | "start" | "end" | "turn";
 
-const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onEdit, tool, readOnly, onSelect, onChange, onComment }: ViewProps) {
+const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, preview, onEdit, tool, readOnly, onSelect, onChange, onComment }: ViewProps) {
   const world = use(WorldContext);
   const [pending, setPending] = useState<Pending | null>(null);
-  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; moved: Pending | null } | null>(null);
+  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; moved: Box | null } | null>(null);
   const dragCursor = useDragCursor();
-  const shown = { ...shape, ...pending };
+  const shown = { ...shape, ...preview, ...pending };
   const box = shapeBox(shown);
   const isLine = shape.type === "line";
 
@@ -127,9 +136,9 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
     else onSelect(shape.id);
   };
 
-  // A handle: a box's side or corner (Shift keeps its shape), or one end of a line.
-  const handle = useRef<{ start: { x: number; y: number }; which: Handle | "start" | "end"; result: Pending | null } | null>(null);
-  const onHandleDown = (e: React.PointerEvent<HTMLDivElement>, which: Handle | "start" | "end") => {
+  // A handle: a box's side or corner (Shift keeps its shape), the one that turns it (Shift for steps), or one end of a line.
+  const handle = useRef<{ start: { x: number; y: number }; which: Grip; result: Pending | null } | null>(null);
+  const onHandleDown = (e: React.PointerEvent<HTMLDivElement>, which: Grip) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -142,26 +151,29 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
     h.result =
       h.which === "start" || h.which === "end"
         ? moveLineEnd(shape, h.which === "end", at.x, at.y)
-        : resizeBox(shape, h.which, at.x - h.start.x, at.y - h.start.y, MIN_SIZE, e.shiftKey);
+        : h.which === "turn"
+          ? { rotation: turnedTo(shape, shape.rotation, h.start, at, e.shiftKey) }
+          : resizeTurned(shape, shape.rotation, h.which, at.x - h.start.x, at.y - h.start.y, MIN_SIZE, e.shiftKey);
     setPending(h.result);
   };
   const onHandleUp = () => {
     const h = handle.current;
     handle.current = null;
     if (!h?.result) return;
+    if ("rotation" in h.result) return send(h.result);
     const { x, y, w, h: height } = h.result;
     send(x !== shape.x || y !== shape.y ? { x, y, w, h: height } : { w, h: height });
   };
 
   const fg = "var(--color-fg)";
   const textStyle: React.CSSProperties = {
-    fontSize: shape.fontSize,
-    fontWeight: shape.fontWeight,
-    color: shape.textColor ?? fg,
-    textAlign: shape.align,
+    fontSize: shown.fontSize,
+    fontWeight: shown.fontWeight,
+    color: shown.textColor ?? fg,
+    textAlign: shown.align,
     lineHeight: 1.25,
   };
-  const justify = shape.align === "left" ? "flex-start" : shape.align === "right" ? "flex-end" : "center";
+  const justify = shown.align === "left" ? "flex-start" : shown.align === "right" ? "flex-end" : "center";
 
   return (
     <div
@@ -176,7 +188,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
       style={{
         width: Math.max(box.w, 1),
         height: Math.max(box.h, 1),
-        transform: `translate(${box.x}px, ${box.y}px) rotate(${shape.rotation}deg)`,
+        transform: `translate(${box.x}px, ${box.y}px) rotate(${shown.rotation}deg)`,
         zIndex: layer,
       }}
       onPointerDown={onPointerDown}
@@ -195,7 +207,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
             x2={shown.x + shown.w - box.x}
             y2={shown.y + shown.h - box.y}
             stroke="transparent"
-            strokeWidth={Math.max(16, shape.strokeWidth)}
+            strokeWidth={Math.max(16, shown.strokeWidth)}
             className="pointer-events-auto"
           />
           <line
@@ -203,8 +215,8 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
             y1={shown.y - box.y}
             x2={shown.x + shown.w - box.x}
             y2={shown.y + shown.h - box.y}
-            stroke={shape.stroke ?? fg}
-            strokeWidth={shape.strokeWidth}
+            stroke={shown.stroke ?? fg}
+            strokeWidth={shown.strokeWidth}
             strokeLinecap="round"
           />
         </svg>
@@ -213,9 +225,9 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
           className="flex size-full items-center overflow-hidden whitespace-pre-wrap break-words"
           style={{
             justifyContent: justify,
-            backgroundColor: shape.fill ?? "transparent",
-            border: shape.stroke && shape.strokeWidth > 0 ? `${shape.strokeWidth}px solid ${shape.stroke}` : undefined,
-            borderRadius: shape.type === "ellipse" ? "50%" : shape.type === "rect" ? shape.radius : 0,
+            backgroundColor: shown.fill ?? "transparent",
+            border: shown.stroke && shown.strokeWidth > 0 ? `${shown.strokeWidth}px solid ${shown.stroke}` : undefined,
+            borderRadius: shape.type === "ellipse" ? "50%" : shape.type === "rect" ? shown.radius : 0,
             padding: shape.type === "text" ? 0 : 8,
             ...textStyle,
           }}
@@ -228,6 +240,22 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
         </div>
       )}
       {selected && <div aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
+      {selected && !readOnly && !editing && !isLine && (
+        // Turns the shape about its middle: above its top side, wherever that points.
+        <div
+          data-handle
+          data-turn
+          aria-hidden="true"
+          className="absolute bottom-full left-1/2 mb-1 flex h-8 w-5 -translate-x-1/2 cursor-grab flex-col items-center active:cursor-grabbing"
+          onPointerDown={(e) => onHandleDown(e, "turn")}
+          onPointerMove={onHandleMove}
+          onPointerUp={onHandleUp}
+          onPointerCancel={onHandleUp}
+        >
+          <span className="size-3.5 shrink-0 rounded-full border-2 border-accent bg-card" />
+          <span className="w-0.5 flex-1 bg-accent" />
+        </div>
+      )}
       {selected &&
         !readOnly &&
         !editing &&
@@ -254,7 +282,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, onE
                 data-handle
                 aria-hidden="true"
                 className="absolute size-3 -translate-1/2 rounded-sm border-2 border-accent bg-card"
-                style={{ left: `${(h.dx + 1) * 50}%`, top: `${(h.dy + 1) * 50}%`, cursor: handleCursor(h) }}
+                style={{ left: `${(h.dx + 1) * 50}%`, top: `${(h.dy + 1) * 50}%`, cursor: handleCursor(h, shown.rotation) }}
                 onPointerDown={(e) => onHandleDown(e, h)}
                 onPointerMove={onHandleMove}
                 onPointerUp={onHandleUp}
