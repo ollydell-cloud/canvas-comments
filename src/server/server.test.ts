@@ -50,7 +50,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
 let server: TestServer;
 let tokens: Record<string, string>;
 /** Signed-in people whose assistants may edit: one for each test that has one, since the rate limit is per person. */
-const EDITORS = Array.from({ length: 40 }, (_, i) => `Ada${i + 1}`);
+const EDITORS = Array.from({ length: 60 }, (_, i) => `Ada${i + 1}`);
 let editor = 0;
 const assistantThatEdits = () => server.assistant(tokens[EDITORS[editor++]!]!);
 
@@ -255,6 +255,21 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
     await eve.sees("history.add", ({ entry }) => entry.type === `${kind}.restored`, from);
     expect(told(eve, from, byAssistant.id)).toEqual(person);
     expect(person.length).toBeGreaterThanOrEqual(6); // three changes, each with its line in the history
+    await assistant.leave();
+  });
+
+  it("to its layer is told, undone and left out of the history, as a person's", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const [item, over] = [await add(bo, kind), await add(bo, kind)];
+    await bo.settled();
+    const from = bo.mark();
+    await assistant.call("arrange_items", { canvasId, itemIds: [item.id], to: "front" });
+    expect(itemIn(kind, await bo.sees(`${kind}.upsert`, undefined, from)).z).toBeGreaterThan(over.z);
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await opened(canvasId, kind)).map((i) => [i.id, i.z])).toEqual([item, over].map((i) => [i.id, i.z]));
+    await bo.settled();
+    expect(lines(bo, from)).toEqual([]);
     await assistant.leave();
   });
 

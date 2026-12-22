@@ -48,7 +48,7 @@ sidebar_label: Project structure
 │   │   ├── threads.test.ts    Tests for the comment rules, including keeping and restoring deleted comments
 │   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
 │   │   ├── canvases.test.ts   Tests for the canvas rules
-│   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note
+│   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note, and NOTE_RULES for sharedItems.ts
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists
 │   │   ├── checklists.test.ts Tests for the checklist rules
@@ -69,7 +69,7 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos and diagrams, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos, diagrams and notes, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
