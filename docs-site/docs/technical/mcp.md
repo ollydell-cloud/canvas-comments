@@ -87,7 +87,7 @@ The changes are `MCP_WRITES` in `index.ts` (the `McpWrites` interface in `mcp.ts
 
 - **`model`** is the id in the library (`MODEL_ASSETS`), from `list_models`. On `update_item` it replaces the model: the item keeps its id, place, size, pinned comments, colour, finish, shape and orientation; parts the two share keep their material and the others take the library's, as in the app. An unknown id is a tool error that names `list_models`. The id of an uploaded model already on a canvas (`uploaded-…`, from `get_canvas`) works too; the tools can't upload one.
 - **`look`** has any of `color`, `finish`, `materials` (part id to material id), `wireframe`, `explode` (0 to 1), `shape` (`stretchX`, `stretchY`, `stretchZ`, `pinch`, `bulge`, `twist`) and `orientation` (`x`, `y`, `z` in degrees). `materials`, `shape` and `orientation` may name only what changes: `wholeLook()` fills in the rest from the model, or the defaults for a new one.
-- **Colour or finish on furniture** is a tool error naming its parts (`refuseLook()`), since a model with parts shows their materials instead. So is either on a model someone uploaded, which keeps its own. `modelView()` shows `materials` for those and `color` and `finish` for the rest.
+- **Colour or finish on furniture** is a tool error naming its parts (`refuseLook()`), since a model with parts shows their materials instead. So is either on a model someone uploaded with its own colours; one without (`uploaded-plain-…`) takes them. `modelView()` shows `materials` for those and `color` and `finish` for the rest.
 - **Undo** puts back everything, a replaced part (`part`, `piece`) included.
 
 Taking a model apart (`model.extract`) isn't a tool: the browser works out where the parts go from the model's file.

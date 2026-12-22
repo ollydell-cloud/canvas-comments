@@ -251,28 +251,35 @@ const GENERATED_ASSET = /^generated-([0-9a-f]{64})$/;
 const UPLOADED_PREFIX = "uploaded-";
 const UPLOADED_ASSET = /^uploaded-([0-9a-f]{64})$/;
 
+/** One whose file has no colours of its own (an STL): it takes a colour and finish, as a library model does. */
+const PLAIN_PREFIX = "uploaded-plain-";
+const PLAIN_ASSET = /^uploaded-plain-([0-9a-f]{64})$/;
+
+/** What one starts in: darker than it looks on the canvas, whose bright lights would wash out the shape of a lighter grey. */
+const UPLOADED_COLOR = "#5f6368";
+
 /** Whether a model is one someone uploaded. */
-export const isUploaded = (assetId: string) => UPLOADED_ASSET.test(assetId);
-/** Whether a model is drawn in its file's own colours and materials, not ones chosen here: one made to order or uploaded. */
-export const hasOwnLook = (assetId: string) => isGenerated(assetId) || isUploaded(assetId);
+export const isUploaded = (assetId: string) => UPLOADED_ASSET.test(assetId) || PLAIN_ASSET.test(assetId);
+/** Whether a model is drawn in its file's own colours and materials, not ones chosen here: one made to order, or uploaded with some. */
+export const hasOwnLook = (assetId: string) => isGenerated(assetId) || UPLOADED_ASSET.test(assetId);
 /** Whether a model is one made to order, ready to draw. */
 export const isGenerated = (assetId: string) => GENERATED_ASSET.test(assetId);
 /** The file among the uploads (GLB_FILE in protocol.ts) of a model made to order or uploaded, or null for a library model. */
 export const keptFile = (assetId: string): string | null => {
-  const hash = (GENERATED_ASSET.exec(assetId) ?? UPLOADED_ASSET.exec(assetId))?.[1];
+  const hash = (GENERATED_ASSET.exec(assetId) ?? UPLOADED_ASSET.exec(assetId) ?? PLAIN_ASSET.exec(assetId))?.[1];
   return hash ? `${hash}.glb` : null;
 };
 /** The `assetId` for a made model's file. */
 export const generatedAssetId = (file: string) => `${GENERATED_PREFIX}${file.replace(/\.glb$/, "")}`;
 
-/** The `assetId` for an uploaded model's file. */
-export const uploadedAssetId = (file: string) => `${UPLOADED_PREFIX}${file.replace(/\.glb$/, "")}`;
+/** The `assetId` for an uploaded model's file; `plain` for one without colours of its own. */
+export const uploadedAssetId = (file: string, plain = false) => `${plain ? PLAIN_PREFIX : UPLOADED_PREFIX}${file.replace(/\.glb$/, "")}`;
 
 /** A library model by its id, or what stands in for one made to order or uploaded; undefined if there's no such model. */
 export const modelAsset = (id: string): ModelAsset | undefined =>
   MODEL_ASSETS.find((a) => a.id === id) ??
   (id === PENDING_ASSET || isGenerated(id) ? asset(id, "Generated model", "Objects", "Made by AI from a description", "#a8a29a", "matte") : undefined) ??
-  (isUploaded(id) ? asset(id, "Uploaded model", "Objects", "Added from someone's own file", "#a8a29a", "matte") : undefined);
+  (isUploaded(id) ? asset(id, "Uploaded model", "Objects", "Added from someone's own file", UPLOADED_COLOR, "matte") : undefined);
 
 /** Library models matching a search: by name, category, description or tags. */
 export function searchModels(query: string, category: ModelCategory | null = null): ModelAsset[] {
@@ -293,7 +300,7 @@ export const modelPart = (assetId: string, part: string): ModelPart | undefined 
  */
 export function modelName(model: { assetId: string; part?: string | null; piece?: number | null; name?: string | null }): string {
   const asset = modelAsset(model.assetId);
-  if (model.name && (model.assetId === PENDING_ASSET || hasOwnLook(model.assetId))) return model.name;
+  if (model.name && (model.assetId === PENDING_ASSET || keptFile(model.assetId))) return model.name;
   const part = model.part ? modelPart(model.assetId, model.part) : undefined;
   if (!asset) return "3D model";
   if (!part) return asset.name;

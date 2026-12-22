@@ -196,7 +196,14 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
           onChange={(part, material) => change({ materials: { ...materials, [part]: material } })}
         />
       ) : (
-        <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
+        <>
+          <ColourAndFinish color={color} finish={finish} labelClass={label} onChange={change} />
+          {isUploaded(model.assetId) && (
+            <p className="mt-2 text-xs text-muted">
+              <DownloadFile model={model} />
+            </p>
+          )}
+        </>
       )}
 
       {extraction && (
@@ -286,6 +293,13 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
   );
 }
 
+/** The link to a made or uploaded model's file. */
+const DownloadFile = ({ model }: { model: CanvasModel }) => (
+  <a href={modelUrl(model.assetId)} download={`${modelName(model)}.glb`} className="underline hover:text-accent">
+    Download the .glb file
+  </a>
+);
+
 /** A model made to order by AI (with what it was made from) or uploaded, and its file. It keeps its own colours and textures. */
 function OwnLook({ model, labelClass: label }: { model: CanvasModel; labelClass: string }) {
   const uploaded = isUploaded(model.assetId);
@@ -295,9 +309,7 @@ function OwnLook({ model, labelClass: label }: { model: CanvasModel; labelClass:
       {!uploaded && model.generation && <p className="mt-1 max-h-24 overflow-y-auto text-xs break-words text-muted">{model.generation.prompt}</p>}
       <p className="mt-1 text-xs text-muted">
         It has its own colours and materials. {!uploaded && "For a different one, ask the AI assistant again. "}
-        <a href={modelUrl(model.assetId)} download={`${modelName(model)}.glb`} className="underline hover:text-accent">
-          Download the .glb file
-        </a>
+        <DownloadFile model={model} />
       </p>
     </>
   );

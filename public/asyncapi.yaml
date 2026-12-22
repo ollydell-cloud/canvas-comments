@@ -3085,8 +3085,8 @@ components:
       description: A model made to order, by its file's SHA-256. The file is at /api/models/<SHA-256>.glb.
     UploadedAssetId:
       type: string
-      pattern: "^uploaded-[0-9a-f]{64}$"
-      description: A model someone uploaded (POST /api/models), by its file's SHA-256. The file is at /api/models/<SHA-256>.glb.
+      pattern: "^uploaded-(plain-)?[0-9a-f]{64}$"
+      description: A model someone uploaded (POST /api/models), by its file's SHA-256; with plain-, one drawn in color and finish, since its file has no colours. The file is at /api/models/<SHA-256>.glb.
     ModelAssetId:
       type: string
       enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, armchair, sofa, dining-chair, bar-stool, dining-table, coffee-table, floor-lamp, bed, ringed-planet, seashell, mushroom, ripple, blob, egg]

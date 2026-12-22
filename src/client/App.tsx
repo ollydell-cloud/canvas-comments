@@ -85,7 +85,7 @@ import {
   strokeItems as strokesAsItems,
 } from "./canvas/Strokes.js";
 import { eraseStroke } from "../shared/stroke.js";
-import { PENDING_ASSET, materialsFor, uploadedAssetId } from "../shared/modelLibrary.js";
+import { PENDING_ASSET, materialsFor } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
@@ -796,7 +796,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       for (const file of chosen) {
         const name = modelFileName(file);
         try {
-          ready.push({ assetId: uploadedAssetId(await uploadModel(file)), name });
+          ready.push({ assetId: await uploadModel(file), name });
         } catch (err) {
           showError(`${name}: ${(err as Error).message}`);
         } finally {

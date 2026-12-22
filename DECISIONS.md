@@ -1655,6 +1655,18 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** items need other shared settings like these, or canvases with thousands of locked items are slow.
 
+### 150. An uploaded file without colours takes one chosen on the canvas
+
+**Decision:** An uploaded STL, or an OBJ without colours in it, has **Colour** and **Finish** in its editor, like a library model. Its `assetId` says so: `uploaded-plain-<SHA-256>`. This lifts the limit in 147.
+
+**Why:**
+- **In the id, not a new field:** the server, the editor, the assistants' tools and copies all ask `hasOwnLook()` about the id already, and nothing stored needs upgrading.
+- **The browser decides:** it reads the file when converting it. A wrong answer only means a file's colours aren't shown.
+
+**Cost:** STL files uploaded before this stay grey until they're uploaded again.
+
+**Revisit when:** people want to colour a `.glb` that has no materials, or only one part of a model.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

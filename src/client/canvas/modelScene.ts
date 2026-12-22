@@ -10,6 +10,7 @@ import {
   type ModelShape,
   hasOwnLook,
   isGenerated,
+  isUploaded,
   modelMaterial,
   modelUrl,
   sameMaterials,
@@ -58,6 +59,8 @@ interface Source {
   /** Each group's part id (its glTF material's name), for a model with parts; empty for one without. */
   parts: string[];
   doubleSided: boolean;
+  /** An uploaded file that doesn't say how its surface curves (an STL): each triangle is drawn flat. */
+  flat?: boolean;
   /** A model made to order or uploaded (hasOwnLook()): its file's own materials and textures, one for each group, which it's always drawn in; copies of them, never these. */
   own?: THREE.Material[];
   /** Its pieces, for pulling it apart: found the first time it's exploded (piecesOf()). */
@@ -293,6 +296,11 @@ function load(assetId: string): Promise<Source> {
         if (tooDetailed(meshes)) throw new Error(`Too many triangles in ${assetId}`);
         // The making service's models face +x; glTF files face +z, where the canvas looks from.
         if (hasOwnLook(assetId)) return withOwnLook(gltf.scene, meshes, isGenerated(assetId) ? -Math.PI / 2 : 0);
+        if (isUploaded(assetId)) {
+          // Without colours of its own: put together the same way, then drawn in the colour and finish chosen.
+          const { own, ...source } = withOwnLook(gltf.scene, meshes, 0);
+          return { ...source, flat: own?.some((m) => (m as THREE.MeshStandardMaterial).flatShading) };
+        }
         const doubleSided = (meshes[0]!.material as THREE.Material).side === THREE.DoubleSide;
         return { ...joined(meshes), doubleSided };
       });
@@ -572,6 +580,7 @@ export class ModelView {
             return m ? partMaterial(m, doubleSided) : materialFor(look.color, look.finish, doubleSided);
           })
         : materialFor(look.color, look.finish, doubleSided);
+    if (source.flat) for (const m of [material].flat()) m.flatShading = true;
     // A wireframe: the same materials, lit the same, drawing only the triangles' edges (one device pixel wide).
     for (const m of [material].flat()) m.wireframe = look.wireframe;
     this.release();
