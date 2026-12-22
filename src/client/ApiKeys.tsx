@@ -1,5 +1,16 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AI_MODELS, AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider, type ApiKeyInfo, customModels, defaultModel, modelPrice } from "../shared/ai.js";
+import {
+  AI_MODELS,
+  type AiProvider,
+  type ApiKeyInfo,
+  KEY_PROVIDER_INFO,
+  KEY_PROVIDERS,
+  type KeyProvider,
+  customModels,
+  defaultModel,
+  isAiProvider,
+  modelPrice,
+} from "../shared/ai.js";
 import { refreshApiKeys, useApiKeys } from "./useApiKeys.js";
 import { CloseButton } from "./CloseButton.js";
 import { useConfig } from "./config.js";
@@ -10,8 +21,9 @@ import { btn, btnLink, btnLinkDanger, field, hint } from "./ui.js";
 /**
  * **API keys** in the dashboard's top bar, for a signed-in person, when the server can keep keys
  * (`KEYS_SECRET`): their own keys for Anthropic, OpenAI, Google Gemini and OpenRouter, which the AI
- * assistant on a canvas answers their questions with, and the model each key uses (PUT/PATCH/DELETE
- * /api/keys, src/server/apiKeys.ts).
+ * assistant on a canvas answers their questions with, and the model each key uses, and for Tripo,
+ * which makes the new 3D models they ask the assistant for (PUT/PATCH/DELETE /api/keys,
+ * src/server/apiKeys.ts).
  */
 export function ApiKeysButton() {
   const { apiKeys } = useConfig();
@@ -22,7 +34,7 @@ export function ApiKeysButton() {
       <Tooltip
         side="bottom"
         label="API keys"
-        detail="Your own keys for Claude, ChatGPT, Gemini and OpenRouter, and which model each uses, for the AI assistant on a canvas"
+        detail="Your own keys for Claude, ChatGPT, Gemini and OpenRouter, and which model each uses, for the AI assistant on a canvas; and for Tripo, to have it make new 3D models"
       >
         <button className={btnLink} onClick={() => setOpen(true)}>
           API keys
@@ -94,11 +106,15 @@ function ApiKeys({ titleId, onClose, start }: { titleId: string; onClose: () => 
         Each key starts on its service&apos;s cheapest model. Choose a bigger one under <strong className="font-medium text-fg">Model</strong> for harder
         questions. Prices are the service&apos;s, in US dollars per million tokens sent and received.
       </p>
+      <p className={hint}>
+        A key for <strong className="font-medium text-fg">Tripo</strong> lets the assistant make new 3D models you describe, such as an elephant-shaped teapot.
+        Tripo charges credits for each one, and gets only the description.
+      </p>
       {keys === null ? (
         <p className={hint}>Loading…</p>
       ) : (
         <ul className="flex flex-col divide-y divide-line rounded-lg border border-line">
-          {AI_PROVIDERS.map((p) => (
+          {KEY_PROVIDERS.map((p) => (
             <ProviderRow key={p} provider={p} info={keys.find((k) => k.provider === p) ?? null} autoFocus={p === start} />
           ))}
         </ul>
@@ -107,8 +123,8 @@ function ApiKeys({ titleId, onClose, start }: { titleId: string; onClose: () => 
   );
 }
 
-function ProviderRow({ provider, info, autoFocus }: { provider: AiProvider; info: ApiKeyInfo | null; autoFocus: boolean }) {
-  const { company, assistant, keysUrl, placeholder } = AI_PROVIDER_INFO[provider];
+function ProviderRow({ provider, info, autoFocus }: { provider: KeyProvider; info: ApiKeyInfo | null; autoFocus: boolean }) {
+  const { company, assistant, keysUrl, placeholder } = KEY_PROVIDER_INFO[provider];
   const id = useId();
   const [editing, setEditing] = useState(info === null);
   const [value, setValue] = useState("");
@@ -200,7 +216,7 @@ function ProviderRow({ provider, info, autoFocus }: { provider: AiProvider; info
           </div>
         )}
       </div>
-      {info && !editing && <ModelChoice provider={provider} current={info.model} />}
+      {info?.model && !editing && isAiProvider(provider) && <ModelChoice provider={provider} current={info.model} />}
       {showForm && (
         <form onSubmit={save} className="flex flex-col gap-1.5">
           <label htmlFor={id} className="sr-only">

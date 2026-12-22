@@ -287,7 +287,7 @@ Rules, in `src/server/widgets.ts`, the same as diagrams where they overlap:
 
 ## 3D model
 
-A model from the 3D model library on a canvas: which library model, and how it looks.
+A 3D model on a canvas: one from the library, or one made to order by an AI service, and how it looks.
 
 ```ts
 interface CanvasModel {
@@ -297,7 +297,9 @@ interface CanvasModel {
   y: number;
   w: number;               // the frame's size, 60–2,000 (LIMITS.modelSizeMin/Max); new ones MODEL_DEFAULT_SIZE (280). The app keeps w and h equal
   h: number;
-  assetId: string;         // a model in MODEL_ASSETS (src/shared/modelLibrary.ts): "cube", "torus-knot", "seashell"…
+  assetId: string;         // a model in MODEL_ASSETS (src/shared/modelLibrary.ts): "cube", "torus-knot", "seashell"…; or one made to order: "generated-<its file's SHA-256>", or "generating" (PENDING_ASSET) until it's made
+  name: string | null;     // a made-to-order model's name ("Elephant teapot"), at most 80 characters; null for a library model
+  generation: ModelGeneration | null; // how it was asked for: { prompt, status: "working" | "ready" | "failed", progress (0–100), error }; null for a library model
   part: string | null;     // the one part of it shown, on its own (a part id of the library's: "seat"), taken out with model.extract; null for the whole model
   piece: number | null;    // the one piece of that part shown (a stool's legs' third: 2), from 0 to the part's `pieces` − 1, taken out of a part model with model.extract; null for the whole part, and always without a part
   color: string;           // "#rrggbb", lower case; new ones the library's colour for that model
@@ -326,8 +328,9 @@ Rules, in `src/server/models.ts`, the same as widgets where they overlap:
 - **Deleting** keeps the model for a day for `model.restore`, like notes, diagrams and widgets.
 - **Taking apart:** `model.extract` replaces a whole model with parts (furniture) by a model of each part. `extractModel()` needs every part of it, once each, with a frame (`cleanExtractParts()`: coordinates as a note's, `size` as a model's); each new model has `part` set and the whole one's colour, finish, `materials` (all of them, so undo and copies keep them), wireframe, explosion, shape and orientation, and goes on top. The whole model is deleted (kept a day) and all of it saved and sent at once (`models.change`), or nothing is, if the parts would take the canvas over its limit. The browser works out the frames (`partPlaces()` in `modelScene.ts`, `layoutParts()` in `extractLayout.ts`; see [Canvas](canvas.md#3d-models)). A part model is reshaped and pulled apart on its own; its `part` stays until `assetId` changes, which makes it whole. Undo is a swap, as for erased strokes: `models.swap` brings back the whole model and deletes the parts, and redo the other way round (`modelSwap` in `src/client/undo.ts`). History records `model.extracted`, named by the whole model, and part models are named with their part ("Bar stool seat", `modelName()`).
 - **Taking a part apart:** a part model (`piece` null) whose part has several pieces comes apart the same way into its pieces: every piece from 0 to the library's `pieces` for the part (`ModelPart.pieces`, the separate pieces `findPieces()` finds in its glTF primitive, in that order; `modelLibrary.test.ts` checks the counts against the files, also as the browser finds them, fitted on their own), once each, each entry naming the model's part and its `piece`. The server knows each part's count from the library, so it can check a request without the geometry. Pieces are named by number ("Bar stool legs, piece 2"). A piece can't be taken apart further. In `models.swap`, the model nearest whole among those changed (a whole model, else a whole part) says whether it's recorded as `model.restored` or `model.extracted`.
+- **Made to order:** the assistant's `create_3d_model` tool adds these ([AI assistant, Making 3D models](ai-assistant.md#making-3d-models)); `model.create` and `model.update` take a `generated-…` id only while the server has its file, and never `generating`. While one is being made it's also stored with a `job` (the service's task, whose key, since when), which clients never get. It has no parts, and its `color`, `finish` and `materials` aren't used. A copied canvas shares the file, and leaves out models that aren't ready.
 - **Limit:** 100 models a canvas (`LIMITS.modelsMax`), not counting deleted ones.
-- **Upgrading:** `upgradeModel()` sets a missing `part` (or one the library model no longer has) to null, and a missing `piece` (or one the part no longer has) to null, a missing `wireframe` to false and a missing `explode` to 0, fills in missing `materials` (`{}`, or each part's default) and drops parts the model doesn't have, fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
+- **Upgrading:** `upgradeModel()` sets a missing `name`, `generation` or `job` to null, a missing `part` (or one the library model no longer has) to null, and a missing `piece` (or one the part no longer has) to null, a missing `wireframe` to false and a missing `explode` to 0, fills in missing `materials` (`{}`, or each part's default) and drops parts the model doesn't have, fills a missing `finish` or shape value with the library's, and a missing orientation or angle with `DEFAULT_ORIENTATION`, for files saved before they existed.
 
 ## Checklist
 
@@ -613,7 +616,7 @@ interface HistoryEntry {
                        // comment.restored, note.added, note.edited, note.recoloured, note.moved,
                        // note.deleted, note.restored, diagram.added, diagram.edited, diagram.moved,
                        // diagram.deleted, diagram.restored, widget.added, widget.edited (feed, view or key),
-                       // widget.moved, widget.resized, widget.deleted, widget.restored, model.added,
+                       // widget.moved, widget.resized, widget.deleted, widget.restored, model.added, model.generated (one made to order is ready),
                        // model.edited (library model, colour, finish, materials or wireframe), model.reshaped (shape or explosion), model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, model.extracted, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,

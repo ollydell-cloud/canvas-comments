@@ -25,6 +25,7 @@ import { publicModel, type StoredModel, upgradeModel } from "./models.js";
 import { publicVideo, type StoredVideo } from "./videos.js";
 import { publicImage, type StoredImage } from "./images.js";
 import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assistants.js";
+import { generatedFile } from "../shared/modelLibrary.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import { publicShape, type StoredShape } from "./shapes.js";
@@ -396,6 +397,23 @@ export class WidgetStore extends CanvasItemStore<"widgets", StoredWidget, Widget
 export class ModelStore extends CanvasItemStore<"models", StoredModel, CanvasModel> {
   constructor(dir: string) {
     super(dir, "models", publicModel, upgradeModel);
+  }
+
+  /** Every made-to-order model's file, deleted models that can still be brought back included: the files UploadStore.prune() keeps. */
+  files(): Set<string> {
+    const used = new Set<string>();
+    for (const entry of this.items.values()) {
+      for (const model of entry.models) {
+        const file = generatedFile(model.assetId);
+        if (file) used.add(file);
+      }
+    }
+    return used;
+  }
+
+  /** Models still being made (modelJobs.ts), to go on with them after a restart. */
+  unfinished(): StoredModel[] {
+    return [...this.items.values()].flatMap((entry) => entry.models.filter((m) => m.job !== null));
   }
 }
 

@@ -74,6 +74,9 @@ export const LIMITS = {
   modelsMax: 100,
   modelSizeMin: 60,
   modelSizeMax: 2000,
+  /** A made-to-order 3D model's name, and what it's asked for with, in characters. */
+  modelNameMax: 80,
+  modelPromptMax: 1000,
   /** Videos on one canvas, the length of a video's link, and a video's smallest and largest width or height, in world units. */
   videosMax: 100,
   videoUrlMax: 2000,
@@ -666,6 +669,17 @@ export interface Widget {
 /** A new 3D model's width and height, in world units. */
 export const MODEL_DEFAULT_SIZE = 280;
 
+/** A model being made by an AI service, or that was (the assistant's create_3d_model tool). */
+export interface ModelGeneration {
+  /** What the service was asked for. */
+  prompt: string;
+  status: "working" | "ready" | "failed";
+  /** How far along it is while working, 0 to 100, as the service says. */
+  progress: number;
+  /** Why it couldn't be made, when failed. */
+  error: string | null;
+}
+
 /**
  * A 3D model on a canvas: a shape from the model library (MODEL_ASSETS in shared/modelLibrary.ts,
  * a glTF file each), in a colour and finish, and reshaped. Anyone who can comment can change or
@@ -679,8 +693,12 @@ export interface CanvasModel {
   y: number;
   w: number;
   h: number;
-  /** Its shape in the library (modelAsset()). */
+  /** Its shape in the library (modelAsset()), or one made to order: generatedAssetId() when it's ready, PENDING_ASSET before. */
   assetId: string;
+  /** The name of one made to order ("Elephant teapot"); null for a library model. */
+  name: string | null;
+  /** How a model made to order was asked for and is coming along; null for a library model, or a copy of a made one. */
+  generation: ModelGeneration | null;
   /**
    * The one part of the library model it shows (a part id in the library's `parts`: a bar stool's
    * seat), taken out of a whole one with model.extract; null for the whole model. It's drawn on its
@@ -863,6 +881,10 @@ export type ImageFileType = (typeof IMAGE_FILE_TYPES)[number];
 
 /** An uploaded image file's name, as the server gives it: its SHA-256 and its type. Served at /api/images/<file>. */
 export const IMAGE_FILE = /^[0-9a-f]{64}\.(png|jpeg|gif|webp)$/;
+/** The name of a made-to-order 3D model's file, a binary glTF, kept with the uploaded pictures and served at /api/models/<file>. */
+export const GLB_FILE = /^[0-9a-f]{64}\.glb$/;
+/** Any file kept with the uploads. */
+export const UPLOAD_FILE = /^[0-9a-f]{64}\.(png|jpeg|gif|webp|glb)$/;
 
 /** A new picture's longest side, in world units, at most: a bigger one is scaled down to it, keeping its shape. */
 export const IMAGE_DEFAULT_EDGE = 480;
@@ -1308,6 +1330,7 @@ export type HistoryType =
   | "widget.deleted"
   | "widget.restored"
   | "model.added"
+  | "model.generated"
   | "model.edited"
   | "model.reshaped"
   | "model.turned"
@@ -1555,6 +1578,8 @@ export type ClientMessage =
       part?: string | null;
       /** Only this piece of that part (a pasted copy of an extracted piece); none or null for the whole part. */
       piece?: number | null;
+      /** A made-to-order model's name (a pasted copy of one). */
+      name?: string | null;
       requestId?: string;
     }
   /**

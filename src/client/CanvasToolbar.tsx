@@ -22,7 +22,8 @@ import {
 import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES } from "./canvas/Shapes.js";
 import { retypedFields } from "../shared/shapeLook.js";
-import { modelAsset } from "../shared/modelLibrary.js";
+import { PENDING_ASSET, isGenerated, modelAsset, modelName } from "../shared/modelLibrary.js";
+import { SparkIcon } from "./SparkIcon.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
@@ -507,6 +508,9 @@ export function ContextToolbar({
     selectedShape
   );
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
+  const shownModel = selectedModel?.name ? modelName(selectedModel) : (modelAsset(shownAsset)?.name ?? shownAsset);
+  /** Still being made to order (or it couldn't be): there's no model to change or edit yet. */
+  const unmade = shownAsset === PENDING_ASSET;
   const feedId = selectedWidget?.feedId ?? widgetFeed;
   // FEEDS lists aircraft near one airport; when another airport or a location is chosen (in the widget's header), list that one instead.
   const airportShown = feedInfo(feedId)?.airport || feedInfo(feedId)?.centre ? feedInfo(feedId)! : null;
@@ -687,15 +691,19 @@ export function ContextToolbar({
             <button
               className="flex h-8 w-[11.75rem] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
               onClick={onBrowseModels}
-              disabled={disabled}
+              disabled={disabled || unmade}
               aria-haspopup="dialog"
-              aria-label={`${selectedModel ? "Change the model" : "Model of new ones"}: ${modelAsset(shownAsset)?.name ?? shownAsset}`}
+              aria-label={`${selectedModel ? "Change the model" : "Model of new ones"}: ${shownModel}`}
             >
-              <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
-              <span className="truncate">{modelAsset(shownAsset)?.name ?? shownAsset}</span>
+              {unmade || isGenerated(shownAsset) ? (
+                <SparkIcon className="size-6 shrink-0 p-0.5 text-accent" />
+              ) : (
+                <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
+              )}
+              <span className="truncate">{shownModel}</span>
             </button>
           </Tooltip>
-          {selectedModel && (
+          {selectedModel && !unmade && (
             <Tooltip label="Edit model" keys={["Enter"]} detail="Colour, finish, stretch, pinch and twist. Or double-click it">
               <button className={BUTTON} onClick={onEditModel} aria-label="Edit model" aria-pressed={editingModel} aria-haspopup="dialog">
                 <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">

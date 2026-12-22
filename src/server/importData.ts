@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Pool } from "pg";
 import { SECRETS_DIR } from "./backup.js";
 import { ITEM_KINDS, ItemsBackend } from "./persistence.js";
-import { IMAGE_FILE } from "../shared/protocol.js";
+import { UPLOAD_FILE } from "../shared/protocol.js";
 
 /** What importData() copied, by kind. */
 export interface ImportResult {
@@ -97,7 +97,7 @@ export async function importData(pool: Pick<Pool, "connect" | "query">, root: st
       result.thumbnails++;
     }
     for (const name of await names(path.join(root, "uploads"), "")) {
-      if (!IMAGE_FILE.test(name)) continue;
+      if (!UPLOAD_FILE.test(name)) continue;
       await client.query("INSERT INTO uploads (name, data) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING", [
         name,
         await readFile(path.join(root, "uploads", name)),

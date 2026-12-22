@@ -1512,7 +1512,11 @@ components:
           type: { const: model.create }
           x: { $ref: "#/components/schemas/Coordinate" }
           y: { $ref: "#/components/schemas/Coordinate" }
-          assetId: { $ref: "#/components/schemas/ModelAssetId" }
+          assetId:
+            oneOf:
+              - $ref: "#/components/schemas/ModelAssetId"
+              - $ref: "#/components/schemas/GeneratedAssetId"
+          name: { $ref: "#/components/schemas/ModelName" }
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
@@ -3014,6 +3018,10 @@ components:
         createdAt: { $ref: "#/components/schemas/Timestamp" }
         updatedBy: { $ref: "#/components/schemas/Author" }
         updatedAt: { $ref: "#/components/schemas/Timestamp" }
+    GeneratedAssetId:
+      type: string
+      pattern: "^generated-[0-9a-f]{64}$"
+      description: A model made to order, by its file's SHA-256. The file is at /api/models/<SHA-256>.glb.
     ModelAssetId:
       type: string
       enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, armchair, sofa, dining-chair, bar-stool, dining-table, coffee-table, floor-lamp, bed, ringed-planet, seashell, mushroom, ripple, blob, egg]
@@ -3082,10 +3090,22 @@ components:
         How far the model's pieces are pulled apart (an exploded view), rounded to 1/100: 0 together (new ones), 1 the
         furthest. Its pieces are its parts (each in its own material) and each part's pieces that don't touch.
     ModelSize: { type: number, minimum: 60, maximum: 2000, description: World units, rounded. The app keeps w and h equal. }
+    ModelGeneration:
+      type: [object, "null"]
+      description: >-
+        How a 3D model made to order by an AI service (the assistant's create_3d_model tool) was asked for and is
+        coming along; null for a library model, or a copy of a made one. Each change is sent with model.upsert.
+      required: [prompt, status, progress, error]
+      properties:
+        prompt: { type: string, maxLength: 1000 }
+        status: { type: string, enum: [working, ready, failed] }
+        progress: { type: number, minimum: 0, maximum: 100 }
+        error: { type: [string, "null"], description: Why it couldn't be made. }
+    ModelName: { type: [string, "null"], maxLength: 80, description: "The name of a model made to order (Elephant teapot); null for a library model." }
     CanvasModel:
       type: object
-      description: A 3D model from the library in a frame w by h world units, its top left corner at x, y, turned by orientation.
-      required: [id, canvasId, x, y, w, h, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
+      description: A 3D model, from the library or made to order, in a frame w by h world units, its top left corner at x, y, turned by orientation.
+      required: [id, canvasId, x, y, w, h, assetId, name, generation, part, piece, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3093,7 +3113,13 @@ components:
         y: { $ref: "#/components/schemas/Coordinate" }
         w: { $ref: "#/components/schemas/ModelSize" }
         h: { $ref: "#/components/schemas/ModelSize" }
-        assetId: { $ref: "#/components/schemas/ModelAssetId" }
+        assetId:
+          oneOf:
+            - $ref: "#/components/schemas/ModelAssetId"
+            - $ref: "#/components/schemas/GeneratedAssetId"
+            - { const: generating, description: Being made to order, or it couldn't be (see generation). It has no file. }
+        name: { $ref: "#/components/schemas/ModelName" }
+        generation: { $ref: "#/components/schemas/ModelGeneration" }
         part: { $ref: "#/components/schemas/ModelPart" }
         piece: { $ref: "#/components/schemas/ModelPiece" }
         color: { $ref: "#/components/schemas/ModelColor" }
@@ -3539,6 +3565,7 @@ components:
         - widget.deleted
         - widget.restored
         - model.added
+        - model.generated
         - model.edited
         - model.reshaped
         - model.turned

@@ -72,6 +72,10 @@ sidebar_label: Project structure
 │   │   ├── widgets.test.ts    Tests for the widget rules
 │   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject
 │   │   ├── models.test.ts     Tests for the 3D model rules
+│   │   ├── modelMaker.ts      Having a 3D model made by Tripo: starting it, asking how it's coming along, fetching and checking the file
+│   │   ├── modelMaker.test.ts Tests for asking Tripo and checking its files
+│   │   ├── modelJobs.ts       ModelJobs: follows the models being made until they're ready, also after a restart; limits per person
+│   │   ├── modelJobs.test.ts  Tests for following them
 │   │   ├── modelLibrary.test.ts  Tests that every library model has its .glb and picture, and is in the AsyncAPI document
 │   │   ├── feeds/             Live data (see Live data)
 │   │   │   ├── hub.ts         FeedHub: runs feeds while watched, batches every 250 ms, keeps snapshots, idle stop
@@ -178,6 +182,7 @@ sidebar_label: Project structure
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
+│       ├── SparkIcon.tsx      The sparks that mark the assistant and 3D models AI has made
 │       ├── dragCursor.ts      The cursor for the whole page while something is dragged
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete

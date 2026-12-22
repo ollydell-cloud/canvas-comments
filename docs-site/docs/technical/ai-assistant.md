@@ -17,6 +17,7 @@ It has two parts:
 | Variable | Meaning |
 |---|---|
 | `KEYS_SECRET` | At least 32 characters. Encrypts people's keys. Without it (or shorter), there are no keys: `GET /api/config` says `apiKeys: false`, the dashboard shows no **API keys**, `/api/keys` answers 503, and the assistant's panel says nobody can ask. Its conversation can still be read. |
+| `TRIPO_MODEL`, `TRIPO_API_URL` | Which of Tripo's models makes 3D models (`v3.5-20261108` without it), and its API's address (`https://openapi.tripo3d.ai/v3`). See [Making 3D models](#making-3d-models). |
 | `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI`, `AI_MODEL_OPENROUTER` | The model a provider answers with for people who haven't chosen one, to follow new models without a release. Without it, the provider's cheapest model in `AI_MODELS` (`DEFAULT_MODELS` in `aiProviders.ts`): `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `anthropic/claude-haiku-5.5`. A value that isn't a model id (`isModelId()`: letters, digits, `.`, `_`, `:`, `/`, `~`, `-`) is ignored. |
 
 Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECRET` makes every stored key unreadable** (`get()` returns null, and people are asked to add their key again). Use a different secret locally from production's. Sign-in must be set up too (`SESSION_SECRET` and a provider; see [Local development](local-development.md)), since only signed-in people have keys.
@@ -39,7 +40,7 @@ Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECR
 | `PATCH /api/keys/<provider>` `{ model }` | Chooses the key's model, or the default with `null`: `{ info }`, 400 for a model it doesn't offer, or 404 with no key |
 | `DELETE /api/keys/<provider>` | Removes it: `{ ok: true }`, or 404 |
 
-`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`, `openrouter`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistant, refreshed after a change and when the tab comes back into view.
+`<provider>` is one of `KEY_PROVIDERS` in `src/shared/ai.ts`: the `AI_PROVIDERS` that answer questions (`anthropic`, `openai`, `gemini`, `openrouter`), and the `MODEL_MAKERS` that make 3D models (`tripo`), which have no `model` (null, and `PATCH` answers 404) and never show as an assistant. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistant, refreshed after a change and when the tab comes back into view.
 
 ## The assistant
 
@@ -97,7 +98,7 @@ A new thread's first comment, or a reply, that mentions `@Claude`, `@ChatGPT`, `
 
 The assistant can also change the canvas, as the person who asked, with the [MCP endpoint](mcp.md)'s own tools: `readTools()` and `writeTools()` in `mcp.ts` give one list (`CanvasTool`: name, description, zod argument shape, `run()`), which the endpoint registers and `assistantTools()` in `assistantTools.ts` offers to the provider, so the two can't drift apart.
 
-- **Which:** `ASSISTANT_TOOLS`: `get_canvas` and `find_space` to see where things are, `list_models` for the 3D model library, then `add_comment`, `reply`, `resolve_thread`, `add_item`, `update_item`, `move_items`, `arrange_items`, `align_items`, `delete_items`, `restore_items` and `undo_last_change`. `writeTools()` is called with the `edit` scope: the person who asked can change the canvas in the app anyway.
+- **Which:** `ASSISTANT_TOOLS`: `get_canvas` and `find_space` to see where things are, `list_models` for the 3D model library, then `add_comment`, `reply`, `resolve_thread`, `add_item`, `create_3d_model`, `update_item`, `move_items`, `arrange_items`, `align_items`, `delete_items`, `restore_items` and `undo_last_change`. `writeTools()` is called with the `edit` scope: the person who asked can change the canvas in the app anyway.
 - **One canvas:** `canvasId` is left out of every schema (`z.toJSONSchema()` of the shape without it) and filled in with the assistant's canvas, and a `threadId` must be on it, so text on the canvas can't steer it to change another canvas.
 - **Checked first:** arguments are checked against the tool's zod shape before it runs; a mismatch goes back to the model as an error, with `z.prettifyError()`.
 - **As the person:** each change goes through `MCP_WRITES` with the asker's name, with the same rules, history, rate limits and undo, and shows "Claude (for *name*)" (`mentionReplyName()`, set for the run with `actingAs`, an `AsyncLocalStorage`, in `index.ts`) working on the canvas ([Realtime protocol, AI assistants](realtime-protocol.md#ai-assistants)). A locked canvas refuses it unless the asker owns it.
@@ -108,6 +109,21 @@ The assistant can also change the canvas, as the person who asked, with the [MCP
 - **The answer:** `changeSummary()` adds one line naming what it changed ("On this canvas, it added an item (2 times) and moved items."), from the calls that worked, so everyone reading the conversation sees it even if the model doesn't say.
 
 **Answers are plain text.** The client shows them with `white-space: pre-wrap`, never as HTML or Markdown, so nothing in an answer can run in the page. An answer longer than 20,000 characters is cut (`addMessage()`), and a conversation keeps its newest 40 messages.
+
+## Making 3D models
+
+`create_3d_model` has a new model made from a description by [Tripo](https://developers.tripo3d.ai/), with the asker's own Tripo key. Why it's this service and works this way is in `DECISIONS.md` (144). It's one of the MCP endpoint's tools, so an agent with an `edit` token can use it too, with its owner's key.
+
+1. **Asked:** `createModel()` in `MCP_WRITES` checks everything that could refuse it first (the lock, the canvas's room for models, the key, the limits), since from then on it costs credits. `startModel()` (`modelMaker.ts`) begins the task: textured, PBR, at most 30,000 triangles.
+2. **On the canvas at once:** a model with the `assetId` `generating` (`PENDING_ASSET`), its `name`, and a `generation` (prompt, status, progress). The tool answers with it, so the assistant doesn't wait. `BeingMade` in `Models.tsx` draws it.
+3. **Followed:** `ModelJobs` (`modelJobs.ts`) asks Tripo every 5 seconds and sends the progress with `model.upsert`. The task's id is saved with the model (`job`, never sent to clients), so `resume()` goes on after a restart. A failed request is tried again until 20 minutes have passed (`GIVE_UP_MS`): the model is paid for.
+4. **Kept:** `fetchModel()` downloads the file, only from Tripo's own `https` addresses, without redirects and without the key, at most 40 MB. `glbProblem()` checks it: glTF 2.0, whole, with a mesh, nothing kept elsewhere, and no compression the canvas can't read. `UploadStore` keeps it by its SHA-256, with the pictures.
+5. **Ready:** the `assetId` becomes `generated-<SHA-256>`, everyone gets the model, and History records `model.generated`. The file is served at `/api/models/<SHA-256>.glb`. `prune()` deletes it once no model uses it.
+
+- **Limits:** 3 at once and 20 a day per account (`JOBS_AT_ONCE`, `JOBS_PER_DAY`), counted in memory.
+- **Failing:** the model stays `generating` with the status `failed` and the reason in words (`MakerError`), until someone deletes it. It can be moved, not replaced: there'd be nothing for undo to go back to.
+- **Undo:** the assistant's last change still counts as unchanged when only the finished file has arrived since (`asMade()` in `index.ts`).
+- **Testing without a key:** set `TRIPO_API_URL` to a stand-in for the tasks. The file's address must still be one of Tripo's, so stand in for `fetch` too for the whole way.
 
 ## Providers
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SHAPE } from "../../shared/modelLibrary.js";
-import { FIT_RADIUS, reshapePositions } from "./reshape.js";
+import { FIT_RADIUS, joinSeams, reshapePositions } from "./reshape.js";
 
 /** A square column from y −1 to 1: four corners at the bottom, four at the top. */
 // prettier-ignore
@@ -47,5 +47,16 @@ describe("reshapePositions", () => {
     const angle = (i: number) => Math.atan2(point(out, i)[2], point(out, i)[0]);
     const turn = (((angle(4) - angle(0)) * 180) / Math.PI + 360) % 360;
     expect(turn).toBeCloseTo(90, 3);
+  });
+});
+
+describe("joinSeams", () => {
+  it("gives vertices doubled at a texture's cut one normal again, but keeps real edges", () => {
+    // The first two are one vertex, cut by the texture; the third is at the same place, but on another face.
+    const positions = new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const before = new Float32Array([0, 1, 0, 0, 1, 0, 1, 0, 0]);
+    const after = new Float32Array([0.6, 0.8, 0, -0.6, 0.8, 0, 1, 0, 0]);
+    joinSeams(positions, before, after);
+    expect([...after]).toEqual([0, 1, 0, 0, 1, 0, 1, 0, 0]);
   });
 });

@@ -69,3 +69,27 @@ export function fitted(p: Float32Array): Float32Array {
   }
   return p;
 }
+
+/**
+ * Gives vertices that were one (the same place and normal before) one normal again, in `normals`,
+ * worked out for each on its own after a model was reshaped. A textured model's vertices are doubled
+ * where its texture is cut, and those cuts would show as creases. Real edges, whose normals differed, stay.
+ */
+export function joinSeams(positionsBefore: Float32Array, normalsBefore: Float32Array, normals: Float32Array): void {
+  const sums = new Map<string, { at: number[]; x: number; y: number; z: number }>();
+  const near = (v: number) => Math.round(v * 1e4);
+  for (let i = 0; i < normals.length; i += 3) {
+    const key = [0, 1, 2].map((a) => `${near(positionsBefore[i + a]!)},${Math.round(normalsBefore[i + a]! * 50)}`).join(",");
+    const sum = sums.get(key) ?? { at: [], x: 0, y: 0, z: 0 };
+    sum.at.push(i);
+    sum.x += normals[i]!;
+    sum.y += normals[i + 1]!;
+    sum.z += normals[i + 2]!;
+    sums.set(key, sum);
+  }
+  for (const { at, x, y, z } of sums.values()) {
+    const length = Math.hypot(x, y, z);
+    if (at.length < 2 || length === 0) continue;
+    for (const i of at) normals.set([x / length, y / length, z / length], i);
+  }
+}

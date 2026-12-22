@@ -1,9 +1,9 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider, type ApiKeyInfo } from "../shared/ai.js";
+import { AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from "../shared/ai.js";
 import { type Assistant, type AssistantMessage, LIMITS } from "../shared/protocol.js";
-import { hasKey } from "./useApiKeys.js";
 import { Avatar } from "./avatar.js";
 import { CloseButton } from "./CloseButton.js";
+import { SparkIcon } from "./SparkIcon.js";
 import { TOUCH, useMediaQuery } from "./media.js";
 import { clock } from "./time.js";
 import { Tooltip } from "./Tooltip.js";
@@ -14,7 +14,7 @@ export interface Asking {
   available: boolean;
   signedIn: boolean;
   /** Their keys; null until known. */
-  keys: readonly ApiKeyInfo[] | null;
+  providers: readonly AiProvider[] | null;
 }
 
 interface Props {
@@ -61,7 +61,7 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
   const [startWith, setStartWith] = useState<AiProvider | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const current = assistants.find((a) => a.id === chosenId) ?? mainConversation(assistants);
-  const provider = current?.provider ?? startWith ?? asking.keys?.[0]?.provider ?? "anthropic";
+  const provider = current?.provider ?? startWith ?? asking.providers?.[0] ?? "anthropic";
   const name = AI_PROVIDER_INFO[provider].assistant;
   const listed = assistants.filter((a) => a.id === current?.id || a.messages.length > 0 || a.pending);
   if (!open) return null;
@@ -160,15 +160,6 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
 
 const NO_MESSAGES: AssistantMessage[] = [];
 
-function SparkIcon({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 3l1.9 5.6L19.5 10.5 13.9 12.4 12 18l-1.9-5.6L4.5 10.5l5.6-1.9z" fill="currentColor" />
-      <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="currentColor" opacity=".7" />
-    </svg>
-  );
-}
-
 /** The conversation, newest at the bottom, kept scrolled to the bottom while you're there. */
 function Conversation({ messages, pending: waiting, name }: { messages: readonly AssistantMessage[]; pending: Assistant["pending"]; name: string }) {
   const box = useRef<HTMLDivElement>(null);
@@ -195,7 +186,7 @@ function Conversation({ messages, pending: waiting, name }: { messages: readonly
       {messages.length === 0 && !pending ? (
         <div className="flex h-full flex-col items-center justify-center gap-1 px-4 text-center text-muted">
           <p className="font-medium text-fg">Ask {name} about this canvas</p>
-          <p className="text-xs">Such as “What did we decide?”, “Which questions are still open?” or “Summarise the notes”.</p>
+          <p className="text-xs">Such as “What did we decide?”, “Summarise the notes” or “Make a 3D model of an elephant-shaped teapot”.</p>
           <p className="text-xs">Everyone here sees the conversation.</p>
         </div>
       ) : (
@@ -291,7 +282,7 @@ function Composer({
       ? "This server doesn't keep API keys, so nobody can ask."
       : !asking.signedIn
         ? `Sign in with Google or GitHub to ask ${name} with your own ${company} API key.`
-        : asking.keys !== null && !hasKey(asking.keys, provider)
+        : asking.providers !== null && !asking.providers.includes(provider)
           ? "no-key"
           : null;
   if (readOnly) return null;

@@ -304,6 +304,8 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>brought back a widget{subject && <>:{subject}</>}</>;
     case "model.added":
       return <>added a 3D model{subject && <>:{subject}</>}</>;
+    case "model.generated":
+      return <>had a 3D model made by AI{subject && <>:{subject}</>}</>;
     case "model.edited":
       return <>changed the look of a 3D model{subject && <>:{subject}</>}</>;
     case "model.reshaped":

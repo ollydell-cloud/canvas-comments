@@ -4,6 +4,7 @@ import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod";
 import {
+  LIMITS,
   NOTE_COLORS,
   GRID_SIZE,
   NOTE_SIZE,
@@ -38,6 +39,8 @@ import {
   type ModelShape,
   ORIENTATION_LIMITS,
   SHAPE_LIMITS,
+  PENDING_ASSET,
+  isGenerated,
   modelAsset,
   modelName,
   searchModels,
@@ -95,6 +98,11 @@ export interface McpWrites {
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
   /** A new note, checklist, diagram, shape or 3D model on the canvas, on top of the others (ADD_KINDS). */
   addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
+  /**
+   * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
+   * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
+   */
+  createModel(author: string, canvasId: string, wanted: { prompt: string; name: string; x: number; y: number; size?: number }): Promise<ChangedItem>;
   /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind (PLACE_KINDS: only its place and size). */
   updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
   /** Deletes items (kept for a while, so restore_items can bring them back). All are checked before any is deleted. */
@@ -187,6 +195,8 @@ export interface ModelLook {
  * finish on one made of parts (furniture), whose parts have materials instead.
  */
 export function refuseLook(assetId: string, look: ModelLook | undefined): void {
+  if ((assetId === PENDING_ASSET || isGenerated(assetId)) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
+    throw new UserError("This model was made with its own colours and materials, which can't be changed: make another with create_3d_model instead.");
   const parts = modelAsset(assetId)?.parts;
   if (!parts || !look || (look.color === undefined && look.finish === undefined)) return;
   throw new UserError(`This model is made of parts: set look.materials for them (${parts.map((p) => p.id).join(", ")}), not color or finish.`);
@@ -537,7 +547,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
           ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
-            "align_items, delete_items, restore_items and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
+            "align_items, delete_items, restore_items, create_3d_model and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
           : caller
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
@@ -903,6 +913,41 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   );
 
   add(
+    "create_3d_model",
+    {
+      title: "Make a new 3D model",
+      description:
+        `Has an AI service (Tripo) make a new 3D model from a description, with its own shape, colours and textures, and puts it on a canvas, as ${author}, ` +
+        "with its top left corner at x, y. For anything the library (list_models) doesn't have: an elephant-shaped teapot, a red vintage scooter. " +
+        `Each one costs ${author} credits at Tripo, so make only what was asked for, once, and never again by yourself if it fails. ` +
+        "It answers at once with a placeholder, and the model appears there by itself in a few minutes: don't wait or check for it, just say it's on its way. " +
+        "To change a made model's design, make a new one with a new description.",
+      inputSchema: {
+        canvasId,
+        prompt: z
+          .string()
+          .min(1)
+          .max(LIMITS.modelPromptMax)
+          .describe(
+            "One object, described for the service in English: its form, how its parts relate, materials, colours and style. " +
+              'For "an elephant teapot": "A ceramic teapot shaped like a sitting elephant: the raised trunk is the spout, the tail curls into the handle, a small round lid ' +
+              'with a knob on its back, glazed pale blue-grey, smooth hand-made pottery".',
+          ),
+        name: z.string().min(1).max(LIMITS.modelNameMax).describe('A short name to show with it, in the person\'s language, like "Elephant teapot".'),
+        x: coordinate.describe("Its left edge: find_space finds a free place."),
+        y: coordinate.describe("Its top edge."),
+        size: z.number().min(LIMITS.modelSizeMin).max(LIMITS.modelSizeMax).optional().describe("Its width and height on the canvas. Default 280."),
+      },
+      annotations: { title: "Make a new 3D model", ...WRITES, openWorldHint: true },
+    },
+    async ({ canvasId, ...wanted }) =>
+      change(async () => {
+        const changed = await writes.createModel(author, canvasId, wanted);
+        return { url: link(changed.item.canvasId), item: itemView(changed) };
+      }),
+  );
+
+  add(
     "update_item",
     {
       title: "Change an item",
@@ -1200,8 +1245,18 @@ function modelView(m: CanvasModel) {
     h: Math.round(m.h),
     model: m.assetId,
     name: modelName(m),
+    ...(m.generation && {
+      madeFrom: m.generation.prompt,
+      status: m.generation.status,
+      ...(m.generation.status === "working" && { progress: m.generation.progress }),
+      ...(m.generation.error && { error: m.generation.error }),
+    }),
     look: {
-      ...(modelAsset(m.assetId)?.parts ? { materials: m.materials } : { color: m.color, finish: m.finish }),
+      ...(m.assetId === PENDING_ASSET || isGenerated(m.assetId)
+        ? {}
+        : modelAsset(m.assetId)?.parts
+          ? { materials: m.materials }
+          : { color: m.color, finish: m.finish }),
       wireframe: m.wireframe,
       explode: m.explode,
       shape: m.shape,
