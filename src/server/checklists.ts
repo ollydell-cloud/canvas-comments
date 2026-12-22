@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { CHECKLIST_DEFAULT_WIDTH, type Checklist, type ChecklistTask, LIMITS } from "../shared/protocol.js";
 import type { StartingChecklist } from "../shared/checklist.js";
+import { excerpt } from "./history.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemChange, ItemRules } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A checklist as saved: deleted ones are kept for LIMITS.trashTtlMs, for checklist.restore (undo). */
 export type StoredChecklist = Checklist & { deletedAt: string | null; deletedBy: string | null };
 
-/** What a checklist.update changed, for History. A new width or layer order isn't recorded. */
-export type ChecklistChange = "content" | "position" | "width" | "order";
+/** What a checklist.update or checklist.tick changed, for History. A new width or layer order isn't recorded. */
+export type ChecklistChange = "content" | "position" | "width" | "order" | "ticked" | "unticked";
 
 /** A new checklist's title, when none is given. */
 export const DEFAULT_CHECKLIST_TITLE = "Checklist";
@@ -181,6 +183,46 @@ export function tickTask(checklist: StoredChecklist, taskId: unknown, done: unkn
 export function publicChecklist({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...checklist }: StoredChecklist): Checklist {
   return checklist;
 }
+
+/**
+ * What's particular to checklists when one is changed, deleted or brought back (sharedItems.ts). Its
+ * update has one field more than checklist.update: `ticks`, the tasks to tick or untick.
+ */
+export const CHECKLIST_RULES: ItemRules<StoredChecklist, ChecklistChange> = {
+  kind: "checklist",
+  name: "checklist",
+  plural: "checklists",
+  max: LIMITS.checklistsMax,
+  update: (checklist, { ticks, ...fields }, author) => {
+    const changes: ItemChange<ChecklistChange>[] = updateChecklist(checklist, cleanChecklistFields(fields), author);
+    for (const { id, done } of (ticks ?? []) as readonly { id: unknown; done: unknown }[]) {
+      const task = tickTask(checklist, id, done, author);
+      if (task) changes.push({ change: task.done ? "ticked" : "unticked", to: excerpt(task.text) });
+    }
+    return changes;
+  },
+  fromPerson: {
+    // A person ticks with checklist.tick alone, so saving what they're writing never undoes someone else's tick.
+    update: ({ ticks: _ticks, ...fields }) => fields,
+    tick: ({ taskId, done }) => ({ ticks: [{ id: taskId, done }] }),
+  },
+  // An assistant gives the whole list. A task without an id is new; one with an id is ticked or unticked, if it says so.
+  fromAssistant: (_checklist, { x, y, w, z, title, tasks }) => {
+    const listed = tasks?.map((t) => ({ id: t.id ?? newTaskId(), text: t.text, done: t.done }));
+    return { x, y, w, z, title, tasks: listed, ticks: listed?.filter((t) => t.done !== undefined) };
+  },
+  toPublic: publicChecklist,
+  subject: (checklist) => excerpt(checklist.title),
+  history: {
+    content: "checklist.edited",
+    position: "checklist.moved",
+    width: null,
+    order: null,
+    ticked: "checklist.ticked",
+    unticked: "checklist.unticked",
+  },
+  folds: "checklist.edited", // typing in a checklist saves it about once a second
+};
 
 /**
  * The checklists a new canvas of its kind starts with (STARTING_CHECKLISTS), created by nobody in

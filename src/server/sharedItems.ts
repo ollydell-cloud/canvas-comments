@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts); what's the same for every kind is here.
- * Pictures, videos, diagrams and notes so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts); what's the same for every kind is here.
+ * Pictures, videos, diagrams, notes and checklists so far; the other kinds still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram" | "note";
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -34,6 +34,9 @@ export type AssistantChanges = ItemChanges & { z?: number };
 /** How long after a line in the history the same person's edits to the same item are still part of it. */
 export const EDIT_WINDOW_MS = 2 * 60_000;
 
+/** What an update changed: its name, or that with what to say of it in the history (`to`: the task that was ticked). */
+export type ItemChange<C extends string> = C | { change: C; to: string };
+
 /** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments). */
 export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly kind: SharedKind;
@@ -43,7 +46,9 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   /** The most a canvas can hold. */
   readonly max: number;
   /** Checks the fields that can change, applies them, and says what changed. Other fields are left out or refused. */
-  update(item: S, fields: ItemUpdate, author: string): C[];
+  update(item: S, fields: ItemUpdate, author: string): ItemChange<C>[];
+  /** A person's message about an item, by its action, as an update's fields: for a kind with more than "update", or that keeps some fields from it. */
+  readonly fromPerson?: Readonly<Record<string, (fields: ItemUpdate) => ItemUpdate>>;
   /** An assistant's change, in its tools' fields, as an update's (`mermaid` is a diagram's `source`). Only fields the kind has get here (refuseFields()). */
   fromAssistant(item: S, changes: AssistantChanges): ItemUpdate;
   /** The item as clients see it. */
@@ -102,9 +107,10 @@ export class SharedItems<S extends StoredItem, To> {
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
     if (changes.includes("position")) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
-    for (const change of changes) {
+    for (const c of changes) {
+      const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
       const type = this.rules.history[change];
-      if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt);
+      if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt, said);
     }
     return true;
   }
@@ -145,9 +151,11 @@ export class SharedItems<S extends StoredItem, To> {
   /** Does a person's message about one item of the kind. */
   async handle(canvasId: string, msg: { type: string }, author: string, to: To): Promise<void> {
     const { type, requestId: _requestId, [this.idField]: id, ...fields } = msg as ItemUpdate;
-    if (type === `${this.rules.kind}.update`) await this.update(this.require(canvasId, id), fields, author, to);
-    else if (type === `${this.rules.kind}.delete`) await this.remove(this.require(canvasId, id), author, to);
-    else await this.restore(canvasId, id, author, to);
+    const action = String(type).slice(this.rules.kind.length + 1);
+    if (action === "restore") return this.restore(canvasId, id, author, to);
+    const item = this.require(canvasId, id);
+    if (action === "delete") return this.remove(item, author, to);
+    await this.update(item, this.rules.fromPerson?.[action]?.(fields) ?? fields, author, to);
   }
 
   /** The field an item of the kind goes by in messages and the history: `imageId`. */
@@ -170,8 +178,14 @@ export class SharedItems<S extends StoredItem, To> {
     return last?.type === type && last[this.idField] === item.id && last.by === author && Date.parse(item.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS;
   }
 
-  private record(item: S, type: HistoryType, author: string, at?: string): Promise<void> {
-    return this.outlet.record(item.canvasId, type, author, { [this.idField]: item.id, subject: this.rules.subject(item, type) }, at);
+  private record(item: S, type: HistoryType, author: string, at?: string, to?: string): Promise<void> {
+    return this.outlet.record(
+      item.canvasId,
+      type,
+      author,
+      { [this.idField]: item.id, subject: this.rules.subject(item, type), ...(to !== undefined && { to }) },
+      at,
+    );
   }
 }
 

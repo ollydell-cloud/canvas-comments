@@ -45,6 +45,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   video: ["video", "videos", LIMITS.videosMax],
   diagram: ["diagram", "diagrams", LIMITS.diagramsMax],
   note: ["note", "notes", LIMITS.notesMax],
+  checklist: ["checklist", "checklists", LIMITS.checklistsMax],
 };
 
 let server: TestServer;
@@ -296,8 +297,8 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
   });
 });
 
-describe("pictures, videos, diagrams and notes", () => {
-  it.each(["image", "video", "diagram", "note"] as const)(
+describe("pictures, videos, diagrams, notes and checklists", () => {
+  it.each(["image", "video", "diagram", "note", "checklist"] as const)(
     "a canvas with as many of the kind %s as it can hold takes no more, added or brought back",
     async (kind) => {
       const [, many, max] = PLAIN[kind]!;
@@ -345,9 +346,13 @@ const lines = (person: Person, from: number) =>
   person.messages.slice(from).flatMap((m) => (m.type === "history.add" ? [`${m.entry.type} by ${m.entry.by}`] : []));
 
 /** What typing in an item saves, by its kind. */
-const TYPED = { diagram: (n: number) => ({ source: `flowchart LR\n  A --> B${n}` }), note: (n: number) => ({ text: `Buy milk ${n}` }) };
+const TYPED = {
+  diagram: (n: number) => ({ source: `flowchart LR\n  A --> B${n}` }),
+  note: (n: number) => ({ text: `Buy milk ${n}` }),
+  checklist: (n: number) => ({ title: `Trip ${n}` }),
+};
 
-describe.each(["diagram", "note"] as const)("typing in a %s", (kind) => {
+describe.each(["diagram", "note", "checklist"] as const)("typing in a %s", (kind) => {
   it("by one person in a while is one line in the history, until something else happens", async () => {
     const canvasId = await server.canvas("Olga");
     const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
@@ -378,7 +383,7 @@ describe.each(["diagram", "note"] as const)("typing in a %s", (kind) => {
     const item = await add(bo, kind);
     await bo.settled();
     const from = bo.mark();
-    const written = (n: number) => (kind === "diagram" ? { mermaid: TYPED.diagram(n).source } : TYPED.note(n));
+    const written = (n: number) => (kind === "diagram" ? { mermaid: TYPED.diagram(n).source } : TYPED[kind](n));
     for (const n of [1, 2]) await assistant.call("update_item", { canvasId, itemId: item.id, ...written(n) });
     await bo.settled();
     expect(lines(bo, from)).toHaveLength(1);
@@ -401,6 +406,71 @@ describe("a diagram", () => {
     expect(lines(bo, from)).toEqual([]);
     await expect(assistant.call("update_item", { canvasId, itemId: item.id, w: 700 })).rejects.toThrow("Size a diagram with both w and h.");
     await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow("A diagram has no text.");
+    await assistant.leave();
+  });
+});
+
+describe("a checklist's tasks", () => {
+  type Task = { id: string; text: string; done: boolean };
+  const tasksOf = (item: unknown) => (item as { tasks: Task[] }).tasks;
+  const ticks = (person: Person, from: number) =>
+    person.messages.slice(from).flatMap((m) => (m.type === "history.add" ? [[m.entry.type, m.entry.to].filter(Boolean).join(" ")] : []));
+
+  it("are ticked and unticked by a person, each with its line in the history", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const item = await add(bo, "checklist");
+    const [task] = tasksOf(item);
+    await eve.settled();
+    const from = eve.mark();
+    const tick = (done: unknown, taskId = task!.id) => bo.ask({ type: "checklist.tick", checklistId: item.id, taskId, done } as ClientMessage);
+    expect(tasksOf(itemIn("checklist", await tick(true)))).toEqual([{ ...task, done: true }]);
+    expect(await eve.sees("checklist.upsert", undefined, from)).not.toHaveProperty("requestId");
+    expect((await tick(true)).type).toBe("checklist.upsert"); // it was already: only Bo is told
+    // An edit never undoes a tick, and can't make one.
+    await bo.ask(about("checklist", "update", item.id, { tasks: [{ ...task, done: false }], ticks: [{ id: task!.id, done: false }] }));
+    expect(tasksOf((await opened(canvasId, "checklist"))[0])).toEqual([{ ...task, done: true }]);
+    await tick(false);
+    await eve.settled();
+    expect(eve.messages.slice(from).filter((m) => m.type === "checklist.upsert")).toHaveLength(2);
+    expect(ticks(eve, from)).toEqual(["checklist.ticked Pack", "checklist.unticked Pack"]);
+
+    expect(errorOf(await tick(true, "gone"))).toBe("That task no longer exists.");
+    expect(errorOf(await tick("yes"))).toBe("A task is done or not.");
+    await bo.ask({ type: "items.flags", items: [{ id: item.id, locked: true }] });
+    expect(errorOf(await tick(true))).toMatch(/locked/);
+  });
+
+  it("are written and ticked by an assistant in one change, and undone together", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const item = await add(bo, "checklist");
+    const [task] = tasksOf(item);
+    await bo.settled();
+    const from = bo.mark();
+    const change = { title: "Trip to Rome", tasks: [{ id: task!.id, text: "Pack light", done: true }, { text: "Book" }, { text: "Passport", done: true }] };
+    await assistant.call("update_item", { canvasId, itemId: item.id, ...change, x: item.x + 10, y: item.y, w: 300 });
+    await bo.settled();
+    const [after] = await opened(canvasId, "checklist");
+    expect(after).toMatchObject({ title: "Trip to Rome", x: item.x + 10, w: 300 });
+    expect(tasksOf(after).map((t) => [t.text, t.done])).toEqual([
+      ["Pack light", true],
+      ["Book", false],
+      ["Passport", true], // new, so it's part of the edit, not a tick
+    ]);
+    expect(new Set(tasksOf(after).map((t) => t.id)).size).toBe(3);
+    expect(tasksOf(after)[0]!.id).toBe(task!.id);
+    expect(bo.messages.slice(from).filter((m) => m.type === "checklist.upsert")).toHaveLength(1);
+    expect(ticks(bo, from)).toEqual(["checklist.edited", "checklist.moved", "checklist.ticked Pack light"]);
+
+    // Only a tick: only its line.
+    const later = bo.mark();
+    await assistant.call("update_item", { canvasId, itemId: item.id, tasks: tasksOf(after).map((t) => ({ ...t, done: true })) });
+    await bo.settled();
+    expect(ticks(bo, later)).toEqual(["checklist.ticked Book"]);
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await opened(canvasId, "checklist"))[0]).toMatchObject({ tasks: tasksOf(after) });
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, h: 300 })).rejects.toThrow("A checklist has no h.");
     await assistant.leave();
   });
 });

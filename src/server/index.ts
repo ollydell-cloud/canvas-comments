@@ -121,8 +121,7 @@ import {
   updateStroke,
 } from "./strokes.js";
 import {
-  type ChecklistChange,
-  cleanChecklistFields,
+  CHECKLIST_RULES,
   cleanChecklistTitle,
   cleanChecklistWidth,
   cleanNewTasks,
@@ -131,8 +130,6 @@ import {
   publicChecklist,
   seedChecklists,
   type StoredChecklist,
-  tickTask,
-  updateChecklist,
 } from "./checklists.js";
 import { STARTING_CHECKLISTS, checklistHeight } from "../shared/checklist.js";
 import {
@@ -1639,7 +1636,7 @@ function withContents(canvasId: string, moves: readonly ItemMove[]): ItemMove[] 
 /** How many items of each kind a canvas has, and may have: for bringing items back. */
 const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: number; name: string }> = {
   note: { count: (c) => notes.count(c), max: NOTE_RULES.max, name: NOTE_RULES.plural },
-  checklist: { count: (c) => checklists.count(c), max: LIMITS.checklistsMax, name: "checklists" },
+  checklist: { count: (c) => checklists.count(c), max: CHECKLIST_RULES.max, name: CHECKLIST_RULES.plural },
   diagram: { count: (c) => diagrams.count(c), max: DIAGRAM_RULES.max, name: DIAGRAM_RULES.plural },
   shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
   image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
@@ -1677,11 +1674,12 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
 };
 
 /** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
-const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote, Asker>> = {
+const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist, Asker>> = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
   diagram: new SharedItems(DIAGRAM_RULES, diagrams, ITEM_OUTLET),
   note: new SharedItems(NOTE_RULES, notes, ITEM_OUTLET),
+  checklist: new SharedItems(CHECKLIST_RULES, checklists, ITEM_OUTLET),
 };
 const isShared = (f: McpItem): f is Extract<McpItem, { kind: SharedKind }> => f.kind in SHARED;
 
@@ -1708,9 +1706,6 @@ function mcpPublic(f: McpItem): ChangedItem {
       return { kind: "stroke", item: publicStroke(f.item) };
   }
 }
-
-/** A new checklist task's id, for one an assistant adds without one (as checklists.ts gives a pasted copy's). */
-const newTaskId = () => randomUUID().slice(0, 8) + randomUUID().slice(0, 4);
 
 /** A copy of an item as it is now, for undoing an assistant's change (lastBatches). */
 const snapshot = (f: McpItem): McpItem => structuredClone(f);
@@ -1948,9 +1943,8 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
 };
 
 /**
- * Changes some of a live note's, checklist's or diagram's fields, as `author`, with the same rules,
- * saving, broadcast, pinned-comment moves and history as its WebSocket update (and checklist.tick
- * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
+ * Changes some of a live item's fields, as `author`, with the same rules, saving, broadcast,
+ * pinned-comment moves and history as its WebSocket update. True if anything changed. For update_item, move_items, arrange_items and undo.
  */
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
   const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
@@ -1959,34 +1953,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
   switch (found.kind) {
-    case "checklist": {
-      const checklist = found.item;
-      const from = { x: checklist.x, y: checklist.y };
-      // A task without an id is new; ticking an existing one is checklist.tick's job, done below.
-      const listed = tasks?.map((t) => ({ id: t.id ?? newTaskId(), text: t.text, done: t.done }));
-      const done = updateChecklist(checklist, cleanChecklistFields({ title, tasks: listed, x, y, w, z }), author);
-      const ticked: NonNullable<ReturnType<typeof tickTask>>[] = [];
-      for (const t of listed ?? []) {
-        if (t.done === undefined) continue;
-        const task = tickTask(checklist, t.id, t.done, author);
-        if (task) ticked.push(task);
-      }
-      if (done.length === 0 && ticked.length === 0) return false;
-      await checklists.put(checklist);
-      broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvasId);
-      if (done.includes("position")) await moveThreads(checklist.id, from, checklist);
-      for (const c of done) await recordChecklistChange(checklist, c, author);
-      for (const task of ticked) {
-        await record(
-          canvasId,
-          task.done ? "checklist.ticked" : "checklist.unticked",
-          author,
-          { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
-          checklist.updatedAt,
-        );
-      }
-      return true;
-    }
     case "shape": {
       const shape = found.item;
       const from = { x: shape.x, y: shape.y };
@@ -2053,11 +2019,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
   f.item.deletedAt = at;
   f.item.deletedBy = author;
   switch (f.kind) {
-    case "checklist":
-      await checklists.put(f.item);
-      broadcast({ type: "checklist.remove", checklistId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "checklist.deleted", author, { checklistId: f.item.id, subject: checklistSubject(f.item) }, at);
-      break;
     case "shape":
       await shapes.put(f.item);
       broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
@@ -2090,11 +2051,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
   f.item.deletedAt = null;
   f.item.deletedBy = null;
   switch (f.kind) {
-    case "checklist":
-      await checklists.put(f.item);
-      broadcast({ type: "checklist.upsert", checklist: publicChecklist(f.item) }, canvasId);
-      await record(canvasId, "checklist.restored", author, { checklistId: f.item.id, subject: checklistSubject(f.item) });
-      break;
     case "shape":
       await shapes.put(f.item);
       broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
@@ -2492,14 +2448,13 @@ function carriedWhileLocked(canvas: Canvas, changes: readonly ItemPlacementChang
 /** An item's words or name, for the history. */
 function itemSubject(f: McpItem): string | undefined {
   switch (f.kind) {
-    case "checklist":
-      return checklistSubject(f.item);
     case "shape":
       return excerpt(shapeSubject(f.item));
     case "image":
     case "video":
     case "diagram":
     case "note":
+    case "checklist":
       return SHARED[f.kind].rules.subject(f.item);
     case "widget":
       return excerpt(widgetSubject(f.item));
@@ -2898,45 +2853,6 @@ async function recordModelChange(model: StoredModel, change: ModelChange, author
     if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS) return;
   }
   await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
-}
-
-/** Sends a checklist change to the canvas's clients; the sender's copy carries the request id. */
-function publishChecklist(ws: WebSocket, msg: Extract<ServerMessage, { type: "checklist.upsert" | "checklist.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A checklist on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
-function requireChecklist(ws: WebSocket, checklistId: unknown) {
-  const canvas = currentCanvas(ws);
-  const checklist = typeof checklistId === "string" ? checklists.find(canvas.id, checklistId) : undefined;
-  if (!checklist || checklist.deletedAt !== null) throw new UserError("That checklist no longer exists.");
-  return checklist;
-}
-
-/** A checklist's title, for History. */
-const checklistSubject = (checklist: { title: string }) => excerpt(checklist.title);
-
-/**
- * Records a change to a checklist, like a note's (sharedItems.ts): edits by the same person to the same
- * checklist within EDIT_WINDOW_MS of the last entry are one entry. A new width or layer order isn't recorded.
- */
-async function recordChecklistChange(checklist: StoredChecklist, change: ChecklistChange, author: string): Promise<void> {
-  if (change === "width" || change === "order") return;
-  const fields = { checklistId: checklist.id, subject: checklistSubject(checklist) };
-  if (change === "content") {
-    const last = (await history.read(checklist.canvasId)).at(-1);
-    if (
-      last?.type === "checklist.edited" &&
-      last.checklistId === checklist.id &&
-      last.by === author &&
-      Date.parse(checklist.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS
-    ) {
-      return;
-    }
-  }
-  await record(checklist.canvasId, change === "content" ? "checklist.edited" : "checklist.moved", author, fields, checklist.updatedAt);
 }
 
 /** Sends a stroke change to the canvas's clients; the sender's copy carries the request id. */
@@ -3590,72 +3506,11 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "note.delete":
     case "note.restore":
       return SHARED.note.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "checklist.update": {
-      const checklist = requireChecklist(ws, msg.checklistId);
-      const fields = cleanChecklistFields(msg);
-      const from = { x: checklist.x, y: checklist.y };
-      const changes = updateChecklist(checklist, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId });
-        return;
-      }
-      await checklists.put(checklist);
-      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
-      if (changes.includes("position")) {
-        // Comments pinned to the checklist go with it.
-        const moved = moveNoteThreads(store.list(checklist.canvasId), checklist.id, checklist.x - from.x, checklist.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, checklist.canvasId);
-      }
-      for (const change of changes) await recordChecklistChange(checklist, change, author);
-      return;
-    }
-    case "checklist.tick": {
-      const checklist = requireChecklist(ws, msg.checklistId);
-      const task = tickTask(checklist, msg.taskId, msg.done, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (!task) {
-        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId });
-        return;
-      }
-      await checklists.put(checklist);
-      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
-      await record(
-        checklist.canvasId,
-        task.done ? "checklist.ticked" : "checklist.unticked",
-        author,
-        { checklistId: checklist.id, subject: checklistSubject(checklist), to: excerpt(task.text) },
-        checklist.updatedAt,
-      );
-      return;
-    }
-    case "checklist.delete": {
-      const checklist = requireChecklist(ws, msg.checklistId);
-      checklist.deletedAt = new Date().toISOString();
-      checklist.deletedBy = author;
-      await checklists.put(checklist);
-      publishChecklist(ws, { type: "checklist.remove", checklistId: checklist.id, by: author }, cleanRequestId(msg.requestId));
-      await record(checklist.canvasId, "checklist.deleted", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.deletedAt);
-      return;
-    }
-    case "checklist.restore": {
-      const canvas = currentCanvas(ws);
-      const checklist = typeof msg.checklistId === "string" ? checklists.find(canvas.id, msg.checklistId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (checklist && checklist.deletedAt === null) {
-        if (requestId) send(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist), requestId }); // already back
-        return;
-      }
-      if (!checklist || !restorable(checklist)) throw new UserError("That checklist was deleted too long ago to bring back.");
-      if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
-      checklist.deletedAt = null;
-      checklist.deletedBy = null;
-      await checklists.put(checklist);
-      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, requestId);
-      await record(canvas.id, "checklist.restored", author, { checklistId: checklist.id, subject: checklistSubject(checklist) });
-      return;
-    }
+    case "checklist.update":
+    case "checklist.tick":
+    case "checklist.delete":
+    case "checklist.restore":
+      return SHARED.checklist.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "stroke.update": {
       const stroke = requireStroke(ws, msg.strokeId);
       const fields = cleanStrokeFields(msg);
