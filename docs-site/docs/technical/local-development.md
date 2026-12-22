@@ -271,6 +271,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 
 - **A new item kind** needs an entry in `KINDS`.
 - **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, and `sees()`, which waits for a message, and `server.assistant(token)` with `call()`.
+- **Tidying up:** `server.clear()` runs after each test and deletes the canvases it made with `server.canvas()`, since a server holds only so many.
 - **Rate limits** are real: each person has an address of their own, and each test with an assistant a signed-in owner of its own.
 
 ### UI

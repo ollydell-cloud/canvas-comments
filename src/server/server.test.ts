@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage } from "../shared/protocol.js";
 import { type Person, TestServer } from "./testkit.js";
@@ -34,7 +34,7 @@ const KINDS: Record<Kind, Example> = {
     size: { w: 640, h: 400 },
     subject: "YouTube video",
   },
-  widget: { create: { type: "widget.create", ...at, feedId: "sim.riders", view: "kpi" }, size: { w: 500, h: 400 } },
+  widget: { create: { type: "widget.create", ...at, feedId: "sim.riders", view: "kpi" }, size: { w: 500, h: 400 }, subject: "Riders (simulated) · Number" },
   model: { create: { type: "model.create", ...at, assetId: "cube" }, size: { w: 400, h: 400 } },
   stroke: { create: { type: "stroke.create", points: [1000, 2000, 1100, 2050, 1200, 2000], color: "yellow", width: 12 } },
 };
@@ -46,6 +46,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   diagram: ["diagram", "diagrams", LIMITS.diagramsMax],
   note: ["note", "notes", LIMITS.notesMax],
   checklist: ["checklist", "checklists", LIMITS.checklistsMax],
+  widget: ["widget", "widgets", LIMITS.widgetsMax],
 };
 
 let server: TestServer;
@@ -62,6 +63,7 @@ beforeAll(async () => {
   expect(upload.status).toBe(200);
   (KINDS.image.create as { file: string }).file = ((await upload.json()) as { file: string }).file;
 }, 60_000);
+afterEach(() => server.clear());
 afterAll(() => server?.stop());
 
 interface Placed {
@@ -297,8 +299,8 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
   });
 });
 
-describe("pictures, videos, diagrams, notes and checklists", () => {
-  it.each(["image", "video", "diagram", "note", "checklist"] as const)(
+describe("every kind that is changed in one place", () => {
+  it.each(["image", "video", "diagram", "note", "checklist", "widget"] as const)(
     "a canvas with as many of the kind %s as it can hold takes no more, added or brought back",
     async (kind) => {
       const [, many, max] = PLAIN[kind]!;
@@ -406,6 +408,58 @@ describe("a diagram", () => {
     expect(lines(bo, from)).toEqual([]);
     await expect(assistant.call("update_item", { canvasId, itemId: item.id, w: 700 })).rejects.toThrow("Size a diagram with both w and h.");
     await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow("A diagram has no text.");
+    await assistant.leave();
+  });
+});
+
+describe("a widget's feed", () => {
+  const snapshots = (person: Person, from: number) => person.messages.slice(from).flatMap((m) => (m.type === "feed.snapshot" ? [m.feedId] : []));
+  const setup = (id: string, fields: object) => about("widget", "update", id, fields);
+
+  it("fills for everyone as soon as a widget shows it, and keeps coming", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const item = await add(bo, "widget");
+    await eve.sees("feed.snapshot", ({ feedId }) => feedId === "sim.riders");
+
+    const from = eve.mark();
+    expect(itemIn("widget", await bo.ask(setup(item.id, { feedId: "sim.prices", view: "table" })))).toMatchObject({ feedId: "sim.prices", view: "table" });
+    await eve.sees("feed.snapshot", ({ feedId }) => feedId === "sim.prices", from);
+    await eve.sees("feed.batch", ({ feedId }) => feedId === "sim.prices", from);
+    expect((await eve.sees("history.add", ({ entry }) => entry.type === "widget.edited")).entry.subject).toBe("Prices (simulated) · Table");
+    // Nothing new to fill: another view of the same feed, and a move.
+    await bo.ask(setup(item.id, { view: "chart" }));
+    await bo.ask(setup(item.id, { x: 5, y: 5 }));
+    await eve.settled();
+    expect(snapshots(eve, from)).toEqual(["sim.prices"]);
+
+    expect(errorOf(await bo.ask(setup(item.id, { view: "map" })))).toBe("Prices (simulated) can't be shown as a map.");
+    expect((await opened(canvasId, "widget"))[0]).toMatchObject({ feedId: "sim.prices", view: "chart" });
+  });
+
+  it("stops with the widget and fills again when it's brought back, by a person or an assistant", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve, assistant] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId), await assistantThatEdits()];
+    const item = await add(bo, "widget");
+    const [remove, restore] = [
+      [() => bo.ask(about("widget", "delete", item.id)), () => assistant.call("delete_items", { canvasId, itemIds: [item.id] })],
+      [() => bo.ask(about("widget", "restore", item.id)), () => assistant.call("restore_items", { canvasId, itemIds: [item.id] })],
+    ];
+    for (const i of [0, 1]) {
+      await remove[i]!();
+      await eve.settled();
+      const gone = eve.mark();
+      await new Promise((resolve) => setTimeout(resolve, 1300)); // its feed sends every second
+      expect(eve.messages.slice(gone).filter((m) => m.type.startsWith("feed."))).toEqual([]);
+      await restore[i]!();
+      await eve.sees("feed.snapshot", ({ feedId }) => feedId === "sim.riders", gone);
+    }
+    // An assistant places a widget; what it shows is for people to choose.
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow(
+      "A widget has no text: the tools only move, resize and layer it.",
+    );
+    await assistant.call("update_item", { canvasId, itemId: item.id, w: 600 });
+    expect((await opened(canvasId, "widget"))[0]).toMatchObject({ w: 600, h: item.h });
     await assistant.leave();
   });
 });
