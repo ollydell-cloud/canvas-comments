@@ -1350,7 +1350,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:**
 - **Lost on restart:** a mention being answered when the server restarts is dropped, with no reply.
-- **Only the first counts:** a comment can't ask two assistants.
+- **Only the first counts:** a comment can't ask two assistants (changed by 140).
 - **Names:** a person who already chose a name starting with "✨ " or like "Claude (for Ada)" keeps it until they change it. The built-in assistant's pointer is "Claude (for Ada)" too, so a person with an agent through MCP and the built-in one working at once shows two pointers.
 - **Pins:** it can only change notes, checklists, diagrams and shapes, as the MCP tools can.
 
@@ -1487,6 +1487,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Only the library's models:** people's own glTF files would need uploads, checks and a quota, as pictures have.
 
 **Revisit when:** people ask to put their own 3D files on a canvas.
+
+### 140. Assistants mentioned in one thread take turns, and can hand over to each other
+
+**Decision:** A comment can mention several of the built-in assistants. They answer one after another, in the order they're named, and a mention made while one works waits for its turn instead of being refused. Each reads the thread and canvas when its turn starts. An assistant that mentions another in its reply hands over to it: that one gets a turn for the same person, with their key, at most 3 handovers in a row and one per reply. The thread shows who's next, and **Stop** drops the person's waiting assistants along with the working one. This is the first part of step 4 of the Canvas Comment project's `spec-comment-steered-agents.md`.
+
+**Why:**
+- **In turn, not at once:** the second assistant is useful because it sees what the first did. Working at once in one thread, they'd answer the same question twice and change the same item.
+- **Handing over with a mention:** it's how people do it, everyone in the thread can read what was asked, and it needs no new tool.
+- **Limits:** every turn spends the person's own credit. One handover per reply and 3 in a row means one mention leads to at most 4 answers, whatever text on the canvas talks an assistant into.
+- **The person's comment stays the request:** the reply that hands over is given beside it, as a colleague's note, so an assistant can't widen what the person asked for.
+
+**Cost:**
+- **Lost on restart:** waiting turns are in memory only, like the one being answered.
+- **Slower:** three assistants take as long as three answers.
+- **Undo:** **Undo its last change** is one per person, so after several turns it takes back only the last assistant's.
+- **Not people's own agents:** "@Cursor" picks its mentions up in its own time, outside the turns.
+
+**Revisit when:** people want assistants working side by side (then items need claiming first), or a handover to their own agent.
 
 ## Not done yet
 

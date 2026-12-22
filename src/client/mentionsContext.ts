@@ -1,5 +1,5 @@
 import { createContext, use, useEffect, useState } from "react";
-import type { AccessToken } from "../shared/protocol.js";
+import type { AccessToken, Typing } from "../shared/protocol.js";
 import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 
 /**
@@ -14,7 +14,9 @@ export interface Mentionables {
   /** People on the canvas, me and assistants left out. */
   people: readonly string[];
   me: string;
-  /** Stops my assistant answering in a thread (`mention.stop`). */
+  /** Assistants waiting for their turn, by thread, next first: "ChatGPT (for Ada)". */
+  waiting: Typing;
+  /** Stops my assistants in a thread, working or waiting (`mention.stop`). */
   stop: (threadId: string) => void;
 }
 

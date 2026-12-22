@@ -29,16 +29,18 @@ export function mentionReplyOwner(author: string): string | null {
   return REPLY_NAME.exec(author)?.[1] ?? null;
 }
 
+/** The model in a name like "Claude (for Ada)": "Claude". */
+export const mentionReplyModel = (author: string) => author.replace(/ \(for .+\)$/u, "");
+
 /**
  * Whether a name is an AI assistant's: "✨ Ada's assistant" (an agent through MCP) or "Claude (for Ada)"
  * (the built-in assistant answering for Ada, in a thread or on the canvas).
  */
 export const isAssistantName = (author: string) => isAgentName(author) || mentionReplyOwner(author) !== null;
 
-/** The assistant a comment mentions first, or null. A comment summons at most one. */
-export function mentionedProvider(body: string): AiProvider | null {
-  const found = mentions().exec(body);
-  return found ? NAMES.get(found[1]!.toLowerCase())! : null;
+/** The assistants a comment mentions, each once, in the order they're first named: the order they take turns in. */
+export function mentionedProviders(body: string): AiProvider[] {
+  return [...new Set([...body.matchAll(mentions())].map((found) => NAMES.get(found[1]!.toLowerCase())!))];
 }
 
 /** A comment's text in pieces: plain text, and the mentions in it, for highlighting. */

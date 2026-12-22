@@ -952,9 +952,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       agents: myAgents,
       people: rt.online.filter((name) => name !== author && !isAssistantName(name)),
       me: author,
+      waiting: rt.turnsWaiting,
       stop: (threadId: string) => void sendRequest({ type: "mention.stop", threadId })?.catch(() => {}),
     }),
-    [config.apiKeys, apiKeys, myAgents, rt.online, author, sendRequest],
+    [config.apiKeys, apiKeys, myAgents, rt.online, rt.turnsWaiting, author, sendRequest],
   );
   /** Adds an AI assistant, centred on a world point, and selects it. */
   const addAssistant = useCallback(

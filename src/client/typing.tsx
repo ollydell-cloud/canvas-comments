@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { type ClientMessage, LIMITS } from "../shared/protocol.js";
-import { mentionReplyOwner } from "../shared/mentions.js";
+import { mentionReplyModel, mentionReplyOwner } from "../shared/mentions.js";
+import { NOT_TYPING } from "./typingState.js";
 import { useMentionables } from "./mentionsContext.js";
 
 /**
@@ -54,23 +55,32 @@ export function TypingDots({ className = "" }: { className?: string }) {
 
 /**
  * "Ann is typing…" with pulsing dots; renders nothing when nobody is. Announced to screen readers.
- * With `threadId`, when my assistant ("Claude (for me)") is the one typing, a **Stop** button
- * stops it (`mention.stop`).
+ * With `threadId`, the assistants waiting for their turn there follow ("Next: ChatGPT"), and when one
+ * of mine ("Claude (for me)") is typing or waiting, a **Stop** button stops them all (`mention.stop`).
  */
 export function TypingIndicator({ names, threadId, className = "" }: { names: string[]; threadId?: string; className?: string }) {
   const mentionables = useMentionables();
-  const mine = threadId && mentionables ? names.find((n) => mentionReplyOwner(n) === mentionables.me) : undefined;
+  const waiting = (threadId && mentionables?.waiting[threadId]) || NOT_TYPING;
+  const mine = threadId && mentionables ? [...names, ...waiting].filter((n) => mentionReplyOwner(n) === mentionables.me) : [];
   return (
     <p className={`flex min-h-4 items-center gap-1.5 text-xs text-muted ${className}`} aria-live="polite">
       {names.length > 0 && (
         <>
           <TypingDots className="text-accent" />
-          <span className="truncate">{typingText(names)}</span>
-          {mine && (
+          <span className="min-w-0">
+            {typingText(names)}
+            {waiting.length > 0 && (
+              <>
+                {" "}
+                <span className="inline-block">Next: {waiting.map(mentionReplyModel).join(", ")}</span>
+              </>
+            )}
+          </span>
+          {mine.length > 0 && (
             <button
               type="button"
               className="ml-auto shrink-0 cursor-pointer rounded-full border border-line px-2 py-0.5 font-medium text-fg hover:bg-line/40"
-              aria-label={`Stop ${mine}`}
+              aria-label={`Stop ${mine.join(" and ")}`}
               onClick={() => mentionables!.stop(threadId!)}
             >
               Stop
