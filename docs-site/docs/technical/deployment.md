@@ -260,8 +260,9 @@ Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies
   | `serialize-javascript` | `^7.1.3` | `docs-site` | copy-webpack-plugin, css-minimizer-webpack-plugin | Code execution, cross-site scripting, CPU exhaustion |
   | `uuid` | `^11.1.1` | `docs-site` | webpack-dev-server → sockjs (`npm run docs:dev` only) | Missing buffer bounds check |
   | `css-what` | `^8.1.0` | `docs-site`, `site` | svgo, css-select, cheerio-select | Stack overflow, CSS injection |
+  | `parse5` | `^8.1.1` | `docs-site` | Docusaurus's blog plugin (off here) → cheerio | Denial of service |
 
-  `tinypool` 2 and `css-what` 8 are ES modules only, loaded with `require()` by their parents; that needs Node 20.19 or later (the project pins Node 26).
+  `tinypool` 2, `css-what` 8 and `parse5` 8 are ES modules only, loaded with `require()` by their parents; that needs Node 20.19 or later (the project pins Node 26).
 
 ## Why not deploy from GitHub Actions?
 
