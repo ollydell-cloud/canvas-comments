@@ -9,6 +9,7 @@ import type {
   CanvasOptions,
   Checklist,
   Diagram,
+  FrameLayout,
   Note,
   Stroke,
   Thread,
@@ -68,6 +69,8 @@ export type Step =
   | { kind: "imageDelete"; imageId: string }
   | { kind: "imageRestore"; imageId: string }
   | { kind: "shape"; shapeId: string; fields: ShapeFields }
+  /** A frame's layout, with its size and the places of what was in it, which a layout moved. */
+  | { kind: "layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items: { id: string; x: number; y: number }[] }
   | { kind: "shapeDelete"; shapeId: string }
   | { kind: "shapeRestore"; shapeId: string }
   /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
@@ -342,6 +345,12 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       if (Object.keys(fields).length === 0) return "unchanged";
       return { type: "shape.update", shapeId: step.shapeId, ...withBothCoordinates(shape, fields) };
     }
+    case "layout": {
+      const frame = state.shapes.get(step.shapeId);
+      if (frame && JSON.stringify(frame.layout) === JSON.stringify(step.layout)) return "unchanged";
+      const { shapeId, layout, w, h, items } = step;
+      return { type: "frame.layout", shapeId, layout, w, h, items };
+    }
     case "shapeDelete":
       if (!state.shapes.has(step.shapeId)) return "unchanged";
       return { type: "shape.delete", shapeId: step.shapeId };
@@ -504,6 +513,15 @@ export function inverse(step: Step, state: State): Step | null {
     case "shape": {
       const shape = state.shapes.get(step.shapeId);
       return shape ? { ...step, fields: currentOf(shapeView(shape), withBothCoordinates(shape, step.fields)) } : null;
+    }
+    case "layout": {
+      const frame = state.shapes.get(step.shapeId);
+      if (!frame) return null;
+      const items = step.items.flatMap(({ id }) => {
+        const item = itemIn(state, id);
+        return item ? [{ id, x: item.x, y: item.y }] : [];
+      });
+      return { kind: "layout", shapeId: frame.id, layout: frame.layout, w: frame.w, h: frame.h, items };
     }
     case "shapeDelete":
       return { kind: "shapeRestore", shapeId: step.shapeId };

@@ -11,6 +11,9 @@ import {
   type CanvasModel,
   type CanvasSummary,
   type Checklist,
+  type FrameLayout,
+  LAYOUT_ALIGNS,
+  LAYOUT_DIRECTIONS,
   type Diagram,
   type Note,
   type NoteColor,
@@ -50,6 +53,7 @@ import {
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
+import { flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { framesOf } from "../shared/frames.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
@@ -102,14 +106,15 @@ export interface McpWrites {
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
   /** A new note, checklist, diagram, shape or 3D model on the canvas, on top of the others (ADD_KINDS). */
-  addItem(author: string, canvasId: string, item: NewItem): Promise<ChangedItem>;
+  /** `into`: a frame with a layout to put it in, and its place in the order. */
+  addItem(author: string, canvasId: string, item: NewItem, into?: Into): Promise<ChangedItem>;
   /**
    * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
    * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
    */
   createModel(author: string, canvasId: string, wanted: { prompt: string; name: string; x: number; y: number; size?: number }): Promise<ChangedItem>;
   /** Changes some of an item's fields (only those given); found by its id on the canvas, whatever its kind (PLACE_KINDS: only its place and size). */
-  updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges): Promise<ChangedItem>;
+  updateItem(author: string, canvasId: string, itemId: string, changes: ItemChanges, into?: Into): Promise<ChangedItem>;
   /** Deletes items (kept for a while, so restore_items can bring them back). All are checked before any is deleted. */
   deleteItems(author: string, canvasId: string, itemIds: string[]): Promise<{ id: string; kind: ItemKind }[]>;
   /** Brings deleted items back. All are checked before any is restored. */
@@ -131,6 +136,12 @@ export interface McpWrites {
   claimItems(author: string, canvasId: string, itemIds: string[]): Promise<{ claimed: string[]; seconds: number }>;
   /** Lets go of items the agent asking has claimed: these, or all on the canvas. Answers the ones let go. */
   releaseItems(author: string, canvasId: string, itemIds?: string[]): Promise<string[]>;
+}
+
+/** Where in a laid out frame an item goes: the frame (left out: the one it's in), and its place in the order from 0 (left out: last). */
+export interface Into {
+  frame?: string;
+  index?: number;
 }
 
 /** A mention of an agent's handle, as get_mentions gives it: the thread, what it's pinned to, and the request. */
@@ -225,7 +236,7 @@ export type NewItem =
   | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
   | { kind: "checklist"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[] }
   | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string }
-  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle }
+  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle; layout?: Partial<FrameLayout> | null }
   | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook };
 
 /**
@@ -234,6 +245,8 @@ export type NewItem =
  */
 export interface ItemChanges {
   style?: ShapeStyle;
+  /** A frame's auto-layout: the parts given, or null to take it away. */
+  layout?: Partial<FrameLayout> | null;
   /** Another library model in its place (modelAsset()). */
   model?: string;
   look?: ModelLook;
@@ -334,7 +347,11 @@ export function threadView(t: Thread) {
 }
 
 /** Every box taking space on a canvas, with its id and kind: its items and its canvas type's fixed items ("template"). */
-export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSummary["template"]): (Box & { id: string; kind: string; frame?: true })[] {
+export function canvasBoxes(
+  data: McpData,
+  canvasId: string,
+  template: CanvasSummary["template"],
+): (Box & Pick<LaidItem, "layout" | "loose"> & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   return [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
@@ -344,8 +361,10 @@ export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSum
     ...data.images(canvasId).map((i) => box("image", i)),
     ...data.widgets(canvasId).map((w) => box("widget", w)),
     ...data.models(canvasId).map((m) => box("model", m)),
-    ...data.shapes(canvasId).map((s) => ({ ...box("shape", { id: s.id, ...shapeBox(s) }), ...(s.type === "frame" && { frame: true as const }) })),
-    ...data.strokes(canvasId).map((s) => box("stroke", s)),
+    ...data
+      .shapes(canvasId)
+      .map((s) => ({ ...box("shape", { id: s.id, ...shapeBox(s) }), ...(s.type === "frame" && { frame: true as const, layout: s.layout }) })),
+    ...data.strokes(canvasId).map((s) => ({ ...box("stroke", s), loose: true })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
 }
@@ -435,8 +454,14 @@ function hiddenAndLocked(data: McpData, canvasId: string, boxes: readonly { id: 
 function framesView(data: McpData, canvasId: string, boxes: ReturnType<typeof canvasBoxes>) {
   const frames = data.shapes(canvasId).filter((s) => s.type === "frame");
   if (frames.length === 0) return [];
-  const owner = framesOf(boxes.filter((b) => b.kind !== "template").map((b) => ({ ...b, frame: b.frame === true })));
-  return frames.map((f) => ({ id: f.id, name: f.text || "Frame", items: [...owner].filter(([, frame]) => frame === f.id).map(([id]) => id) }));
+  const items = boxes.filter((b) => b.kind !== "template").map((b) => ({ ...b, frame: b.frame === true }));
+  const owner = framesOf(items);
+  const orders = flowOrders(items);
+  return frames.map((f) => {
+    const inside = [...owner].filter(([, frame]) => frame === f.id).map(([id]) => id);
+    const order = orders.get(f.id) ?? [];
+    return { id: f.id, name: f.text || "Frame", layout: f.layout, items: [...order, ...inside.filter((id) => !order.includes(id))] };
+  });
 }
 
 /** The gap find_space leaves around items by default: one grid square. */
@@ -699,7 +724,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -883,6 +908,20 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   const canvasId = z.string().max(100).describe("The canvas's id, from list_canvases.");
   /** A width or height for add_item, update_item and move_items: a line's may be negative, to point the other way. */
   const length = z.number().finite().min(-20_000).max(20_000);
+  const layout = z
+    .object({
+      direction: z.enum(LAYOUT_DIRECTIONS).optional().describe("row (left to right) or column (top to bottom)."),
+      gap: z.number().min(0).max(LIMITS.layoutSpaceMax).optional().describe(`Between items. Default ${LAYOUT_DEFAULTS.gap}.`),
+      padding: z.number().min(0).max(LIMITS.layoutSpaceMax).optional().describe(`Between the items and the frame's edges. Default ${LAYOUT_DEFAULTS.padding}.`),
+      align: z.enum(LAYOUT_ALIGNS).optional().describe("Across the row or column. Default start."),
+    })
+    .nullable()
+    .describe(
+      "A frame's auto-layout: it keeps the items in it in a row or column, evenly spaced, and is as long as they need; null takes it away. " +
+        "The best way to build a page, a list or a set of cards: add items with frame, in order, without working out x and y. Frames with layouts can be in each other, such as a column of rows.",
+    );
+  const frame = z.string().max(100).describe("The id of a frame with a layout, to put the item in instead of giving x and y: the layout places it.");
+  const index = z.number().int().min(0).max(5000).describe("The item's place in the frame's order, from 0. Default last.");
   const style = z
     .object({
       shapeType: z
@@ -945,15 +984,19 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
-        "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style. " +
+        "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style; a frame also layout. " +
+        "To put it in a frame with a layout, give frame (and index) instead of x and y. " +
         "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
         "Pictures, videos, widgets and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
         kind: z.enum(ADD_KINDS).describe("What to add."),
-        x: coordinate.describe("Its left edge."),
-        y: coordinate.describe("Its top edge."),
+        x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame is given."),
+        y: coordinate.optional().describe("Its top edge."),
+        frame: frame.optional(),
+        index: index.optional(),
+        layout: layout.optional(),
         w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
         h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
         text: z.string().max(5000).optional().describe("A note's or shape's text."),
@@ -969,7 +1012,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     },
     async (args) =>
       change(async () => {
-        const changed = await writes.addItem(author, args.canvasId, newItem(args));
+        const { frame, index, x, y } = args;
+        if (frame === undefined && index !== undefined) throw new UserError("Give frame with index.");
+        if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
+          throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
+        const into = frame === undefined ? undefined : { frame, index };
+        const changed = await writes.addItem(author, args.canvasId, newItem({ ...args, x: x ?? 0, y: y ?? 0 }), into);
         return { url: link(changed.item.canvasId), item: itemView(changed) };
       }),
   );
@@ -1016,7 +1064,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       description:
         `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for all but checklists). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). " +
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. frame or index: moves it into a frame with a layout, or to another place in its order. " +
         "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
         "Pictures, videos and widgets: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
@@ -1025,6 +1073,9 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         itemId: z.string().max(100).describe("The item's id, from get_canvas."),
         x: coordinate.optional().describe("Its new left edge (with y)."),
         y: coordinate.optional().describe("Its new top edge (with x)."),
+        frame: frame.optional(),
+        index: index.optional().describe("Its new place in the order of the frame it's in, or of frame, from 0."),
+        layout: layout.optional(),
         w: length.optional().describe("Its new width (any item but a note or highlighter stroke)."),
         h: length.optional().describe("Its new height (any item but a note, checklist or highlighter stroke)."),
         text: z.string().max(5000).optional().describe("A note's or shape's new text."),
@@ -1038,9 +1089,11 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       },
       annotations: { title: "Change an item", ...WRITES, idempotentHint: true },
     },
-    async ({ canvasId, itemId, ...changes }) =>
+    async ({ canvasId, itemId, frame, index, ...changes }) =>
       change(async () => {
-        const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes));
+        const into = frame === undefined && index === undefined ? undefined : { frame, index };
+        if (into && changes.x !== undefined) throw new UserError("Give an item x and y, or its place in a frame with a layout: one or the other.");
+        const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes), into);
         return { url: link(changed.item.canvasId), item: itemView(changed) };
       }),
   );
@@ -1243,10 +1296,11 @@ export function newItem(args: {
   style?: ShapeStyle;
   model?: string;
   look?: ModelLook;
+  layout?: Partial<FrameLayout> | null;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look })
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -1264,8 +1318,8 @@ export function newItem(args: {
       if (mermaid === undefined) throw new UserError("A diagram needs its Mermaid source, mermaid.");
       return { kind, x, y, w, h, mermaid };
     case "shape":
-      others(["w", "h", "text", "style"]);
-      return { kind, x, y, w, h, text, style };
+      others(["w", "h", "text", "style", "layout"]);
+      return { kind, x, y, w, h, text, style, layout };
     case "model":
       others(["w", "h", "model", "look"]);
       if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");
@@ -1294,6 +1348,7 @@ function shapeView(s: Shape) {
       align: s.align,
       textColor: s.textColor,
     },
+    ...(s.type === "frame" && { layout: s.layout }),
   };
 }
 

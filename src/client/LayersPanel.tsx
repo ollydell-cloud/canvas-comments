@@ -8,6 +8,7 @@ interface Props {
   items: readonly TreeItem[];
   frames: ReadonlyMap<string, string>;
   contents: ReadonlyMap<string, readonly string[]>;
+  orders: ReadonlyMap<string, readonly string[]>;
   hidden: ReadonlySet<string>;
   locked: ReadonlySet<string>;
   /** What's selected on the canvas. */
@@ -18,7 +19,7 @@ interface Props {
   onSelect: (id: string, add: boolean) => void;
   onHide: (ids: string[], hidden: boolean) => void;
   onLock: (ids: string[], locked: boolean) => void;
-  /** Puts an item right over or right under another. */
+  /** Puts an item right over or right under another; in a frame with a layout, right before or after it. */
   onPlace: (id: string, where: "over" | "under", other: string) => void;
   onClose: () => void;
 }
@@ -29,9 +30,9 @@ const NONE: ReadonlySet<string> = new Set();
  * Everything on the canvas as a list, front first, with what's in each frame under it: click to select, drag
  * the grip to change the order, and hide or lock with the eye and the padlock, for everyone. See layerTree.ts.
  */
-export function LayersPanel({ items, frames, contents, hidden, locked, selected, readOnly, onSelect, onHide, onLock, onPlace, onClose }: Props) {
+export function LayersPanel({ items, frames, contents, orders, hidden, locked, selected, readOnly, onSelect, onHide, onLock, onPlace, onClose }: Props) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(NONE);
-  const rows = useMemo(() => layerRows({ items, frames, contents, folded, hidden, locked }), [items, frames, contents, folded, hidden, locked]);
+  const rows = useMemo(() => layerRows({ items, frames, contents, orders, folded, hidden, locked }), [items, frames, contents, orders, folded, hidden, locked]);
   /** The row being dragged, and where it would go. */
   const [drag, setDrag] = useState<{ id: string; to: ReturnType<typeof dropPlace> } | null>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -57,7 +58,7 @@ export function LayersPanel({ items, frames, contents, hidden, locked, selected,
   };
   /** From the keyboard: past the next row in the same frame. */
   const nudge = (row: LayerRow, by: 1 | -1) => {
-    const peers = rows.filter((r) => r.frame === row.frame && !r.isFrame);
+    const peers = rows.filter((r) => r.frame === row.frame && r.ordered === row.ordered && (r.ordered || !r.isFrame));
     const other = peers[peers.indexOf(row) + by];
     if (other) onPlace(row.id, by < 0 ? "over" : "under", other.id);
   };
@@ -200,7 +201,7 @@ function Row({ row, selected, readOnly, dragging, line, onFold, onSelect, onHide
         </Tooltip>
       )}
       {!readOnly &&
-        (row.isFrame ? (
+        ((row.ordered ? row.locked : row.isFrame) ? (
           <span className="w-6 shrink-0" />
         ) : (
           <button

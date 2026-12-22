@@ -97,7 +97,8 @@ import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
-import { carried, type Framed, frameContents, framesOf } from "../shared/frames.js";
+import { flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js";
+import { carried, frameContents, framesOf } from "../shared/frames.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
 import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
@@ -982,7 +983,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- Shapes and text ----------
   const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
-  const framed = useMemo((): Framed[] => everyItem.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i) })), [everyItem]);
+  const framed = useMemo((): LaidItem[] => {
+    const layouts = new Map(live.shapes.map((f) => [f.id, f.layout]));
+    return everyItem.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i), layout: layouts.get(i.id), loose: i.kind === "stroke" }));
+  }, [everyItem, live.shapes]);
   const contents = useMemo(() => frameContents(framed), [framed]);
   /** A frame being deleted that has something in it: asks what to do with that. */
   const [deletingFrame, setDeletingFrame] = useState<string | null>(null);
@@ -1360,6 +1364,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     return everyItem.map((i) => ({ id: i.id, kind: i.kind, label: i.kind === "note" ? i.text : i.label, ...(i.kind === "shape" && { type: i.type }) }));
   }, [showLayers, everyItem]);
   const frameOf = useMemo(() => (showLayers ? framesOf(framed) : new Map<string, string>()), [showLayers, framed]);
+  const orders = useMemo(() => (showLayers ? flowOrders(framed) : new Map<string, string[]>()), [showLayers, framed]);
   const pickLayer = (id: string, add: boolean) => {
     if (add) return selectHandler?.toggle(id);
     const kind = kinds.get(id);
@@ -1370,6 +1375,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     canvas.current?.reveal({ x: box.x, y: box.y, w: box.w, h: box.h });
   };
   const placeLayer = (id: string, where: "over" | "under", other: string) => {
+    // In a frame with a layout, before or after the other: a move there, which the layout then makes exact.
+    const order = [...orders.values()].find((o) => o.includes(id) && o.includes(other))?.filter((i) => i !== id);
+    if (order) {
+      const by = shiftToIndex(framed, id, order.indexOf(other) + (where === "under" ? 1 : 0));
+      if (by) void shiftItems(new Map([[id, by]]))?.catch(() => {});
+      return;
+    }
     const z = placedZ(everyStacked, id, where, other);
     if (z.size) void updateItems([...z].map(([itemId, value]) => ({ id: itemId, z: value })))?.catch(() => {});
   };
@@ -2441,6 +2453,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onDownloadDiagram={downloadDiagram}
                             onDownloadFrame={() => void downloadFrame()}
                             downloadingFrame={downloadingFrame}
+                            onFrameLayout={(layout) => selectedShape && changes.setLayout(selectedShape.id, layout, contents.get(selectedShape.id) ?? NO_IDS)}
                             disabled={!connected}
                           />
                         )}
@@ -2460,6 +2473,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         items={treeItems}
                         frames={frameOf}
                         contents={contents}
+                        orders={orders}
                         hidden={hidden}
                         locked={lockedIds}
                         selected={selectedIds()}

@@ -1,5 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { LIMITS, SHAPE_ALIGNS, SHAPE_COLOR, SHAPE_FONT_WEIGHTS, SHAPE_TYPES, type Shape, type ShapeType } from "../shared/protocol.js";
+import {
+  type FrameLayout,
+  LAYOUT_ALIGNS,
+  LAYOUT_DIRECTIONS,
+  LIMITS,
+  SHAPE_ALIGNS,
+  SHAPE_COLOR,
+  SHAPE_FONT_WEIGHTS,
+  SHAPE_TYPES,
+  type Shape,
+  type ShapeType,
+} from "../shared/protocol.js";
+import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { SHAPE_DEFAULTS } from "../shared/shapeLook.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
@@ -51,6 +63,17 @@ export function cleanShapeText(value: unknown): string {
   return text;
 }
 
+/** A frame's auto-layout, with the defaults for what's left out, or null for none. */
+export function cleanLayout(value: unknown): FrameLayout | null {
+  if (value === null) return null;
+  if (typeof value !== "object") throw new UserError("A frame's layout has a direction, row or column.");
+  const { direction, gap, padding, align } = { ...LAYOUT_DEFAULTS, ...(value as Partial<FrameLayout>) };
+  if (!LAYOUT_DIRECTIONS.includes(direction as never)) throw new UserError("A frame's layout is a row or a column.");
+  if (!LAYOUT_ALIGNS.includes(align)) throw new UserError("A frame's layout aligns to the start, center or end.");
+  const space = (v: unknown, what: string) => inRange(v, 0, LIMITS.layoutSpaceMax, `layout's ${what}`);
+  return { direction: direction!, gap: space(gap, "gap"), padding: space(padding, "padding"), align };
+}
+
 /**
  * The fields of a shape.create or shape.update, cleaned; only the ones given. `type` is the
  * shape's type after the change, for sizes (a line's may be negative).
@@ -69,6 +92,10 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
   if (msg.h !== undefined) fields.h = cleanShapeSize(msg.h, kind, "height");
   if (msg.rotation !== undefined) fields.rotation = ((inRange(msg.rotation, -360, 360, "rotation") % 360) + 360) % 360;
   if (kind === "frame" && fields.rotation) throw new UserError("A frame can't be turned.");
+  if (msg.layout !== undefined) {
+    fields.layout = cleanLayout(msg.layout);
+    if (fields.layout && kind !== "frame") throw new UserError("Only a frame has a layout.");
+  }
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.5);
@@ -96,6 +123,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     id: randomUUID(),
     canvasId,
     ...SHAPE_DEFAULTS[type],
+    layout: null,
     ...fields,
     type,
     x,
@@ -126,6 +154,10 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
       (shape as unknown as Record<string, unknown>)[key] = fields[key];
       edited = true;
     }
+  }
+  if (fields.layout !== undefined && JSON.stringify(fields.layout) !== JSON.stringify(shape.layout)) {
+    shape.layout = fields.layout;
+    edited = true;
   }
   if (edited) changes.push("edited");
   if (fields.x !== undefined && fields.y !== undefined && (fields.x !== shape.x || fields.y !== shape.y)) {

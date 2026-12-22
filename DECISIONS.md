@@ -1667,6 +1667,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to colour a `.glb` that has no materials, or only one part of a model.
 
+### 150. Rows and columns are worked out on the server, and their order isn't stored
+
+**Decision:** A frame can have a `layout`: a row or a column, with a gap, padding and alignment. After every change, the server places what's in it with one pure function, `layOut()`, and sends the items that moved. The order is where the items lie: one that's moved goes nearest to where it was dropped. The frame fits its items along the layout, and only grows across it. This is the first part of step D of the Canvas Comment project's `spec-design-primitives.md`.
+
+**Why:**
+- **On the server:** people and assistants get the same places, and an assistant can build a page by adding items in order, without coordinates.
+- **No stored order:** it follows 146, where a frame holds what lies in it. A list of ids would have to be kept right through every add, delete, undo, copy and move between frames. Places already are.
+- **Fitting its items:** an item outside the frame wouldn't be in it, so the frame has to reach round them all.
+
+**Cost:**
+- **A dropped item** lands where it's let go, then moves to its place when the server answers.
+- **Each change to a canvas with a laid out frame** compares where all its items were and are. Fine for hundreds.
+- **An item moved by others' changes** counts as last updated by whoever made them, and a lock doesn't hold it back.
+- **No stretching, wrapping, or a fixed length along the layout** yet.
+
+**Revisit when:** those are added (part two), or components need an order that places don't give.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

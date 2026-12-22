@@ -19,8 +19,8 @@ const contents = new Map([
   ["page", ["hero", "title", "note", "photo"]],
   ["hero", ["title"]],
 ]);
-const rows = (folded: string[] = [], hidden: string[] = [], locked: string[] = []) =>
-  layerRows({ items, frames, contents, folded: new Set(folded), hidden: new Set(hidden), locked: new Set(locked) });
+const rows = (folded: string[] = [], hidden: string[] = [], locked: string[] = [], orders = new Map<string, string[]>()) =>
+  layerRows({ items, frames, contents, orders, folded: new Set(folded), hidden: new Set(hidden), locked: new Set(locked) });
 const sketch = (list: LayerRow[]) => list.map((r) => "  ".repeat(r.depth) + r.label);
 
 describe("the layers list", () => {
@@ -47,6 +47,18 @@ describe("dropping a row", () => {
   it("does nothing on itself, a frame, or an item somewhere else", () => {
     for (const on of ["photo", "hero", "page", "loose", "title", "gone"]) expect(dropPlace(rows(), "photo", on, "upper")).toBeNull();
     expect(dropPlace(rows(), "hero", "note", "upper")).toBeNull();
+  });
+});
+
+describe("a frame with a layout", () => {
+  const laid = rows([], [], [], new Map([["page", ["note", "hero", "photo"]]]));
+  it("lists what's in it in order, first to last", () => {
+    expect(sketch(laid)).toEqual(["Highlight", "Page", "  Sticky note", "  Frame", "    Sign up", "  cat.png"]);
+  });
+  it("lets frames in it change places too", () => {
+    expect(dropPlace(laid, "hero", "photo", "lower")).toEqual({ where: "under", other: "photo" });
+    expect(dropPlace(laid, "photo", "hero", "upper")).toEqual({ where: "over", other: "hero" });
+    expect(dropPlace(laid, "photo", "title", "upper")).toBeNull();
   });
 });
 

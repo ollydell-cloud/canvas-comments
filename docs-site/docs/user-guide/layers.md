@@ -21,6 +21,8 @@ Drag an item by the dots at the end of its row, and drop it where the line shows
 
 An item can only change places with others in the same frame, or with others outside any frame. To move it into a frame, drag it there on the canvas. Frames are always behind everything else, so they have no dots.
 
+In a frame with a [row or column](shapes-and-text.md#rows-and-columns), the list shows its items from first to last, and dragging one changes its place in the row or column. Frames in it can be dragged too.
+
 ## Hide
 
 The eye hides an item, **for everyone** on the canvas. It stays in the list, faded: click its eye again to show it. Its comments stay where they are.

@@ -97,3 +97,29 @@ describe("frames", () => {
     expect(() => updateShape(createShape("c", "Ann", "rect", place, NOW), { type: "frame" }, "Ann", NOW)).toThrow("can't become a frame");
   });
 });
+
+describe("a frame's layout", () => {
+  const frame = () => createShape("c", "Ann", "frame", { x: 0, y: 0, w: 400, h: 300 }, NOW);
+  it("is none to begin with, and takes defaults for what's left out", () => {
+    expect(frame().layout).toBeNull();
+    const fields = cleanShapeFields({ layout: { direction: "row" } }, "frame");
+    expect(fields).toEqual({ layout: { direction: "row", gap: 24, padding: 24, align: "start" } });
+    const f = frame();
+    expect(updateShape(f, fields, "Bo", NOW)).toEqual(["edited"]);
+    expect(updateShape(f, fields, "Bo", NOW)).toEqual([]);
+    expect(updateShape(f, { layout: null }, "Bo", NOW)).toEqual(["edited"]);
+  });
+  it("is only for frames, and within bounds", () => {
+    expect(() => cleanShapeFields({ layout: { direction: "row" } }, "rect")).toThrow("Only a frame");
+    expect(cleanShapeFields({ layout: null }, "rect")).toEqual({ layout: null });
+    for (const layout of [
+      "row",
+      {},
+      { direction: "grid" },
+      { direction: "row", gap: -1 },
+      { direction: "row", padding: 1001 },
+      { direction: "row", align: "left" },
+    ])
+      expect(() => cleanShapeFields({ layout }, "frame")).toThrow(UserError);
+  });
+});
