@@ -117,6 +117,8 @@ sidebar_label: Project structure
 │   │   ├── persistence.ts     Backend interface (readAll, write, delete) the stores save through, and FileBackend, the one-JSON-file-per-item implementation
 │   │   ├── migrations.ts      Postgres schema migrations (MIGRATIONS) and migrate(), applied at startup when STORAGE=postgres (db.ts); importData.ts copies a data folder in
 │   │   ├── history.ts         HistoryStore (a JSON-lines log per canvas), rebuilding history from threads
+│   │   ├── claims.ts          Claims: items AI assistants are working on, which others' tools leave alone (memory only)
+│   │   ├── claims.test.ts     Tests for holding, letting go and running out
 │   │   ├── cursors.ts         Where everyone's mouse pointer is (memory only), and checking positions
 │   │   ├── cursors.test.ts    Tests for the cursor positions
 │   │   ├── robots.ts          Robot users: pretend people moving pointers and replying, for demos
@@ -268,6 +270,7 @@ sidebar_label: Project structure
 │           ├── orientation.test.ts Tests for orientation, checked against three.js
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
+│           ├── ClaimOutlines.tsx Items AI assistants are working on, outlined with their names
 │           ├── RemoteCursors.tsx   Other people's mouse pointers, in world space
 │           ├── Notes.tsx           Sticky notes: drawing, dragging, writing in them; their colours
 │           ├── Checklists.tsx      Checklists: drawing, dragging, ticking, writing in them

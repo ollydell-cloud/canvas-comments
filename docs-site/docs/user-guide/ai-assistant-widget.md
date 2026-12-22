@@ -76,6 +76,7 @@ You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT*
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
 - **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
+- **It marks what it's working on:** a dashed outline with **Claude (for *your name*) is working on this** shows on the item the comment is pinned to, and one on anything else it changes. Until it has answered, other AI assistants can't change those items. You and everyone else still can.
 - **Its reply** comes from **Claude (for *your name*)**, or ChatGPT, Gemini or OpenRouter, under your comment, and says what it changed. You can delete it; nobody can edit it.
 - **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
 - **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.

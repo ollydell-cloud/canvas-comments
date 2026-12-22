@@ -97,6 +97,7 @@ function data(threads: Thread[]): McpData {
     models: () => [],
     shapes: () => [],
     strokes: () => [],
+    claims: () => [],
   };
 }
 
@@ -563,6 +564,15 @@ function fakeWrites() {
       calls.push(["markMention", author, tokenId, mentionId]);
       return mentionId === "m1";
     },
+    async claimItems(author, canvasId, itemIds) {
+      calls.push(["claimItems", author, canvasId, itemIds]);
+      if (itemIds.includes("taken")) throw new UserError("Nothing was changed: ChatGPT (for Bo) is working on the item taken.");
+      return { claimed: itemIds, seconds: 300 };
+    },
+    async releaseItems(author, canvasId, itemIds) {
+      calls.push(["releaseItems", author, canvasId, itemIds]);
+      return itemIds ?? ["n1"];
+    },
   };
   return { calls, writes };
 }
@@ -658,12 +668,14 @@ describe("handleMcp over HTTP", () => {
       "add_note",
       "align_items",
       "arrange_items",
+      "claim_items",
       "delete_items",
       "find_space",
       "get_canvas",
       "list_canvases",
       "list_models",
       "move_items",
+      "release_items",
       "reply",
       "resolve_thread",
       "restore_items",
@@ -781,6 +793,26 @@ describe("handleMcp over HTTP", () => {
     await client.close();
   });
 
+  it("claims items and lets go of them, and shows who else has one", async () => {
+    const client = await connect(TOKEN);
+    const before = fake.calls.length;
+    const claim = (itemIds: string[]) => client.callTool({ name: "claim_items", arguments: { canvasId: "a", itemIds } });
+    expect(result(await claim(["n1", "k1"]))).toEqual({ url: "https://example.test/c/a", claimed: ["n1", "k1"], seconds: 300 });
+    const taken = await claim(["taken"]);
+    expect(taken.isError).toBe(true);
+    expect(result(taken).error).toContain("ChatGPT (for Bo) is working on");
+    expect(result(await client.callTool({ name: "release_items", arguments: { canvasId: "a" } }))).toEqual({
+      url: "https://example.test/c/a",
+      released: ["n1"],
+    });
+    expect(fake.calls.slice(before)).toEqual([
+      ["claimItems", "Ada", "a", ["n1", "k1"]],
+      ["claimItems", "Ada", "a", ["taken"]],
+      ["releaseItems", "Ada", "a", undefined],
+    ]);
+    await client.close();
+  });
+
   it("refuses bad item arguments before calling the server, and shows the server's refusals", async () => {
     const client = await connect(TOKEN);
     const before = fake.calls.length;
@@ -854,6 +886,7 @@ describe("align_items", () => {
     notes: (id) => (id === "a" ? [note, { ...note, id: "n2", x: 300, y: 50 }] : []),
     images: (id) => (id === "a" ? [image] : []),
     strokes: (id) => (id === "a" ? [stroke] : []),
+    claims: () => [],
   };
   const tool = writeTools({ data: two, writes: fake.writes, origin: ORIGIN, version: "1" }, "Ada", "edit").find((t) => t.name === "align_items")!;
   const answer = async (args: Record<string, unknown>) => {

@@ -33,6 +33,7 @@ import { UsernameGate } from "./UsernameGate.js";
 import { AccountsContext, Avatar, AvatarContext, fallbackColor } from "./avatar.js";
 import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
+import { ClaimOutlines } from "./canvas/ClaimOutlines.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, type DrawHandler, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
 import { SelectionGroup } from "./canvas/Selection.js";
@@ -2060,6 +2061,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         readOnly={readOnly}
                         onMove={moveThread}
                       />
+                      {!playback && <ClaimOutlines claims={rt.claims} boxes={boxes} />}
                       <RemoteCursors store={rt.cursors} />
                     </InfiniteCanvas>
                   ) : (
