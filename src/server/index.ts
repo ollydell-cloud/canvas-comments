@@ -14,6 +14,7 @@ import {
   type FeedEvent,
   type HistoryEntry,
   type HistoryType,
+  type ItemPlacementChange,
   LIMITS,
   GLB_FILE,
   IMAGE_FILE,
@@ -50,7 +51,7 @@ import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
-import { carried, type Framed } from "../shared/frames.js";
+import { carried, type Framed, type Shift } from "../shared/frames.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -84,6 +85,7 @@ import {
   WidgetStore,
 } from "./store.js";
 import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
+import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setFlags } from "./flags.js";
 import { cleanItemIds, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, updateMessage } from "./items.js";
 import {
   cleanShapeFields,
@@ -847,6 +849,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "items.update": "notes", // one for the whole selection, as threads.resolve is one action
   "items.delete": "notes",
   "items.restore": "notes",
+  "items.flags": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -1362,6 +1365,7 @@ const MCP_WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const newModel = changes.model === undefined ? undefined : await cleanMcpModel(changes.model); // first: it waits, and the item may change meanwhile
     const found = liveItem(canvas.id, itemId);
+    refuseLocked(canvas, [itemId]);
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     // A frame that's moved, not resized, takes what's in it along.
     const { x, y, w, h } = changes;
@@ -1386,6 +1390,10 @@ const MCP_WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     if (new Set(moves.map((m) => m.itemId)).size !== moves.length) throw new UserError("Each item can be moved once per call.");
     const asked = moves.map((m) => liveItem(canvas.id, m.itemId));
+    refuseLocked(
+      canvas,
+      moves.map((m) => m.itemId),
+    );
     moves = withContents(canvas.id, moves);
     const found = moves.map((m) => liveItem(canvas.id, m.itemId));
     // Every move checked first, so a mistake doesn't leave half of them done.
@@ -1471,6 +1479,7 @@ const MCP_WRITES: McpWrites = {
       return !f || f.item.deletedAt !== null;
     });
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't items on this canvas: ${missing.join(", ")}.`);
+    refuseLocked(canvas, ids);
     claimToChange(canvas.id, author, ids);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
@@ -2103,8 +2112,19 @@ async function undoSteps(owner: string, canvasId: string, steps: readonly BatchS
   const undone = new Set<string>();
   const skipped = new Set<string>();
   const boxes: WorldBox[] = [];
+  // Locked items stay as they are, except where a frame being put back takes them along.
+  const canvas = requireCanvas(canvasId);
+  const locked = new Set(canvas.lockedItems);
+  const along = carriedWhileLocked(
+    canvas,
+    steps.flatMap((s) => (s.before ? [{ id: s.after.item.id, x: s.before.item.x, y: s.before.item.y }] : [])),
+  );
   for (const step of [...steps].reverse()) {
     const itemId = step.after.item.id;
+    if (locked.has(itemId) && !along.has(itemId)) {
+      skipped.add(itemId);
+      continue;
+    }
     const current = mcpItem(canvasId, itemId);
     const held = key && claims.heldByOther(canvasId, [itemId], key);
     const wasLive = step.before !== null && step.before.item.deletedAt === null;
@@ -2179,6 +2199,10 @@ const MCP_DATA: McpData = {
   shapes: (id) => shapes.live(id),
   strokes: (id) => strokes.live(id),
   claims: (id) => claims.on(id),
+  flags: (id) => {
+    const canvas = canvases.get(id);
+    return { hidden: canvas?.hiddenItems ?? [], locked: canvas?.lockedItems ?? [] };
+  },
 };
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
@@ -2331,6 +2355,56 @@ function publishShape(ws: WebSocket, msg: Extract<ServerMessage, { type: "shape.
 }
 
 /** A shape on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
+/**
+ * The locked items among `changes` that only go where the frame they're in goes: a lock keeps an item where it is in its
+ * frame, not on the canvas. A locked frame isn't moved, so it carries nothing.
+ */
+function carriedWhileLocked(canvas: Canvas, changes: readonly ItemPlacementChange[]): Set<string> {
+  const locked = new Set(canvas.lockedItems);
+  const along = new Set<string>();
+  if (!changes.some((c) => c.x !== undefined && locked.has(c.id))) return along;
+  const shiftOf = (c: ItemPlacementChange) => {
+    const found = mcpItem(canvas.id, c.id);
+    return found && c.x !== undefined && c.y !== undefined ? { dx: c.x - found.item.x, dy: c.y - found.item.y } : null;
+  };
+  const shifts = new Map<string, Shift>();
+  for (const c of changes) {
+    const shift = locked.has(c.id) ? null : shiftOf(c);
+    if (shift) shifts.set(c.id, shift);
+  }
+  const moved = carried(framedItems(canvas.id), shifts);
+  for (const c of changes) {
+    const [own, frames] = [locked.has(c.id) ? shiftOf(c) : null, moved.get(c.id)];
+    // Places are rounded to a tenth, each on its own.
+    if (own && frames && Math.abs(own.dx - frames.dx) <= 0.2 && Math.abs(own.dy - frames.dy) <= 0.2) along.add(c.id);
+  }
+  return along;
+}
+
+/** An item's words or name, for the history. */
+function itemSubject(f: McpItem): string | undefined {
+  switch (f.kind) {
+    case "note":
+      return noteSubject(f.item);
+    case "checklist":
+      return checklistSubject(f.item);
+    case "diagram":
+      return diagramSubject(f.item);
+    case "shape":
+      return excerpt(shapeSubject(f.item));
+    case "image":
+      return f.item.name;
+    case "video":
+      return videoSubject(f.item);
+    case "widget":
+      return excerpt(widgetSubject(f.item));
+    case "model":
+      return modelSubject(f.item);
+    case "stroke":
+      return "Highlight";
+  }
+}
+
 /** Each item kind's store, to find an item of any kind by its id (items.update, items.delete, items.restore). */
 const ITEM_STORES: Record<ItemKind, { find(canvasId: string, id: string): { deletedAt: string | null } | undefined }> = {
   note: notes,
@@ -3130,7 +3204,8 @@ function requireThread(ws: WebSocket, threadId: unknown): Thread {
   return thread;
 }
 
-async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
+/** `carried`: items moved by the frame they're in, which a lock on them doesn't stop (items.update). */
+async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<string>): Promise<void> {
   if (msg.type === "hello") {
     // Signed in: the account's name, whatever the message says. Otherwise the typed name, unless it's an account's.
     const account = signedIn.get(ws);
@@ -3193,6 +3268,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
   if (msg.type === "ping") return; // answered with "ok" by the caller
   const author = authors.get(ws);
   if (!author) throw new UserError("Say hello with a username first.");
+  const changing = itemsChangedBy(msg).filter((id) => !carried?.has(id));
+  if (changing.length > 0) refuseLocked(currentCanvas(ws), changing);
 
   switch (msg.type) {
     case "canvas.create": {
@@ -3218,16 +3295,25 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       await canvases.save(canvas);
       // Sticky notes, diagrams, widgets, models, videos, pictures (the same files) and strokes, with new ids; deleted ones aren't copied. Comments aren't either.
       // Checklists keep their ids, so a starting one stays where the kind's comments expect it; they're the copy's starting ones.
+      const ids = new Map(checklists.live(from.id).map((c) => [c.id, c.id]));
+      /** The copy's new id, remembered to hide and lock the same items in it. */
+      const copyId = (id: string) => {
+        const copy = randomUUID();
+        ids.set(id, copy);
+        return copy;
+      };
       await checklists.seed(
         canvas.id,
         checklists.live(from.id).map((c) => ({ ...c, tasks: c.tasks.map((t) => ({ ...t })), canvasId: canvas.id, deletedAt: null, deletedBy: null })),
       );
-      for (const stroke of strokes.live(from.id)) await strokes.put({ ...stroke, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const note of notes.live(from.id)) await notes.put({ ...note, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const diagram of diagrams.live(from.id)) await diagrams.put({ ...diagram, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const video of videos.live(from.id)) await videos.put({ ...video, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const image of images.live(from.id)) await images.put({ ...image, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const shape of shapes.live(from.id)) await shapes.put({ ...shape, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const stroke of strokes.live(from.id))
+        await strokes.put({ ...stroke, id: copyId(stroke.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const note of notes.live(from.id)) await notes.put({ ...note, id: copyId(note.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const diagram of diagrams.live(from.id))
+        await diagrams.put({ ...diagram, id: copyId(diagram.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const video of videos.live(from.id)) await videos.put({ ...video, id: copyId(video.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const image of images.live(from.id)) await images.put({ ...image, id: copyId(image.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const shape of shapes.live(from.id)) await shapes.put({ ...shape, id: copyId(shape.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const assistant of assistants.live(from.id))
         await assistants.put({
           ...assistant,
@@ -3238,7 +3324,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
           deletedAt: null,
           deletedBy: null,
         });
-      for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
+      for (const widget of widgets.live(from.id))
+        await widgets.put({ ...widget, id: copyId(widget.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
       for (const model of models.live(from.id)) {
         if (model.assetId === PENDING_ASSET) continue; // still being made, for the original
         await models.put({
@@ -3247,12 +3334,16 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
           shape: { ...model.shape },
           orientation: { ...model.orientation },
           materials: { ...model.materials },
-          id: randomUUID(),
+          id: copyId(model.id),
           canvasId: canvas.id,
           deletedAt: null,
           deletedBy: null,
         });
       }
+      const copied = (list: readonly string[]) => list.flatMap((id) => ids.get(id) ?? []);
+      canvas.hiddenItems = copied(from.hiddenItems);
+      canvas.lockedItems = copied(from.lockedItems);
+      if (canvas.hiddenItems.length || canvas.lockedItems.length) await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;
@@ -3763,13 +3854,28 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "items.update": {
       const canvas = currentCanvas(ws);
       const changes = cleanPlacementChanges(msg.items);
+      const withFrame = carriedWhileLocked(canvas, changes);
       const done = await forEachItem(changes, async (change) => {
         const found = itemKindOf(canvas.id, change.id);
         if (!found || found.deleted) return false;
-        await handle(ws, updateMessage(found.kind, change));
+        await handle(ws, updateMessage(found.kind, change), withFrame);
         return true;
       });
       if (done === 0) throw new UserError("Those items no longer exist.");
+      return;
+    }
+    case "items.flags": {
+      const canvas = currentCanvas(ws);
+      const changed = setFlags(canvas, author, cleanFlagChanges(msg.items), (id) => mcpItem(canvas.id, id) !== undefined);
+      const types = (Object.keys(changed) as (keyof FlagsChanged)[]).filter((type) => changed[type].length > 0);
+      if (types.length === 0) return; // already so: answered with ok
+      await canvases.save(canvas);
+      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
+      for (const type of types) {
+        const ids = changed[type];
+        const subject = ids.length === 1 ? itemSubject(mcpItem(canvas.id, ids[0]!)!) : undefined;
+        await record(canvas.id, type, author, { count: ids.length, ...(subject && { subject }) });
+      }
       return;
     }
     case "items.delete":
@@ -3896,9 +4002,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       const radius = cleanStrokeWidth(msg.radius);
       const now = new Date();
       const live = strokes.liveItems(canvas.id);
-      // Worked out on copies, so a refusal (too many strokes) changes nothing.
+      // Worked out on copies, so a refusal (too many strokes) changes nothing. Locked strokes stay whole, and so do hidden ones, which nobody sees.
+      const kept = new Set([...canvas.lockedItems, ...canvas.hiddenItems]);
       const { removed, added } = eraseStrokes(
-        live.map((s) => ({ ...s })),
+        live.filter((s) => !kept.has(s.id)).map((s) => ({ ...s })),
         path,
         radius,
         author,

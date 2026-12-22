@@ -47,7 +47,19 @@ export function cleanRobots(value: unknown): number {
 }
 
 export function createCanvas(author: string, name: string, template: CanvasTemplate, robots = 0, options: CanvasOptions = DEFAULT_CANVAS_OPTIONS): Canvas {
-  return { id: randomUUID(), name, template, createdAt: new Date().toISOString(), createdBy: author, locked: false, thumbnail: null, robots, ...options };
+  return {
+    id: randomUUID(),
+    name,
+    template,
+    createdAt: new Date().toISOString(),
+    createdBy: author,
+    locked: false,
+    thumbnail: null,
+    robots,
+    hiddenItems: [],
+    lockedItems: [],
+    ...options,
+  };
 }
 
 /** "Copy of <name>", cut to fit LIMITS.canvasNameMax. */
@@ -174,7 +186,11 @@ export function setOptions(canvas: Canvas, author: string, options: Partial<Canv
  */
 export function canvasSummaries(canvases: Canvas[], threads: Thread[], online: ReadonlyMap<string, string[]> = new Map()): CanvasSummary[] {
   const summaries = new Map<string, CanvasSummary>(
-    canvases.map((c) => [c.id, { ...c, threads: 0, open: 0, updatedAt: c.createdAt, online: online.get(c.id) ?? [] }]),
+    // Which items are hidden or locked is only for the canvas's own page.
+    canvases.map(({ hiddenItems: _hidden, lockedItems: _locked, ...c }) => [
+      c.id,
+      { ...c, threads: 0, open: 0, updatedAt: c.createdAt, online: online.get(c.id) ?? [] },
+    ]),
   );
   for (const t of threads) {
     const s = summaries.get(t.canvasId);

@@ -59,6 +59,8 @@ interface LayerProps extends ShapeHandlers {
   editingId: string | null;
   onEdit: (id: string | null) => void;
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** A shape's change being made in the editor, shown before it's sent. */
   preview: ShapePreview | null;
   /** Each item's place in the stack (layerRanks()), its z-index. */
@@ -71,7 +73,7 @@ interface LayerProps extends ShapeHandlers {
 
 type MoveFrame = (id: string, x: number, y: number) => Promise<unknown> | null;
 
-export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, onMoveFrame, preview, ...rest }: LayerProps) {
+export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, onMoveFrame, preview, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {shapes.map((shape) => (
@@ -85,6 +87,8 @@ export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, o
           holds={contents.get(shape.id) ?? EMPTY}
           onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
           {...rest}
+          readOnly={rest.readOnly || lockedIds.has(shape.id)}
+          locked={lockedIds.has(shape.id)}
         />
       ))}
     </>
@@ -103,6 +107,7 @@ interface ViewProps extends ShapeHandlers {
   onEdit: (id: string | null) => void;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
 /** While dragged, resized or turned: what's shown until the server has the change. */
@@ -121,6 +126,7 @@ const ShapeView = memo(function ShapeView({
   onEdit,
   tool,
   readOnly,
+  locked,
   onSelect,
   onChange,
   onComment,
@@ -224,6 +230,7 @@ const ShapeView = memo(function ShapeView({
     <div
       data-no-pan
       data-shape={shape.id}
+      data-locked={locked || undefined}
       data-frame={isFrame || undefined}
       role="img"
       aria-label={shape.text ? `${SHAPE_NAMES[shape.type]}: ${shape.text}` : SHAPE_NAMES[shape.type]}

@@ -65,6 +65,8 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
+│   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
+│   │   ├── flags.test.ts      Tests for them
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── uploadQuota.ts     UploadQuota: how many MB of new files each person may upload a day (UPLOAD_QUOTA_MB), in memory
@@ -205,6 +207,9 @@ sidebar_label: Project structure
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code (CopyField, shared)
 │       ├── AccessTokens.tsx   AI access on the dashboard: the MCP address, and making and revoking access tokens
 │       ├── AssistantPanel.tsx  the AI assistant's panel over the canvas: service menu, Clear, the conversation, the question box
+│       ├── LayersPanel.tsx    Everything on the canvas as a list: select, reorder, hide, lock; and its button
+│       ├── layerTree.ts       The list's rows, where one can be dropped, and what an eye or padlock changes
+│       ├── layerTree.test.ts  Tests for it
 │       ├── ApiKeys.tsx        API keys on the dashboard: adding, replacing and removing a key for each AI provider; also opened from an assistant
 │       ├── useApiKeys.ts      The signed-in person's API keys (providers and hints), shared by the dialog and the assistants
 │       ├── share.test.ts      Tests for the embed code

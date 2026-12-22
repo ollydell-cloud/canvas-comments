@@ -69,7 +69,7 @@ With the **Select** tool you can choose several items at once and move, line up 
 
 - **Shift + click** an item to add it to what's selected, or to take it out.
 - **Shift + drag** on an empty part of the canvas to draw a box: everything it touches is added (a frame, only if the box goes all round it).
-- **⌘ + A** (Mac) or **Ctrl + A** selects everything on the canvas you can change (up to 500 items).
+- **⌘ + A** (Mac) or **Ctrl + A** selects everything on the canvas you can change (up to 500 items; not [locked](layers.md#lock) ones).
 
 Several selected items show a dashed box round them all. Then:
 

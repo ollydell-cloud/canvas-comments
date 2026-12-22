@@ -1626,6 +1626,20 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to colour an STL, ask for compressed files (three.js has the decoders), or ask an assistant to upload one.
 
+### 148. Hidden and locked items are lists on the canvas, not fields on each item
+
+**Decision:** The layers panel hides and locks items for everyone. The canvas keeps two lists of ids, `hiddenItems` and `lockedItems`, changed with one message, `items.flags`. The server refuses changes to locked items from people and assistants alike, in one place (`flags.ts`). A locked item can still change layer, and still moves with its frame. The Canvas Comment project's `spec-design-primitives.md` planned `hidden` and `locked` fields on every item kind.
+
+**Why:** Nine kinds of item have their own type, rules and messages, so fields would mean nine sets of changes, and nine places to forget the check. Lists work for a new kind without more code. Locking is most useful for a background, which people expect to stay in its frame when that's moved.
+
+**Cost:**
+- **The whole canvas is sent** when a flag changes: small, but it grows with the lists.
+- **Hiding a frame marks what's in it then.** An item dropped there later shows, though its frame is hidden.
+- **Anyone can unlock,** so it stops mistakes, not people.
+- **Undoing an assistant's change** skips an item locked since.
+
+**Revisit when:** items need other shared settings like these, or canvases with thousands of locked items are slow.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

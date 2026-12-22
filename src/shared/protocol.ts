@@ -1186,6 +1186,10 @@ export interface Canvas {
   grid: CanvasGrid;
   /** Whether items dragged or placed on it snap to the grid (GRID_SIZE), whether the grid shows or not. */
   snap: boolean;
+  /** Items not shown, for everyone, by id (items.flags). Only the layers panel lists them. */
+  hiddenItems: string[];
+  /** Items nobody can change, move or delete until they're unlocked, by id (items.flags). Their layer can still change. */
+  lockedItems: string[];
 }
 
 export const THUMBNAIL_TYPES = ["webp", "png", "jpeg"] as const;
@@ -1203,7 +1207,7 @@ export interface CanvasThumbnail {
 export const thumbnailUrl = (canvasId: string, t: CanvasThumbnail) => `/thumbnails/${encodeURIComponent(canvasId)}?v=${encodeURIComponent(t.at)}`;
 
 /** A canvas as listed on the index: with its thread counts and when anything last changed. */
-export interface CanvasSummary extends Canvas {
+export interface CanvasSummary extends Omit<Canvas, "hiddenItems" | "lockedItems"> {
   threads: number;
   open: number;
   /** The latest of the canvas's creation and its threads' updates. */
@@ -1380,7 +1384,11 @@ export type HistoryType =
   | "assistant.restored"
   | "assistant.asked"
   | "assistant.cleared"
-  | "stroke.erased";
+  | "stroke.erased"
+  | "items.hidden"
+  | "items.shown"
+  | "items.locked"
+  | "items.unlocked";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -1438,7 +1446,7 @@ export interface HistoryEntry {
   /** canvas.renamed: the old and new names. canvas.background, canvas.wallpaper and canvas.grid: the old and new names ("None" for no picture) ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
   from?: string;
   to?: string;
-  /** threads.resolved and threads.reopened: how many. */
+  /** threads.resolved, threads.reopened, and items.hidden, shown, locked and unlocked: how many. `subject` is then the item's words, if it's one. */
   count?: number;
   /**
    * False for entries rebuilt from the threads, for the time before the canvas's changes were
@@ -1454,6 +1462,13 @@ export interface ItemPlacementChange {
   x?: number;
   y?: number;
   z?: number;
+}
+
+/** Whether one item is hidden or locked, in items.flags: either or both. */
+export interface ItemFlagChange {
+  id: string;
+  hidden?: boolean;
+  locked?: boolean;
 }
 
 export type ClientMessage =
@@ -1718,6 +1733,11 @@ export type ClientMessage =
   | { type: "items.delete"; itemIds: string[]; requestId?: string }
   /** Brings back several items deleted in the last LIMITS.trashTtlMs (undo), as each kind's own restore does. At most LIMITS.batchMax. Answered with `ok`. */
   | { type: "items.restore"; itemIds: string[]; requestId?: string }
+  /**
+   * Hides, shows, locks or unlocks items of any kinds, for everyone (the layers panel). Anyone, unless the canvas is
+   * locked. Ids not on the canvas are skipped. At most LIMITS.batchMax. Answered with canvas.upsert, or `ok` when nothing changed.
+   */
+  | { type: "items.flags"; items: ItemFlagChange[]; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
   | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
   /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */

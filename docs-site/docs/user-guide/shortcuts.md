@@ -20,6 +20,7 @@ These work when you're not typing in a comment box.
 | **0** | Zoom to 100% |
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
+| **P** | Show or hide the [layers](layers.md) |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
 | **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md), [shapes and text](shapes-and-text.md) and [highlighter lines](highlighter.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |

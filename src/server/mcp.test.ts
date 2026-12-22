@@ -99,6 +99,7 @@ function data(threads: Thread[]): McpData {
     shapes: () => [],
     strokes: () => [],
     claims: () => [],
+    flags: () => ({ hidden: [], locked: [] }),
   };
 }
 
@@ -937,6 +938,7 @@ describe("align_items", () => {
     images: (id) => (id === "a" ? [image] : []),
     strokes: (id) => (id === "a" ? [stroke] : []),
     claims: () => [],
+    flags: () => ({ hidden: [], locked: [] }),
   };
   const tool = writeTools({ data: two, writes: fake.writes, origin: ORIGIN, version: "1" }, "Ada", "edit").find((t) => t.name === "align_items")!;
   const answer = async (args: Record<string, unknown>) => {

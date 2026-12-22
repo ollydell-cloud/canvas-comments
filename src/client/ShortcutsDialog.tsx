@@ -13,6 +13,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["0"], "Zoom to 100%"],
       [["1"], "Zoom to fit everything"],
       [["M"], "Show or hide the map"],
+      [["P"], "Show or hide the layers"],
       [["C"], "Comment tool, and add a comment in the centre of the view"],
       [
         ["V"],

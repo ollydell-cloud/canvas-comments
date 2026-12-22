@@ -72,17 +72,28 @@ interface LayerProps extends DiagramHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: diagrams can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each note's and diagram's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's Mermaid diagrams, in world space, above the template's items and below the pins; stacked with the notes by `layers`. */
-export function DiagramsLayer({ diagrams, selectedId, layers, ...rest }: LayerProps) {
+export function DiagramsLayer({ diagrams, selectedId, layers, lockedIds, ...rest }: LayerProps) {
   const theme = useTheme();
   return (
     <>
       {diagrams.map((diagram) => (
-        <DiagramView key={diagram.id} diagram={diagram} layer={layers.get(diagram.id) ?? 0} selected={diagram.id === selectedId} theme={theme} {...rest} />
+        <DiagramView
+          key={diagram.id}
+          diagram={diagram}
+          layer={layers.get(diagram.id) ?? 0}
+          selected={diagram.id === selectedId}
+          theme={theme}
+          {...rest}
+          readOnly={rest.readOnly || lockedIds.has(diagram.id)}
+          locked={lockedIds.has(diagram.id)}
+        />
       ))}
     </>
   );
@@ -95,9 +106,10 @@ interface ViewProps extends DiagramHandlers {
   theme: Theme;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
-const DiagramView = memo(function DiagramView({ diagram, layer, selected, theme, tool, readOnly, onSelect, onEdit, onMove, onComment }: ViewProps) {
+const DiagramView = memo(function DiagramView({ diagram, layer, selected, theme, tool, readOnly, locked, onSelect, onEdit, onMove, onComment }: ViewProps) {
   const world = use(WorldContext);
   const drawn = useDrawn(diagram.source, theme);
   /** Where the diagram is shown while it's dragged, and until the server has the move. */
@@ -148,6 +160,7 @@ const DiagramView = memo(function DiagramView({ diagram, layer, selected, theme,
     <div
       data-no-pan
       data-diagram={diagram.id}
+      data-locked={locked || undefined}
       role="group"
       aria-label={label}
       tabIndex={0}

@@ -23,6 +23,8 @@ interface Canvas {
   wallpaper: CanvasWallpaperChoice | null; // a picture over the background colour, fixed to the view, or none: an id in CANVAS_WALLPAPERS, "dawn", "ocean", "dunes", "forest", "lake", "bloom", "aurora", "cosmos", or an uploaded file's name (IMAGE_FILE, isWallpaperFile())
   grid: "dots" | "lines" | "none";
   snap: boolean;           // items moved or added snap to the grid (GRID_SIZE, 24 world pixels)
+  hiddenItems: string[];   // ids of items not shown, for everyone (items.flags)
+  lockedItems: string[];   // ids of items nobody can change until they're unlocked (items.flags)
 }
 
 interface CanvasThumbnail {
@@ -38,6 +40,8 @@ Rules, in `src/server/canvases.ts`:
 - **The owner** (`createdBy`, matched by name, like a comment's author) can lock, unlock and delete it, and change it while locked. The default canvas has no owner, so it can't be locked or deleted.
 - **Locked:** nobody but the owner can add, reply, like, edit, delete, resolve, rename or change the background and grid (`requireUnlocked()`).
 - **Deleting** removes the canvas's file and every thread on it. A thread's `anchor.objectId` is the item its pin is on (a template's item, or a note, shape or other item people added), or `null`; on any canvas, pins on an item move with it. The list of canvases (`CanvasSummary`) adds `threads`, `open`, `updatedAt` (the latest of the canvas's creation and its threads' updates) and `online` (who has it open); these are worked out when sent, not stored. The rules are below.
+
+- **Hidden and locked items** (`src/server/flags.ts`): two lists of ids on the canvas, for items of every kind. Anyone who can change the canvas can change them (`setFlags()`). `handle()` in `index.ts` refuses a message that changes, moves or deletes a locked item (`itemsChangedBy()`, `refuseLocked()`), and the item tools refuse too; a new `z` is allowed, and so is a move that only follows the item's frame (`carriedWhileLocked()`). The eraser passes over locked and hidden strokes. A deleted item keeps its flags, so restoring it restores them; a copy of the canvas has the same items hidden and locked. The canvases list leaves both out (`canvasSummaries()`).
 
 ## Sticky note
 
@@ -622,7 +626,7 @@ interface HistoryEntry {
                        // model.edited (library model, colour, finish, materials or wireframe), model.reshaped (shape or explosion), model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, model.extracted, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
-                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased,
+                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased, items.hidden, items.shown, items.locked, items.unlocked (count),
                        // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored,
                        // image.added, image.moved, image.resized, image.deleted, image.restored,
                        // shape.added, shape.edited (type, look or text), shape.moved, shape.resized, shape.deleted, shape.restored,

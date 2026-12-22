@@ -203,6 +203,8 @@ export class CanvasStore extends JsonStore<Canvas> {
       canvas.wallpaper ??= DEFAULT_CANVAS_OPTIONS.wallpaper;
       canvas.grid ??= DEFAULT_CANVAS_OPTIONS.grid;
       canvas.snap ??= DEFAULT_CANVAS_OPTIONS.snap;
+      canvas.hiddenItems ??= [];
+      canvas.lockedItems ??= [];
       this.items.set(canvas.id, canvas);
     }
     if (!this.items.has(DEFAULT_CANVAS_ID)) {
@@ -215,6 +217,8 @@ export class CanvasStore extends JsonStore<Canvas> {
         locked: false,
         thumbnail: null,
         robots: 0,
+        hiddenItems: [],
+        lockedItems: [],
         ...DEFAULT_CANVAS_OPTIONS,
       });
     }

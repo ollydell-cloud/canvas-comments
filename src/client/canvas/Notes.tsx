@@ -63,12 +63,14 @@ interface LayerProps extends NoteHandlers {
   editing: { noteId: string; session: string } | null;
   /** Locked by someone else, or not connected: notes can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each note's and diagram's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's sticky notes, in world space, above the template's items and below the pins; stacked with the diagrams by `layers`. */
-export function NotesLayer({ notes, selectedId, editing, layers, ...rest }: LayerProps) {
+export function NotesLayer({ notes, selectedId, editing, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {notes.map((note) => (
@@ -79,6 +81,8 @@ export function NotesLayer({ notes, selectedId, editing, layers, ...rest }: Laye
           session={editing?.noteId === note.id ? editing.session : null}
           layer={layers.get(note.id) ?? 0}
           {...rest}
+          readOnly={rest.readOnly || lockedIds.has(note.id)}
+          locked={lockedIds.has(note.id)}
         />
       ))}
     </>
@@ -93,6 +97,7 @@ interface ViewProps extends NoteHandlers {
   session: string | null;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
 const NoteView = memo(function NoteView({
@@ -102,6 +107,7 @@ const NoteView = memo(function NoteView({
   session,
   tool,
   readOnly,
+  locked,
   onSelect,
   onEdit,
   onStopEdit,
@@ -159,6 +165,7 @@ const NoteView = memo(function NoteView({
     <div
       data-no-pan
       data-note={note.id}
+      data-locked={locked || undefined}
       role="group"
       aria-label={`Sticky note${text ? `: ${text}` : ", empty"}`}
       tabIndex={editing ? -1 : 0}

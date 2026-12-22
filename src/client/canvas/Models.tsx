@@ -59,12 +59,14 @@ interface LayerProps extends ModelHandlers {
   selectedId: string | null;
   preview: ModelPreview | null;
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's 3D models, from the library and made to order, in world space, stacked with the notes, diagrams and widgets by `layers`. */
-export function ModelsLayer({ models, selectedId, preview, layers, ...rest }: LayerProps) {
+export function ModelsLayer({ models, selectedId, preview, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {models.map((model) => (
@@ -75,6 +77,8 @@ export function ModelsLayer({ models, selectedId, preview, layers, ...rest }: La
           layer={layers.get(model.id) ?? 0}
           selected={model.id === selectedId}
           {...rest}
+          readOnly={rest.readOnly || lockedIds.has(model.id)}
+          locked={lockedIds.has(model.id)}
         />
       ))}
     </>
@@ -88,9 +92,23 @@ interface FrameProps extends ModelHandlers {
   selected: boolean;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
-const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, tool, readOnly, onSelect, onMove, onResize, onEdit, onComment }: FrameProps) {
+const ModelFrame = memo(function ModelFrame({
+  model,
+  preview,
+  layer,
+  selected,
+  tool,
+  readOnly,
+  locked,
+  onSelect,
+  onMove,
+  onResize,
+  onEdit,
+  onComment,
+}: FrameProps) {
   const world = use(WorldContext);
   const zoom = use(SettledZoomContext);
   /** Where and how big it's shown while dragged or resized, and until the server has the change. */
@@ -164,6 +182,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
     <div
       data-no-pan
       data-model={model.id}
+      data-locked={locked || undefined}
       role="group"
       aria-label={label}
       tabIndex={0}

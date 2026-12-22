@@ -152,16 +152,25 @@ interface LayerProps extends WidgetHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: widgets can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here. */
+  lockedIds: ReadonlySet<string>;
   /** Each note's, diagram's and widget's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's live data widgets, in world space, stacked with the notes and diagrams by `layers`. */
-export function WidgetsLayer({ widgets, selectedId, layers, ...rest }: LayerProps) {
+export function WidgetsLayer({ widgets, selectedId, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {widgets.map((widget) => (
-        <WidgetFrame key={widget.id} widget={widget} layer={layers.get(widget.id) ?? 0} selected={widget.id === selectedId} {...rest} />
+        <WidgetFrame
+          key={widget.id}
+          widget={widget}
+          layer={layers.get(widget.id) ?? 0}
+          selected={widget.id === selectedId}
+          {...rest}
+          readOnly={rest.readOnly || lockedIds.has(widget.id)}
+        />
       ))}
     </>
   );

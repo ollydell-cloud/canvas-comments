@@ -52,9 +52,9 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
-- **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**).
+- **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
 
-Frames always lie under everything else, so nothing in one is ever hidden behind it. A frame can hold smaller frames. To select what's in a frame, hold **Shift** and drag inside it.
+Frames always lie under everything else, so nothing in one is ever hidden behind it. A frame can hold smaller frames. To select what's in a frame, hold **Shift** and drag inside it. The [Layers](layers.md) panel lists each frame with what's in it, and can hide or lock it all.
 
 ## Undo
 

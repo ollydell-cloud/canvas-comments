@@ -257,6 +257,8 @@ interface Props {
   wallpaper?: CanvasWallpaperChoice | null;
   grid?: CanvasGrid;
   snap?: boolean;
+  /** More buttons at the end of the zoom controls. */
+  controls?: ReactNode;
 }
 const NO_ITEMS: CanvasItem[] = [];
 
@@ -279,6 +281,7 @@ export function InfiniteCanvas({
   wallpaper = null,
   grid: gridKind = "dots",
   snap = false,
+  controls,
 }: Props) {
   // The template's items and the notes: everything "fit", the map and the thumbnail show.
   const items = useMemo(() => (noteItems.length ? [...templateItems, ...noteItems] : templateItems), [templateItems, noteItems]);
@@ -1109,6 +1112,7 @@ export function InfiniteCanvas({
             Map
           </button>
         </Tooltip>
+        {controls}
       </div>
     </div>
   );

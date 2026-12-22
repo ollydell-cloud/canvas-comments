@@ -274,6 +274,16 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 - **Deleting** one with something in it asks whether to delete that too.
 - **Tests:** `frames.test.ts`, `layers.test.ts`.
 
+### Layers panel
+
+`LayersPanel.tsx` (`P`, or the button at the end of the zoom controls, `InfiniteCanvas`'s `controls`) lists every item, front first, with what's in each frame under it. The list is worked out by `layerRows()` in `layerTree.ts`.
+
+- **Hidden and locked** items are two lists on the canvas ([Data model](data-model.md#canvas)), changed with `items.flags` through `changes.setFlags()`. `flagTargets()` says which items an eye or padlock changes: the row's, or the whole selection if it's in it, and what's in any frame among them. So hiding a frame marks each item, and one dropped there later isn't hidden.
+- **Hidden:** `Board` keeps everything in `live`, and only what's shown in `rt` (`useShown()`), so hidden items are in no layer, map, thumbnail or selection. `everyItem` and `framed` have them, so a frame still carries them.
+- **Locked:** each layer passes `readOnly` to a locked item. All but videos and widgets also get `data-locked`, which lets the pointer through (`styles.css`). Rectangles, **Select all** and Shift + click leave locked items out. One selected in the panel shows **Unlock** instead of its options.
+- **Order:** `placedZ()` in `src/shared/layers.ts` gives the new `z`s to put an item right over or under another, usually only its own; `dropPlace()` allows only places in the same frame.
+- **Tests:** `layerTree.test.ts`, `layers.test.ts`, `flags.test.ts`.
+
 ## 3D models
 
 There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and models from the **model library** that people add (`LibraryModel.tsx`).

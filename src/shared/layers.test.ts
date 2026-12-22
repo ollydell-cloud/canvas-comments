@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Arrange, type Layered, arrangedZ, byLayer, layerRanks } from "./layers.js";
+import { type Arrange, type Layered, arrangedZ, byLayer, layerRanks, placedZ } from "./layers.js";
 
 const item = (id: string, z: number, createdAt = "2026-12-13T10:00:00.000Z"): Layered => ({ id, z, createdAt });
 const stack = [item("a", 1), item("b", 2), item("c", 3), item("d", 4)];
@@ -72,5 +72,30 @@ describe("frames", () => {
     expect(arrangedZ(all, "large", "front")).toBeNull();
     expect(arrangedZ(all, "a", "backward")).toBeNull();
     expect(moved(all, "a", "front")).toEqual(["large", "small", "b", "c", "d", "a"]);
+  });
+});
+
+describe("placing one item right over or under another", () => {
+  const placed = (items: Layered[], id: string, where: "over" | "under", other: string) => {
+    const z = placedZ(items, id, where, other);
+    return { order: order(items.map((i) => ({ ...i, z: z.get(i.id) ?? i.z }))).join(""), changed: [...z.keys()].join("") };
+  };
+  it("changes only the item moved", () => {
+    expect(placed(stack, "a", "over", "c")).toEqual({ order: "bcad", changed: "a" });
+    expect(placed(stack, "d", "under", "b")).toEqual({ order: "adbc", changed: "d" });
+    expect(placed(stack, "a", "over", "d")).toEqual({ order: "bcda", changed: "a" });
+    expect(placed(stack, "d", "under", "a")).toEqual({ order: "dabc", changed: "d" });
+  });
+  it("changes nothing when it's there already, or beside itself, a frame or nothing", () => {
+    expect(placedZ(stack, "b", "over", "a").size).toBe(0);
+    expect(placedZ(stack, "b", "under", "c").size).toBe(0);
+    expect(placedZ(stack, "b", "over", "b").size).toBe(0);
+    expect(placedZ([...stack, { ...item("f", 9), type: "frame" }], "a", "over", "f").size).toBe(0);
+    expect(placedZ(stack, "a", "over", "gone").size).toBe(0);
+  });
+  it("raises items sharing a layer only as far as it must", () => {
+    const same = [item("a", 1), item("b", 1), item("c", 1), item("d", 9)];
+    expect(placed(same, "a", "over", "b")).toEqual({ order: "bacd", changed: "ac" });
+    expect(placed([item("a", 0), item("b", 0), item("c", 0)], "c", "under", "b")).toEqual({ order: "acb", changed: "cb" });
   });
 });
