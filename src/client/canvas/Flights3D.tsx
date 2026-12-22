@@ -562,7 +562,9 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
           </div>
         )}
         {shownH >= 90 && (
-          <div className={`absolute bottom-2 left-2 z-10 flex gap-2 ${w < NARROW_CONTROLS ? "flex-col-reverse items-start" : "items-end"}`}>
+          <div
+            className={`absolute bottom-2 left-2 z-10 flex gap-2 has-[[role=menu]]:z-20 ${w < NARROW_CONTROLS ? "flex-col-reverse items-start" : "items-end"}`}
+          >
             <div role="group" aria-label="Turn and zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
               <Tooltip label="Turn left" detail={how}>
                 <button type="button" aria-label="Turn left" className={button} onClick={() => change({ turn: orbit.turn - TURN_STEP })}>

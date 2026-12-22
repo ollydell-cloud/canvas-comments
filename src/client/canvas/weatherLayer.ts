@@ -34,10 +34,10 @@ export interface LayerInfo {
 
 /** The layers, one shown at a time, in the Layers menu's order. */
 export const LAYERS: readonly LayerInfo[] = [
-  { id: "winds", name: "Winds", about: "Speed and direction at a flight level", set: "winds", byLevel: true },
-  { id: "turbulence", name: "Turbulence", about: "Likely at a flight level, from wind shear: an estimate", set: "winds", byLevel: true },
-  { id: "temperature", name: "Temperature", about: "At a flight level: warmer or colder than usual there", set: "air", byLevel: true },
-  { id: "clouds", name: "Clouds", about: "How much of the sky is cloud at a flight level", set: "air", byLevel: true },
+  { id: "winds", name: "Winds", about: "Speed and direction, by height", set: "winds", byLevel: true },
+  { id: "turbulence", name: "Turbulence", about: "Where it's likely, from wind shear: an estimate", set: "winds", byLevel: true },
+  { id: "temperature", name: "Temperature", about: "Warmer or colder than usual, by height", set: "air", byLevel: true },
+  { id: "clouds", name: "Clouds", about: "How much of the sky is cloud, by height", set: "air", byLevel: true },
   { id: "precipitation", name: "Precipitation", about: "Rain and snow in the last hour", set: "surface", byLevel: false },
   { id: "pressure", name: "Pressure", about: "At sea level, with isobars", set: "surface", byLevel: false },
 ];
