@@ -4709,7 +4709,8 @@ const heartbeat = setInterval(() => {
 }, 30_000);
 
 server.listen(PORT, () => {
-  console.log(`canvas-comments listening on :${PORT} (${store.size} threads on ${canvases.size} canvases in ${DATA_ROOT})`);
+  const address = server.address(); // PORT=0 takes any free one (testkit.ts)
+  console.log(`canvas-comments listening on :${typeof address === "object" ? address?.port : PORT} (${store.size} threads on ${canvases.size} canvases in ${DATA_ROOT})`);
 });
 
 async function shutdown(signal: string): Promise<void> {
