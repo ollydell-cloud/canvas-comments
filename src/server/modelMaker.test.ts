@@ -97,11 +97,11 @@ describe("the finished file", () => {
     await expect(fetchModel("https://cdn.tripo3d.ai/a.glb", fake(503, {}).fetchFn)).rejects.toMatchObject({ temporary: true });
   });
 
-  it("is refused when it's cut short, empty, kept in pieces elsewhere or needs a decoder", () => {
+  it("is refused when it's cut short, empty, or kept in pieces elsewhere, but not when it's compressed", () => {
     expect(glbProblem(MODEL)).toBeNull();
     expect(glbProblem(MODEL.subarray(0, -4))).toMatch(/incomplete/);
     expect(glbProblem(glb({}))).toMatch(/nothing/);
     expect(glbProblem(glb({ meshes: [{}], images: [{ uri: "https://evil.test/a.png" }] }))).toMatch(/elsewhere/);
-    expect(glbProblem(glb({ meshes: [{}], extensionsRequired: ["KHR_draco_mesh_compression"] }))).toMatch(/compressed/);
+    expect(glbProblem(glb({ meshes: [{}], extensionsRequired: ["KHR_draco_mesh_compression"] }))).toBeNull();
   });
 });

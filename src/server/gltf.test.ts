@@ -42,3 +42,25 @@ describe("wrapGltf", () => {
     expect(glbProblem(wrapGltf(null))).toMatch(/nothing/);
   });
 });
+
+describe("a compressed file", () => {
+  const packed = (count: unknown, byteStride: unknown, name = "EXT_meshopt_compression") => ({
+    ...model(3),
+    bufferViews: [{ buffer: 0, extensions: { [name]: { buffer: 0, count, byteStride } } }],
+    extensionsRequired: [name],
+  });
+
+  it("is taken, unless it unpacks to far more than a model needs", () => {
+    expect(glbProblem(wrapGltf({ ...model(3), extensionsRequired: ["KHR_draco_mesh_compression", "KHR_texture_basisu"] }))).toBeNull();
+    for (const name of ["EXT_meshopt_compression", "KHR_meshopt_compression"]) {
+      expect(glbProblem(wrapGltf(packed(1000, 16, name)))).toBeNull();
+      expect(glbProblem(wrapGltf(packed(4e9, 256, name)))).toMatch(/unpacked/);
+    }
+    expect(glbProblem(wrapGltf(packed("many", 16)))).toMatch(/unpacked/);
+  });
+
+  it("can't claim more corners than the most triangles have", () => {
+    const claims = { ...model(3), accessors: [{ count: 3 }, { count: 2e9 }] };
+    expect(glbProblem(wrapGltf(claims))).toMatch(/unpacked/);
+  });
+});

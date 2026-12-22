@@ -63,7 +63,7 @@ Pictures can be at most 8 MB, after the app has made big ones smaller. The messa
 
 ### My 3D model won't add
 
-The message at the top of the page says why. Save the model as a **.glb** file, without compression, at most 25 MB. See [Upload your own model](3d-models.md#upload-your-own-model).
+The message at the top of the page says why. Save the model as a **.glb** file, at most 25 MB. If it still won't go, save it with less detail. See [Upload your own model](3d-models.md#upload-your-own-model).
 
 ### Is anything private?
 

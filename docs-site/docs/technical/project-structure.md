@@ -325,6 +325,7 @@ sidebar_label: Project structure
 │           ├── tiles.test.ts       Tests that the tiles cover a view exactly, wrap round the world and stop at the poles
 │           ├── tableSearch.ts      A table's search: what each row is searched by, and the rows a query keeps
 │           ├── tableSearch.test.ts Tests for the table's search
+│           ├── gltfLoader.ts       The page's one glTF loader, with the Draco, Meshopt and KTX2 decoders, and counting what a file really holds
 │           ├── modelConvert.ts     Makes a .glb of an uploaded .gltf, .stl or .obj file with three.js, and checks it opens (loaded only when needed)
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid

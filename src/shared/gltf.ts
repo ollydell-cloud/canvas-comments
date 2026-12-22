@@ -5,8 +5,10 @@ import { LIMITS } from "./protocol.js";
  * server before one is kept, and in the browser before one is uploaded.
  */
 
-/** glTF extensions a file may need that the canvas's loader can't do without extra decoders. */
-const UNREADABLE = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu"];
+/** Meshopt's names in a file: the first came first, and most files have it. */
+const MESHOPT = ["EXT_meshopt_compression", "KHR_meshopt_compression"];
+/** The most a file's Meshopt-compressed parts may unpack to, in bytes: a detailed model with every kind of corner data is well within it. */
+const UNPACKED_BYTES_MAX = 160 * 1024 * 1024;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.map((x) => (isRecord(x) ? x : {})) : []);
@@ -32,14 +34,27 @@ export function triangleCount(gltf: Record<string, unknown>): number {
   }, 0);
 }
 
-/** What's wrong with a glTF file's description (its JSON), or null if the canvas can draw it: it must have a mesh, need no decoder the canvas lacks, hold everything it needs, and not be too detailed. */
+/**
+ * Whether opening a file would take far more memory than drawing it could need, by what it says of
+ * itself: a small file can claim, or unpack to, any size.
+ */
+function overblown(gltf: Record<string, unknown>): boolean {
+  const cornersMax = LIMITS.modelTrianglesMax * 3;
+  if (list(gltf.accessors).some((a) => typeof a.count === "number" && a.count > cornersMax)) return true;
+  const unpacked = list(gltf.bufferViews).reduce((sum, view) => {
+    const packed = MESHOPT.map((name) => (isRecord(view.extensions) ? view.extensions[name] : undefined)).find(isRecord);
+    return sum + (packed ? Number(packed.count) * Number(packed.byteStride) : 0);
+  }, 0);
+  return !(unpacked <= UNPACKED_BYTES_MAX); // not a number, too
+}
+
+/** What's wrong with a glTF file's description (its JSON), or null if the canvas can draw it: it must have a mesh, hold everything it needs, and not be too detailed. */
 export function gltfProblem(gltf: unknown): string | null {
   if (!isRecord(gltf) || !Array.isArray(gltf.meshes) || gltf.meshes.length === 0) return "there's nothing in it";
   const files = [...list(gltf.buffers), ...list(gltf.images)];
   if (files.some((f) => f.uri !== undefined && !(typeof f.uri === "string" && f.uri.startsWith("data:")))) return "parts of it are kept elsewhere";
-  if (Array.isArray(gltf.extensionsRequired) && gltf.extensionsRequired.some((e) => UNREADABLE.includes(e as string)))
-    return "it's compressed in a way the canvas can't read";
   if (triangleCount(gltf) > LIMITS.modelTrianglesMax) return `it has more than ${LIMITS.modelTrianglesMax.toLocaleString("en")} triangles`;
+  if (overblown(gltf)) return "it's too big once it's unpacked";
   return null;
 }
 
