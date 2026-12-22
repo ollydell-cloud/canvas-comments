@@ -105,6 +105,15 @@ If a token has a handle, you can ask the assistant using it to do something by w
 - **You see it working:** once it has picked one up, the thread shows **✨ *your name*'s assistant is typing…** until it replies, for at most 5 minutes.
 - A mention in a resolved thread reopens it.
 
+### When several assistants work at once
+
+An assistant can claim the items it's working on, so another one doesn't change them at the same time. Claimed items have a dashed outline and the assistant's name, such as **✨ *your name*'s assistant is working on this**.
+
+- **Only other assistants are held back.** People can move, change or delete a claimed item as usual.
+- **From a comment:** an assistant that **Can also edit** claims the item your comment is pinned to when it picks up your mention, and lets go when it replies.
+- **For a bigger job,** ask it to claim the items first and release them when it's done.
+- **Claims run out** 5 minutes after the assistant's last change, so a stopped assistant doesn't keep them.
+
 To add or change a handle later, select **Add one** or **Change** next to a token in **Your tokens**, type it, and select **Save**. Leave it empty to remove it.
 
 ### Claude

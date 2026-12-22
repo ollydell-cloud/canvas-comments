@@ -1030,6 +1030,12 @@ export const isAgentName = (author: string) => author.startsWith(`${AGENT_MARK} 
 /** How long the outline around items an assistant just changed shows, in ms. */
 export const AGENT_FLASH_MS = 1500;
 
+/** An item an AI assistant is working on, and the assistant's name: other assistants can't change it meanwhile. */
+export interface ItemClaim {
+  itemId: string;
+  by: string;
+}
+
 /** A box on the canvas, in world coordinates: its top left corner and size. */
 export interface WorldBox {
   x: number;
@@ -1872,6 +1878,8 @@ export type ServerMessage =
   | { type: "cursors.move"; cursors: { id: string; author: string; at: Point | null; status?: string }[] }
   /** An AI assistant (`by`, its name) just changed the items in these boxes: outlined for AGENT_FLASH_MS, in its colour. */
   | { type: "items.flash"; by: string; boxes: WorldBox[] }
+  /** Every item AI assistants are working on now, when that changes, and after hello if there are any. People can still change them. */
+  | { type: "claims"; claims: ItemClaim[] }
   /**
    * The sender's request was handled and changed nothing that has its own answer (e.g. an edit
    * to the same text). Any message with a `requestId` gets exactly one answer: a message carrying

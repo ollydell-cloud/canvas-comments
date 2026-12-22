@@ -1523,6 +1523,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want separate or private conversations on one canvas, or to move or resize the panel.
 
+### 142. An assistant claims the items it's working on, and only other assistants are held back
+
+**Decision:** An AI assistant can hold items on a canvas. While it does, other assistants' item tools refuse to change them and say who has them; everyone sees a dashed outline with its name. The built-in assistants claim by themselves while they answer: the item the comment is pinned to, and whatever they change. An agent with an access token claims the pinned item by picking up a mention, or any items with `claim_items`, and lets go by replying, with `release_items`, or 5 minutes after its last change. This finishes step 4 of the Canvas Comment project's `spec-comment-steered-agents.md`.
+
+**Why:**
+- **Turns weren't enough:** 140 orders the assistants in one thread, but two threads, a panel or a person's own agent can still be at the same item at once.
+- **Never people:** a claim is an agreement between programs. Someone who sees an assistant doing the wrong thing has to be able to step in at once.
+- **A refusal, not a wait:** the tool answers at once and says to leave the item, so an assistant does the rest of its work instead of spending its owner's credit waiting.
+- **Per token and per answer, not per person:** Ada's Cursor and Ada's Claude are two workers, though both act as Ada.
+- **Claims run out:** nothing says when an agent has crashed.
+
+**Cost:**
+- **Lost on restart:** claims are in memory only, like presence.
+- **An agent has to be asked, or choose, to claim:** a single change by an agent with a token claims nothing, since nothing says when it's done.
+- **Can be renewed for ever:** an agent that keeps changing things keeps its items (at most 50) from other assistants. People can still change them, and revoking its token stops it.
+
+**Revisit when:** people want to take an item back from an assistant, or agents need to claim an area rather than items.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -32,6 +32,7 @@ import {
 import { handlesMentioned, mentionReplyName, mentionedProviders } from "../shared/mentions.js";
 import { HANDOVERS_MAX, MentionTurns, THREADS_PER_PERSON, type Turn } from "./mentionTurns.js";
 import { MentionInbox, type QueuedMention } from "./mentionInbox.js";
+import { CLAIMS_MAX, CLAIM_TTL_MS, Claims } from "./claims.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
 import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
@@ -554,17 +555,23 @@ const server = http.createServer(async (req, res) => {
       res.setHeader("retry-after", String(allowed.retryAfterS));
       return sendJson(res, 429, { error: "Too many requests. Try again in a moment." });
     }
-    return handleMcp(req, res, {
-      data: MCP_DATA,
-      writes: MCP_WRITES,
-      author: (token) => {
-        const checked = tokens.check(token);
-        const name = checked ? accounts.get(checked.accountId)?.name : undefined;
-        return checked && name ? { name, scope: checked.scope, tokenId: checked.id } : null;
-      },
-      origin: originOf(req.headers) ?? "",
-      version: RELEASE.version ?? "dev",
-    });
+    // Who's asking, for claims: filled in once the token is checked.
+    const agent: Acting = {};
+    return actingAs.run(agent, () =>
+      handleMcp(req, res, {
+        data: MCP_DATA,
+        writes: MCP_WRITES,
+        author: (token) => {
+          const checked = tokens.check(token);
+          const name = checked ? accounts.get(checked.accountId)?.name : undefined;
+          if (!checked || !name) return null;
+          Object.assign(agent, { key: tokenKey(checked.id), canEdit: checked.scope === "edit" } satisfies Acting);
+          return { name, scope: checked.scope, tokenId: checked.id };
+        },
+        origin: originOf(req.headers) ?? "",
+        version: RELEASE.version ?? "dev",
+      }),
+    );
   }
   // The signed-in person's access tokens for the MCP endpoint (tokens.ts).
   if (await handleTokens(req, res, url, { tokens, accountId: signedInAccountId(req), origin: originOf(req.headers) })) return;
@@ -866,6 +873,13 @@ function agentTyping(m: QueuedMention, on: boolean): void {
   broadcastTyping(m.canvasId);
 }
 
+/** An agent is done with a mention: it stops showing as typing there, and lets go of the item the thread is pinned to. */
+function mentionDone(m: QueuedMention): void {
+  agentTyping(m, false);
+  const itemId = store.get(m.threadId)?.anchor.objectId;
+  if (itemId) claims.release(m.canvasId, tokenKey(m.tokenId), [itemId]);
+}
+
 function onlineByCanvas(): Map<string, string[]> {
   const names = new Map<string, Set<string>>();
   for (const [ws, author] of authors) {
@@ -936,15 +950,71 @@ function mcpThread(threadId: string, author: string): Thread {
  * ("adding a note"), the changed items' boxes are outlined for a moment, and if the assistant
  * wasn't there, everyone's list of who's on the canvas gains it (agents.ts).
  */
+/** Which assistant a tool call is by. Not set for a person's own change. */
+interface Acting {
+  /**
+   * What it's shown as while the built-in assistant runs tools for someone: "Claude (for Ada)". Unset for
+   * an agent through MCP, which doesn't say what model it is: "✨ Ada's assistant".
+   */
+  name?: string;
+  /** Tells assistants apart for claims: one answer by a built-in assistant, or an access token (tokenKey()). */
+  key?: string;
+  /** Whether it can change items at all: not with a token that can only comment. */
+  canEdit?: boolean;
+  /** Claims what it changes by itself, and lets go when it has answered: the built-in assistants (actAs()). */
+  answering?: boolean;
+}
+
+/** The assistant behind the change being made: set by actAs() for a built-in one's answer, and for each request to /mcp. */
+const actingAs = new AsyncLocalStorage<Acting>();
+
+const tokenKey = (tokenId: string) => `token:${tokenId}`;
+
+/** Items assistants are working on (claims.ts), so others' tools leave them alone. */
+const claims = new Claims((canvasId) => broadcast({ type: "claims", claims: claims.on(canvasId) }, canvasId));
+
 /**
- * What an assistant's pointer is called while the built-in assistant runs tools for someone:
- * "Claude (for Ada)", set by answerQuestion() and answerMention() around the provider's answer.
- * Unset for an agent through MCP, which doesn't say what model it is: "✨ Ada's assistant".
+ * Runs a built-in assistant's answer as "Claude (for Ada)": it claims `itemId` (what its thread is pinned to), if
+ * it can, and whatever it changes, and lets go of them all when it's done, however it ends, or as soon as it's
+ * `stopped`.
  */
-const actingAs = new AsyncLocalStorage<string>();
+async function actAs<T>(canvasId: string, name: string, itemId: string | null, run: () => Promise<T>, stopped?: AbortSignal): Promise<T> {
+  const key = `answer:${randomUUID()}`;
+  if (itemId) claimPinned(canvasId, itemId, { key, name });
+  stopped?.addEventListener("abort", () => claims.release(canvasId, key), { once: true });
+  try {
+    return await actingAs.run({ name, key, canEdit: true, answering: true }, run);
+  } finally {
+    claims.release(canvasId, key);
+  }
+}
+
+/** Claims the item a thread is pinned to for an assistant asked about it there, unless another has it or it isn't an item the tools change. */
+function claimPinned(canvasId: string, itemId: string, holder: { key: string; name: string }): void {
+  const found = mcpItem(canvasId, itemId);
+  if (found && found.item.deletedAt === null) claims.take(canvasId, [itemId], holder);
+}
+
+/**
+ * Before an assistant changes these items: refused if another assistant has claimed one. A built-in
+ * assistant claims them; one with a token keeps what it has claimed for longer. Nothing for a person.
+ */
+function claimToChange(canvasId: string, owner: string, itemIds: readonly string[]): void {
+  const acting = actingAs.getStore();
+  if (!acting?.key) return;
+  const held = claims.heldByOther(canvasId, itemIds, acting.key);
+  if (held) throw claimedError(held);
+  claims.take(canvasId, acting.answering ? itemIds : [], { key: acting.key, name: acting.name ?? agentNameFor(owner) });
+}
+
+const claimedError = ({ itemId, by }: { itemId: string; by: string }) =>
+  new UserError(
+    `Nothing was changed: another assistant (${by}) is working on the item ${itemId}, so you can't change it until it's done (${CLAIM_TTL_MS / 60_000} minutes after its last change at most). ` +
+      "Leave that item, do what you can without it, and say so in your answer.",
+  );
 
 function agentActed(canvasId: string, owner: string, at: Point, status: string, flash: WorldBox[] = []): void {
-  const { move, arrived } = agents.act(canvasId, owner, { x: Math.round(at.x), y: Math.round(at.y) }, status, actingAs.getStore());
+  const { move, arrived } = agents.act(canvasId, owner, { x: Math.round(at.x), y: Math.round(at.y) }, status, actingAs.getStore()?.name);
   broadcast({ type: "cursors.move", cursors: [move] }, canvasId);
   if (flash.length > 0) broadcast({ type: "items.flash", by: move.author, boxes: flash }, canvasId);
   if (arrived) broadcastPresence(canvasId);
@@ -979,7 +1049,8 @@ const agentSweep = setInterval(() => {
     broadcast({ type: "cursors.move", cursors: change.moves }, change.canvasId);
     if (change.left) broadcastPresence(change.canvasId);
   }
-  for (const m of inbox.sweep()) agentTyping(m, false); // picked up 5 minutes ago and never marked
+  for (const m of inbox.sweep()) mentionDone(m); // picked up 5 minutes ago and never marked
+  claims.sweep();
 }, 1000);
 agentSweep.unref();
 
@@ -1018,7 +1089,7 @@ const MCP_WRITES: McpWrites = {
     const comment = thread.comments.at(-1)!;
     await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
     agentActed(thread.canvasId, author, thread.anchor, "replying");
-    for (const m of inbox.answered(author, thread.id)) agentTyping(m, false); // it answered a mention there
+    for (const m of inbox.answered(author, thread.id)) mentionDone(m); // it answered a mention there
     return thread;
   },
   async mentions(author, tokenId, canvasId, waitMs) {
@@ -1031,6 +1102,9 @@ const MCP_WRITES: McpWrites = {
         return [];
       }
       agentTyping(m, true);
+      const canvas = canvases.get(m.canvasId);
+      const mayChange = actingAs.getStore()?.canEdit && canvas && (!canvas.locked || canvas.createdBy === author);
+      if (mayChange && thread.anchor.objectId) claimPinned(m.canvasId, thread.anchor.objectId, { key: tokenKey(tokenId), name: agentNameFor(author) });
       return [
         {
           mentionId: m.id,
@@ -1044,8 +1118,26 @@ const MCP_WRITES: McpWrites = {
   },
   async markMention(_author, tokenId, mentionId) {
     const m = inbox.mark(tokenId, mentionId);
-    if (m) agentTyping(m, false);
+    if (m) mentionDone(m);
     return m !== null;
+  },
+  async claimItems(author, canvasId, itemIds) {
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const ids = [...new Set(itemIds)];
+    for (const id of ids) liveItem(canvas.id, id);
+    const key = actingAs.getStore()?.key;
+    if (!key) throw new UserError("Only an assistant can claim items.");
+    limitWrite(author, "actions");
+    const held = claims.heldByOther(canvas.id, ids, key);
+    if (held) throw claimedError(held);
+    if (!claims.take(canvas.id, ids, { key, name: agentNameFor(author) }))
+      throw new UserError(`You can hold at most ${CLAIMS_MAX} items on a canvas. Let some go with release_items first.`);
+    return { claimed: ids, seconds: CLAIM_TTL_MS / 1000 };
+  },
+  async releaseItems(_author, canvasId, itemIds) {
+    const key = actingAs.getStore()?.key;
+    return key ? claims.release(requireCanvas(canvasId).id, key, itemIds) : [];
   },
   async resolve(author, threadId, resolved) {
     limitWrite(author, "actions");
@@ -1159,6 +1251,7 @@ const MCP_WRITES: McpWrites = {
       const assetId = changes.model === undefined ? found.item.assetId : cleanMcpModel(changes.model);
       refuseLook(assetId, changes.look);
     }
+    claimToChange(canvas.id, author, [itemId]);
     const before = snapshot(found);
     if (await applyItemChanges(author, canvas.id, found, changes)) {
       lastBatches.set(canvas.id, author, [{ before, after: snapshot(found) }]);
@@ -1173,6 +1266,11 @@ const MCP_WRITES: McpWrites = {
     const found = moves.map((m) => liveItem(canvas.id, m.itemId));
     // Every move checked first, so a mistake doesn't leave half of them done.
     moves.forEach((m, i) => refuseFields(found[i]!, { w: m.w, h: m.h }));
+    claimToChange(
+      canvas.id,
+      author,
+      moves.map((m) => m.itemId),
+    );
     moves.forEach(() => limitWrite(author, "notes"));
     const steps: BatchStep[] = [];
     try {
@@ -1203,6 +1301,7 @@ const MCP_WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const ids = [...new Set(itemIds)];
     const found = ids.map((id) => liveItem(canvas.id, id));
+    claimToChange(canvas.id, author, ids);
     ids.forEach(() => limitWrite(author, "notes"));
     // In the order given: the first ends up lowest of them, the last on top.
     const base = to === "front" ? topZ(canvas.id) : bottomZ(canvas.id) - ids.length;
@@ -1247,6 +1346,7 @@ const MCP_WRITES: McpWrites = {
       return !f || f.item.deletedAt !== null;
     });
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't items on this canvas: ${missing.join(", ")}.`);
+    claimToChange(canvas.id, author, ids);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
     const befores = (found as McpItem[]).map(snapshot);
@@ -1287,6 +1387,11 @@ const MCP_WRITES: McpWrites = {
       const adding = back.filter((f) => f.kind === kind).length;
       if (adding > 0 && room.count(canvas.id) + adding > room.max) throw new UserError(`A canvas can hold at most ${room.max} ${room.name}.`);
     }
+    claimToChange(
+      canvas.id,
+      author,
+      back.map((f) => f.item.id),
+    );
     back.forEach(() => limitWrite(author, "notes"));
     const befores = back.map(snapshot);
     for (const f of back) await bringBack(author, canvas.id, f);
@@ -1717,6 +1822,7 @@ const lastBatches = new LastBatches<BatchStep>();
 /** An item an assistant just added: shown on the canvas, and its adding kept as its last change. */
 function agentAdded(canvasId: string, owner: string, f: McpItem): void {
   lastBatches.set(canvasId, owner, [{ before: null, after: snapshot(f) }]);
+  claimToChange(canvasId, owner, [f.item.id]); // new, so nobody else has it
   agentShowed(canvasId, owner, "adding", f);
 }
 
@@ -1750,6 +1856,7 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
  * someone has changed since is left alone (`skipped`). Answers the changed items' boxes, for the outline.
  */
 async function undoBatch(owner: string, canvasId: string, by: string): Promise<{ undone: number; skipped: number; boxes: WorldBox[] }> {
+  const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
   const steps = lastBatches.take(canvasId, owner);
   if (!steps) throw new UserError("There's nothing of the assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
   let undone = 0;
@@ -1757,7 +1864,8 @@ async function undoBatch(owner: string, canvasId: string, by: string): Promise<{
   const boxes: WorldBox[] = [];
   for (const step of [...steps].reverse()) {
     const current = mcpItem(canvasId, step.after.item.id);
-    if (!current || JSON.stringify(current.item) !== JSON.stringify(step.after.item)) {
+    const held = key && claims.heldByOther(canvasId, [step.after.item.id], key);
+    if (!current || held || JSON.stringify(current.item) !== JSON.stringify(step.after.item)) {
       skipped++;
       continue;
     }
@@ -1815,6 +1923,7 @@ const MCP_DATA: McpData = {
   models: (id) => models.live(id),
   shapes: (id) => shapes.live(id),
   strokes: (id) => strokes.live(id),
+  claims: (id) => claims.on(id),
 };
 
 /** Who's on a canvas, to everyone on it, and to the index, which shows who's on each canvas. */
@@ -2089,7 +2198,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       canvasId,
       (threadId) => store.get(threadId)?.canvasId === canvasId,
     );
-    const got = await actingAs.run(mentionReplyName(provider, author), () =>
+    const got = await actAs(canvasId, mentionReplyName(provider, author), null, () =>
       answer(provider, key, conversationFor(assistant, content, true), fetch, tools, apiKeys?.model(accountId, provider)),
     );
     apiKeys?.checked(accountId, provider);
@@ -2271,7 +2380,13 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
       canHandTo: others.map((p) => AI_PROVIDER_INFO[p].assistant),
       ...(turn.handovers > 0 ? { handover: mentionedIn } : {}),
     });
-    const got = await actingAs.run(name, () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)));
+    const got = await actAs(
+      canvasId,
+      name,
+      canvas.locked && canvas.createdBy !== author ? null : start.anchor.objectId,
+      () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)),
+      stopped,
+    );
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
     next = mentionedProviders(got.text).find((p) => others.includes(p)); // at most one, so turns can't multiply
@@ -2800,6 +2915,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         shapes: shapes.live(canvas.id),
       });
       send(ws, typingMessage(canvas.id));
+      const claimed = claims.on(canvas.id);
+      if (claimed.length) send(ws, { type: "claims", claims: claimed });
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, {
         type: "cursors",
@@ -2941,6 +3058,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       }
       robots.stop(canvas.id);
       agents.forget(canvas.id);
+      claims.forget(canvas.id);
       inbox.forget(canvas.id);
       lastBatches.forget(canvas.id);
       syncFeeds();

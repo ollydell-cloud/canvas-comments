@@ -203,6 +203,7 @@ channels:
       cursor: { $ref: "#/components/messages/cursor" }
       cursorsMove: { $ref: "#/components/messages/cursorsMove" }
       itemsFlash: { $ref: "#/components/messages/itemsFlash" }
+      claims: { $ref: "#/components/messages/claims" }
       ok: { $ref: "#/components/messages/ok" }
       error: { $ref: "#/components/messages/error" }
 
@@ -1048,6 +1049,11 @@ operations:
     title: An AI assistant just changed these items
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/itemsFlash" }]
+  sendClaims:
+    action: send
+    title: Which items AI assistants are working on
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/claims" }]
   sendOk:
     action: send
     title: A request changed nothing with its own answer
@@ -2840,6 +2846,23 @@ components:
                 y: { type: number }
                 w: { type: number }
                 h: { type: number }
+    claims:
+      name: claims
+      title: claims
+      summary: Every item AI assistants are working on now, when that changes, and after hello if there are any. Other assistants' tools can't change them meanwhile; people can.
+      payload:
+        type: object
+        required: [type, claims]
+        properties:
+          type: { const: claims }
+          claims:
+            type: array
+            items:
+              type: object
+              required: [itemId, by]
+              properties:
+                itemId: { $ref: "#/components/schemas/Id" }
+                by: { $ref: "#/components/schemas/Author" }
     ok:
       name: ok
       title: ok

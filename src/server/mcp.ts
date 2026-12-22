@@ -18,6 +18,7 @@ import {
   type Shape,
   type ShapeType,
   type Stroke,
+  type ItemClaim,
   type TokenScope,
   type Thread,
   type Video,
@@ -71,6 +72,8 @@ export interface McpData {
   models(canvasId: string): CanvasModel[];
   shapes(canvasId: string): Shape[];
   strokes(canvasId: string): Stroke[];
+  /** Items assistants are working on now (claims.ts). */
+  claims(canvasId: string): ItemClaim[];
 }
 
 /** Where a new thread is pinned: a point, and the item it's on (a note, checklist… id from get_canvas), if any. */
@@ -111,6 +114,10 @@ export interface McpWrites {
   mentions(author: string, tokenId: string, canvasId: string | undefined, waitMs: number): Promise<Omit<MentionView, "url">[]>;
   /** Clears one of the token's mentions; false if it has no such mention (already cleared, or too old). */
   markMention(author: string, tokenId: string, mentionId: string): Promise<boolean>;
+  /** Claims items for the agent asking, so other assistants' tools leave them alone: all of them or none. */
+  claimItems(author: string, canvasId: string, itemIds: string[]): Promise<{ claimed: string[]; seconds: number }>;
+  /** Lets go of items the agent asking has claimed: these, or all on the canvas. Answers the ones let go. */
+  releaseItems(author: string, canvasId: string, itemIds?: string[]): Promise<string[]>;
 }
 
 /** A mention of an agent's handle, as get_mentions gives it: the thread, what it's pinned to, and the request. */
@@ -348,6 +355,8 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     locked: canvas.locked,
     updatedAt: canvas.updatedAt,
     bounds: bounds && place(bounds),
+    /** Items an assistant is working on, which others can't change until it's done. */
+    claims: data.claims(canvasId),
     region: region ? place(region) : null,
     threads: shown.slice(0, MAX_THREADS).map(threadView),
     threadsLeftOut: {
@@ -624,7 +633,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; claims are items another assistant (by) is working on, which you can't change until it's done. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -1044,6 +1053,40 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         if (moves.length === 0) return { url: link(canvasId), items: [], note: "They're already lined up that way." };
         const moved = await writes.moveItems(author, canvasId, moves);
         return { url: link(canvasId), items: moved.map(itemView) };
+      }),
+  );
+
+  add(
+    "claim_items",
+    {
+      title: "Claim items",
+      description:
+        "Claims items you're about to work on for several steps, so other AI assistants can't change them meanwhile; people still can, and see your name on them. " +
+        "All of them or none: it fails if another assistant has one. A claim lasts until release_items, or 5 minutes after your last change or claim on the canvas. " +
+        "The item a mention's thread is pinned to is claimed for you when get_mentions gives you the mention. Not needed for a single change.",
+      inputSchema: { canvasId, itemIds },
+      annotations: { title: "Claim items", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemIds }) =>
+      change(async () => {
+        const result = await writes.claimItems(author, canvasId, itemIds);
+        return { url: link(canvasId), ...result };
+      }),
+  );
+
+  add(
+    "release_items",
+    {
+      title: "Release claimed items",
+      description:
+        "Lets go of items you claimed with claim_items or by picking up a mention, so other assistants can change them. Do it as soon as you're done.",
+      inputSchema: { canvasId, itemIds: itemIds.optional().describe("The items to let go. Default: all you hold on this canvas.") },
+      annotations: { title: "Release claimed items", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemIds }) =>
+      change(async () => {
+        const released = await writes.releaseItems(author, canvasId, itemIds);
+        return { url: link(canvasId), released };
       }),
   );
 

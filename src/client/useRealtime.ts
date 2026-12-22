@@ -23,6 +23,7 @@ import {
   type ServerMessage,
   type Thread,
   type Typing,
+  type ItemClaim,
   type Widget,
   type CanvasModel,
   type Checklist,
@@ -89,6 +90,8 @@ export interface Realtime {
   typing: Typing;
   /** Assistants waiting for their turn in each thread, next first. */
   turnsWaiting: Typing;
+  /** Items AI assistants are working on, for their outlines. */
+  claims: readonly ItemClaim[];
   /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
   removedBy: Readonly<Record<string, string>>;
   /** Everyone else's cursors on this canvas. Changes don't re-render the board: subscribe to the store. */
@@ -282,6 +285,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
   const [typing, setTyping] = useState<Typing>({});
+  const [claims, setClaims] = useState<readonly ItemClaim[]>([]);
   const [turnsWaiting, setTurnsWaiting] = useState<Typing>({});
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
   const [historyAdded, setHistoryAdded] = useState<HistoryEntry[]>([]);
@@ -355,6 +359,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       }
       setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
       setTurnsWaiting((prev) => (Object.keys(prev).length ? {} : prev));
+      setClaims((prev) => (prev.length ? [] : prev)); // sent again after hello, if there are any
       cursors.clear();
       later();
     };
@@ -671,6 +676,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "cursors.move":
             cursors.moveAll(msg.cursors);
             break;
+          case "claims":
+            setClaims(msg.claims);
+            break;
           case "items.flash":
             cursors.flash(msg.by, msg.boxes);
             break;
@@ -860,6 +868,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     accounts,
     typing,
     turnsWaiting,
+    claims,
     removedBy,
     cursors,
     moveCursor,
