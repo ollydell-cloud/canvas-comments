@@ -1684,6 +1684,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** those are added (part two), or components need an order that places don't give.
 
+### 151. Many items are added at once, all or none, and don't count against the rate limit
+
+**Decision:** `items.create`, and the tool `add_items` for assistants, add up to 500 items of any kinds in one change. If one is refused, none is added. It's one message to everyone (`items.added`), one line in the history and one undo step. The rate limit doesn't count it (decided by the owner, 22 Dec 2026): its size and each kind's most per canvas hold it back. People use it to copy and paste a selection, or a frame with what's in it.
+
+**Why:**
+- **A drawing was slow:** Claude redrew a map with 429 shapes, one message each, in over four minutes, held back by the limit.
+- **All or none:** half a drawing is harder to put right than none, for an assistant above all. The error says which item was wrong.
+- **Names within a call (`ref`):** an assistant doesn't know a new frame's id until it's answered. A name lets it build a whole page in one call.
+- **Frames are pasted beside the last one:** a frame holds what lies on it, so a copy laid on other items would take them, and undoing the paste wouldn't put them back.
+
+**Cost:**
+- **Bigger messages:** a WebSocket message or MCP request can be 1 MB, not 64 KB.
+- **A script can fill a canvas quickly,** up to each kind's most. Deleting is one action too.
+- **Undoing a batch saves at the end:** `savingOnce()` writes each file once when many items change, so others see the change a moment before it's on disk.
+
+**Revisit when:** someone fills canvases with it, or 500 is too few.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

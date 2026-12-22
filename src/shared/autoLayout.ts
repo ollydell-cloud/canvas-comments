@@ -74,7 +74,9 @@ export function layOut(before: readonly LaidItem[] | null, after: readonly LaidI
   const was = new Map((before ?? []).map((i) => [i.id, i]));
   const wasIn = framesOf(before ?? []);
   const now = new Map(after.map((i) => [i.id, { ...i }]));
-  const owner = framesOf(after);
+  /** Frames added straight into another: they have no place of their own yet, so nothing lies in them but what's put there by name. */
+  const placeless = new Set(after.filter((i) => i.frame && joins.has(i.id) && !was.has(i.id)).map((i) => i.id));
+  const owner = framesOf(after.filter((i) => !placeless.has(i.id)));
   /** Whether frame `a` is `of` or round it. */
   const isRound = (a: string | undefined, of: string): boolean => {
     for (let f: string | undefined = of; f !== undefined; f = owner.get(f)) if (f === a) return true;
@@ -83,6 +85,7 @@ export function layOut(before: readonly LaidItem[] | null, after: readonly LaidI
 
   // 1. What's in each laid out frame. Inner frames first, so an item goes to the innermost.
   for (const f of [...frames].sort((a, b) => a.w * a.h - b.w * b.h)) {
+    if (placeless.has(f.id)) continue;
     const l = f.layout!;
     const tail: LaidItem[] = [];
     let end = along(f, l).at + l.padding;

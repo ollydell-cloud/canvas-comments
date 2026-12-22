@@ -87,6 +87,11 @@ Select a frame and choose **Download as image**. You get a PNG named after the f
 
 Click a shape with the **Comment** tool to pin a comment to it: the comment moves with the shape. AI assistants can add, change and replace shapes too (see [Use it from an AI assistant](ai-assistants.md) and [Ask AI about a canvas](ai-assistant-widget.md)).
 
-## Not yet
+## Copy a shape or a frame
 
-You can't yet copy and paste shapes. This is coming. To move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).
+With the **Select** tool, select it and press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V**. Paste again for another. You can paste on another canvas too.
+
+- **A shape** is pasted a little down and to the right of the last one.
+- **A frame** is copied with everything in it, and pasted beside the last one, in the next empty place. Its rows and columns come too. Hidden items in it are left out.
+
+To copy, move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).

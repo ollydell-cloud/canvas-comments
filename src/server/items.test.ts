@@ -1,7 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "../shared/protocol.js";
-import { cleanItemIds, cleanPlacementChanges, forEachItem, itemMessage, updateMessage } from "./items.js";
+import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, itemMessage, makeEach, updateMessage } from "./items.js";
 import { UserError } from "./threads.js";
+
+describe("cleanNewItems", () => {
+  const note = { type: "note.create", x: 0, y: 0, color: "yellow" };
+  const many = (length: number) => Array.from({ length }, () => note);
+  it("takes the create messages of the kinds that can be added in a batch", () => {
+    expect(cleanNewItems([note, { type: "shape.create" }])).toHaveLength(2);
+    expect(cleanNewItems(many(LIMITS.batchMax))).toHaveLength(LIMITS.batchMax);
+  });
+  it("refuses none, too many, and anything else", () => {
+    for (const bad of [[], "a", many(LIMITS.batchMax + 1)]) expect(() => cleanNewItems(bad)).toThrow(UserError);
+    for (const bad of [null, {}, { type: "note.delete" }, { type: "assistant.create" }, { type: "items.create", items: [] }, { type: "canvas.create" }])
+      expect(() => cleanNewItems([note, bad])).toThrow(/item 2/);
+  });
+});
+
+describe("makeEach", () => {
+  it("makes them all, in order", async () => {
+    expect(await makeEach([1, 2], async (n) => n * 2)).toEqual([2, 4]);
+  });
+  it("names the one that broke a rule", async () => {
+    const make = async (n: number) => {
+      if (n === 2) throw new UserError("Too big.");
+    };
+    await expect(makeEach([1, 2, 3], make)).rejects.toThrow("Nothing was added. Item 2 of 3: Too big.");
+  });
+});
 
 describe("cleanItemIds", () => {
   it("keeps each id once, in order", () => {

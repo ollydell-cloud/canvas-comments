@@ -77,6 +77,7 @@ Several selected items show a dashed box round them all. Then:
 - **Pick one:** click inside the box without dragging to select just the item under the pointer.
 - **Line them up:** in the bar that opens, the six align buttons line up their left edges, centres or right edges, or their top edges, middles or bottom edges. **Space out evenly across** and **Space out evenly down** make the gaps between three or more items equal, keeping the first and last where they are.
 - **Arrange:** **Bring to front** or **Send to back** moves them all, keeping their order among themselves.
+- **Copy them:** press **⌘ + C** (Mac) or **Ctrl + C**, then **⌘ + V** or **Ctrl + V** to paste copies of them all, a little down and to the right, on this canvas or another. If there's a [frame](shapes-and-text.md#frames) among them, what's in it comes too, and the copies go beside the last ones, in the next empty place. Comments aren't copied. Up to 500 items at once.
 - **Frame them:** adds a [frame](shapes-and-text.md#frames) round them, to move them together from then on.
 - **Delete:** the bin button, or **Delete**.
 - **Stop:** press **Escape**, or click an empty part of the canvas.

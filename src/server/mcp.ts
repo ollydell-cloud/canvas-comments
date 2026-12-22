@@ -28,6 +28,7 @@ import {
   type Video,
   type CanvasImage,
   type Widget,
+  type AddedItem,
 } from "../shared/protocol.js";
 import { UserError } from "./threads.js";
 import { bearerToken } from "./tokens.js";
@@ -53,7 +54,7 @@ import {
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
-import { flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
+import { type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { framesOf } from "../shared/frames.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
@@ -109,6 +110,11 @@ export interface McpWrites {
   /** `into`: a frame with a layout to put it in, and its place in the order. */
   addItem(author: string, canvasId: string, item: NewItem, into?: Into): Promise<ChangedItem>;
   /**
+   * Adds several items in one change, the first lowest: all or none. `joins`: those put in a frame by name, by id, for
+   * the layouts (empty once they've placed them).
+   */
+  addItems(author: string, canvasId: string, entries: readonly NewEntry[]): Promise<{ items: ChangedItem[]; joins: ReadonlyMap<string, Join> }>;
+  /**
    * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
    * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
    */
@@ -142,6 +148,13 @@ export interface McpWrites {
 export interface Into {
   frame?: string;
   index?: number;
+}
+
+/** One item of add_items: `ref` names it for the ones after it, whose `into.frame` may be a ref instead of an id. */
+export interface NewEntry {
+  item: NewItem;
+  into?: Into;
+  ref?: string;
 }
 
 /** A mention of an agent's handle, as get_mentions gives it: the thread, what it's pinned to, and the request. */
@@ -263,16 +276,7 @@ export interface ItemChanges {
 }
 
 /** An item as it is after a change, with its kind. */
-export type ChangedItem =
-  | { kind: "note"; item: Note }
-  | { kind: "checklist"; item: Checklist }
-  | { kind: "diagram"; item: Diagram }
-  | { kind: "shape"; item: Shape }
-  | { kind: "image"; item: CanvasImage }
-  | { kind: "video"; item: Video }
-  | { kind: "widget"; item: Widget }
-  | { kind: "model"; item: CanvasModel }
-  | { kind: "stroke"; item: Stroke };
+export type ChangedItem = AddedItem;
 
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
@@ -300,8 +304,8 @@ export interface McpContext {
 export const MAX_THREADS = 200;
 /** The most matches search_comments returns. */
 export const MAX_RESULTS = 50;
-/** The largest request body read, in bytes: tool calls here are a few short arguments. */
-const MAX_BODY = 64 * 1024;
+/** The largest request body read, in bytes: room for a batch of items (add_items). */
+const MAX_BODY = LIMITS.messageBytesMax;
 
 const round = (n: number) => Math.round(n);
 /** A canvas's page, as route.tsx's canvasPath() (the client's). */
@@ -627,7 +631,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
         "then get_canvas for one canvas's comment threads, sticky notes, checklists, diagrams, shapes and 3D models, or search_comments " +
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
-          ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, update_item, move_items, arrange_items, ` +
+          ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, add_items, update_item, move_items, arrange_items, ` +
             "align_items, delete_items, restore_items, create_3d_model and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
           : caller
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
@@ -976,6 +980,26 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
   const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
 
+  /** What add_item takes for its item, and add_items for each of its. */
+  const itemFields = {
+    kind: z.enum(ADD_KINDS).describe("What to add."),
+    x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame is given."),
+    y: coordinate.optional().describe("Its top edge."),
+    frame: frame.optional(),
+    index: index.optional(),
+    layout: layout.optional(),
+    w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
+    h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
+    text: z.string().max(5000).optional().describe("A note's or shape's text."),
+    color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
+    title: z.string().min(1).max(200).optional().describe("A checklist's title."),
+    tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
+    mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
+    style: style.optional(),
+    model: model.optional().describe("A 3D model's id in the library, from list_models."),
+    look: look.optional(),
+  };
+
   add(
     "add_item",
     {
@@ -991,34 +1015,65 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
-        kind: z.enum(ADD_KINDS).describe("What to add."),
-        x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame is given."),
-        y: coordinate.optional().describe("Its top edge."),
-        frame: frame.optional(),
-        index: index.optional(),
-        layout: layout.optional(),
-        w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
-        h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
-        text: z.string().max(5000).optional().describe("A note's or shape's text."),
-        color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
-        title: z.string().min(1).max(200).optional().describe("A checklist's title."),
-        tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
-        mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
-        style: style.optional(),
-        model: model.optional().describe("A 3D model's id in the library, from list_models."),
-        look: look.optional(),
+        ...itemFields,
       },
       annotations: { title: "Add a note, checklist, diagram, shape or 3D model", ...WRITES },
     },
     async (args) =>
       change(async () => {
-        const { frame, index, x, y } = args;
-        if (frame === undefined && index !== undefined) throw new UserError("Give frame with index.");
-        if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
-          throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
-        const into = frame === undefined ? undefined : { frame, index };
-        const changed = await writes.addItem(author, args.canvasId, newItem({ ...args, x: x ?? 0, y: y ?? 0 }), into);
+        const { canvasId, ...given } = args;
+        const { item, into } = newEntry(given);
+        const changed = await writes.addItem(author, canvasId, item, into);
         return { url: link(changed.item.canvasId), item: itemView(changed) };
+      }),
+  );
+
+  add(
+    "add_items",
+    {
+      title: "Add many items at once",
+      description:
+        `Adds several notes, checklists, diagrams, shapes and 3D models to a canvas at once, as ${author}: one change, which undo_last_change takes back whole. ` +
+        "Use it instead of add_item for more than one item: a drawing, a page, a set of cards. Each has add_item's fields; later ones are drawn on top. " +
+        "To build a page in one call, give a frame with a layout a ref, and later items that ref as their frame: frames can go in frames this way too. " +
+        `If one item is wrong, nothing is added, and the answer says which. At most ${LIMITS.batchMax} in a call; for a big drawing, make several calls. ` +
+        "Answers each item's id and place, in the order given.",
+      inputSchema: {
+        canvasId,
+        items: z
+          .array(
+            z.object({
+              ...itemFields,
+              ref: z.string().min(1).max(100).optional().describe("A name of your own for this item, to use as frame in later ones in this call."),
+            }),
+          )
+          .min(1)
+          .max(LIMITS.batchMax)
+          .describe("The items, lowest first."),
+      },
+      annotations: { title: "Add many items at once", ...WRITES },
+    },
+    async ({ canvasId, items }) =>
+      change(async () => {
+        const entries = items.map((given, i) => {
+          try {
+            return newEntry(given);
+          } catch (err) {
+            if (err instanceof UserError) throw new UserError(`Nothing was added. Item ${i + 1} of ${items.length}: ${err.message}`);
+            throw err;
+          }
+        });
+        const added = await writes.addItems(author, canvasId, entries);
+        // Short: an assistant pays for every word of an answer about hundreds of items.
+        return {
+          url: link(canvasId),
+          items: added.items.map(({ kind, item }, i) => ({
+            id: item.id,
+            kind,
+            ...(entries[i]!.ref !== undefined && { ref: entries[i]!.ref }),
+            ...placeOf(item),
+          })),
+        };
       }),
   );
 
@@ -1326,6 +1381,23 @@ export function newItem(args: {
       return { kind, x, y, w, h, model, look };
   }
 }
+
+/** add_item's arguments, and one of add_items', as the item to add and the frame to put it in, or a UserError. */
+function newEntry(given: Omit<Parameters<typeof newItem>[0], "x" | "y"> & { x?: number; y?: number; frame?: string; index?: number; ref?: string }): NewEntry {
+  const { frame, index, ref, x, y, ...rest } = given;
+  if (frame === undefined && index !== undefined) throw new UserError("Give frame with index.");
+  if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
+    throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
+  return { item: newItem({ ...rest, x: x ?? 0, y: y ?? 0 }), into: frame === undefined ? undefined : { frame, index }, ref };
+}
+
+/** Where an item is, and its size if it has one of its own. */
+const placeOf = (item: { x: number; y: number; w?: number; h?: number }) => ({
+  x: round(item.x),
+  y: round(item.y),
+  ...(item.w !== undefined && { w: round(item.w) }),
+  ...(item.h !== undefined && { h: round(item.h) }),
+});
 
 /** A shape as the tools show it: its type, place and size (a line's may point either way), text and look. */
 function shapeView(s: Shape) {

@@ -29,6 +29,8 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["A"], "Open or close the AI assistant"],
       [["H"], "Highlighter tool: press and drag to draw see-through lines, over anything"],
       [["E"], "Eraser tool: press and drag over a highlighter line to rub out that part of it"],
+      [[MAC ? "⌘" : "Ctrl", "C"], "Copy what's selected: one item or several, with what's in a frame"],
+      [[MAC ? "⌘" : "Ctrl", "V"], "Paste it, a step down and to the right, or beside it for a frame"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
       [MAC ? ["Shift", "⌘", "Z"] : ["Ctrl", "Y"], "Redo"],
       [["Esc"], "Stop moving a thread, close the new comment box, stop playback, close the thread, then roll up the list"],

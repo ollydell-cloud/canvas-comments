@@ -52,6 +52,7 @@ sidebar_label: Project structure
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists
 │   │   ├── checklists.test.ts Tests for the checklist rules
 │   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
+│   │   ├── savingOnce.test.ts  Tests for writing each file once when many items change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change
 │   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor(), and mentionConversation() for a mention in a comment
@@ -65,7 +66,7 @@ sidebar_label: Project structure
 │   │   ├── images.test.ts     Tests for the picture rules
 │   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text), its defaults, fields, create, change
 │   │   ├── shapes.test.ts     Tests for the shape rules
-│   │   ├── items.ts           Several items of any kinds at once (items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
+│   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
@@ -336,7 +337,7 @@ sidebar_label: Project structure
 │           ├── tableSearch.test.ts Tests for the table's search
 │           ├── gltfLoader.ts       The page's one glTF loader, with the Draco, Meshopt and KTX2 decoders, and counting what a file really holds
 │           ├── modelConvert.ts     Makes a .glb of an uploaded .gltf, .stl or .obj file with three.js, and checks it opens (loaded only when needed)
-│           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
+│           ├── clipboard.ts        Copying and pasting a selected item, or several (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
 │           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas, and snapping to the grid (place, size); SettledZoomContext

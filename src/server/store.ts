@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   type Anchor,
   type Canvas,
@@ -73,6 +74,31 @@ function upgrade(thread: Thread): Thread {
 }
 
 /**
+ * What's been changed inside savingOnce(), to write when it ends: each store's items, by id. `open` until then: something it started
+ * that carries on afterwards (a timer, a model being made) saves as usual.
+ */
+const together = new AsyncLocalStorage<{ open: boolean; stores: Map<object, Map<string, () => Promise<void>>> }>();
+const batchNow = () => {
+  const batch = together.getStore();
+  return batch?.open ? batch.stores : undefined;
+};
+
+/**
+ * Runs a change to many items (a selection deleted, an assistant's batch undone), writing each file it touches once, at the end,
+ * rather than once an item: a canvas's shapes are one file. In memory they change at once; resolves when they're saved.
+ */
+export async function savingOnce<T>(run: () => Promise<T>): Promise<T> {
+  if (batchNow()) return run(); // part of one already
+  const batch = { open: true, stores: new Map<object, Map<string, () => Promise<void>>>() };
+  try {
+    return await together.run(batch, run);
+  } finally {
+    batch.open = false;
+    await Promise.all([...batch.stores.values()].flatMap((saves) => [...saves.values()].map((save) => save())));
+  }
+}
+
+/**
  * Keeps every item in memory and writes each change through to its `Backend` (one JSON file per
  * item, `<dir>/<id>.json`, unless another is given). Writes for the same item are queued so they
  * land in order.
@@ -109,6 +135,19 @@ class JsonStore<T extends { id: string }> {
   save(item: T): Promise<void> {
     this.requireValid(item.id);
     this.items.set(item.id, item);
+    const batch = batchNow();
+    if (batch) {
+      const saves = batch.get(this) ?? new Map<string, () => Promise<void>>();
+      batch.set(
+        this,
+        saves.set(item.id, () => this.write(this.items.get(item.id) ?? item)),
+      );
+      return Promise.resolve();
+    }
+    return this.write(item);
+  }
+
+  private write(item: T): Promise<void> {
     // Items are changed in place, so write what they are now, not what they are when the write runs.
     const snapshot = structuredClone(item);
     return this.enqueue(item.id, () => this.backend.write(snapshot));
@@ -117,6 +156,7 @@ class JsonStore<T extends { id: string }> {
   remove(id: string): Promise<void> {
     this.requireValid(id);
     this.items.delete(id);
+    batchNow()?.get(this)?.delete(id);
     return this.enqueue(id, () => this.backend.delete(id));
   }
 

@@ -278,6 +278,8 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a comment in{subject}</>;
     case "comment.restored":
       return <>brought back a comment in{subject}</>;
+    case "items.added":
+      return flagged("added", entry.count, subject);
     case "items.hidden":
       return flagged("hid", entry.count, subject);
     case "items.shown":

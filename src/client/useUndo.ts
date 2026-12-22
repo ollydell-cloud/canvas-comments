@@ -21,6 +21,8 @@ import {
   type FrameLayout,
   type ItemFlagChange,
   type ItemPlacementChange,
+  type AddedItem,
+  type NewItemMessage,
 } from "../shared/protocol.js";
 import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
 import {
@@ -86,6 +88,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "shape.create",
   "shape.update",
   "shape.delete",
+  "items.create",
   "items.update",
   "items.flags",
   "frame.layout",
@@ -161,6 +164,8 @@ export interface Undo {
   /** Changes any of a shape's fields. Resolves once the server has answered. `merge`: steps with the same key are one undo step (typing). */
   updateShape: (shapeId: string, fields: ShapeFields, merge?: string) => Promise<Answer> | null;
   deleteShape: (shapeId: string) => boolean;
+  /** Adds several items of any kinds at once (a paste): one undo step. Resolves with them, in the order given. */
+  createItems: (items: NewItemMessage[]) => Promise<AddedItem[]> | null;
   /** Moves or re-layers several items of any kinds at once: one undo step. */
   updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
   /** Gives a frame a layout, or none; `inside`: what's in it, put back where it was when this is undone. */
@@ -277,6 +282,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isImage(answer)) record({ step: { kind: "imageDelete", imageId: answer.id }, label: "new picture" });
           } else if (msg.type === "shape.create") {
             if (isShape(answer)) record({ step: { kind: "shapeDelete", shapeId: answer.id }, label: "new shape" });
+          } else if (msg.type === "items.create") {
+            const itemIds = Array.isArray(answer) ? (answer as AddedItem[]).map((a) => a.item.id) : [];
+            if (itemIds.length) record({ step: { kind: "itemsDelete", itemIds }, label: itemIds.length === 1 ? "paste" : "paste items" });
           } else if (msg.type === "stroke.erase") {
             // Undo brings back the whole strokes and takes away the pieces left of them.
             if (isStrokesChange(answer) && answer.removed.length > 0)
@@ -299,7 +307,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isThread(answer)) record(addedStep(answer, before.threads.get(answer.id), me));
           } else if (msg.type === "threads.resolve") {
             // Exactly the threads the server changed (it skips ones already that way).
-            const changed = Array.isArray(answer) ? answer : [];
+            const changed = Array.isArray(answer) ? (answer as Thread[]) : [];
             if (changed.length > 0)
               record({
                 step: { kind: "resolve", threadIds: changed.map((t) => t.id), resolved: msg.resolved === false },
@@ -394,6 +402,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
+  const createItems = useCallback((items: NewItemMessage[]) => change({ type: "items.create", items }) as Promise<AddedItem[]> | null, [change]);
   const updateItems = useCallback((items: ItemPlacementChange[]) => change({ type: "items.update", items }), [change]);
   const setLayout = useCallback(
     (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => {
@@ -499,6 +508,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     createShape,
     updateShape,
     deleteShape,
+    createItems,
     updateItems,
     setFlags,
     setLayout,

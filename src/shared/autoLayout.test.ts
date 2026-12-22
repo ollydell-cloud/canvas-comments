@@ -155,6 +155,25 @@ describe("putting items in a frame by name", () => {
   });
 });
 
+describe("many added at once, frames in frames by name", () => {
+  it("puts a page together: a column holding a heading, a row of two and a button", () => {
+    const made = [frame("f", 1000, 0, 320, 240), box("h", 0, 0, 200, 40), frame("r", 0, 0, 320, 240, row), box("p", 0, 0), box("q", 0, 0), box("z", 0, 0)];
+    const joins = new Map(Object.entries({ h: { frame: "f" }, r: { frame: "f" }, p: { frame: "r" }, q: { frame: "r" }, z: { frame: "f" } }));
+    const page = laid([], made, joins);
+    expect(order(page)).toBe("hrz");
+    expect(order(page, "r")).toBe("pq");
+    expect(at(page, "r").slice(0, 2)).toEqual([1020, 70]);
+    expect(at(page, "q")).toEqual([1150, 90, 100, 50]);
+  });
+  it("leaves alone what lies where a frame is before it's placed", () => {
+    const near = box("a", 340, 60);
+    const before = laid(null, [frame("f", 0, 0, 320, 240), box("b", 40, 40), near]);
+    const after = laid(before, [...before, frame("g", 320, 20, 320, 240)], new Map([["g", { frame: "f" }]]));
+    expect(order(after)).toBe("bg");
+    expect(at(after, "a")).toEqual([340, 60, 100, 50]);
+  });
+});
+
 describe("frames in frames", () => {
   // A column f of two rows, g (a, b) and h (c).
   const page = laid(null, [

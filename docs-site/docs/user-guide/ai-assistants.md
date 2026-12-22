@@ -64,7 +64,7 @@ Everything it does is shown **as you**, with your name and avatar, and everyone 
 1. Click **✨ *your name*'s assistant** among the people on the canvas.
 2. Click **Undo its last change**.
 
-That puts back everything it changed in its last step, such as all the notes it just moved, within 30 minutes. It only takes back what that assistant changed: if someone has changed something else on the same item since, that stays, and anything changed again since is left as it is.
+That puts back everything it changed in its last step, such as all the notes it just moved or a whole drawing it added at once, within 30 minutes. It only takes back what that assistant changed: if someone has changed something else on the same item since, that stays, and anything changed again since is left as it is.
 
 Each of your assistants has its own last step to undo. If **Claude (for *your name*)** and **ChatGPT (for *your name*)** both worked on a button, open either one to undo just its part. Assistants connected with access tokens share the name **✨ *your name*'s assistant**: click the button again to undo the next one's.
 

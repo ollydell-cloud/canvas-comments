@@ -32,6 +32,7 @@ import {
   type CanvasImage,
   type Shape,
   type Assistant,
+  type AddedItem,
 } from "../shared/protocol.js";
 
 /**
@@ -213,6 +214,7 @@ export type Answer =
   | CanvasImage
   | Shape
   | Assistant
+  | AddedItem[]
   | History
   | Person
   | AgentUndone
@@ -490,6 +492,34 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             setThreads(next);
             setRemovedBy((prev) => ({ ...prev, [msg.threadId]: msg.by }));
             if (msg.requestId) settle(msg.requestId, null);
+            break;
+          }
+          case "items.added": {
+            // One update for them all, however many.
+            const now = latest.current;
+            const lists = {
+              note: new Map(now.notes),
+              checklist: new Map(now.checklists),
+              diagram: new Map(now.diagrams),
+              shape: new Map(now.shapes),
+              image: new Map(now.images),
+              video: new Map(now.videos),
+              widget: new Map(now.widgets),
+              model: new Map(now.models),
+              stroke: new Map(now.strokes),
+            };
+            for (const { kind, item } of msg.items) (lists[kind] as Map<string, typeof item>).set(item.id, item);
+            const has = (kind: AddedItem["kind"]) => msg.items.some((i) => i.kind === kind);
+            if (has("note")) setNotes((now.notes = lists.note));
+            if (has("checklist")) setChecklists((now.checklists = lists.checklist));
+            if (has("diagram")) setDiagrams((now.diagrams = lists.diagram));
+            if (has("shape")) setShapes((now.shapes = lists.shape));
+            if (has("image")) setImages((now.images = lists.image));
+            if (has("video")) setVideos((now.videos = lists.video));
+            if (has("widget")) setWidgets((now.widgets = lists.widget));
+            if (has("model")) setModels((now.models = lists.model));
+            if (has("stroke")) setStrokes((now.strokes = lists.stroke));
+            if (msg.requestId) settle(msg.requestId, msg.items);
             break;
           }
           case "note.upsert":

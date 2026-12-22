@@ -1,9 +1,9 @@
-import { LIMITS, type ClientMessage, type ItemPlacementChange } from "../shared/protocol.js";
+import { LIMITS, type ClientMessage, type ItemPlacementChange, type NewItemMessage } from "../shared/protocol.js";
 import { UserError } from "./threads.js";
 
 /**
- * Several items of any kinds changed at once (items.update, items.delete, items.restore): a
- * selection being dragged, aligned, layered or deleted. Each is done as its kind's own message,
+ * Several items of any kinds added or changed at once (items.create, items.update, items.delete,
+ * items.restore): a selection being pasted, dragged, aligned, layered or deleted. Each is done as its kind's own message,
  * so every kind keeps its rules, pinned comments and history in one place.
  */
 
@@ -38,6 +38,32 @@ export function cleanPlacementChanges(value: unknown): ItemPlacementChange[] {
     byId.set(id, { id, ...(x !== undefined && { x: x as number, y: y as number }), ...(z !== undefined && { z: z as number }) });
   }
   return [...byId.values()];
+}
+
+/** The new items of items.create: each a create message of a kind that can be added in a batch (its fields are checked by the kind's own rules). */
+export function cleanNewItems(value: unknown): NewItemMessage[] {
+  if (!Array.isArray(value) || value.length === 0) throw new UserError("Give at least one item to add.");
+  if (value.length > LIMITS.batchMax) throw new UserError(`At most ${LIMITS.batchMax} items at once.`);
+  for (const [i, entry] of (value as unknown[]).entries()) {
+    const type = typeof entry === "object" && entry !== null ? (entry as { type?: unknown }).type : undefined;
+    if (!ITEM_KINDS.some((kind) => kind !== "assistant" && type === `${kind}.create`))
+      throw new UserError(`Nothing was added: item ${i + 1} isn't one that can be added.`);
+  }
+  return value as NewItemMessage[];
+}
+
+/** Makes each of `items`, or none: one that breaks a rule is named by its place in the list, from 1. */
+export async function makeEach<T, M>(items: readonly T[], make: (item: T, index: number) => Promise<M>): Promise<M[]> {
+  const made: M[] = [];
+  for (const [i, item] of items.entries()) {
+    try {
+      made.push(await make(item, i));
+    } catch (err) {
+      if (err instanceof UserError) throw new UserError(`Nothing was added. Item ${i + 1} of ${items.length}: ${err.message}`);
+      throw err;
+    }
+  }
+  return made;
 }
 
 /** The message that changes one item of a kind: `{ type: "note.update", noteId, x, y, z }`. */

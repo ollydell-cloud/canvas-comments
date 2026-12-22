@@ -13,7 +13,7 @@ export const LIMITS = {
   threadsMax: 2000,
   /** Canvases, and the length of a canvas name. */
   canvasesMax: 100,
-  /** A thumbnail image, in bytes (before base64): small enough for one 64 KB WebSocket message. */
+  /** A thumbnail image, in bytes (before base64): small, since the dashboard shows many. */
   thumbnailBytesMax: 45_000,
   /** The fingerprint of the items a thumbnail shows. */
   thumbnailKeyMax: 64,
@@ -36,8 +36,10 @@ export const LIMITS = {
   historyExcerptMax: 80,
   /** A client's request id, echoed back to it (see thread.create). */
   requestIdMax: 64,
-  /** Thread ids in one threads.resolve. Keeps the message well under the 64 KB limit. */
+  /** Thread ids in one threads.resolve. And the most items in one items.* message. */
   batchMax: 500,
+  /** The largest message a client can send, and request to /mcp, in bytes: room for a batch of items (items.create, add_items). */
+  messageBytesMax: 1_000_000,
   /** How long the server keeps a deleted comment or thread, so whoever deleted it can bring it back with undo (comment.restore). */
   trashTtlMs: 24 * 60 * 60 * 1000,
   /** Steps kept in each of a page's undo and redo lists. */
@@ -1400,6 +1402,7 @@ export type HistoryType =
   | "assistant.asked"
   | "assistant.cleared"
   | "stroke.erased"
+  | "items.added"
   | "items.hidden"
   | "items.shown"
   | "items.locked"
@@ -1461,7 +1464,7 @@ export interface HistoryEntry {
   /** canvas.renamed: the old and new names. canvas.background, canvas.wallpaper and canvas.grid: the old and new names ("None" for no picture) ("Default", "Sky"; "Dots", "Lines"). canvas.snap: "on" or "off", in `to`. comment.added and comment.edited: the comment's first words, in `to`. */
   from?: string;
   to?: string;
-  /** threads.resolved, threads.reopened, and items.hidden, shown, locked and unlocked: how many. `subject` is then the item's words, if it's one. */
+  /** threads.resolved, threads.reopened, and items.added, hidden, shown, locked and unlocked: how many. `subject` is then the item's words, if it's one. */
   count?: number;
   /**
    * False for entries rebuilt from the threads, for the time before the canvas's changes were
@@ -1470,6 +1473,22 @@ export interface HistoryEntry {
    */
   recorded: boolean;
 }
+
+/** A new item in items.create: its kind's own create message, without a request id. AI assistants aren't added this way. */
+export type NewItemMessage = ClientMessage extends infer M ? (M extends { type: `${ItemsKind}.create` } ? Omit<M, "requestId"> : never) : never;
+type ItemsKind = "note" | "diagram" | "widget" | "model" | "checklist" | "stroke" | "video" | "image" | "shape";
+
+/** An item of any kind with its kind, as items.added carries them. */
+export type AddedItem =
+  | { kind: "note"; item: Note }
+  | { kind: "checklist"; item: Checklist }
+  | { kind: "diagram"; item: Diagram }
+  | { kind: "shape"; item: Shape }
+  | { kind: "image"; item: CanvasImage }
+  | { kind: "video"; item: Video }
+  | { kind: "widget"; item: Widget }
+  | { kind: "model"; item: CanvasModel }
+  | { kind: "stroke"; item: Stroke };
 
 /** One item's new place or layer in items.update: `x` and `y` together, `z`, or both. */
 export interface ItemPlacementChange {
@@ -1743,6 +1762,11 @@ export type ClientMessage =
   /** Brings back a shape deleted in the last LIMITS.trashTtlMs (undo). Answered with shape.upsert. */
   | { type: "shape.restore"; shapeId: string; requestId?: string }
   /**
+   * Adds several items of any kinds at once (a pasted selection): each its kind's own create message, the first lowest.
+   * All or none: if one is refused, nothing is added. At most LIMITS.batchMax. Answered with items.added.
+   */
+  | { type: "items.create"; items: NewItemMessage[]; requestId?: string }
+  /**
    * Moves or re-layers several items of any kinds at once (a selection being dragged, aligned or
    * brought to the front): each by its id, with any of its `x` and `y` (together) and `z`. Done as
    * each kind's own update, so its rules, pinned comments and history apply; items gone or not on
@@ -1900,6 +1924,8 @@ export type ServerMessage =
   | { type: "assistant.upsert"; assistant: Assistant; requestId?: string }
   /** An AI assistant was deleted, by `by`. */
   | { type: "assistant.remove"; assistantId: string; by: string; requestId?: string }
+  /** Several items were added at once (items.create, add_items), in the order given. To the canvas's clients; the sender's copy carries `requestId`. */
+  | { type: "items.added"; items: AddedItem[]; requestId?: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

@@ -557,6 +557,11 @@ function fakeWrites() {
       if (item.kind === "checklist") return { kind: "checklist", item: { ...checklist, canvasId, x: item.x, y: item.y, title: item.title ?? "Checklist" } };
       return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.kind === "model" ? item.model : (item.text ?? "") } };
     },
+    async addItems(author, canvasId, entries) {
+      calls.push(["addItems", author, canvasId, entries]);
+      const items = entries.map(({ item }, i): ChangedItem => ({ kind: "note", item: { ...note, id: `new${i}`, x: item.x, y: item.y } }));
+      return { items, joins: new Map() };
+    },
     async createModel(author, canvasId, wanted) {
       calls.push(["createModel", author, canvasId, wanted]);
       const model = createModel(canvasId, author, { x: wanted.x, y: wanted.y, assetId: PENDING_ASSET, name: wanted.name });
@@ -706,6 +711,7 @@ describe("handleMcp over HTTP", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "add_comment",
       "add_item",
+      "add_items",
       "add_note",
       "align_items",
       "arrange_items",
@@ -863,6 +869,38 @@ describe("handleMcp over HTTP", () => {
       ["claimItems", "Ada", "a", ["taken"]],
       ["releaseItems", "Ada", "a", undefined],
     ]);
+    await client.close();
+  });
+
+  it("adds many items in one call, some in frames made in it", async () => {
+    const client = await connect(TOKEN);
+    const items = [
+      { kind: "shape", x: 1, y: 2, style: { shapeType: "frame" }, layout: { direction: "row" }, ref: "page" },
+      { kind: "note", frame: "page", text: "Hi" },
+    ];
+    const answer = result(await client.callTool({ name: "add_items", arguments: { canvasId: "a", items } }));
+    expect(answer).toEqual({
+      url: "https://example.test/c/a",
+      items: [
+        { id: "new0", kind: "note", ref: "page", x: 1, y: 2 },
+        { id: "new1", kind: "note", x: 0, y: 0 },
+      ],
+    });
+    expect(fake.calls.at(-1)).toMatchObject([
+      "addItems",
+      "Ada",
+      "a",
+      [
+        { item: { kind: "shape", layout: { direction: "row" } }, ref: "page" },
+        { item: { kind: "note", text: "Hi" }, into: { frame: "page" } },
+      ],
+    ]);
+    const before = fake.calls.length;
+    const wrong = await client.callTool({ name: "add_items", arguments: { canvasId: "a", items: [items[0], { kind: "note", text: "Nowhere" }] } });
+    expect(result(wrong).error).toMatch(/Nothing was added. Item 2 of 2: Give an item x and y/);
+    const big = Array.from({ length: 500 }, (_, i) => ({ kind: "shape", x: i, y: 0, text: "A longer text, for a request over 64 KB".repeat(4) }));
+    expect(result(await client.callTool({ name: "add_items", arguments: { canvasId: "a", items: big } })).items).toHaveLength(500);
+    expect(fake.calls.length).toBe(before + 1);
     await client.close();
   });
 

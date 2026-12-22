@@ -23,6 +23,7 @@ import {
   MODEL_DEFAULT_SIZE,
   type CanvasModel,
   type WidgetView,
+  type AddedItem,
 } from "../shared/protocol.js";
 import { CommentsPanel, type Filter, FilterTabs, PlayButton, ThreadPopover } from "./CommentsPanel.js";
 import { PlaybackBar } from "./PlaybackBar.js";
@@ -101,7 +102,7 @@ import { flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js
 import { carried, frameContents, framesOf } from "../shared/frames.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
-import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
+import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, createMessageFor, itemToPaste, wordsOf } from "./canvas/clipboard.js";
 
 const VIEW_KEY = "canvas-comments:view";
 /** Where an open thread is shown: in the side panel, or in a card beside its pin. */
@@ -981,7 +982,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Shapes and text ----------
-  const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
+  const { createShape, updateShape, deleteShape, createItems, updateItems, deleteItems } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
   const framed = useMemo((): LaidItem[] => {
     const layouts = new Map(live.shapes.map((f) => [f.id, f.layout]));
@@ -1685,67 +1686,117 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const ownsClipboard = (e: ClipboardEvent) =>
     !(e.target as Element).closest?.("input, textarea, select, [contenteditable], dialog") && !window.getSelection()?.toString();
 
+  /** What copying these items keeps, with what's shown in the frames among them; null if there's nothing, or too much. */
+  const copyOf = (ids: readonly string[]): CopiedItem | null => {
+    const wanted = new Set(ids.flatMap((id) => [id, ...(contents.get(id) ?? [])]));
+    const all: AddedItem[] = [
+      ...rt.notes.map((item) => ({ kind: "note" as const, item })),
+      ...rt.checklists.map((item) => ({ kind: "checklist" as const, item })),
+      ...rt.diagrams.map((item) => ({ kind: "diagram" as const, item })),
+      ...rt.shapes.map((item) => ({ kind: "shape" as const, item })),
+      ...rt.images.map((item) => ({ kind: "image" as const, item })),
+      ...rt.videos.map((item) => ({ kind: "video" as const, item })),
+      ...rt.widgets.map((item) => ({ kind: "widget" as const, item })),
+      ...rt.models.filter((m) => m.assetId !== PENDING_ASSET).map((item) => ({ kind: "model" as const, item })), // nothing to copy until it's made
+      ...rt.strokes.map((item) => ({ kind: "stroke" as const, item })),
+    ];
+    const found = all.filter(({ item }) => wanted.has(item.id)).sort((a, b) => a.item.z - b.item.z);
+    const bounds = boxAround(found.map(({ item }) => boxes.get(item.id) ?? { x: item.x, y: item.y, w: 0, h: 0 }));
+    if (!bounds) return null;
+    const items = found.map(createMessageFor);
+    if (items.length > LIMITS.batchMax || JSON.stringify(items).length > LIMITS.messageBytesMax * 0.9) {
+      showError(`That's too much to copy at once: choose fewer than ${items.length} items (at most ${LIMITS.batchMax}).`);
+      return null;
+    }
+    const hasFrame = found.some(({ kind, item }) => kind === "shape" && item.type === "frame");
+    return {
+      kind: "items",
+      x: bounds.x,
+      y: bounds.y,
+      items,
+      picked: found.flatMap(({ item }, i) => (ids.includes(item.id) ? [i] : [])),
+      beside: hasFrame ? { w: bounds.w, h: bounds.h } : null,
+      label: wordsOf(found),
+    };
+  };
+
   // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
   const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e) || !e.clipboardData) return;
-    const item: CopiedItem | null = selectedImage
-      ? { kind: "image", x: selectedImage.x, y: selectedImage.y, w: selectedImage.w, h: selectedImage.h, file: selectedImage.file, name: selectedImage.name }
-      : selectedVideo
-        ? { kind: "video", x: selectedVideo.x, y: selectedVideo.y, w: selectedVideo.w, h: selectedVideo.h, url: selectedVideo.url }
-        : selectedChecklist
-          ? {
-              kind: "checklist",
-              x: selectedChecklist.x,
-              y: selectedChecklist.y,
-              w: selectedChecklist.w,
-              title: selectedChecklist.title,
-              tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
-            }
-          : selectedNote
-            ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
-            : selectedDiagram
-              ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
-              : selectedWidget
-                ? {
-                    kind: "widget",
-                    x: selectedWidget.x,
-                    y: selectedWidget.y,
-                    w: selectedWidget.w,
-                    h: selectedWidget.h,
-                    feedId: selectedWidget.feedId,
-                    view: selectedWidget.view,
-                    key: selectedWidget.key,
-                    label: widgetLabel(selectedWidget),
-                  }
-                : selectedModel && selectedModel.assetId !== PENDING_ASSET // nothing to copy until it's made
+    const several = grouped ? liveGroup : (selectedShape ?? selectedStroke) ? [(selectedShape ?? selectedStroke)!.id] : null;
+    const item: CopiedItem | null = several
+      ? copyOf(several)
+      : selectedImage
+        ? { kind: "image", x: selectedImage.x, y: selectedImage.y, w: selectedImage.w, h: selectedImage.h, file: selectedImage.file, name: selectedImage.name }
+        : selectedVideo
+          ? { kind: "video", x: selectedVideo.x, y: selectedVideo.y, w: selectedVideo.w, h: selectedVideo.h, url: selectedVideo.url }
+          : selectedChecklist
+            ? {
+                kind: "checklist",
+                x: selectedChecklist.x,
+                y: selectedChecklist.y,
+                w: selectedChecklist.w,
+                title: selectedChecklist.title,
+                tasks: selectedChecklist.tasks.map((t) => ({ text: t.text, done: t.done })),
+              }
+            : selectedNote
+              ? { kind: "note", x: selectedNote.x, y: selectedNote.y, text: selectedNote.text, color: selectedNote.color }
+              : selectedDiagram
+                ? { kind: "diagram", x: selectedDiagram.x, y: selectedDiagram.y, w: selectedDiagram.w, h: selectedDiagram.h, source: selectedDiagram.source }
+                : selectedWidget
                   ? {
-                      kind: "model",
-                      x: selectedModel.x,
-                      y: selectedModel.y,
-                      size: selectedModel.w,
-                      assetId: selectedModel.assetId,
-                      name: selectedModel.name,
-                      part: selectedModel.part,
-                      piece: selectedModel.piece,
-                      color: selectedModel.color,
-                      finish: selectedModel.finish,
-                      materials: selectedModel.materials,
-                      wireframe: selectedModel.wireframe,
-                      explode: selectedModel.explode,
-                      shape: selectedModel.shape,
-                      orientation: selectedModel.orientation,
-                      label: modelLabel(selectedModel),
+                      kind: "widget",
+                      x: selectedWidget.x,
+                      y: selectedWidget.y,
+                      w: selectedWidget.w,
+                      h: selectedWidget.h,
+                      feedId: selectedWidget.feedId,
+                      view: selectedWidget.view,
+                      key: selectedWidget.key,
+                      label: widgetLabel(selectedWidget),
                     }
-                  : null;
+                  : selectedModel && selectedModel.assetId !== PENDING_ASSET // nothing to copy until it's made
+                    ? {
+                        kind: "model",
+                        x: selectedModel.x,
+                        y: selectedModel.y,
+                        size: selectedModel.w,
+                        assetId: selectedModel.assetId,
+                        name: selectedModel.name,
+                        part: selectedModel.part,
+                        piece: selectedModel.piece,
+                        color: selectedModel.color,
+                        finish: selectedModel.finish,
+                        materials: selectedModel.materials,
+                        wireframe: selectedModel.wireframe,
+                        explode: selectedModel.explode,
+                        shape: selectedModel.shape,
+                        orientation: selectedModel.orientation,
+                        label: modelLabel(selectedModel),
+                      }
+                    : null;
     if (!item) return;
     e.preventDefault();
     e.clipboardData.setData("text/plain", clipboardText(item));
     e.clipboardData.setData(CLIPBOARD_TYPE, copyItem(item));
   });
 
-  /** Pastes a copied note or diagram, a step right of and below the last one, and selects it. One undo step each. */
+  /** Pastes a copied item, or several, a step right of and below the last, and selects them. One undo step each time. */
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
+    if (item.kind === "items") {
+      createItems(item.items)?.then(
+        (added) => {
+          const picked = item.picked.flatMap((i) => (added[i] ? [added[i]] : []));
+          if (item.beside) canvas.current?.reveal({ x: item.x, y: item.y, ...item.beside }); // it may be out of view
+          if (picked.length === 1) return selectOne(picked[0]!.kind, picked[0]!.item.id);
+          deselectEach();
+          setGroup(picked.map((a) => a.item.id));
+        },
+        () => {},
+      );
+      return;
+    }
     if (item.kind === "model") {
       const { x, y, size, assetId, name, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = item;
       createModel({ x, y, w: size, h: size, assetId, name, part, piece, color, finish, materials, wireframe, explode, shape, orientation })?.then(
@@ -1801,13 +1852,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     );
   };
 
+  /** Whether no item lies in a box: a frame it's wholly inside doesn't count. */
+  const isFree = (box: { x: number; y: number; w: number; h: number }) => !framed.some((i) => touches(i, box) && !(i.frame && encloses(i, box)));
+
   // Pasting: a copied note or diagram; pictures (a screenshot, an image copied in another app); or, importing a diagram, Mermaid
   // text from elsewhere. Also pictures, 3D models and .mmd files dropped on the canvas.
   const onPasteDiagram = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e)) return;
     if (readOnly || playback || !connected || !canvas.current) return;
     const text = e.clipboardData?.getData("text/plain") ?? "";
-    const copy = itemToPaste(e.clipboardData?.getData(CLIPBOARD_TYPE) ?? "", text, PASTE_OFFSET / canvas.current.centre().zoom);
+    const copy = itemToPaste(e.clipboardData?.getData(CLIPBOARD_TYPE) ?? "", text, PASTE_OFFSET / canvas.current.centre().zoom, isFree);
     if (copy) {
       e.preventDefault();
       pasteItem(copy);
