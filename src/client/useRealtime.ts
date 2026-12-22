@@ -135,8 +135,8 @@ export interface Realtime {
   historyAdded: HistoryEntry[];
   /** One person: where they're online and what they did (here, or on the dashboard everywhere); null if not connected. */
   getPerson: (name: string) => Promise<Person> | null;
-  /** Undoes your AI assistant's last change on this canvas (`agent.undo`); null if not connected. */
-  undoAgent: () => Promise<AgentUndone> | null;
+  /** Undoes the last change on this canvas by the assistant of yours with this name (`agent.undo`); null if not connected. */
+  undoAgent: (name: string) => Promise<AgentUndone> | null;
   /**
    * Sends any change with a request id; resolves with the server's answer (the changed thread,
    * threads or canvas, or null when the answer carries none, e.g. a deleted thread or nothing
@@ -819,7 +819,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const moveThread = useCallback((threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }), [request]);
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
   const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
-  const undoAgent = useCallback(() => request<AgentUndone>({ type: "agent.undo" }), [request]);
+  const undoAgent = useCallback((name: string) => request<AgentUndone>({ type: "agent.undo", name }), [request]);
   const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);
   const now = useCallback((): Now => latest.current, []);
 

@@ -2232,13 +2232,16 @@ components:
     agentUndo:
       name: agent.undo
       title: agent.undo
-      summary: Undoes your AI assistant's last change on this canvas (one MCP tool call, within 30 minutes, once). Only the assistant using your access token.
+      summary: >-
+        Undoes the last change on this canvas (one tool call, within 30 minutes, once) by your AI assistant with this name, or
+        without it by whichever of yours changed something last. What others changed since stays.
       payload:
         type: object
         additionalProperties: false
         required: [type]
         properties:
           type: { const: agent.undo }
+          name: { type: string, description: 'The assistant, as it is shown, such as "Claude (for Ada)". Only your own.' }
           requestId: { $ref: "#/components/schemas/RequestId" }
     personGet:
       name: person.get
@@ -2718,7 +2721,7 @@ components:
     agentUndone:
       name: agent.undone
       title: agent.undone
-      summary: After agent.undo, how many items were put back, and how many were left because someone changed them since.
+      summary: After agent.undo, how many items were put back, and how many were left, wholly or partly, because they were changed again since.
       payload:
         type: object
         required: [type, undone, skipped]

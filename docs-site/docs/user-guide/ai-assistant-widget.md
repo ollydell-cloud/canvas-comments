@@ -74,7 +74,7 @@ On a locked canvas, it can only change things if the canvas is yours.
 You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
 
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
-- **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
+- **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step, keeping what other assistants or people changed after it.
 - **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
 - **It marks what it's working on:** a dashed outline with **Claude (for *your name*) is working on this** shows on the item the comment is pinned to, and one on anything else it changes. Until it has answered, other AI assistants can't change those items. You and everyone else still can.
 - **Its reply** comes from **Claude (for *your name*)**, or ChatGPT, Gemini or OpenRouter, under your comment, and says what it changed. You can delete it; nobody can edit it.

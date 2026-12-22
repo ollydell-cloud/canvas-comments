@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { unchangedSince, undoFields } from "./agentUndo.js";
+
+const shape = { x: 0, y: 0, w: 200, h: 100, z: 1, text: "Sign up", style: { shapeType: "rect", fill: "#eee", textColor: "#999" } };
+const styled = (style: object, over: object = {}) => ({ ...shape, ...over, style: { ...shape.style, ...style } });
+
+describe("undoFields", () => {
+  it("puts back what was changed when nobody has changed the item since", () => {
+    const after = styled({ fill: "#00f" }, { x: 50, y: 60 });
+    expect(undoFields(shape, after, after)).toEqual({ fields: shape, kept: false });
+  });
+
+  it("keeps what others changed since: the fill goes back, the text's colour stays", () => {
+    const after = styled({ fill: "#00f" });
+    const current = styled({ fill: "#00f", textColor: "#fff" }, { x: 10, y: 0, text: "Join" });
+    expect(undoFields(shape, after, current)).toEqual({ fields: styled({ textColor: "#fff" }, { x: 10, y: 0, text: "Join" }), kept: false });
+  });
+
+  it("leaves what was changed again, and says so", () => {
+    const after = styled({ fill: "#00f" }, { text: "Join" });
+    const current = styled({ fill: "#0f0" }, { text: "Join" });
+    expect(undoFields(shape, after, current)).toEqual({ fields: styled({ fill: "#0f0" }), kept: true });
+    expect(undoFields(shape, styled({ fill: "#00f" }), current)).toEqual({ fields: null, kept: true });
+  });
+
+  it("treats a place as one thing, and a size too", () => {
+    const after = { ...shape, x: 50, y: 50, w: 300, h: 100 };
+    const current = { ...after, y: 80 }; // moved since, down only
+    expect(undoFields(shape, after, current)).toEqual({ fields: { ...shape, x: 50, y: 80 }, kept: true });
+  });
+
+  it("has nothing to do when the change changed none of the fields", () => {
+    expect(undoFields(shape, shape, shape)).toEqual({ fields: null, kept: false });
+  });
+
+  it("puts a replaced 3D model back with its look, unless its look was changed since", () => {
+    const chair = {
+      x: 0,
+      y: 0,
+      w: 1,
+      h: 1,
+      model: "chair",
+      part: null,
+      piece: null,
+      look: { color: null, materials: { legs: "oak" } as Record<string, string> },
+    };
+    const sofa = { ...chair, model: "sofa", look: { color: null, materials: { seat: "wool" } } };
+    expect(undoFields(chair, sofa, { ...sofa, x: 5 })).toEqual({ fields: { ...chair, x: 5 }, kept: false });
+    const redone = { ...sofa, look: { color: null, materials: { seat: "leather" } } };
+    expect(undoFields(chair, sofa, redone)).toEqual({ fields: null, kept: true });
+  });
+});
+
+describe("unchangedSince", () => {
+  it("ignores who saved it last and when, and nothing else", () => {
+    const item = { id: "a", text: "Hi", updatedAt: "1", updatedBy: "Ada" };
+    expect(unchangedSince(item, { ...item, updatedAt: "2", updatedBy: "Bo" })).toBe(true);
+    expect(unchangedSince(item, { ...item, text: "Hello" })).toBe(false);
+  });
+});

@@ -171,6 +171,7 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
+import { unchangedSince, undoFields } from "./agentUndo.js";
 import { AiError, answer, checkKey } from "./aiProviders.js";
 import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
@@ -200,6 +201,7 @@ import {
   addComment,
   cleanAnchor,
   cleanAuthor,
+  cleanShownName,
   cleanBody,
   cleanColor,
   cleanRequestId,
@@ -1254,7 +1256,7 @@ const MCP_WRITES: McpWrites = {
     claimToChange(canvas.id, author, [itemId]);
     const before = snapshot(found);
     if (await applyItemChanges(author, canvas.id, found, changes)) {
-      lastBatches.set(canvas.id, author, [{ before, after: snapshot(found) }]);
+      keepChange(canvas.id, author, [{ before, after: snapshot(found) }]);
       agentShowed(canvas.id, author, "editing", found);
     }
     return mcpPublic(found);
@@ -1280,7 +1282,7 @@ const MCP_WRITES: McpWrites = {
         if (await applyItemChanges(author, canvas.id, f, { x: m.x, y: m.y, w: m.w, h: m.h })) steps.push({ before, after: snapshot(f) });
       }
     } finally {
-      if (steps.length > 0) lastBatches.set(canvas.id, author, steps);
+      if (steps.length > 0) keepChange(canvas.id, author, steps);
     }
     const boxes = found.map(boxOf);
     if (steps.length > 0)
@@ -1312,7 +1314,7 @@ const MCP_WRITES: McpWrites = {
         if (await applyItemChanges(author, canvas.id, f, { z: base + i })) steps.push({ before, after: snapshot(f) });
       }
     } finally {
-      if (steps.length > 0) lastBatches.set(canvas.id, author, steps);
+      if (steps.length > 0) keepChange(canvas.id, author, steps);
     }
     const boxes = found.map(boxOf);
     if (steps.length > 0)
@@ -1331,7 +1333,8 @@ const MCP_WRITES: McpWrites = {
   async undoLast(author, canvasId) {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
-    const result = await undoBatch(author, canvas.id, author);
+    const acting = actingAs.getStore();
+    const result = await undoBatch(author, canvas.id, { id: acting?.name ?? acting?.key });
     if (result.boxes.length > 0)
       agentActed(canvas.id, author, middleOf(result.boxes[0]!), `undoing ${result.undone === 1 ? "a change" : `${result.undone} changes`}`, result.boxes);
     return { undone: result.undone, skipped: result.skipped };
@@ -1355,7 +1358,7 @@ const MCP_WRITES: McpWrites = {
       await softDelete(author, canvas.id, f);
       deleted.push({ id: f.item.id, kind: f.kind });
     }
-    lastBatches.set(
+    keepChange(
       canvas.id,
       author,
       (found as McpItem[]).map((f, i) => ({ before: befores[i]!, after: snapshot(f) })),
@@ -1396,7 +1399,7 @@ const MCP_WRITES: McpWrites = {
     const befores = back.map(snapshot);
     for (const f of back) await bringBack(author, canvas.id, f);
     if (back.length > 0)
-      lastBatches.set(
+      keepChange(
         canvas.id,
         author,
         back.map((f, i) => ({ before: befores[i]!, after: snapshot(f) })),
@@ -1819,9 +1822,16 @@ type BatchStep = { before: McpItem | null; after: McpItem };
 /** Each assistant's last change on each canvas, to undo it (agents.ts, LastBatches). */
 const lastBatches = new LastBatches<BatchStep>();
 
+/** Keeps a change as the last one by whichever of `owner`'s assistants is making it. */
+function keepChange(canvasId: string, owner: string, steps: BatchStep[]): void {
+  const acting = actingAs.getStore();
+  const name = acting?.name ?? agentNameFor(owner);
+  lastBatches.set(canvasId, owner, { id: acting?.name ?? acting?.key ?? name, name }, steps);
+}
+
 /** An item an assistant just added: shown on the canvas, and its adding kept as its last change. */
 function agentAdded(canvasId: string, owner: string, f: McpItem): void {
-  lastBatches.set(canvasId, owner, [{ before: null, after: snapshot(f) }]);
+  keepChange(canvasId, owner, [{ before: null, after: snapshot(f) }]);
   claimToChange(canvasId, owner, [f.item.id]); // new, so nobody else has it
   agentShowed(canvasId, owner, "adding", f);
 }
@@ -1855,37 +1865,52 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
  * is deleted, one it deleted is brought back, and one it changed gets its old fields back. An item
  * someone has changed since is left alone (`skipped`). Answers the changed items' boxes, for the outline.
  */
-async function undoBatch(owner: string, canvasId: string, by: string): Promise<{ undone: number; skipped: number; boxes: WorldBox[] }> {
+async function undoBatch(
+  owner: string,
+  canvasId: string,
+  which: { id?: string; name?: string },
+): Promise<{ undone: number; skipped: number; boxes: WorldBox[] }> {
   const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
-  const steps = lastBatches.take(canvasId, owner);
-  if (!steps) throw new UserError("There's nothing of the assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
+  const steps = lastBatches.take(canvasId, owner, which);
+  if (!steps) throw new UserError("There's nothing of this assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
   let undone = 0;
   let skipped = 0;
   const boxes: WorldBox[] = [];
   for (const step of [...steps].reverse()) {
     const current = mcpItem(canvasId, step.after.item.id);
     const held = key && claims.heldByOther(canvasId, [step.after.item.id], key);
-    if (!current || held || JSON.stringify(current.item) !== JSON.stringify(step.after.item)) {
+    const wasLive = step.before !== null && step.before.item.deletedAt === null;
+    const leftLive = step.after.item.deletedAt === null;
+    // Deleted or brought back since: whoever did that decides.
+    if (!current || held || (current.item.deletedAt === null) !== leftLive) {
       skipped++;
       continue;
     }
-    limitWrite(by, "notes");
-    const wasLive = step.before !== null && step.before.item.deletedAt === null;
-    const isLive = current.item.deletedAt === null;
-    if (!wasLive && isLive) {
-      await softDelete(by, canvasId, current); // it was added or brought back
-    } else if (wasLive && !isLive) {
+    limitWrite(owner, "notes");
+    if (wasLive && leftLive) {
+      // It was changed: what it changed goes back, except what's been changed again since.
+      const { fields, kept } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
+      if (kept || !fields) skipped++;
+      if (!fields) continue;
+      try {
+        if (!(await applyItemChanges(owner, canvasId, current, fields))) continue;
+      } catch (err) {
+        if (!(err instanceof UserError)) throw err;
+        if (!kept) skipped++; // its old fields don't fit what others made of it since
+        continue;
+      }
+    } else if (!unchangedSince(step.after.item, current.item)) {
+      skipped++; // it was added, brought back or deleted, and someone has worked on it since
+      continue;
+    } else if (leftLive) {
+      await softDelete(owner, canvasId, current); // it was added or brought back
+    } else {
       const full = ROOM[current.kind].count(canvasId) >= ROOM[current.kind].max;
-      if (!restorable(current.item) || full) {
+      if (!wasLive || !restorable(current.item) || full) {
         skipped++;
         continue;
       }
-      await bringBack(by, canvasId, current); // it was deleted
-    } else if (wasLive && step.before) {
-      await applyItemChanges(by, canvasId, current, fieldsOf(step.before)); // it was changed
-    } else {
-      skipped++;
-      continue;
+      await bringBack(owner, canvasId, current); // it was deleted
     }
     undone++;
     boxes.push(boxOf(current));
@@ -3937,14 +3962,14 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "agent.undo": {
       // Only your own assistant's: its changes are kept under your name, the token's owner's.
       const canvas = currentCanvas(ws);
-      const result = await undoBatch(author, canvas.id, author);
+      const result = await undoBatch(author, canvas.id, { name: typeof msg.name === "string" ? msg.name : undefined });
       send(ws, { type: "agent.undone", undone: result.undone, skipped: result.skipped, requestId: cleanRequestId(msg.requestId) });
       return;
     }
     case "person.get": {
       // From a canvas, only what they did there; from the dashboard, everywhere.
       if (!rooms.has(ws)) throw new UserError("Open a canvas or the dashboard first.");
-      const name = cleanAuthor(msg.name);
+      const name = cleanShownName(msg.name); // an assistant too: its panel has its undo
       const canvasId = rooms.get(ws);
       const scope = canvasId ? [requireCanvas(canvasId)] : canvases.list();
       const sources = await Promise.all(scope.map(async (canvas) => ({ canvas, threads: store.list(canvas.id), recorded: await history.read(canvas.id) })));

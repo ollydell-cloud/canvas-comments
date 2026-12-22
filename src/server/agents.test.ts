@@ -102,27 +102,41 @@ describe("LastBatches", () => {
     return { batches, advance: (ms: number) => (now += ms) };
   }
 
-  it("keeps each owner's last change on each canvas, and gives it back once", () => {
+  const claude = { id: "Claude (for Ada)", name: "Claude (for Ada)" };
+  const cursor = { id: "token:1", name: "✨ Ada's assistant" };
+  const coder = { id: "token:2", name: "✨ Ada's assistant" };
+
+  it("keeps each assistant's last change on each canvas, and gives it back once", () => {
     const { batches } = setup();
-    batches.set("c1", "Ada", ["first"]);
-    batches.set("c1", "Ada", ["second", "third"]);
-    batches.set("c1", "Grace", ["hers"]);
-    batches.set("c2", "Ada", ["elsewhere"]);
-    expect(batches.has("c1", "Ada")).toBe(true);
-    expect(batches.take("c1", "Ada")).toEqual(["second", "third"]);
-    expect(batches.take("c1", "Ada")).toBeNull();
-    expect(batches.has("c1", "Ada")).toBe(false);
+    batches.set("c1", "Ada", claude, ["first"]);
+    batches.set("c1", "Ada", claude, ["second", "third"]);
+    batches.set("c1", "Ada", cursor, ["the agent's"]);
+    batches.set("c1", "Grace", { id: "token:9", name: "✨ Grace's assistant" }, ["hers"]);
+    batches.set("c2", "Ada", claude, ["elsewhere"]);
+    expect(batches.take("c1", "Ada", { name: claude.name })).toEqual(["second", "third"]);
+    expect(batches.take("c1", "Ada", { name: claude.name })).toBeNull();
+    expect(batches.take("c1", "Ada", { id: cursor.id })).toEqual(["the agent's"]);
+    expect(batches.take("c1", "Ada", { name: "✨ Grace's assistant" })).toBeNull(); // not hers to undo
     expect(batches.take("c1", "Grace")).toEqual(["hers"]);
     expect(batches.take("c2", "Ada")).toEqual(["elsewhere"]);
   });
 
+  it("tells agents with the same name apart by their token; by name, gives the latest first", () => {
+    const { batches } = setup();
+    batches.set("c1", "Ada", cursor, ["one"]);
+    batches.set("c1", "Ada", coder, ["two"]);
+    batches.set("c1", "Ada", cursor, ["three"]);
+    expect(batches.take("c1", "Ada", { name: cursor.name })).toEqual(["three"]);
+    expect(batches.take("c1", "Ada", { id: cursor.id })).toBeNull();
+    expect(batches.take("c1", "Ada", { name: cursor.name })).toEqual(["two"]);
+  });
+
   it("lets a change go after UNDO_TTL_MS, and forgets a deleted canvas's", () => {
     const { batches, advance } = setup();
-    batches.set("c1", "Ada", ["old"]);
+    batches.set("c1", "Ada", claude, ["old"]);
     advance(UNDO_TTL_MS);
-    expect(batches.has("c1", "Ada")).toBe(false);
     expect(batches.take("c1", "Ada")).toBeNull();
-    batches.set("c1", "Ada", ["new"]);
+    batches.set("c1", "Ada", claude, ["new"]);
     batches.forget("c1");
     expect(batches.take("c1", "Ada")).toBeNull();
   });
