@@ -83,10 +83,11 @@ import {
   strokeItems as strokesAsItems,
 } from "./canvas/Strokes.js";
 import { eraseStroke } from "../shared/stroke.js";
-import { PENDING_ASSET, materialsFor } from "../shared/modelLibrary.js";
+import { PENDING_ASSET, materialsFor, uploadedAssetId } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
+import { isModelFile, modelFileName, uploadModel } from "./modelUpload.js";
 import { ModelBrowser } from "./ModelBrowser.js";
 import { ModelEditor } from "./ModelEditor.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
@@ -265,10 +266,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
   const [videoDialog, setVideoDialog] = useState<{ place: { x: number; y: number } | null } | null>(null);
   const selectedVideo = rt.videos.find((v) => v.id === selectedVideoId) ?? null;
-  /** The selected picture; pictures being uploaded, how many; and where the next ones chosen in the file picker go. */
+  /** The selected picture; pictures and 3D models being uploaded, how many; and where the next ones chosen in the file picker go. */
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const selectedImage = rt.images.find((i) => i.id === selectedImageId) ?? null;
   const [uploading, setUploading] = useState(0);
+  const [uploadingModels, setUploadingModels] = useState(0);
   const imagePicker = useRef<HTMLInputElement>(null);
   const imagePlace = useRef<{ x: number; y: number } | null>(null);
   /** The selected shape or text box, and the one being written in. */
@@ -736,6 +738,54 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setModelAssetId(assetId);
     if (place) addModel(place.x, place.y, assetId);
   };
+  /**
+   * Adds 3D models from files (chosen in the library, or dropped) in a row centred on a world point,
+   * or puts the first in the place of the model `replace`. Each is made ready and uploaded first; one
+   * that fails says why and the rest go on. The last is selected.
+   */
+  const { showError } = rt;
+  const addModelFiles = useCallback(
+    async (files: readonly File[], at: { x: number; y: number }, replace: string | null = null) => {
+      const chosen = replace ? files.slice(0, 1) : files;
+      chooseTool("select");
+      setUploadingModels((n) => n + chosen.length);
+      const ready: { assetId: string; name: string }[] = [];
+      // One at a time: opening a big one takes a lot of memory.
+      for (const file of chosen) {
+        const name = modelFileName(file);
+        try {
+          ready.push({ assetId: uploadedAssetId(await uploadModel(file)), name });
+        } catch (err) {
+          showError(`${name}: ${(err as Error).message}`);
+        } finally {
+          setUploadingModels((n) => n - 1);
+        }
+      }
+      if (replace) {
+        if (ready[0]) void updateModel(replace, { ...ready[0], part: null, piece: null, materials: {} });
+        return;
+      }
+      const size = MODEL_DEFAULT_SIZE;
+      const step = size + 24;
+      let last: Promise<{ id: string }> | null = null;
+      ready.forEach((model, i) => {
+        const x = at.x - size / 2 + (i - (ready.length - 1) / 2) * step;
+        last = createModel({ ...place(x, at.y - size / 2), ...model }) ?? last;
+      });
+      (last as Promise<{ id: string }> | null)?.then(
+        (model) => selectModel(model.id),
+        () => {},
+      );
+    },
+    [chooseTool, createModel, updateModel, place, selectModel, showError],
+  );
+  /** Files chosen in the library: for the selected model's place, where the tool was clicked, or the centre of the view. */
+  const uploadModels = (files: File[]) => {
+    const where = browsing?.place ?? null;
+    setBrowsing(null);
+    const at = where ?? canvas.current?.centre();
+    if (at && files.length > 0) void addModelFiles(files, at, selectedModel && !where ? selectedModel.id : null);
+  };
   const removeModel = (id: string) => {
     deleteModel(id);
     setSelectedModelId(null);
@@ -824,7 +874,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Pictures ----------
   const { createImage, updateImage, deleteImage } = changes;
-  const { showError } = rt;
   /**
    * Adds pictures from files (chosen, pasted or dropped) around a world point: each is opened,
    * made small enough, uploaded, then added in a row centred there, in the order given. The last
@@ -1636,7 +1685,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // Pasting: a copied note or diagram; pictures (a screenshot, an image copied in another app); or, importing a diagram, Mermaid
-  // text from elsewhere. Also pictures and .mmd files dropped on the canvas.
+  // text from elsewhere. Also pictures, 3D models and .mmd files dropped on the canvas.
   const onPasteDiagram = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e)) return;
     if (readOnly || playback || !connected || !canvas.current) return;
@@ -1671,13 +1720,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     const files = [...(e.dataTransfer?.files ?? [])];
     const file = files.find((f) => /\.(mmd|mermaid)$/i.test(f.name));
     const pictures = files.filter(isImageFile);
-    if (!file && pictures.length === 0) return;
+    const solids = files.filter(isModelFile);
+    if (!file && pictures.length === 0 && solids.length === 0) return;
     e.preventDefault();
     if (readOnly || playback || !connected || !canvas.current || !overCanvas(e.clientX, e.clientY)) return;
     const at = canvas.current.pointAt(e.clientX, e.clientY);
     if (!at) return;
     if (file) void file.text().then((text) => addDiagram(at.x, at.y, text, false));
-    else void addImages(pictures, at);
+    else {
+      void addImages(pictures, at);
+      if (solids.length > 0) void addModelFiles(solids, at);
+    }
   });
   useEffect(() => {
     const paste = (e: ClipboardEvent) => onPasteDiagram(e);
@@ -1913,13 +1966,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 <main className="@container relative min-w-0 flex-1">
                   {/* The Image tool's file picker: one or more pictures. */}
                   <input ref={imagePicker} type="file" accept="image/*" multiple hidden onChange={onImagesPicked} />
-                  {uploading > 0 && (
+                  {uploading + uploadingModels > 0 && (
                     <div
                       role="status"
                       className="pointer-events-none absolute top-3 left-1/2 z-30 flex w-52 -translate-x-1/2 items-center justify-center gap-2 rounded-full border border-line bg-card px-3 py-1.5 text-sm shadow-lg"
                     >
                       <span aria-hidden="true" className="size-3.5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
-                      {uploading === 1 ? "Adding a picture…" : `Adding ${uploading} pictures…`}
+                      {uploadingModels === 0
+                        ? uploading === 1
+                          ? "Adding a picture…"
+                          : `Adding ${uploading} pictures…`
+                        : uploading > 0
+                          ? `Adding ${uploading + uploadingModels} files…`
+                          : uploadingModels === 1
+                            ? "Adding a 3D model…"
+                            : `Adding ${uploadingModels} 3D models…`}
                     </div>
                   )}
                   {rt.canvas ? (
@@ -2399,6 +2460,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 title={selectedModel && !browsing?.place ? "Change the model" : "Add a 3D model"}
                 current={selectedModel && !browsing?.place ? selectedModel.assetId : modelAssetId}
                 onPick={pickModel}
+                onUpload={uploadModels}
+                several={!selectedModel || !!browsing?.place}
                 onClose={() => setBrowsing(null)}
               />
               <ApiKeysDialog open={keysFor !== null} provider={keysFor ?? undefined} onClose={() => setKeysFor(null)} />

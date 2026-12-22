@@ -22,7 +22,7 @@ import {
 import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES } from "./canvas/Shapes.js";
 import { retypedFields } from "../shared/shapeLook.js";
-import { PENDING_ASSET, isGenerated, modelAsset, modelName } from "../shared/modelLibrary.js";
+import { PENDING_ASSET, isGenerated, isUploaded, modelAsset, modelName } from "../shared/modelLibrary.js";
 import { SparkIcon } from "./SparkIcon.js";
 import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
@@ -694,7 +694,7 @@ export function ContextToolbar({
         <>
           <Tooltip
             label={selectedModel ? "Change the model" : "Model of new ones"}
-            detail={selectedModel ? "Another shape from the library, keeping its colour" : "Choose from the 3D model library"}
+            detail={selectedModel ? "Another from the library, or your own file" : "Choose from the 3D model library, or upload your own"}
           >
             <button
               className="flex h-8 w-[11.75rem] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-card pr-3 pl-1 text-sm text-fg hover:border-accent disabled:cursor-default disabled:opacity-40"
@@ -705,6 +705,16 @@ export function ContextToolbar({
             >
               {unmade || isGenerated(shownAsset) ? (
                 <SparkIcon className="size-6 shrink-0 p-0.5 text-accent" />
+              ) : isUploaded(shownAsset) ? (
+                <svg className="size-6 shrink-0 p-0.5 text-muted" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                </svg>
               ) : (
                 <img src={previewUrl(shownAsset)} alt="" className="size-6 shrink-0" draggable={false} />
               )}

@@ -192,7 +192,7 @@ export interface NewChecklist {
 }
 
 /** What a new model needs: a place and a library model; the rest defaults to the library's. */
-export type NewModel = { x: number; y: number; assetId: string; name?: string | null; part?: string | null; piece?: number | null } & ModelFields;
+export type NewModel = { x: number; y: number; assetId: string; part?: string | null; piece?: number | null } & ModelFields;
 
 const isChange = (msg: ClientMessage): msg is ClientMessage & Change => UNDOABLE.has(msg.type);
 const isThread = (answer: Answer): answer is Thread => answer !== null && !Array.isArray(answer) && "comments" in answer;

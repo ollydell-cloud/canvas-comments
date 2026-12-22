@@ -5,7 +5,7 @@ sidebar_label: 3D models
 
 # 3D models
 
-Add 3D shapes to a canvas from the **model library**: simple shapes such as a cube, sphere and cone, more interesting ones such as knots, a Möbius strip, a gear, a seashell and a crystal cluster, and furniture such as an armchair, a sofa and a dining table. Models stand still: turn them to face whichever way you like. Change a model's colour and finish (or, for furniture, what each part is made of), stretch it, pinch it, twist it, or swap it for another shape. You can pin comments to a model like to anything else on the canvas.
+Add 3D shapes to a canvas from the **model library**: simple shapes such as a cube, sphere and cone, more interesting ones such as knots, a Möbius strip, a gear, a seashell and a crystal cluster, and furniture such as an armchair, a sofa and a dining table. Or [upload your own](#upload-your-own-model). Models stand still: turn them to face whichever way you like. Change a model's colour and finish (or, for furniture, what each part is made of), stretch it, pinch it, twist it, or swap it for another shape. You can pin comments to a model like to anything else on the canvas.
 
 ![A torus knot on a canvas, selected, with its editor open beside it: colours, finishes, a Wireframe switch, and a turning pad with X, Y and Z sliders, and sliders for width, height, depth, pinch, bulge and twist](img/3d-models.jpg)
 
@@ -31,6 +31,28 @@ The library has 50 models in six groups:
 Type in **Find a model** to search by name or by what it looks like (**ring**, **dice**, **planet**), or choose a group at the top. Press **Esc**, or click outside the library, to close it without choosing.
 
 The models are standard glTF files, the open format most 3D apps use, so you can download them and open them elsewhere: the link at the bottom of the library downloads the model shown as chosen.
+
+## Upload your own model
+
+To add a 3D model from a file on your computer or phone, drop the file on the canvas where it should go. Or use the library:
+
+1. Select **3D model** in the toolbar, then the button with the model's name. The **model library** opens.
+2. Select **Upload** and choose one or more files. They're added in the centre of the view.
+
+To put your file in the place of a model that's already there, select that model first, then its name in the toolbar, then **Upload**.
+
+![The model library with the Upload button beside the search box, and the kinds of file it takes](img/3d-upload-library.jpg)
+
+| File | What to know |
+|---|---|
+| **.glb** | The best choice: colours, textures and shape in one file. Most 3D apps can save one. |
+| **.gltf** | Works if everything is inside the one file. If it came with a **.bin** file or pictures beside it, save it as **.glb** instead. |
+| **.stl** | For 3D printing. It has no colours, so it shows in grey. |
+| **.obj** | Shows in grey too, unless the colours are saved in the shape itself: its **.mtl** file and textures aren't read. |
+
+A file can be at most **25 MB** and have at most 500,000 triangles, and counts towards the **100 MB** of new files each person can add a day. Files compressed with Draco or Meshopt can't be read: save them again without compression.
+
+An uploaded model works like the others: move it, resize it, turn it, stretch it, explode it, copy it, comment on it. It keeps its own colours and materials, so its editor has no **Colour** or **Finish**; it has a link to download the file instead. If it was animated, it stands still. Anyone who can open the canvas can see the model and download its file.
 
 ## Have a new model made
 

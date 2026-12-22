@@ -146,7 +146,7 @@ How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state 
 
 1. Run `openssl rand -base64 48` and set the result as `KEYS_SECRET` in Railway (the service's **Variables**). Keep a copy in a password manager: **changing or losing it makes every stored key unreadable**, and people have to add theirs again.
 2. Optionally, set `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` or `AI_MODEL_OPENROUTER` to change a provider's default model without a release (people can still choose another under **API keys**).
-3. New 3D models need nothing more here: each person adds their own [Tripo](ai-assistant.md#making-3d-models) key. The files are kept with the uploaded pictures (`/data/uploads`, or the `uploads` table), a few MB each, so watch the volume's size. `TRIPO_MODEL` changes which of Tripo's models makes them.
+3. New 3D models need nothing more here: each person adds their own [Tripo](ai-assistant.md#making-3d-models) key. The files are kept with the uploaded pictures (`/data/uploads`, or the `uploads` table), a few MB each (one a person uploads, up to 25 MB), so watch the volume's size. `TRIPO_MODEL` changes which of Tripo's models makes them.
 4. **Check:** `curl https://canvas-comments-production.up.railway.app/api/config` includes `"apiKeys":true`, and the dashboard shows **API keys** once signed in.
 
 The keys are in `/data/secrets/api-keys.json`, or with `STORAGE=postgres` in the `secrets` table, still encrypted under `KEYS_SECRET`; the nightly backup leaves either out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.

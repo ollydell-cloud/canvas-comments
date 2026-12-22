@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MakerError, checkMakerKey, checkModel, fetchModel, glbProblem, isMakerUrl, startModel } from "./modelMaker.js";
+import { MakerError, checkMakerKey, checkModel, fetchModel, isMakerUrl, startModel } from "./modelMaker.js";
+import { glbProblem } from "../shared/gltf.js";
 
 /** A binary glTF file with this JSON. */
 function glb(json: unknown): Buffer {

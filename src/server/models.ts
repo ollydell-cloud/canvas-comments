@@ -52,11 +52,11 @@ export interface ModelFields {
   part?: string | null;
   /** Only this piece of that part, or null for the whole part; checked against the part's pieces when it's applied. */
   piece?: number | null;
-  /** A made-to-order model's name: only when it's created. */
+  /** The name of one made to order or uploaded: given when it's created, or with the `assetId` that takes another's place. */
   name?: string | null;
 }
 
-/** A made-to-order model's name: control characters removed, whitespace collapsed, cut to LIMITS.modelNameMax; null when empty. */
+/** The name of a model made to order or uploaded: control characters removed, whitespace collapsed, cut to LIMITS.modelNameMax; null when empty. */
 export function cleanModelName(value: unknown): string | null {
   if (value === null) return null;
   if (typeof value !== "string") throw new UserError("A model's name must be text.");
@@ -266,6 +266,7 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
     (fields.wireframe !== undefined && fields.wireframe !== model.wireframe)
   ) {
     model.assetId = assetId;
+    if (fields.name !== undefined) model.name = fields.name;
     model.part = part;
     model.piece = piece;
     model.color = fields.color ?? model.color;

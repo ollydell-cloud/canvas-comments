@@ -1609,6 +1609,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** auto-layout or components need an order or a link that places don't give (then the frame can list its items).
 
+### 147. People can upload their own 3D models, all kept as .glb files
+
+**Decision:** The model library has **Upload**, and 3D files can be dropped on the canvas: `.glb`, `.gltf`, `.stl` and `.obj`, up to 25 MB and 500,000 triangles. The browser makes a `.glb` of the others before sending. The server checks the file and keeps it with the uploaded pictures, under the same daily quota (121). A model's `assetId` is `uploaded-<SHA-256>`.
+
+**Why:**
+- **One format kept:** the canvas already draws `.glb` files made to order (144), so uploads share their storage, address, drawing and copying. The server never has to read anyone's STL.
+- **Converted in the browser:** as pictures are. three.js has the readers, and a file that crashes one harms only the person who chose it.
+- **An id of its own, not `generated-`:** Tripo's models face sideways and are turned; a person's file mustn't be. And the app shouldn't call it made by AI.
+- **Checked on the server too:** a file that points to other addresses would make everyone's browser fetch them, and one with millions of triangles would slow everyone's canvas.
+
+**Cost:**
+- **Its colours can't be changed,** as with those made to order. An STL is always grey.
+- **No `.mtl`, `.bin` or texture files beside the model,** and no Draco or Meshopt compression, which many downloaded models use.
+- **Storage and backups:** up to 25 MB a model.
+
+**Revisit when:** people want to colour an STL, ask for compressed files (three.js has the decoders), or ask an assistant to upload one.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

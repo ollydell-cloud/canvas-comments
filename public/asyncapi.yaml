@@ -1522,6 +1522,7 @@ components:
             oneOf:
               - $ref: "#/components/schemas/ModelAssetId"
               - $ref: "#/components/schemas/GeneratedAssetId"
+              - $ref: "#/components/schemas/UploadedAssetId"
           name: { $ref: "#/components/schemas/ModelName" }
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
@@ -1551,7 +1552,12 @@ components:
         properties:
           type: { const: model.update }
           modelId: { $ref: "#/components/schemas/Id" }
-          assetId: { $ref: "#/components/schemas/ModelAssetId" }
+          assetId:
+            oneOf:
+              - $ref: "#/components/schemas/ModelAssetId"
+              - $ref: "#/components/schemas/GeneratedAssetId"
+              - $ref: "#/components/schemas/UploadedAssetId"
+          name: { $ref: "#/components/schemas/ModelName" }
           color: { $ref: "#/components/schemas/ModelColor" }
           finish: { $ref: "#/components/schemas/ModelFinish" }
           materials: { $ref: "#/components/schemas/ModelMaterials" }
@@ -3042,6 +3048,10 @@ components:
       type: string
       pattern: "^generated-[0-9a-f]{64}$"
       description: A model made to order, by its file's SHA-256. The file is at /api/models/<SHA-256>.glb.
+    UploadedAssetId:
+      type: string
+      pattern: "^uploaded-[0-9a-f]{64}$"
+      description: A model someone uploaded (POST /api/models), by its file's SHA-256. The file is at /api/models/<SHA-256>.glb.
     ModelAssetId:
       type: string
       enum: [cube, rounded-cube, sphere, hemisphere, cone, cylinder, capsule, torus, pipe, pyramid, triangular-prism, hexagonal-prism, tetrahedron, octahedron, dodecahedron, icosahedron, geodesic, gem, crystal-cluster, stellated, torus-knot, trefoil, cinquefoil, mobius, spring, double-helix, twisted-column, klein-bottle, gear, star, heart, arrow, chess-pawn, tall-vase, round-vase, bowl, armchair, sofa, dining-chair, bar-stool, dining-table, coffee-table, floor-lamp, bed, ringed-planet, seashell, mushroom, ripple, blob, egg]
@@ -3121,10 +3131,10 @@ components:
         status: { type: string, enum: [working, ready, failed] }
         progress: { type: number, minimum: 0, maximum: 100 }
         error: { type: [string, "null"], description: Why it couldn't be made. }
-    ModelName: { type: [string, "null"], maxLength: 80, description: "The name of a model made to order (Elephant teapot); null for a library model." }
+    ModelName: { type: [string, "null"], maxLength: 80, description: "The name of a model made to order (Elephant teapot) or uploaded (its file's name); null for a library model." }
     CanvasModel:
       type: object
-      description: A 3D model, from the library or made to order, in a frame w by h world units, its top left corner at x, y, turned by orientation.
+      description: A 3D model, from the library, made to order or uploaded, in a frame w by h world units, its top left corner at x, y, turned by orientation.
       required: [id, canvasId, x, y, w, h, assetId, name, generation, part, piece, color, finish, materials, wireframe, explode, shape, orientation, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
@@ -3137,6 +3147,7 @@ components:
           oneOf:
             - $ref: "#/components/schemas/ModelAssetId"
             - $ref: "#/components/schemas/GeneratedAssetId"
+            - $ref: "#/components/schemas/UploadedAssetId"
             - { const: generating, description: Being made to order, or it couldn't be (see generation). It has no file. }
         name: { $ref: "#/components/schemas/ModelName" }
         generation: { $ref: "#/components/schemas/ModelGeneration" }

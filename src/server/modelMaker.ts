@@ -1,4 +1,5 @@
 import { KEY_PROVIDER_INFO } from "../shared/ai.js";
+import { glbProblem } from "../shared/gltf.js";
 import { LIMITS } from "../shared/protocol.js";
 
 /**
@@ -151,29 +152,4 @@ export async function fetchModel(url: string, fetchFn: Fetch = fetch): Promise<B
   const problem = glbProblem(data);
   if (problem) throw new MakerError(`${NAME} sent a file the canvas can't show: ${problem}.`);
   return data;
-}
-
-/** glTF extensions a file may need that the canvas's loader can't do without extra decoders. */
-const UNREADABLE = ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_meshopt_compression", "KHR_texture_basisu"];
-
-/**
- * What's wrong with a binary glTF file, or null if it can be kept: version 2, whole, with a mesh, needing
- * no decoder the canvas lacks, and with everything inside it, so opening it never fetches from elsewhere.
- */
-export function glbProblem(data: Buffer): string | null {
-  if (data.length < 20 || data.toString("latin1", 0, 4) !== "glTF" || data.readUInt32LE(4) !== 2) return "it isn't a glTF 2.0 file";
-  const length = data.readUInt32LE(12);
-  if (data.readUInt32LE(8) !== data.length || data.toString("latin1", 16, 20) !== "JSON" || 20 + length > data.length) return "it's incomplete";
-  let gltf: { meshes?: unknown; buffers?: unknown; images?: unknown; extensionsRequired?: unknown } | null;
-  try {
-    gltf = JSON.parse(data.toString("utf8", 20, 20 + length)) as typeof gltf;
-  } catch {
-    return "it's damaged";
-  }
-  if (!Array.isArray(gltf?.meshes) || gltf.meshes.length === 0) return "there's nothing in it";
-  const files = [gltf.buffers, gltf.images].flatMap((list) => (Array.isArray(list) ? (list as ({ uri?: unknown } | null)[]) : []));
-  if (files.some((f) => f?.uri !== undefined && !(typeof f.uri === "string" && f.uri.startsWith("data:")))) return "parts of it are kept elsewhere";
-  if (Array.isArray(gltf.extensionsRequired) && gltf.extensionsRequired.some((e) => UNREADABLE.includes(e as string)))
-    return "it's compressed in a way it can't read";
-  return null;
 }

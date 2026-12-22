@@ -532,6 +532,17 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// 3D models: the library, with Upload.
+{
+  const page = await onCanvas();
+  await page.getByRole("button", { name: "3D model (O)" }).click();
+  await page.getByRole("button", { name: /^Model of new ones/ }).click();
+  await dialog(page).getByRole("button", { name: "Upload" }).waitFor();
+  await wait(1500);
+  await save("3d-upload-library", dialog(page));
+  await done(page);
+}
+
 // Keyboard: the shortcuts dialog, in a window tall enough to show all of it.
 {
   const page = await onCanvas("panel", { width: 1280, height: 1500 });

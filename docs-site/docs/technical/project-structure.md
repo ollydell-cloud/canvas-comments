@@ -36,6 +36,7 @@ sidebar_label: Project structure
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
+│   │   ├── gltf.ts            Checks on binary glTF files (glbProblem()), before a 3D model is uploaded and before it's kept
 │   │   ├── layers.ts          Layer order of notes, diagrams, widgets and 3D models: sorting, ranks for z-index, Bring forward/Send backward
 │   │   └── layers.test.ts     Tests for the layer order
 │   ├── server/
@@ -64,9 +65,9 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── uploads.ts         UploadStore: uploaded image files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
+│   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
-│   │   ├── uploadQuota.ts     UploadQuota: how many MB of new pictures each person may upload a day (UPLOAD_QUOTA_MB), in memory
+│   │   ├── uploadQuota.ts     UploadQuota: how many MB of new files each person may upload a day (UPLOAD_QUOTA_MB), in memory
 │   │   ├── uploadQuota.test.ts Tests for the upload quota
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
@@ -74,6 +75,7 @@ sidebar_label: Project structure
 │   │   ├── widgets.test.ts    Tests for the widget rules
 │   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject
 │   │   ├── models.test.ts     Tests for the 3D model rules
+│   │   ├── gltf.test.ts       Tests for the glTF checks in shared/gltf.ts
 │   │   ├── modelMaker.ts      Having a 3D model made by Tripo: starting it, asking how it's coming along, fetching and checking the file
 │   │   ├── modelMaker.test.ts Tests for asking Tripo and checking its files
 │   │   ├── modelJobs.ts       ModelJobs: follows the models being made until they're ready, also after a restart; limits per person
@@ -208,6 +210,7 @@ sidebar_label: Project structure
 │       ├── share.test.ts      Tests for the embed code
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── VideoLinkDialog.tsx  Asks for a video's link (Video tool, Change the video's link): says which site it is as it's typed
+│       ├── modelUpload.ts     3D models from files: which files are models, making one ready (canvas/modelConvert.ts), uploading it, its name
 │       ├── imageUpload.ts     Pictures from files: which files are pictures, preparing one (prepareImage(): as it is, or redrawn as WebP at most 2,560 px), uploading it, its first size and name
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
@@ -322,6 +325,7 @@ sidebar_label: Project structure
 │           ├── tiles.test.ts       Tests that the tiles cover a view exactly, wrap round the world and stop at the poles
 │           ├── tableSearch.ts      A table's search: what each row is searched by, and the rows a query keeps
 │           ├── tableSearch.test.ts Tests for the table's search
+│           ├── modelConvert.ts     Makes a .glb of an uploaded .gltf, .stl or .obj file with three.js, and checks it opens (loaded only when needed)
 │           ├── clipboard.ts        Copying and pasting a selected note, diagram, widget or 3D model (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files

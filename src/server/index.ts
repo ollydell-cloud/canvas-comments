@@ -47,7 +47,8 @@ import { ROBOT_NAMES, Robots } from "./robots.js";
 import { AgentPresence, AnswerChanges, LastBatches, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
-import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, generatedFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
+import { glbProblem } from "../shared/gltf.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
 import { carried, type Framed } from "../shared/frames.js";
 import {
@@ -95,7 +96,7 @@ import {
   type StoredShape,
   updateShape,
 } from "./shapes.js";
-import { IMAGE_CONTENT_TYPES, UploadStore } from "./uploads.js";
+import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
 import { UploadQuota, waitWords } from "./uploadQuota.js";
 import {
   cleanStrokeColor,
@@ -299,7 +300,7 @@ const images = new ImageStore(IMAGES_DIR);
 await images.load();
 /** The image files pictures show, each kept once by its content. */
 const uploads = new UploadStore(UPLOADS_DIR);
-/** Megabytes of new picture files a person may upload in a day (UploadQuota): UPLOAD_QUOTA_MB, 100 by default. */
+/** Megabytes of new files (pictures and 3D models) a person may upload in a day (UploadQuota): UPLOAD_QUOTA_MB, 100 by default. */
 const UPLOAD_QUOTA_MB = Number(process.env.UPLOAD_QUOTA_MB) > 0 ? Number(process.env.UPLOAD_QUOTA_MB) : 100;
 const uploadQuota = new UploadQuota(UPLOAD_QUOTA_MB * 1024 * 1024);
 await uploads.init();
@@ -463,24 +464,52 @@ async function serveDocs(res: http.ServerResponse, pathname: string): Promise<vo
   res.end("Docs not built. Run `npm run docs:build`, or `npm run docs:dev` for a live preview.");
 }
 
+/** What an upload address takes: its name for messages, its largest size, and what a file is, or what's wrong with it. */
+interface UploadKind {
+  one: string;
+  many: string;
+  bytesMax: number;
+  check: (data: Buffer) => { type: UploadType } | { problem: string };
+}
+/** POST /api/images: a PNG, JPEG, GIF or WebP by its first bytes, for image.create. */
+const IMAGE_UPLOAD: UploadKind = {
+  one: "picture",
+  many: "Pictures",
+  bytesMax: LIMITS.imageBytesMax,
+  check: (data) => {
+    const type = imageFileType(data);
+    return type ? { type } : { problem: "That isn't a picture this app can show: use a PNG, JPEG, GIF or WebP." };
+  },
+};
+/** POST /api/models: a binary glTF file the canvas can draw (glbProblem()), for model.create; the browser makes one of other formats first (modelUpload.ts). */
+const MODEL_UPLOAD: UploadKind = {
+  one: "3D model",
+  many: "3D models",
+  bytesMax: LIMITS.modelBytesMax,
+  check: (data) => {
+    const problem = glbProblem(data);
+    return problem ? { problem: `That 3D model can't be shown: ${problem}.` } : { type: "glb" };
+  },
+};
+
 /**
- * POST /api/images: keeps an uploaded image file (UploadStore) and answers { file: <its name> }.
- * From this site's pages only, at most LIMITS.imageBytesMax, and a PNG, JPEG, GIF or WebP by its
- * first bytes. Anyone can upload, as anyone can comment; adding the picture (image.create) is what
- * checks the canvas. Files no picture uses are deleted after a while (UploadStore.prune()).
+ * Keeps an uploaded file (UploadStore) and answers { file: <its name> }. From this site's pages
+ * only, at most the kind's size, and only what its check takes. Anyone can upload, as anyone can
+ * comment; adding the picture or model (image.create, model.create) is what checks the canvas.
+ * Files nothing uses are deleted after a while (UploadStore.prune()).
  * Each person (a signed-in account, or else the visitor's address) may add UPLOAD_QUOTA_MB of new
  * files a day (uploadQuota); a file the server already has costs nothing.
  */
-async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, kind: UploadKind): Promise<void> {
   const origin = originOf(req.headers);
   if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
   const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "uploads");
   if (!allowed.ok) {
     res.setHeader("retry-after", String(allowed.retryAfterS));
-    return sendJson(res, 429, { error: `Too many pictures at once. Try again in ${allowed.retryAfterS} s.` });
+    return sendJson(res, 429, { error: `Too many ${kind.one}s at once. Try again in ${allowed.retryAfterS} s.` });
   }
-  const tooBig = `Pictures can be at most ${LIMITS.imageBytesMax / 1024 / 1024} MB.`;
-  if (Number(req.headers["content-length"]) > LIMITS.imageBytesMax) {
+  const tooBig = `${kind.many} can be at most ${kind.bytesMax / 1024 / 1024} MB.`;
+  if (Number(req.headers["content-length"]) > kind.bytesMax) {
     res.setHeader("connection", "close");
     return sendJson(res, 413, { error: tooBig });
   }
@@ -489,7 +518,7 @@ async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse):
   try {
     for await (const chunk of req as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > LIMITS.imageBytesMax) {
+      if (size > kind.bytesMax) {
         res.setHeader("connection", "close");
         sendJson(res, 413, { error: tooBig });
         return void req.destroy();
@@ -500,8 +529,9 @@ async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse):
     return; // the browser went away
   }
   const data = Buffer.concat(chunks);
-  const type = imageFileType(data);
-  if (!type) return sendJson(res, 415, { error: "That isn't a picture this app can show: use a PNG, JPEG, GIF or WebP." });
+  const checked = kind.check(data);
+  if ("problem" in checked) return sendJson(res, 415, { error: checked.problem });
+  const { type } = checked;
   const account = sessionAccountId(req.headers.cookie, SESSION_SECRET);
   const person = account ? `account:${account}` : `address:${visitorAddress(req, ADDRESS_SOURCE)}`;
   let counted = 0;
@@ -511,7 +541,7 @@ async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse):
       if (!quota.ok) {
         res.setHeader("retry-after", String(quota.retryAfterS));
         return sendJson(res, 429, {
-          error: `You've added ${UPLOAD_QUOTA_MB} MB of pictures in the last day, the most one person can. Try again in ${waitWords(quota.retryAfterS)}.`,
+          error: `You've added ${UPLOAD_QUOTA_MB} MB of files in the last day, the most one person can. Try again in ${waitWords(quota.retryAfterS)}.`,
         });
       }
       counted = data.length;
@@ -519,8 +549,8 @@ async function uploadImage(req: http.IncomingMessage, res: http.ServerResponse):
     sendJson(res, 200, { file: await uploads.save(data, type) });
   } catch (err) {
     uploadQuota.refund(person, counted);
-    console.error("Couldn't save an uploaded picture:", err);
-    sendJson(res, 500, { error: "The picture couldn't be saved. Try again." });
+    console.error(`Couldn't save an uploaded ${kind.one}:`, err);
+    sendJson(res, 500, { error: `The ${kind.one} couldn't be saved. Try again.` });
   }
 }
 
@@ -621,7 +651,8 @@ const server = http.createServer(async (req, res) => {
   }
   // An image file for a picture on a canvas: its bytes, as the body. Kept by its content and answered
   // with its name, { file }, for image.create, which checks who may add it where.
-  if (url.pathname === "/api/images" && req.method === "POST") return uploadImage(req, res);
+  if (url.pathname === "/api/images" && req.method === "POST") return takeUpload(req, res, IMAGE_UPLOAD);
+  if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD);
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
   // An uploaded image file. Its name is its content's hash, so it can be cached for good.
@@ -646,7 +677,7 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // The file of a 3D model made to order (modelJobs.ts), named like an uploaded picture, by its content.
+  // The file of a 3D model made to order (modelJobs.ts) or uploaded, named like an uploaded picture, by its content.
   const modelFile = /^\/api\/models\/([^/]+)$/.exec(url.pathname);
   if (modelFile) {
     const name = modelFile[1]!;
@@ -1670,10 +1701,10 @@ async function cleanMcpModel(id: string): Promise<string> {
   return id;
 }
 
-/** A made-to-order model can be used again (pasted, or put in another's place) only while the server has its file. */
+/** A model made to order or uploaded can be used (added, pasted, or put in another's place) only while the server has its file. */
 async function requireModelFile(assetId: string | undefined): Promise<void> {
-  const file = assetId === undefined ? null : generatedFile(assetId);
-  if (file && !(await uploads.has(file))) throw new UserError("That 3D model's file is gone. Ask for it to be made again.");
+  const file = assetId === undefined ? null : keptFile(assetId);
+  if (file && !(await uploads.has(file))) throw new UserError("That 3D model's file is gone. Upload it, or ask for it to be made, again.");
 }
 
 /**

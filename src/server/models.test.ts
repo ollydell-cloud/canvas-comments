@@ -6,8 +6,9 @@ import {
   PENDING_ASSET,
   SHAPE_LIMITS,
   generatedAssetId,
-  generatedFile,
+  keptFile,
   modelUrl,
+  uploadedAssetId,
 } from "../shared/modelLibrary.js";
 import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
@@ -317,9 +318,9 @@ describe("models made to order", () => {
   const made = generatedAssetId(FILE);
 
   it("are named by their file, and drawn from it", () => {
-    expect(generatedFile(made)).toBe(FILE);
+    expect(keptFile(made)).toBe(FILE);
     expect(modelUrl(made)).toBe(`/api/models/${FILE}`);
-    expect(generatedFile("cube")).toBeNull();
+    expect(keptFile("cube")).toBeNull();
     expect(cleanAssetId(made)).toBe(made);
     expect(() => cleanAssetId("generated-../secret")).toThrow(/library/);
     expect(() => cleanAssetId(PENDING_ASSET)).toThrow(/isn't ready/);
@@ -345,5 +346,29 @@ describe("models made to order", () => {
     const { name: _n, generation: _g, job: _j, ...old } = createModel("c1", "Ann", { x: 0, y: 0, assetId: "cube" });
     expect(upgradeModel(old as StoredModel)).toBe(true);
     expect(old).toMatchObject({ name: null, generation: null, job: null });
+  });
+});
+
+describe("uploaded models", () => {
+  const FILE = `${"c".repeat(64)}.glb`;
+  const uploaded = uploadedAssetId(FILE);
+
+  it("are named by their file, and drawn from it", () => {
+    expect(keptFile(uploaded)).toBe(FILE);
+    expect(modelUrl(uploaded)).toBe(`/api/models/${FILE}`);
+    expect(cleanAssetId(uploaded)).toBe(uploaded);
+    expect(() => cleanAssetId("uploaded-../secret")).toThrow(/library/);
+  });
+
+  it("bring their name when they take another's place, and undoing it brings back the old one", () => {
+    const m = createModel("c1", "Ann", { x: 0, y: 0, assetId: generatedAssetId(FILE), name: "Elephant teapot" });
+    expect(updateModel(m, cleanModelFields({ assetId: uploaded, name: " Bracket\n v2 " }), "Bo")).toEqual(["look"]);
+    expect(modelSubject(m)).toBe("Bracket v2");
+    updateModel(m, cleanModelFields({ assetId: generatedAssetId(FILE), name: "Elephant teapot" }), "Bo");
+    expect(modelSubject(m)).toBe("Elephant teapot");
+  });
+
+  it("are called an uploaded model without a name", () => {
+    expect(modelSubject(createModel("c1", "Ann", { x: 0, y: 0, assetId: uploaded }))).toBe("Uploaded model");
   });
 });

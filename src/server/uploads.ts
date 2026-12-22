@@ -7,11 +7,11 @@ import { database } from "./persistence.js";
 /** Content types of the image files the server keeps, by type. */
 export const IMAGE_CONTENT_TYPES: Record<ImageFileType, string> = { png: "image/png", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
-/** What the store keeps: pictures, and 3D models made to order (modelMaker.ts), as binary glTF. */
+/** What the store keeps: pictures, and 3D models made to order (modelMaker.ts) or uploaded, as binary glTF. */
 export type UploadType = ImageFileType | "glb";
 
 /**
- * Uploaded image files, for pictures on canvases (images.ts), and the files of 3D models made to order: each kept once, named by its
+ * Uploaded image files, for pictures on canvases (images.ts), and the files of 3D models made to order or uploaded: each kept once, named by its
  * SHA-256 and type (UPLOAD_FILE), however many pictures show it; a copied canvas's pictures show the
  * same files. With files, `<dir>/<name>`; with Postgres, the `uploads` table. prune() deletes files
  * no picture or model uses any more, deleted ones that can still be brought back included.
