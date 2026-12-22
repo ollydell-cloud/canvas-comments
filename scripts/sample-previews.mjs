@@ -32,7 +32,6 @@ await page.evaluate(() =>
     startOnLoad: false,
     securityLevel: "strict",
     theme: "default",
-    htmlLabels: false,
     fontFamily: "ui-sans-serif, system-ui, sans-serif",
   }),
 );
@@ -51,7 +50,8 @@ for (const file of files) {
         .map(Number);
       root.setAttribute("width", String(w));
       root.setAttribute("height", String(h));
-      root.removeAttribute("style");
+      // Its style holds Mermaid's colours as CSS variables, so keep it, without its max-width.
+      root.style.removeProperty("max-width");
       const img = new Image();
       img.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(root)], { type: "image/svg+xml" }));
       await img.decode();

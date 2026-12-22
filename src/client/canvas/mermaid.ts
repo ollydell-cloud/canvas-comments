@@ -4,7 +4,8 @@ import type { Theme } from "../theme.js";
  * Drawing Mermaid diagrams. The library is large, so it's loaded the first time a diagram is
  * drawn: canvases without diagrams never fetch it. It runs with `securityLevel: "strict"`, so a
  * diagram's text can't add scripts, links that run code, or HTML: everyone on a canvas sees what
- * anyone writes.
+ * anyone writes. Labels are SVG text: Mermaid 13 draws HTML labels only with its `html-labels`
+ * plugin, which isn't registered.
  */
 export type Drawn = { svg: string; width: number; height: number } | { error: string };
 
@@ -45,7 +46,6 @@ export function drawDiagram(source: string, theme: Theme): Promise<Drawn> {
         securityLevel: "strict",
         suppressErrorRendering: true,
         theme: theme === "dark" ? "dark" : "default",
-        htmlLabels: false,
         fontFamily: "ui-sans-serif, system-ui, sans-serif",
       });
       configured = theme;
