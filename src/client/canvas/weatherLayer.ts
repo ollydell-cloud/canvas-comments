@@ -7,9 +7,11 @@ import {
   PRESSURE_FIELD,
   type WeatherGrid,
   type WeatherSet,
+  WEATHER_LEVELS,
   levelOf,
   sampleField,
   sampleWind,
+  sampleWindAt,
   cloudField,
   standardTemperature,
   temperatureField,
@@ -293,6 +295,8 @@ export function contours(values: ArrayLike<number>, cols: number, rows: number, 
 
 /** Streaks: how many, how long each lives (s), and how far a 100 km/h wind carries one in a second, in the area's radii. */
 export const STREAKS = 1200;
+/** How many when they fill every height at once (the 3D view's **All heights**): more, as they're spread through a volume. */
+export const VOLUME_STREAKS = 2400;
 export const STREAK_LIFE = { min: 1.5, max: 4 };
 export const STREAK_PACE = 0.05;
 /** A streak's tail is where its head was this long ago, s. */
@@ -311,25 +315,39 @@ export interface LayerArea {
  * Streaks blowing with the wind at a level over an area, in km from its centre (x east, z south, as
  * the 3D scene's ground): each moves with the wind where it is, at STREAK_PACE, fading in and out
  * over its life, then starts again somewhere else in the circle, or when it blows out of it.
- * `x`, `z`, `vx` and `vz` (km a second, as drawn) and `alpha` are read after step().
+ * `x`, `z`, `vx` and `vz` (km a second, as drawn), `speed` (the wind's, km/h) and `alpha` are read
+ * after step(). With `hPa` null, they fill the air from the lowest level to the highest, each at its
+ * own height (`altitude`, metres) and blown by the wind there (sampleWindAt()).
  */
 export class WindStreaks {
-  readonly x = new Float32Array(STREAKS);
-  readonly z = new Float32Array(STREAKS);
-  readonly vx = new Float32Array(STREAKS);
-  readonly vz = new Float32Array(STREAKS);
-  readonly alpha = new Float32Array(STREAKS);
-  private readonly age = new Float32Array(STREAKS);
-  private readonly life = new Float32Array(STREAKS);
+  readonly count: number;
+  readonly x: Float32Array;
+  readonly z: Float32Array;
+  readonly altitude: Float32Array;
+  readonly vx: Float32Array;
+  readonly vz: Float32Array;
+  readonly speed: Float32Array;
+  readonly alpha: Float32Array;
+  private readonly age: Float32Array;
+  private readonly life: Float32Array;
 
   constructor(
     readonly grid: WeatherGrid,
-    readonly hPa: number,
+    readonly hPa: number | null,
     readonly area: LayerArea,
     private readonly random: () => number = Math.random,
   ) {
+    const n = (this.count = hPa === null ? VOLUME_STREAKS : STREAKS);
+    [this.x, this.z, this.altitude, this.vx, this.vz] = [
+      new Float32Array(n),
+      new Float32Array(n),
+      new Float32Array(n),
+      new Float32Array(n),
+      new Float32Array(n),
+    ];
+    [this.speed, this.alpha, this.age, this.life] = [new Float32Array(n), new Float32Array(n), new Float32Array(n), new Float32Array(n)];
     // Started at random ages, so they don't all appear at once.
-    for (let i = 0; i < STREAKS; i++) this.spawn(i, true);
+    for (let i = 0; i < n; i++) this.spawn(i, true);
     this.step(0);
   }
 
@@ -338,19 +356,24 @@ export class WindStreaks {
     const d = Math.sqrt(this.random()) * this.area.radiusKm;
     this.x[i] = Math.cos(a) * d;
     this.z[i] = Math.sin(a) * d;
+    if (this.hPa === null) {
+      const [low, high] = [WEATHER_LEVELS[0]!.altitudeM, WEATHER_LEVELS.at(-1)!.altitudeM];
+      this.altitude[i] = low + this.random() * (high - low);
+    } else this.altitude[i] = levelOf(this.hPa)?.altitudeM ?? 0;
     this.life[i] = STREAK_LIFE.min + this.random() * (STREAK_LIFE.max - STREAK_LIFE.min);
     this.age[i] = anyAge ? this.random() * this.life[i]! : 0;
   }
 
   private windAt(i: number) {
-    return sampleWind(this.grid, this.hPa, groundLatLon(this.area, this.x[i]!, this.z[i]!));
+    const p = groundLatLon(this.area, this.x[i]!, this.z[i]!);
+    return this.hPa === null ? sampleWindAt(this.grid, this.altitude[i]!, p) : sampleWind(this.grid, this.hPa, p);
   }
 
   /** Moves every streak on by `dt` seconds (0 only lays them out). */
   step(dt: number): void {
     const r = this.area.radiusKm;
     const pace = (STREAK_PACE * r) / 100;
-    for (let i = 0; i < STREAKS; i++) {
+    for (let i = 0; i < this.count; i++) {
       this.age[i]! += dt;
       let wind = this.windAt(i);
       if (this.age[i]! > this.life[i]! || !wind || Math.hypot(this.x[i]!, this.z[i]!) > r * EDGE.out) {
@@ -363,6 +386,7 @@ export class WindStreaks {
       }
       this.vx[i] = (wind?.east ?? 0) * pace;
       this.vz[i] = -(wind?.north ?? 0) * pace;
+      this.speed[i] = wind ? Math.hypot(wind.east, wind.north) : 0;
       this.alpha[i] = wind ? STREAK_ALPHA * Math.sin((Math.PI * Math.min(this.age[i]!, this.life[i]!)) / this.life[i]!) : 0;
     }
   }

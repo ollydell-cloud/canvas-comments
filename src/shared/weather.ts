@@ -151,6 +151,22 @@ export function sampleWind(grid: WeatherGrid, hPa: number, p: { lat: number; lon
 }
 
 /**
+ * The wind at `p` at any height, `altitudeM`: between the two levels round it (linear, on its east and
+ * north parts, so it turns with height rather than dropping), and beyond the lowest and highest level,
+ * that level's. Null outside the grid.
+ */
+export function sampleWindAt(grid: WeatherGrid, altitudeM: number, p: { lat: number; lon: number }): { east: number; north: number } | null {
+  const above = WEATHER_LEVELS.findIndex((l) => l.altitudeM >= altitudeM);
+  if (above <= 0) return sampleWind(grid, WEATHER_LEVELS.at(above)!.hPa, p);
+  const [low, high] = [WEATHER_LEVELS[above - 1]!, WEATHER_LEVELS[above]!];
+  const a = sampleWind(grid, low.hPa, p);
+  const b = sampleWind(grid, high.hPa, p);
+  if (!a || !b) return null;
+  const t = (altitudeM - low.altitudeM) / (high.altitudeM - low.altitudeM);
+  return { east: a.east + (b.east - a.east) * t, north: a.north + (b.north - a.north) * t };
+}
+
+/**
  * The vertical wind shear at `p` at a level, in knots per 1,000 ft: how much the wind (speed and
  * direction) changes to the level above or below, whichever is more. Strong shear is what makes most
  * clear-air turbulence, so it stands in for it. Null outside the grid or at a level it doesn't have.

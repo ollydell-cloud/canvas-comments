@@ -37,7 +37,7 @@ import { groupDrawColor, groupFor, rankGroups } from "./markerGroups.js";
 import { registerSnapshot } from "./thumbnail.js";
 import { BELOW_GAP, BELOW_MIN, mapHeight, mapPoints, stepKey, tableOrder, widgetColors } from "./widgetDraw.js";
 import { WorldContext } from "./world.js";
-import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, useWeather } from "./Weather.js";
+import { LayerKey, LayersControl, type LayersChoice, NO_LAYER, levelIn3D, useWeather } from "./Weather.js";
 import { layerInfo } from "./weatherLayer.js";
 
 interface Props {
@@ -339,9 +339,9 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, [worldLon, dark, mapKey]);
 
-  // The weather layer over the area, while one is shown (useWeather()), laid in the scene at the level chosen.
+  // The weather layer over the area, while one is shown (useWeather()), laid in the scene at the level chosen, or winds at every height.
   const layer = layers.layer;
-  const level = layers.hPa;
+  const level = levelIn3D(layers);
   const weather = useWeather(widget.feedId, layer && layerInfo(layer).set, layer ? shownArea : null);
   const weatherGrid = weather.grid;
   const weatherShown = weatherGrid !== null;
@@ -610,7 +610,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
                 </Tooltip>
               )}
             </div>
-            {onLayers && <LayersControl choice={layers} onChange={onLayers} />}
+            {onLayers && <LayersControl choice={layers} onChange={onLayers} in3D />}
           </div>
         )}
         {layer && <LayerKey layer={layer} grid={weatherGrid} failed={weather.failed} hPa={level} dark={dark} />}

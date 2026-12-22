@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { WEATHER_LEVELS, type WeatherGrid, standardTemperature } from "../../shared/weather.js";
-import { EDGE, LAYERS, STREAKS, WindStreaks, contours, layerColor, layerEdge, layerKey, layerShare, layerValue } from "./weatherLayer.js";
+import { EDGE, LAYERS, STREAKS, VOLUME_STREAKS, WindStreaks, contours, layerColor, layerEdge, layerKey, layerShare, layerValue } from "./weatherLayer.js";
 
 /** A grid with a 100 km/h westerly everywhere, at every level. */
 const grid: WeatherGrid = {
@@ -152,5 +152,21 @@ describe("WindStreaks", () => {
         expect(streaks.alpha[i]).toBeLessThanOrEqual(0.85 + 1e-6);
       }
     }
+  });
+  it("fills the air between the levels at every height, each streak at the wind there", () => {
+    const streaks = new WindStreaks(grid, null, area, seeded());
+    streaks.step(0.05);
+    expect(streaks.count).toBe(VOLUME_STREAKS);
+    const heights = [...streaks.altitude];
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(WEATHER_LEVELS[0]!.altitudeM);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(WEATHER_LEVELS.at(-1)!.altitudeM);
+    // Spread out, not gathered at the levels.
+    expect(new Set(heights.map((m) => Math.floor(m / 1000))).size).toBeGreaterThanOrEqual(9);
+    for (const speed of streaks.speed) expect(speed).toBeCloseTo(100);
+  });
+  it("puts every streak at its level's height when at one", () => {
+    const streaks = new WindStreaks(grid, 250, area, seeded());
+    expect(streaks.count).toBe(STREAKS);
+    for (const altitude of streaks.altitude) expect(altitude).toBeCloseTo(10_363);
   });
 });
