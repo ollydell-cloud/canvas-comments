@@ -8,6 +8,7 @@ import { Avatar } from "./avatar.js";
 import { PersonButton } from "./PersonPanel.js";
 import { dateTime, timeAgo } from "./time.js";
 import { timeline } from "./timeline.js";
+import { UndoAnswer } from "./UndoAnswer.js";
 import { TypingIndicator, useTypingSignal } from "./typing.js";
 import { btnLink, btnLinkDanger, hint } from "./ui.js";
 
@@ -165,7 +166,7 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                 <CommentText body={comment.body} />
               </p>
             )}
-            <div className="mb-1 flex items-center gap-3.5 text-[13px]">
+            <div className="mb-1 flex flex-wrap items-center gap-x-3.5 text-[13px]">
               <button
                 className={`cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:text-like ${liked ? "text-like" : "text-muted"}`}
                 disabled={disabled}
@@ -198,6 +199,7 @@ const CommentView = memo(function CommentView({ comment, depth, ctx }: { comment
                   Delete
                 </button>
               )}
+              {mentionReplyOwner(comment.author) === me && <UndoAnswer commentId={comment.id} author={comment.author} disabled={disabled} />}
               <ConfirmDialog
                 open={confirmingDelete}
                 title="Delete this comment?"

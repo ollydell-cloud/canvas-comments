@@ -1555,7 +1555,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Mixed results:** a blue button with white words, with the blue undone, has white words on grey. That's what was asked, but it may not look good.
 - **Agents with a token share a name in the app,** so its panel undoes the latest of theirs, then the next.
 
-**Revisit when:** people want to undo a whole answer at once.
+**Revisit when:** people want to undo a whole answer at once (done for replies in 145).
 
 ### 144. New 3D models are made by Tripo, with each person's own key, and appear on the canvas when they're ready
 
@@ -1575,6 +1575,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **One supplier:** `modelMaker.ts` is the only file that knows Tripo; another service needs its own three functions there and an entry in `MODEL_MAKERS`.
 
 **Revisit when:** people want to make one from a picture, change one they've made, or the app pays for a few itself.
+
+### 145. An assistant's reply can undo everything it changed
+
+**Decision:** A built-in assistant's reply to a mention has **Undo changes**, for the person it answered, for 30 minutes. It undoes the whole answer: all its tool calls, joined into one change per item, keeping what others changed since (143). The server tells the canvas which replies can be undone (`agent.undoable`), so the button is there only when it does something.
+
+**Why:**
+- **The reply is where people judge it:** it says what was changed, next to what was asked. The assistant's own panel can be opened only from its avatar, which leaves the canvas after a quiet minute, or its name.
+- **People think in answers, not steps:** "make this a card" can be ten tool calls. Undoing the last of them helps nobody.
+- **One change per item:** undone step by step, a button that was added, then styled, then moved by someone would be left behind without its style. Joined, it's either taken away or left as it is.
+
+**Cost:**
+- **No redo.**
+- **In memory:** a restart forgets them, as with 143.
+- **Not every answer:** the assistant panel's answers, and those of people's own agents, have only **Undo its last change**. A stopped answer posts no reply, so it has no button either.
+
+**Revisit when:** people ask for it in the assistant's panel, or want to redo.
 
 ## Not done yet
 

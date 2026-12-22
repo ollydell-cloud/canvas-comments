@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_IDLE_MS, AGENT_STATUS_MS, AgentPresence, LastBatches, UNDO_TTL_MS, agentName, agentStatus } from "./agents.js";
+import { AGENT_IDLE_MS, AGENT_STATUS_MS, AgentPresence, AnswerChanges, LastBatches, UNDO_TTL_MS, agentName, agentStatus } from "./agents.js";
 
 describe("agentName", () => {
   it("marks an assistant and names whose it is", () => {
@@ -131,6 +131,17 @@ describe("LastBatches", () => {
     expect(batches.take("c1", "Ada", { name: cursor.name })).toEqual(["two"]);
   });
 
+  it("drops a change that was undone with its whole answer", () => {
+    const { batches } = setup();
+    const steps = ["blue"];
+    batches.set("c1", "Ada", claude, steps);
+    batches.drop(["blue"]);
+    batches.set("c1", "Ada", cursor, ["other"]);
+    batches.drop(steps);
+    expect(batches.take("c1", "Ada", { id: claude.id })).toBeNull();
+    expect(batches.take("c1", "Ada")).toEqual(["other"]);
+  });
+
   it("lets a change go after UNDO_TTL_MS, and forgets a deleted canvas's", () => {
     const { batches, advance } = setup();
     batches.set("c1", "Ada", claude, ["old"]);
@@ -139,5 +150,55 @@ describe("LastBatches", () => {
     batches.set("c1", "Ada", claude, ["new"]);
     batches.forget("c1");
     expect(batches.take("c1", "Ada")).toBeNull();
+  });
+});
+
+describe("AnswerChanges", () => {
+  function setup() {
+    let now = 0;
+    const told: string[] = [];
+    const answers = new AnswerChanges<string>(
+      (id) => told.push(id),
+      () => now,
+    );
+    return { answers, told, advance: (ms: number) => (now += ms) };
+  }
+
+  it("keeps what a reply changed, for the person it answered", () => {
+    const { answers, told } = setup();
+    answers.keep("r1", "c1", "Ada", [["a"], ["b"]]);
+    answers.keep("r2", "c1", "Ada", []); // changed nothing
+    expect(answers.on("c1")).toEqual(["r1"]);
+    expect(answers.on("c2")).toEqual([]);
+    expect(answers.get("c1", "Ada", "r1")).toEqual([["a"], ["b"]]);
+    expect(answers.get("c1", "Bo", "r1")).toBeNull();
+    expect(answers.get("c2", "Ada", "r1")).toBeNull();
+    expect(answers.get("c1", "Ada", "r2")).toBeNull();
+    expect(told).toEqual(["c1"]);
+  });
+
+  it("forgets changes undone elsewhere, and the reply once none are left", () => {
+    const { answers, told } = setup();
+    const [first, second] = [["a"], ["b"]];
+    answers.keep("r1", "c1", "Ada", [first, second]);
+    answers.drop(["a"]); // equal, but another change
+    expect(answers.get("c1", "Ada", "r1")).toHaveLength(2);
+    answers.drop(second);
+    expect(answers.get("c1", "Ada", "r1")).toEqual([["a"]]);
+    answers.drop(first);
+    expect(answers.on("c1")).toEqual([]);
+    expect(told).toEqual(["c1", "c1"]);
+  });
+
+  it("lets replies go after UNDO_TTL_MS, and forgets a deleted canvas's", () => {
+    const { answers, told, advance } = setup();
+    answers.keep("r1", "c1", "Ada", [["a"]]);
+    advance(UNDO_TTL_MS);
+    expect(answers.get("c1", "Ada", "r1")).toBeNull();
+    answers.sweep();
+    expect(told).toHaveLength(2);
+    answers.keep("r2", "c1", "Ada", [["a"]]);
+    answers.forget("c1");
+    expect(answers.on("c1")).toEqual([]);
   });
 });

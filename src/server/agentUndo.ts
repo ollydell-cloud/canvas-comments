@@ -60,3 +60,26 @@ export function unchangedSince(after: object, current: object): boolean {
   const content = (item: object) => ({ ...item, updatedAt: null, updatedBy: null });
   return same(content(after), content(current));
 }
+
+interface Step<I> {
+  before: { item: I } | null;
+  after: { item: I };
+}
+
+/**
+ * Several changes as one per item, oldest first: an item added and then edited was just added, looking as it
+ * does now. Only changes that follow on from each other are joined: if someone else changed the item in
+ * between, theirs would look like part of it. What was added and deleted again isn't there at all.
+ */
+export function netSteps<I extends { id: string; deletedAt: string | null }, S extends Step<I>>(steps: readonly S[]): S[] {
+  const net: S[] = [];
+  const latest = new Map<string, number>();
+  for (const step of steps) {
+    const { id } = step.after.item;
+    const at = latest.get(id);
+    const last = at === undefined ? undefined : net[at]!;
+    if (last && step.before && unchangedSince(last.after.item, step.before.item)) net[at!] = { ...step, before: last.before };
+    else latest.set(id, net.push(step) - 1);
+  }
+  return net.filter((s) => (s.before !== null && s.before.item.deletedAt === null) || s.after.item.deletedAt === null);
+}

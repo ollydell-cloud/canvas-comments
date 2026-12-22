@@ -1761,9 +1761,10 @@ export type ClientMessage =
   /**
    * Undoes the last change on this canvas (one MCP tool call, within 30 minutes, once) by one of your AI
    * assistants: `name`, as it's shown ("Claude (for Ada)", "✨ Ada's assistant"), or without it, whichever changed
-   * something last. Only your own. What others changed since stays. Answered with `agent.undone`.
+   * something last. Or, with `commentId`, everything one of your assistants changed for that reply in a thread. Only
+   * your own. What others changed since stays. Answered with `agent.undone`.
    */
-  | { type: "agent.undo"; name?: string; requestId?: string }
+  | { type: "agent.undo"; name?: string; commentId?: string; requestId?: string }
   /** Writing in a thread (repeat every few seconds while typing), or null when stopped. */
   | { type: "typing"; threadId: string | null }
   /** Is the connection still alive? Answered with `ok` (or a rate-limit `error`): any answer proves it is. */
@@ -1880,6 +1881,11 @@ export type ServerMessage =
    * `entries`: what they did, latest first, at most LIMITS.historyMax; from a canvas, only there.
    */
   | { type: "person"; name: string; online: CanvasRef[]; entries: PersonEntry[]; requestId?: string }
+  /**
+   * The assistants' replies whose changes can be undone now (`agent.undo` with `commentId`), all of them each time: when
+   * that changes, and after hello if there are any. Each only by the person the reply is for.
+   */
+  | { type: "agent.undoable"; commentIds: string[] }
   /** After `agent.undo`: how many items were put back, and how many were left, wholly or partly, because they were changed again since. */
   | { type: "agent.undone"; undone: number; skipped: number; requestId?: string }
   | { type: "presence"; authors: string[] }

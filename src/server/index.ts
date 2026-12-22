@@ -44,7 +44,7 @@ import { AvatarStore } from "./avatars.js";
 import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
-import { AgentPresence, LastBatches, agentStatus } from "./agents.js";
+import { AgentPresence, AnswerChanges, LastBatches, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, generatedFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
@@ -175,7 +175,7 @@ import {
 import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
-import { unchangedSince, undoFields } from "./agentUndo.js";
+import { netSteps, unchangedSince, undoFields } from "./agentUndo.js";
 import { AiError, answer, checkKey } from "./aiProviders.js";
 import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider, isAiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
@@ -988,6 +988,8 @@ interface Acting {
   canEdit?: boolean;
   /** Claims what it changes by itself, and lets go when it has answered: the built-in assistants (actAs()). */
   answering?: boolean;
+  /** What it has changed in this answer, oldest first, for undoing the whole answer (AnswerChanges). */
+  changes?: BatchStep[][];
 }
 
 /** The assistant behind the change being made: set by actAs() for a built-in one's answer, and for each request to /mcp. */
@@ -1003,12 +1005,19 @@ const claims = new Claims((canvasId) => broadcast({ type: "claims", claims: clai
  * it can, and whatever it changes, and lets go of them all when it's done, however it ends, or as soon as it's
  * `stopped`.
  */
-async function actAs<T>(canvasId: string, name: string, itemId: string | null, run: () => Promise<T>, stopped?: AbortSignal): Promise<T> {
+async function actAs<T>(
+  canvasId: string,
+  name: string,
+  itemId: string | null,
+  run: () => Promise<T>,
+  stopped?: AbortSignal,
+  changes?: BatchStep[][],
+): Promise<T> {
   const key = `answer:${randomUUID()}`;
   if (itemId) claimPinned(canvasId, itemId, { key, name });
   stopped?.addEventListener("abort", () => claims.release(canvasId, key), { once: true });
   try {
-    return await actingAs.run({ name, key, canEdit: true, answering: true }, run);
+    return await actingAs.run({ name, key, canEdit: true, answering: true, changes }, run);
   } finally {
     claims.release(canvasId, key);
   }
@@ -1076,6 +1085,7 @@ const agentSweep = setInterval(() => {
   }
   for (const m of inbox.sweep()) mentionDone(m); // picked up 5 minutes ago and never marked
   claims.sweep();
+  answerChanges.sweep();
 }, 1000);
 agentSweep.unref();
 
@@ -1923,6 +1933,20 @@ function keepChange(canvasId: string, owner: string, steps: BatchStep[]): void {
   const acting = actingAs.getStore();
   const name = acting?.name ?? agentNameFor(owner);
   lastBatches.set(canvasId, owner, { id: acting?.name ?? acting?.key ?? name, name }, steps);
+  acting?.changes?.push(steps);
+}
+
+/** What each assistant's reply in a thread changed, to undo the whole answer from the reply (agents.ts, AnswerChanges). */
+const answerChanges = new AnswerChanges<BatchStep>((canvasId) => broadcast(undoableMessage(canvasId), canvasId));
+
+const undoableMessage = (canvasId: string): ServerMessage => ({ type: "agent.undoable", commentIds: answerChanges.on(canvasId) });
+
+/** A change was undone: it's not an assistant's last one, or part of an answer, any more. */
+function forgetChange(steps: BatchStep[]): void {
+  lastBatches.drop(steps);
+  answerChanges.drop(steps);
+  const acting = actingAs.getStore();
+  if (acting?.changes) acting.changes.splice(0, Infinity, ...acting.changes.filter((c) => c !== steps));
 }
 
 /** An item an assistant just added: shown on the canvas, and its adding kept as its last change. */
@@ -1961,57 +1985,92 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
  * is deleted, one it deleted is brought back, and one it changed gets its old fields back. An item
  * someone has changed since is left alone (`skipped`). Answers the changed items' boxes, for the outline.
  */
-async function undoBatch(
-  owner: string,
-  canvasId: string,
-  which: { id?: string; name?: string },
-): Promise<{ undone: number; skipped: number; boxes: WorldBox[] }> {
-  const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
+async function undoBatch(owner: string, canvasId: string, which: { id?: string; name?: string }): Promise<Undone> {
   const steps = lastBatches.take(canvasId, owner, which);
   if (!steps) throw new UserError("There's nothing of this assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
-  let undone = 0;
-  let skipped = 0;
+  const result = await undoSteps(owner, canvasId, steps);
+  if (result.undone > 0) forgetChange(steps); // otherwise its whole answer can still be undone later
+  return result;
+}
+
+/**
+ * Undoes everything one of `owner`'s assistants changed for its reply `commentId`, each item from how the answer left
+ * it to how it was before. If it has all been changed again since, nothing is, and it can be tried again
+ * later, once that has been undone.
+ */
+async function undoAnswer(owner: string, canvasId: string, commentId: string): Promise<Undone> {
+  const changes = answerChanges.get(canvasId, owner, commentId);
+  if (!changes) throw new UserError("There's nothing to undo for this reply: it was undone already, or was over 30 minutes ago.");
+  if (undoing.has(commentId)) throw new UserError("It's being undone already.");
+  undoing.add(commentId);
+  try {
+    const result = await undoSteps(owner, canvasId, netSteps<McpItem["item"], BatchStep>(changes.flat()));
+    if (result.undone > 0 || result.skipped === 0) [...changes].forEach(forgetChange);
+    return result;
+  } finally {
+    undoing.delete(commentId);
+  }
+}
+
+/** Replies whose changes are being undone now, so two clicks don't undo them twice. */
+const undoing = new Set<string>();
+
+/** How many items were put back, how many were left wholly or partly as they are, and the first ones' boxes. */
+interface Undone {
+  undone: number;
+  skipped: number;
+  boxes: WorldBox[];
+}
+
+/** Undoes these steps, latest first. */
+async function undoSteps(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
+  const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
+  const undone = new Set<string>();
+  const skipped = new Set<string>();
   const boxes: WorldBox[] = [];
   for (const step of [...steps].reverse()) {
-    const current = mcpItem(canvasId, step.after.item.id);
-    const held = key && claims.heldByOther(canvasId, [step.after.item.id], key);
+    const itemId = step.after.item.id;
+    const current = mcpItem(canvasId, itemId);
+    const held = key && claims.heldByOther(canvasId, [itemId], key);
     const wasLive = step.before !== null && step.before.item.deletedAt === null;
     const leftLive = step.after.item.deletedAt === null;
     // Deleted or brought back since: whoever did that decides.
     if (!current || held || (current.item.deletedAt === null) !== leftLive) {
-      skipped++;
+      skipped.add(itemId);
       continue;
     }
-    limitWrite(owner, "notes");
+    if (key) limitWrite(owner, "notes"); // a person's undo is one action, however many items
     if (wasLive && leftLive) {
       // It was changed: what it changed goes back, except what's been changed again since.
       const { fields, kept } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
-      if (kept || !fields) skipped++;
+      if (kept || !fields) skipped.add(itemId);
       if (!fields) continue;
       try {
         if (!(await applyItemChanges(owner, canvasId, current, fields))) continue;
       } catch (err) {
         if (!(err instanceof UserError)) throw err;
-        if (!kept) skipped++; // its old fields don't fit what others made of it since
+        if (!kept) skipped.add(itemId); // its old fields don't fit what others made of it since
         continue;
       }
     } else if (!unchangedSince(asMade(step.after, current), current.item)) {
-      skipped++; // it was added, brought back or deleted, and someone has worked on it since
+      skipped.add(itemId); // it was added, brought back or deleted, and someone has worked on it since
       continue;
     } else if (leftLive) {
       await softDelete(owner, canvasId, current); // it was added or brought back
     } else {
       const full = ROOM[current.kind].count(canvasId) >= ROOM[current.kind].max;
       if (!wasLive || !restorable(current.item) || full) {
-        skipped++;
+        skipped.add(itemId);
         continue;
       }
-      await bringBack(owner, canvasId, current); // it was deleted
+      await bringBack(owner, canvasId, current); // it was deleted, maybe after other changes in the same answer
+      const { fields } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
+      if (fields) await applyItemChanges(owner, canvasId, current, fields);
     }
-    undone++;
+    undone.add(itemId);
     boxes.push(boxOf(current));
   }
-  return { undone, skipped, boxes };
+  return { undone: undone.size, skipped: skipped.size, boxes };
 }
 
 /** A `z` below every item on the canvas, for sending items to the back. */
@@ -2472,6 +2531,7 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
   typingNow(true);
   let text: string;
   let next: AiProvider | undefined;
+  const changes: BatchStep[][] = [];
   try {
     const canvas = canvases.get(canvasId);
     if (!canvas) throw new AiError("The canvas no longer exists.");
@@ -2507,6 +2567,7 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
       canvas.locked && canvas.createdBy !== author ? null : start.anchor.objectId,
       () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)),
       stopped,
+      changes,
     );
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
@@ -2529,6 +2590,7 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
     broadcast({ type: "thread.upsert", thread }, canvasId);
     broadcastCanvases();
     const reply = thread.comments.at(-1)!;
+    answerChanges.keep(reply.id, canvasId, author, changes); // also after an error: what it had changed stays
     await record(canvasId, "comment.added", name, { ...about(thread), to: excerpt(reply.body) }, reply.createdAt);
     if (next && !stopped.aborted) mentionTurns.handOver(turn, next, reply.id);
   } catch (err) {
@@ -3038,6 +3100,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       send(ws, typingMessage(canvas.id));
       const claimed = claims.on(canvas.id);
       if (claimed.length) send(ws, { type: "claims", claims: claimed });
+      if (answerChanges.on(canvas.id).length) send(ws, undoableMessage(canvas.id));
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, {
         type: "cursors",
@@ -3185,6 +3248,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       claims.forget(canvas.id);
       inbox.forget(canvas.id);
       lastBatches.forget(canvas.id);
+      answerChanges.forget(canvas.id);
       syncFeeds();
       broadcastCanvases();
       return;
@@ -4064,7 +4128,10 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "agent.undo": {
       // Only your own assistant's: its changes are kept under your name, the token's owner's.
       const canvas = currentCanvas(ws);
-      const result = await undoBatch(author, canvas.id, { name: typeof msg.name === "string" ? msg.name : undefined });
+      const result =
+        typeof msg.commentId === "string"
+          ? await undoAnswer(author, canvas.id, msg.commentId)
+          : await undoBatch(author, canvas.id, { name: typeof msg.name === "string" ? msg.name : undefined });
       send(ws, { type: "agent.undone", undone: result.undone, skipped: result.skipped, requestId: cleanRequestId(msg.requestId) });
       return;
     }
