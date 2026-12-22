@@ -56,6 +56,7 @@ import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
 import { type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { framesOf } from "../shared/frames.js";
+import { boxOfPoints, canvasPoints } from "../shared/path.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
 
@@ -249,7 +250,18 @@ export type NewItem =
   | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
   | { kind: "checklist"; x: number; y: number; w?: number; title?: string; tasks?: { text: string; done?: boolean }[] }
   | { kind: "diagram"; x: number; y: number; w?: number; h?: number; mermaid: string }
-  | { kind: "shape"; x: number; y: number; w?: number; h?: number; text?: string; style?: ShapeStyle; layout?: Partial<FrameLayout> | null }
+  | {
+      kind: "shape";
+      x: number;
+      y: number;
+      w?: number;
+      h?: number;
+      text?: string;
+      style?: ShapeStyle;
+      layout?: Partial<FrameLayout> | null;
+      points?: number[] | null;
+      closed?: boolean;
+    }
   | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook };
 
 /**
@@ -260,6 +272,9 @@ export interface ItemChanges {
   style?: ShapeStyle;
   /** A frame's auto-layout: the parts given, or null to take it away. */
   layout?: Partial<FrameLayout> | null;
+  /** A path's points, with the box they're drawn in (x, y, w, h), and whether it's closed. */
+  points?: number[] | null;
+  closed?: boolean;
   /** Another library model in its place (modelAsset()). */
   model?: string;
   look?: ModelLook;
@@ -932,16 +947,17 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         .enum(SHAPE_TYPES)
         .optional()
         .describe(
-          "rect, ellipse, line, text (a text box with no box drawn) or frame: a named box that holds the items placed inside it, drawn under them. Moving a frame moves what's in it; its text is its name. Default rect.",
+          "rect, ellipse, line, text (a text box with no box drawn) or frame: a named box that holds the items placed inside it, drawn under them. Moving a frame moves what's in it; its text is its name. " +
+            "path: a freeform shape or line through points. Default rect, or path when points are given.",
         ),
       rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
-      fill: z.string().max(7).nullable().optional().describe("A box's fill, like #dbeafe, or null for none."),
+      fill: z.string().max(7).nullable().optional().describe("The fill of a box or closed path, like #dbeafe, or null for none."),
       stroke: z
         .string()
         .max(7)
         .nullable()
         .optional()
-        .describe("Its outline (a line's colour), like #3b82f6, or null: none for a box, the text colour for a line."),
+        .describe("Its outline (a line's colour), like #3b82f6, or null: none for a box or closed path, the text colour for a line or open path."),
       strokeWidth: z.number().finite().optional().describe("0 to 40."),
       radius: z.number().finite().optional().describe("A rectangle's corner radius."),
       fontSize: z.number().finite().optional().describe("8 to 400."),
@@ -980,17 +996,29 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
   const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
 
+  const points = z
+    .array(z.number().finite())
+    .min(4)
+    .max(LIMITS.shapePointsMax * 2)
+    .describe(
+      `A freeform shape's or line's points on the canvas, as one flat list: x0, y0, x1, y1 and so on, at most ${LIMITS.shapePointsMax} points. ` +
+        "They say where it goes and how big it is, so x, y, w and h can be left out. The best way to draw anything that isn't a box: an island, a street, a route, an icon.",
+    );
+  const closed = z.boolean().describe("With points: true joins the last point to the first, for a shape with a fill; false (the default) for a line.");
+
   /** What add_item takes for its item, and add_items for each of its. */
   const itemFields = {
     kind: z.enum(ADD_KINDS).describe("What to add."),
-    x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame is given."),
+    x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame or points are given."),
     y: coordinate.optional().describe("Its top edge."),
     frame: frame.optional(),
     index: index.optional(),
     layout: layout.optional(),
+    points: points.optional(),
+    closed: closed.optional(),
     w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
     h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
-    text: z.string().max(5000).optional().describe("A note's or shape's text."),
+    text: z.string().max(5000).optional().describe("A note's or shape's text. A path's is its name, not drawn: give one, so people can find it in the layers."),
     color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
     title: z.string().min(1).max(200).optional().describe("A checklist's title."),
     tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
@@ -1009,6 +1037,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
         "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style; a frame also layout. " +
+        "For a freeform shape or line (an island, a street, a route), give points, closed, text (its name) and style, and no x, y, w or h. " +
         "To put it in a frame with a layout, give frame (and index) instead of x and y. " +
         "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
         "Pictures, videos, widgets and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
@@ -1119,7 +1148,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       description:
         `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for all but checklists). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. frame or index: moves it into a frame with a layout, or to another place in its order. " +
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. Freeform shapes: also points (all of them, on the canvas) and closed. frame or index: moves it into a frame with a layout, or to another place in its order. " +
         "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
         "Pictures, videos and widgets: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
@@ -1131,6 +1160,8 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         frame: frame.optional(),
         index: index.optional().describe("Its new place in the order of the frame it's in, or of frame, from 0."),
         layout: layout.optional(),
+        points: points.optional(),
+        closed: closed.optional(),
         w: length.optional().describe("Its new width (any item but a note or highlighter stroke)."),
         h: length.optional().describe("Its new height (any item but a note, checklist or highlighter stroke)."),
         text: z.string().max(5000).optional().describe("A note's or shape's new text."),
@@ -1148,7 +1179,11 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       change(async () => {
         const into = frame === undefined && index === undefined ? undefined : { frame, index };
         if (into && changes.x !== undefined) throw new UserError("Give an item x and y, or its place in a frame with a layout: one or the other.");
-        const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes), into);
+        // New points say where they are, unless a place or size is given too.
+        const box = changes.points && boxOfPoints(changes.points);
+        const { x, y, w, h } = box ?? {};
+        const placed = into || changes.x !== undefined || changes.y !== undefined ? { w, h } : { x, y, w, h };
+        const changed = await writes.updateItem(author, canvasId, itemId, { ...withoutUndefined(placed), ...withoutUndefined(changes) }, into);
         return { url: link(changed.item.canvasId), item: itemView(changed) };
       }),
   );
@@ -1352,10 +1387,12 @@ export function newItem(args: {
   model?: string;
   look?: ModelLook;
   layout?: Partial<FrameLayout> | null;
+  points?: number[];
+  closed?: boolean;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout })
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -1373,8 +1410,9 @@ export function newItem(args: {
       if (mermaid === undefined) throw new UserError("A diagram needs its Mermaid source, mermaid.");
       return { kind, x, y, w, h, mermaid };
     case "shape":
-      others(["w", "h", "text", "style", "layout"]);
-      return { kind, x, y, w, h, text, style, layout };
+      others(["w", "h", "text", "style", "layout", "points", "closed"]);
+      if (style?.fill && points && !closed) throw new UserError("An open line has no fill: set closed to true for a filled shape.");
+      return { kind, x, y, w, h, text, style, layout, points, closed };
     case "model":
       others(["w", "h", "model", "look"]);
       if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");
@@ -1384,7 +1422,10 @@ export function newItem(args: {
 
 /** add_item's arguments, and one of add_items', as the item to add and the frame to put it in, or a UserError. */
 function newEntry(given: Omit<Parameters<typeof newItem>[0], "x" | "y"> & { x?: number; y?: number; frame?: string; index?: number; ref?: string }): NewEntry {
-  const { frame, index, ref, x, y, ...rest } = given;
+  const { frame, index, ref, ...rest } = given;
+  let { x, y } = given;
+  // A freeform shape's points say where it goes.
+  if (rest.points && frame === undefined) ({ x = x, y = y } = { ...boxOfPoints(rest.points), ...withoutUndefined({ x, y }) });
   if (frame === undefined && index !== undefined) throw new UserError("Give frame with index.");
   if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
     throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
@@ -1398,6 +1439,9 @@ const placeOf = (item: { x: number; y: number; w?: number; h?: number }) => ({
   ...(item.w !== undefined && { w: round(item.w) }),
   ...(item.h !== undefined && { h: round(item.h) }),
 });
+
+/** The most points of a path the tools show; a longer one is redrawn whole to change it. */
+const POINTS_SHOWN = 60;
 
 /** A shape as the tools show it: its type, place and size (a line's may point either way), text and look. */
 function shapeView(s: Shape) {
@@ -1414,13 +1458,15 @@ function shapeView(s: Shape) {
       fill: s.fill,
       stroke: s.stroke,
       strokeWidth: s.strokeWidth,
-      radius: s.radius,
-      fontSize: s.fontSize,
-      fontWeight: s.fontWeight,
-      align: s.align,
-      textColor: s.textColor,
+      // A path has no corners, and its name isn't drawn.
+      ...(s.type !== "path" && { radius: s.radius, fontSize: s.fontSize, fontWeight: s.fontWeight, align: s.align, textColor: s.textColor }),
     },
     ...(s.type === "frame" && { layout: s.layout }),
+    // Long ones only by how many there are: an assistant pays for every number.
+    ...(s.type === "path" && {
+      closed: s.closed,
+      ...(s.points && s.points.length / 2 <= POINTS_SHOWN ? { points: canvasPoints(s).map(round) } : { pointCount: (s.points?.length ?? 0) / 2 }),
+    }),
   };
 }
 

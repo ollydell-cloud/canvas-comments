@@ -1718,6 +1718,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** the next kind moves. Notes and shapes fold several edits into one history line, widgets start and stop feeds, and strokes carry no comments, so `ItemRules` will need a place for those. If it gets more tangled than the copies, stop.
 
+### 153. A freeform shape is a shape whose points are stretched to its box
+
+**Decision:** A new `type` on `Shape`, `path`, with `points` and `closed`: a filled shape such as an island, or a line through many points such as a route. The points are kept from their own corner and drawn stretched to the shape's `w` × `h`. Assistants give points on the canvas, and the box is worked out from them. Up to 1,000 points. This is the first part of items 1 and 2 of "Found by using it" in the Canvas Comment project's `spec-design-primitives.md`; a pen tool for people comes next.
+
+**Why:**
+- **One more type, not a new kind of item,** as decided in 129: moving, turning, layers, frames, copying, undo and the tools worked at once.
+- **Stretched, not changed:** resizing only changes the box, so undoing it gives back exactly the same shape, however often it's resized.
+- **A flat list of numbers,** like a highlighter stroke's: short for an assistant to write, and every AI service accepts it in a tool. An SVG path would need a parser, and could carry more than we draw.
+- **Clicks and comments only where it's drawn:** a route's box covers the map it's on.
+
+**Cost:**
+- **Straight lines between points:** a smooth coast needs many. Curves can be a field later.
+- **No holes:** a lake in an island is a shape on top of it.
+- **Long paths are shown to assistants by their number of points only** (over 60), so to change part of one they draw it all again.
+- **Stretching doesn't stretch the line's thickness.**
+
+**Revisit when:** the pen tool needs curves, or SVG import (item 5) needs holes.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

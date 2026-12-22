@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "../shared/protocol.js";
-import { cleanShapeColor, cleanShapeFields, cleanShapeText, createShape, publicShape, shapeBox, shapeSubject, updateShape } from "./shapes.js";
+import {
+  cleanShapeColor,
+  cleanShapeFields,
+  cleanShapePoints,
+  cleanShapeText,
+  createShape,
+  publicShape,
+  shapeBox,
+  shapeSubject,
+  updateShape,
+} from "./shapes.js";
 import { UserError } from "./threads.js";
 
 const NOW = new Date("2026-12-20T10:00:00.000Z");
@@ -75,8 +85,8 @@ describe("createShape and updateShape", () => {
 
 describe("shapeSubject", () => {
   it("is the shape's text, or its type", () => {
-    expect(shapeSubject({ type: "rect", text: "  Launch\n plan " })).toBe("Launch plan");
-    expect(shapeSubject({ type: "ellipse", text: "" })).toBe("Ellipse");
+    expect(shapeSubject({ type: "rect", closed: false, text: "  Launch\n plan " })).toBe("Launch plan");
+    expect(shapeSubject({ type: "ellipse", closed: false, text: "" })).toBe("Ellipse");
   });
 });
 
@@ -87,7 +97,7 @@ describe("frames", () => {
   it("are named boxes with the theme's fill", () => {
     expect(frame()).toMatchObject({ type: "frame", fill: null, text: "Hero", rotation: 0 });
     expect(shapeSubject(frame())).toBe("Hero");
-    expect(shapeSubject({ type: "frame", text: "" })).toBe("Frame");
+    expect(shapeSubject({ type: "frame", closed: false, text: "" })).toBe("Frame");
   });
 
   it("can't be turned, become another shape, or be made of one", () => {
@@ -121,5 +131,42 @@ describe("a frame's layout", () => {
       { direction: "row", align: "left" },
     ])
       expect(() => cleanShapeFields({ layout }, "frame")).toThrow(UserError);
+  });
+});
+
+describe("freeform shapes", () => {
+  const fields = (extra = {}) => cleanShapeFields({ x: 10, y: 20, w: 40, h: 30, points: [10, 50, 30, 20, 50, 50], ...extra }, "path");
+  it("keep their points from the corner, and look like a line, or a box when closed", () => {
+    expect(createShape("c1", "Ada", "path", fields(), NOW)).toMatchObject({ points: [0, 30, 20, 0, 40, 30], closed: false, fill: null, strokeWidth: 3 });
+    expect(createShape("c1", "Ada", "path", fields({ closed: true }), NOW)).toMatchObject({ closed: true, fill: "#dbeafe", stroke: "#3b82f6" });
+    expect(createShape("c1", "Ada", "path", fields({ closed: true, stroke: null }), NOW).stroke).toBeNull();
+  });
+  it("keep a size to a tenth", () => {
+    expect(fields({ w: 40.26, h: 1 })).toMatchObject({ w: 40.3, h: 1 });
+  });
+  it("need 2 to shapePointsMax points, in pairs, on the canvas", () => {
+    const many = (n: number) => Array.from({ length: n * 2 }, (_, i) => i);
+    expect(cleanShapePoints(many(LIMITS.shapePointsMax))).toHaveLength(LIMITS.shapePointsMax * 2);
+    for (const bad of ["M0 0", [], [1, 2], [1, 2, 3], [0, 0, 1, "2"], [0, 0, NaN, 1], [0, 0, 1e12, 1], many(LIMITS.shapePointsMax + 1)])
+      expect(() => cleanShapePoints(bad)).toThrow(UserError);
+    expect(() => createShape("c1", "Ada", "path", { x: 0, y: 0, w: 1, h: 1 }, NOW)).toThrow(/needs its points/);
+  });
+  it("are the only ones with points, and stay what they are", () => {
+    expect(() => cleanShapeFields({ points: [0, 0, 1, 1] }, "rect")).toThrow("Only a path has points.");
+    expect(() => cleanShapeFields({ closed: true }, "line")).toThrow("Only a path is closed.");
+    const path = createShape("c1", "Ada", "path", fields(), NOW);
+    expect(() => updateShape(path, { type: "rect" }, "Ada", NOW)).toThrow(/can't become another shape/);
+    const rect = createShape("c1", "Ada", "rect", { x: 0, y: 0, w: 10, h: 10 }, NOW);
+    expect(() => updateShape(rect, { type: "path" }, "Ada", NOW)).toThrow(/can't become a path/);
+  });
+  it("say when their points change, and are named in the history", () => {
+    const path = createShape("c1", "Ada", "path", fields(), NOW);
+    expect(updateShape(path, { points: [0, 30, 20, 0, 40, 30] }, "Bo", NOW)).toEqual([]);
+    expect(updateShape(path, { points: [0, 0, 5, 5], closed: true }, "Bo", NOW)).toEqual(["edited"]);
+    expect(updateShape(path, { w: 90 }, "Bo", NOW)).toEqual(["size"]);
+    expect(path.points).toEqual([0, 0, 5, 5]);
+    expect(shapeSubject(path)).toBe("Freeform shape");
+    expect(shapeSubject({ ...path, closed: false })).toBe("Freeform line");
+    expect(shapeSubject({ ...path, text: "Långholmen" })).toBe("Långholmen");
   });
 });

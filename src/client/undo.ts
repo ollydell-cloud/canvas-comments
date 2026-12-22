@@ -131,6 +131,12 @@ export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z
 export type ShapeFields = Omit<ShapeFieldsInput, "type"> & { shapeType?: ShapeType };
 /** A shape's fields as shape.update names them, to compare and copy. */
 const shapeView = (shape: Shape): ShapeFields => ({ ...shape, shapeType: shape.type });
+/** A shape's fields that differ from `fields`: a path's points are compared one by one. */
+const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
+  const { points, ...rest } = fields;
+  const same = points === undefined || JSON.stringify(points) === JSON.stringify(shape.points);
+  return { ...differing(shapeView(shape), rest), ...(!same && { points }) };
+};
 
 /** The parts of a picture a step can set: not its file. */
 export type ImageFields = Partial<Pick<CanvasImage, "x" | "y" | "w" | "h" | "z">>;
@@ -341,7 +347,7 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "shape": {
       const shape = state.shapes.get(step.shapeId);
       if (!shape) return { type: "shape.update", shapeId: step.shapeId, ...step.fields }; // gone: the server says so
-      const fields = differing(shapeView(shape), step.fields);
+      const fields = shapeDiffering(shape, step.fields);
       if (Object.keys(fields).length === 0) return "unchanged";
       return { type: "shape.update", shapeId: step.shapeId, ...withBothCoordinates(shape, fields) };
     }

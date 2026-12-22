@@ -105,6 +105,8 @@ export const LIMITS = {
    */
   shapesMax: 1000,
   shapeSizeMax: 20000,
+  /** The points in one freeform shape. */
+  shapePointsMax: 1000,
   shapeTextMax: 5000,
   shapeStrokeMax: 40,
   shapeRadiusMax: 1000,
@@ -922,8 +924,9 @@ export interface CanvasImage {
 }
 
 /** The kinds of shape: a rectangle, an ellipse, a straight line, or a text box with no box drawn. */
-/** `frame`: a named box that holds the items inside it (shared/frames.ts); it can't be turned, or become another type. */
-export const SHAPE_TYPES = ["rect", "ellipse", "line", "text", "frame"] as const;
+/** `frame`: a named box that holds the items inside it (shared/frames.ts); it can't be turned, or become another type.
+ * `path`: a freeform shape or line through points (shared/path.ts); it can't become another type either. */
+export const SHAPE_TYPES = ["rect", "ellipse", "line", "text", "frame", "path"] as const;
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 /** A colour a shape is drawn with: `#rrggbb`. */
 export const SHAPE_COLOR = /^#[0-9a-f]{6}$/;
@@ -958,12 +961,12 @@ export interface Shape {
   rotation: number;
   /** `#rrggbb`, or null for none (a frame's: the theme's card colour). */
   fill: string | null;
-  /** `#rrggbb`, or null: none for a box, the theme's text colour for a line. */
+  /** `#rrggbb`, or null: none for a box or closed path, the theme's text colour for a line or open path. */
   stroke: string | null;
   strokeWidth: number;
   /** A rectangle's corners, in world units. */
   radius: number;
-  /** Text inside the shape; a text box's whole content; a frame's name, shown above it. Plain text. */
+  /** Text inside the shape; a text box's whole content; a frame's name, shown above it; a path's name, not drawn. Plain text. */
   text: string;
   fontSize: number;
   fontWeight: (typeof SHAPE_FONT_WEIGHTS)[number];
@@ -972,6 +975,13 @@ export interface Shape {
   textColor: string | null;
   /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
   layout: FrameLayout | null;
+  /**
+   * A path's points, x0, y0, x1, y1, …, the leftmost at x 0 and the topmost at y 0, drawn stretched to w × h
+   * (shared/path.ts): resizing doesn't change them. Null for other types.
+   */
+  points: number[] | null;
+  /** Whether a path goes back to its first point, and so has an inside, for its fill. False for other types. */
+  closed: boolean;
   /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
   z: number;
   createdBy: string;

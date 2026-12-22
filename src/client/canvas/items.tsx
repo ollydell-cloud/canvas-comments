@@ -1,3 +1,5 @@
+import type { Shape } from "../../shared/protocol.js";
+import { onPath } from "../../shared/path.js";
 import { lazy, memo, Suspense } from "react";
 import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHOP, WORKSHOP_ACTIONS, WORKSHOP_THEMES } from "../../shared/canvasItems.js";
 import type { CanvasTemplate } from "../../shared/protocol.js";
@@ -22,11 +24,14 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "picture"; file: string }
     /** A video, by its link (Videos.tsx). */
     | { kind: "video"; url: string }
-    /** A shape or text box (Shapes.tsx): its type and fill, for the map. */
-    | { kind: "shape"; type: string; fill: string | null }
+    /** A shape or text box (Shapes.tsx): its type and fill, for the map; a freeform one's outline too. */
+    | { kind: "shape"; type: string; fill: string | null; path?: DrawnPath }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
     | { kind: "asset"; assetId: string; color: string; finish: LibraryFinish; shape: ModelShape; orientation: ModelOrientation }
   );
+
+/** What a freeform shape draws, for the map and for telling whether a point is on it (shared/path.ts). */
+export type DrawnPath = Pick<Shape, "points" | "closed" | "stroke" | "strokeWidth" | "rotation">;
 
 /**
  * An item at a placement, with its fields between the id and the position: the order the items
@@ -144,10 +149,25 @@ export const TEMPLATE_ITEMS: Record<CanvasTemplate, CanvasItem[]> = {
   workshop: WORKSHOP_ITEMS,
 };
 
+/** How far from a freeform line a point is still on it, in world units, besides half its thickness. */
+const PATH_REACH = 8;
+
+/** Whether a world point is on a freeform shape as it's drawn, turned about its middle: not just in its box. */
+function isOnPath({ x, y, w, h, fill, path }: Rect & { fill: string | null; path: DrawnPath }, px: number, py: number): boolean {
+  const angle = (-path.rotation * Math.PI) / 180;
+  const [dx, dy] = [px - (x + w / 2), py - (y + h / 2)];
+  const [lx, ly] = [dx * Math.cos(angle) - dy * Math.sin(angle) + w / 2, dx * Math.sin(angle) + dy * Math.cos(angle) + h / 2];
+  return onPath({ ...path, w, h, fill }, lx, ly, PATH_REACH);
+}
+
 /** The item at a world point, if any; the topmost one wins. */
 export function itemAt(items: CanvasItem[], x: number, y: number): CanvasItem | undefined {
   // Not highlighter strokes: a circle drawn around something would take its comments.
-  return [...items].reverse().find((i) => i.kind !== "stroke" && x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h);
+  return [...items].reverse().find((i) => {
+    if (i.kind === "stroke") return false;
+    if (i.kind === "shape" && i.path) return isOnPath({ ...i, path: i.path }, x, y);
+    return x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h;
+  });
 }
 
 /** All items, positioned in world space. Re-renders only when the settled zoom changes. */

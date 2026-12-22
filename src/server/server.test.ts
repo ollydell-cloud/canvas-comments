@@ -320,6 +320,48 @@ describe("pictures and videos", () => {
   });
 });
 
+describe("freeform shapes", () => {
+  const island = [100, 230, 120, 200, 140, 230];
+  it("are placed by an assistant by their points, stretched by a person, and undone exactly", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    await assistant.call("add_items", {
+      canvasId,
+      items: [
+        { kind: "shape", points: island, closed: true, text: "Island" },
+        { kind: "shape", points: [0, 0, 50, 0] },
+      ],
+    });
+    const [shape] = (await bo.sees("items.added")).items;
+    const made = { type: "path", x: 100, y: 200, w: 40, h: 30, points: [0, 30, 20, 0, 40, 30], closed: true, text: "Island" };
+    expect(shape!.item).toMatchObject(made);
+    const itemId = shape!.item.id;
+
+    expect(itemIn("shape", await bo.ask(about("shape", "update", itemId, { w: 77.7, h: 13 })))).toMatchObject({ w: 77.7, h: 13, points: made.points });
+    expect(itemIn("shape", await bo.ask(about("shape", "update", itemId, { w: 40, h: 30 })))).toMatchObject(made);
+
+    const from = bo.mark();
+    await assistant.call("update_item", { canvasId, itemId, points: [0, 0, 10, 0, 10, 10], closed: false });
+    expect(itemIn("shape", await bo.sees("shape.upsert", undefined, from))).toMatchObject({ x: 0, y: 0, w: 10, h: 10, closed: false });
+    const undone = bo.mark();
+    await assistant.call("undo_last_change", { canvasId });
+    expect(itemIn("shape", await bo.sees("shape.upsert", undefined, undone))).toMatchObject(made);
+  });
+
+  it("stay freeform, and aren't added in part", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const items = [
+      { kind: "shape", points: island },
+      { kind: "shape", points: island, style: { shapeType: "rect" } },
+    ];
+    await expect(assistant.call("add_items", { canvasId, items })).rejects.toThrow("Item 2 of 2: Only a path has points.");
+    expect(await opened(canvasId, "shape")).toEqual([]);
+    const rect = await add(bo, "shape");
+    expect(errorOf(await bo.ask(about("shape", "update", rect.id, { shapeType: "path" })))).toMatch(/can't become a path/);
+  });
+});
+
 describe("the server", () => {
   it("moves, deletes and brings back a selection of every kind at once", async () => {
     const canvasId = await server.canvas("Olga");

@@ -3,7 +3,7 @@ import { LIMITS, type Shape } from "../shared/protocol.js";
 import { SHAPE_FILLS, SHAPE_LINE_COLORS } from "./CanvasToolbar.js";
 import { CloseButton } from "./CloseButton.js";
 import { SliderRow } from "./ModelEditor.js";
-import { SHAPE_NAMES, type ShapePreview } from "./canvas/Shapes.js";
+import { shapeName, type ShapePreview } from "./canvas/Shapes.js";
 import { wrapDegrees } from "./canvas/orientation.js";
 import { Tooltip } from "./Tooltip.js";
 import { btnLink } from "./ui.js";
@@ -36,7 +36,8 @@ export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
   const pending = useRef<{ fields: Fields; timer: ReturnType<typeof setTimeout> } | null>(null);
   const [merge] = useState(() => `shape-edit-${++sessions}`);
   const shown = { ...shape, ...draft };
-  const isLine = shape.type === "line";
+  const isPath = shape.type === "path";
+  const isLine = shape.type === "line" || (isPath && !shape.closed);
 
   const send = () => {
     const p = pending.current;
@@ -90,7 +91,7 @@ export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id={titleId} className="truncate font-semibold">
-          Edit {SHAPE_NAMES[shape.type].toLowerCase()}
+          Edit {shapeName(shape).toLowerCase()}
         </h2>
         <CloseButton label="Close the shape editor" onClick={onClose} className="-mr-1" />
       </div>
@@ -126,16 +127,18 @@ export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
         )}
       </div>
 
-      {!isLine && (
+      {(!isLine || isPath) && (
         <>
-          <Colours
-            heading="Text colour"
-            labelClass={label}
-            colours={[...SHAPE_LINE_COLORS, "#ffffff"]}
-            none="Default colour"
-            value={shown.textColor}
-            onChange={(textColor) => change({ textColor })}
-          />
+          {!isPath && (
+            <Colours
+              heading="Text colour"
+              labelClass={label}
+              colours={[...SHAPE_LINE_COLORS, "#ffffff"]}
+              none="Default colour"
+              value={shown.textColor}
+              onChange={(textColor) => change({ textColor })}
+            />
+          )}
           <div className="mt-3 flex items-baseline justify-between">
             <h3 className={label}>Turn</h3>
             <button className={`${btnLink} text-xs`} disabled={turn === 0} onClick={() => change({ rotation: 0 })}>

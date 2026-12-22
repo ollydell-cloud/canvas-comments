@@ -539,6 +539,6 @@ describe("ShapeStore", () => {
     await writeFile(path.join(dir, `${ID_A}.json`), JSON.stringify({ id: ID_A, shapes: [old] }));
     const store = new ShapeStore(dir);
     await store.load();
-    expect(store.live(ID_A)[0]).toMatchObject({ text: "Hero", layout: null });
+    expect(store.live(ID_A)[0]).toMatchObject({ text: "Hero", layout: null, points: null, closed: false });
   });
 });

@@ -12,12 +12,13 @@ import {
   type ShapeType,
 } from "../shared/protocol.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
-import { SHAPE_DEFAULTS } from "../shared/shapeLook.js";
+import { fromCorner } from "../shared/path.js";
+import { SHAPE_DEFAULTS, pathLook } from "../shared/shapeLook.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /**
- * Shapes, text boxes and frames: one item kind with a `type` (rect, ellipse, line, text, frame), so a new type
+ * Shapes, text boxes and frames: one item kind with a `type` (rect, ellipse, line, text, frame, path), so a new type
  * is one more value rather than a new store and message set. Rules for shape.create and
  * shape.update, like notes.ts and images.ts. See DECISIONS.md (129).
  */
@@ -32,7 +33,7 @@ export type ShapeChange = "edited" | "position" | "size" | "order";
 export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
 
 export function cleanShapeType(value: unknown): ShapeType {
-  if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text or frame.");
+  if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text, frame or path.");
   return value as ShapeType;
 }
 
@@ -50,8 +51,21 @@ function inRange(value: unknown, min: number, max: number, what: string, step = 
   return Math.round(value / step) * step;
 }
 
+/** A path's points: a flat list of numbers, x0, y0, x1, y1, …, 2 to shapePointsMax points, kept from its corner (fromCorner()). */
+export function cleanShapePoints(value: unknown): number[] {
+  if (!Array.isArray(value) || value.length % 2 !== 0) throw new UserError("A path's points are a list of numbers: x0, y0, x1, y1 and so on.");
+  if (value.length < 4) throw new UserError("A path needs at least 2 points.");
+  if (value.length / 2 > LIMITS.shapePointsMax)
+    throw new UserError(`A path can have at most ${LIMITS.shapePointsMax} points, not ${value.length / 2}: leave out some that are close together.`);
+  if (!value.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= LIMITS.noteRange))
+    throw new UserError("A path's points must be places on the canvas.");
+  return fromCorner(value as number[]);
+}
+
 /** A width or height: a box's from 1 to shapeSizeMax; a line's from -shapeSizeMax to shapeSizeMax (it points either way). */
 export function cleanShapeSize(value: unknown, type: ShapeType, what: string): number {
+  // To a tenth, as places are, so shapes drawn edge to edge meet.
+  if (type === "path") return Math.round(inRange(value, 1, LIMITS.shapeSizeMax, what, 0.1) * 10) / 10;
   return type === "line" ? inRange(value, -LIMITS.shapeSizeMax, LIMITS.shapeSizeMax, what) : inRange(value, 1, LIMITS.shapeSizeMax, what);
 }
 
@@ -96,6 +110,15 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     fields.layout = cleanLayout(msg.layout);
     if (fields.layout && kind !== "frame") throw new UserError("Only a frame has a layout.");
   }
+  if (msg.points !== undefined && msg.points !== null) {
+    if (kind !== "path") throw new UserError("Only a path has points.");
+    fields.points = cleanShapePoints(msg.points);
+  }
+  if (msg.closed !== undefined) {
+    if (typeof msg.closed !== "boolean") throw new UserError("A path is closed or not: true or false.");
+    if (msg.closed && kind !== "path") throw new UserError("Only a path is closed.");
+    fields.closed = msg.closed;
+  }
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.5);
@@ -118,12 +141,15 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
 export function createShape(canvasId: string, author: string, type: ShapeType, fields: ShapeFields, now = new Date()): StoredShape {
   const { x, y, w, h } = fields;
   if (x === undefined || y === undefined || w === undefined || h === undefined) throw new UserError("A new shape needs a place and a size.");
+  if (type === "path" && !fields.points) throw new UserError("A path needs its points.");
   const at = now.toISOString();
   return {
     id: randomUUID(),
     canvasId,
-    ...SHAPE_DEFAULTS[type],
+    ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
     layout: null,
+    points: null,
+    closed: false,
     ...fields,
     type,
     x,
@@ -140,12 +166,15 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
   } as StoredShape;
 }
 
-const LOOK = ["type", "rotation", "fill", "stroke", "strokeWidth", "radius", "text", "fontSize", "fontWeight", "align", "textColor"] as const;
+const LOOK = ["type", "rotation", "fill", "stroke", "strokeWidth", "radius", "text", "fontSize", "fontWeight", "align", "textColor", "closed"] as const;
 
 /** Applies a shape.update's fields, and says what changed. A box's size must stay positive if its type changes. */
 export function updateShape(shape: StoredShape, fields: ShapeFields, author: string, now = new Date()): ShapeChange[] {
   if (fields.type !== undefined && fields.type !== shape.type && (fields.type === "frame" || shape.type === "frame")) {
     throw new UserError(shape.type === "frame" ? "A frame can't become another shape." : "A shape can't become a frame: add a frame round it instead.");
+  }
+  if (fields.type !== undefined && fields.type !== shape.type && (fields.type === "path" || shape.type === "path")) {
+    throw new UserError(shape.type === "path" ? "A path can't become another shape." : "A shape can't become a path: add a new one.");
   }
   const changes: ShapeChange[] = [];
   let edited = false;
@@ -157,6 +186,10 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
   }
   if (fields.layout !== undefined && JSON.stringify(fields.layout) !== JSON.stringify(shape.layout)) {
     shape.layout = fields.layout;
+    edited = true;
+  }
+  if (fields.points !== undefined && JSON.stringify(fields.points) !== JSON.stringify(shape.points)) {
+    shape.points = fields.points;
     edited = true;
   }
   if (edited) changes.push("edited");
@@ -191,9 +224,10 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
 }
 
 /** What History calls a shape: its text's first words, or its type. */
-export function shapeSubject(shape: Pick<Shape, "type" | "text">): string {
+export function shapeSubject(shape: Pick<Shape, "type" | "text" | "closed">): string {
   const text = shape.text.replace(/\s+/g, " ").trim();
   if (text) return text;
+  if (shape.type === "path") return shape.closed ? "Freeform shape" : "Freeform line";
   return { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text", frame: "Frame" }[shape.type];
 }
 

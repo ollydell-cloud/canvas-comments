@@ -7,7 +7,7 @@ import type { Shape, ShapeFieldsInput, ShapeType } from "./protocol.js";
  */
 
 /** What each type looks like when nothing else is said: the defaults for shape.create. */
-export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout">> = {
+export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "closed">> = {
   rect: {
     fill: "#dbeafe",
     stroke: "#3b82f6",
@@ -34,7 +34,15 @@ export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "
   },
   line: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
   text: { fill: null, stroke: null, strokeWidth: 0, radius: 0, text: "Text", fontSize: 24, fontWeight: 400, align: "left", textColor: null, rotation: 0 },
+  /** An open one; a closed one looks like a rectangle (pathLook()). */
+  path: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
   frame: { fill: null, stroke: null, strokeWidth: 0, radius: 8, text: "", fontSize: 16, fontWeight: 600, align: "left", textColor: null, rotation: 0 },
+};
+
+/** What a new path looks like when nothing else is said: a line, or closed, a filled shape. */
+export const pathLook = (closed: boolean) => {
+  const { fill, stroke, strokeWidth } = SHAPE_DEFAULTS.rect;
+  return closed ? { ...SHAPE_DEFAULTS.path, fill, stroke, strokeWidth } : SHAPE_DEFAULTS.path;
 };
 
 /** A new frame's size, in world units. */

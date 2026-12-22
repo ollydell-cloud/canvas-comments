@@ -1973,7 +1973,7 @@ components:
       name: shape.create
       title: shape.create
       summary: >-
-        Add a shape or text box of shapeType (rect, ellipse, line or text) with its top left corner at
+        Add a shape or text box of shapeType (rect, ellipse, line, text, frame, or path, which needs points) with its top left corner at
         a world point, w by h world units (a line goes from x, y to x + w, y + h, so its w and h may be 0
         or negative). Fields not given take the type's defaults. At most 1000 shapes a canvas.
       payload:
@@ -1990,6 +1990,8 @@ components:
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
           layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
+          points: { $ref: "#/components/schemas/ShapePoints" }
+          closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
@@ -2021,6 +2023,8 @@ components:
           h: { $ref: "#/components/schemas/ShapeLength" }
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
+          points: { $ref: "#/components/schemas/ShapePoints" }
+          closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
@@ -3408,7 +3412,15 @@ components:
       description: An uploaded image file, named by its SHA-256 and type, as POST /api/images answered. Served at /api/images/<file>.
     ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
     ImageSize: { type: number, minimum: 24, maximum: 8000, description: World units, rounded. }
-    ShapeType: { enum: [rect, ellipse, line, text, frame] }
+    ShapeType: { enum: [rect, ellipse, line, text, frame, path] }
+    ShapePoints:
+      type: array
+      minItems: 4
+      maxItems: 2000
+      items: { type: number }
+      description: >-
+        A freeform shape's points (type path), as one flat list x0, y0, x1, y1 and so on, at most 1000 points.
+        Kept with the leftmost at x 0 and the topmost at y 0, and drawn stretched to the shape's w by h.
     ShapeColor:
       oneOf: [{ type: string, pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }]
       description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).
@@ -3420,11 +3432,13 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, points, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ShapeType" }
+        points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
+        closed: { type: boolean, description: "Whether a path goes back to its first point; false for other types." }
         x: { type: number }
         y: { type: number }
         w: { type: number }

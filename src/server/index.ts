@@ -53,6 +53,7 @@ import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
+import { boxOfPoints } from "../shared/path.js";
 import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
 import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
@@ -94,6 +95,7 @@ import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setF
 import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, makeEach, updateMessage } from "./items.js";
 import {
   cleanShapeFields,
+  cleanShapePoints,
   cleanShapeType,
   createShape,
   publicShape,
@@ -1734,12 +1736,17 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
     case "diagram":
       return { type: "diagram.create", x, y, w: item.w, h: item.h, source: item.mermaid };
     case "shape": {
-      const { style, text, layout } = item;
-      const shapeType = cleanShapeType(style?.shapeType ?? "rect");
+      const { style, text, layout, points, closed } = item;
+      const shapeType = cleanShapeType(style?.shapeType ?? (points ? "path" : "rect"));
+      if (shapeType === "path") {
+        if (!points) throw new UserError("A path needs points: where it goes on the canvas, as x0, y0, x1, y1 and so on.");
+        const own = boxOfPoints(cleanShapePoints(points));
+        return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? own.w, h: item.h ?? own.h, text, points, closed } as NewItemMessage;
+      }
       const size =
         shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
       // Its look and layout are checked when it's made (cleanShapeFields()).
-      return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout } as NewItemMessage;
+      return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout, points, closed } as NewItemMessage;
     }
     case "model": {
       refuseLook(await cleanMcpModel(item.model), item.look);
@@ -1856,14 +1863,14 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
 function refuseFields(
   found: McpItem,
-  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "layout" | "model" | "look", unknown>>,
+  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "layout" | "points" | "closed" | "model" | "look", unknown>>,
 ): void {
   const sized = ["w", "h"];
   const allowed = (<Record<McpItem["kind"], string[]>>{
     note: ["text", "color"],
     checklist: ["w", "title", "tasks"],
     diagram: ["w", "h", "mermaid"],
-    shape: ["w", "h", "text", "style", "layout"],
+    shape: ["w", "h", "text", "style", "layout", "points", "closed"],
     image: sized,
     video: sized,
     widget: sized,
@@ -1945,8 +1952,8 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
  * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
  */
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, model: assetId, look, part, piece, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, model: assetId, look });
+  const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look });
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
   switch (found.kind) {
@@ -2006,7 +2013,9 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
       const type = style?.shapeType ?? shape.type;
       const given = Object.fromEntries(
-        Object.entries({ ...style, x, y, w, h, text, z, layout: layout && { ...shape.layout, ...layout } }).filter(([, value]) => value !== undefined),
+        Object.entries({ ...style, x, y, w, h, text, z, points, closed, layout: layout && { ...shape.layout, ...layout } }).filter(
+          ([, value]) => value !== undefined,
+        ),
       );
       const done = updateShape(shape, cleanShapeFields({ ...retypedFields(shape, cleanShapeType(type)), ...given }, type), author);
       if (done.length === 0) return false;
@@ -2297,6 +2306,8 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
         text,
         style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor },
         layout: f.item.layout,
+        points: f.item.points,
+        closed: f.item.closed,
       };
     }
     case "model": {
