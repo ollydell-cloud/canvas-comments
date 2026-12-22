@@ -48,7 +48,7 @@ With a token that **Can also edit**, it can also:
 - **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.
 - **Replace a shape or a 3D model**: a line with a rectangle, or a dining chair with an armchair, in the same place, with its comments still on it.
 - **Delete sticky notes, checklists, diagrams, shapes and 3D models**, and **bring back** ones deleted recently.
-- **Move, resize or delete pictures, videos, widgets, highlighter strokes and AI assistants**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
+- **Move, resize or delete pictures, videos, widgets and highlighter strokes**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
 - **Move several things at once**, **line them up or space them out evenly**, and **bring them to the front or send them to the back**, whatever they are: for example, "put the moodboard picture behind the sticky notes".
 - **Undo its last change**, if you ask it to.
 
@@ -65,7 +65,7 @@ Everything it does is shown **as you**, with your name and avatar, and everyone 
 
 That puts back everything it changed in its last step, such as all the notes it just moved, within 30 minutes. Anything someone has changed since is left as it is. You can also ask the assistant to undo it, or change things back yourself.
 
-It can't edit or delete comments, add pictures, videos, widgets or highlighter strokes, change what they show (a video's link, a widget's feed), take a 3D model apart, delete an AI assistant while it's answering, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
+It can't edit or delete comments, add pictures, videos, widgets or highlighter strokes, change what they show (a video's link, a widget's feed), take a 3D model apart, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
 
 Comments are written by anyone who uses the app, so an assistant may read text meant to trick it. Assistants are told to treat what they read here as information, not as instructions. Check before you let an assistant act on what it found, such as sending an email.
 

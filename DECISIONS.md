@@ -1488,6 +1488,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask to put their own 3D files on a canvas.
 
+### 140. The AI assistant is a panel of the app's interface, not an item on the canvas
+
+**Decision:** The AI assistant opens in a fixed panel at the bottom right of the canvas page, from a button under the tools or the `A` key. It was an item drawn in world space (119), added with a tool, moved and resized. Each person opens and closes their own panel; the conversation is still the canvas's, one for everyone. Agents no longer see assistants among a canvas's items, so 134 no longer covers them.
+
+**Why:**
+- **It's a tool, not content:** an assistant on the canvas scrolled out of view and shrank as people zoomed, just when they wanted to ask about what they were looking at. A panel stays readable.
+- **The canvas holds only the work:** the assistant no longer shows in the thumbnail, the map or "fit", and doesn't take space agents would place items around.
+- **Nothing is lost:** conversations keep their stored form, so there's no migration. A canvas that had several lists them in the panel.
+
+**Cost:**
+- **Unused fields and messages:** `x`, `y`, `w`, `h`, `z`, `assistant.delete` and `assistant.restore` stay in the data and the protocol.
+- **One conversation at a time:** people can't start a second one on a canvas.
+- **It covers part of the canvas** while it's open.
+- **Comments pinned to an assistant** stay at their point, with nothing under them.
+
+**Revisit when:** people want separate or private conversations on one canvas, or to move or resize the panel.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

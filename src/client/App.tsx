@@ -12,12 +12,12 @@ import {
   type HighlighterColor,
   LIMITS,
   NOTE_COLORS,
+  type Assistant,
   NOTE_SIZE,
   RENAMED_FEEDS,
   type NoteColor,
   type Thread,
   VIDEO_DEFAULT_SIZE,
-  ASSISTANT_DEFAULT_SIZE,
   WIDGET_DEFAULT_SIZE,
   MODEL_DEFAULT_SIZE,
   type CanvasModel,
@@ -53,7 +53,7 @@ import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
-import { CanvasToolbar, ContextToolbar, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import { AssistantButton, CanvasToolbar, ContextToolbar, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
@@ -62,7 +62,7 @@ import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
 import { type ShapePreview, ShapesLayer, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
-import { AssistantsLayer, assistantItems as assistantsAsItems } from "./canvas/Assistants.js";
+import { AssistantPanel } from "./AssistantPanel.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
 import { MentionsContext, useMyAgents } from "./mentionsContext.js";
@@ -106,7 +106,7 @@ const THUMBNAIL_DELAY_MS = 1500;
 const NO_ITEMS: CanvasItem[] = [];
 
 /** The kinds of item that can be selected, each with its own selected state. */
-type SelectKind = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "stroke";
+type SelectKind = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "stroke";
 
 export function App() {
   const route = useRoute();
@@ -169,19 +169,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
   const stacked = useMemo(
-    () => [
-      ...rt.notes,
-      ...rt.diagrams,
-      ...rt.widgets,
-      ...rt.models,
-      ...rt.checklists,
-      ...rt.videos,
-      ...rt.images,
-      ...rt.assistants,
-      ...rt.shapes,
-      ...rt.strokes,
-    ],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.assistants, rt.shapes, rt.strokes],
+    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.images, ...rt.shapes, ...rt.strokes],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.shapes, rt.strokes],
   );
   const layers = useMemo(() => layerRanks(stacked), [stacked]);
   /**
@@ -195,14 +184,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         ...widgetsAsItems(rt.widgets),
         ...videosAsItems(rt.videos),
         ...imagesAsItems(rt.images),
-        ...assistantsAsItems(rt.assistants),
         ...shapesAsItems(rt.shapes),
         ...diagramsAsItems(rt.diagrams),
         ...checklistsAsItems(rt.checklists),
         ...asItems(rt.notes),
         ...strokesAsItems(rt.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.assistants, rt.shapes, rt.strokes, layers],
+    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.shapes, rt.strokes, layers],
   );
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
@@ -287,9 +275,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectedShape = rt.shapes.find((s) => s.id === selectedShapeId) ?? null;
   /** Several items selected at once, with Shift or ⌘/Ctrl + A: their ids. One selected item uses its kind's own state. */
   const [group, setGroup] = useState<string[]>([]);
-  /** The selected AI assistant, and the API keys dialog opened from one (on its provider). */
-  const [selectedAssistantId, setSelectedAssistantId] = useState<string | null>(null);
-  const selectedAssistant = rt.assistants.find((a) => a.id === selectedAssistantId) ?? null;
+  /** The AI assistant's panel, each person's own to open; and the API keys dialog opened from it (on its provider). */
+  const [showAssistant, setShowAssistant] = useState(false);
   const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
   /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
@@ -485,7 +472,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Selects one note, diagram, widget, model, checklist, video, picture or stroke, never two; another closes the model editor. */
   const selectOne = useCallback((kind: SelectKind, id: string | null) => {
     if (id) setGroup([]);
-    if (kind === "assistant" || id) setSelectedAssistantId(kind === "assistant" ? id : null);
     if (kind === "shape" || id) {
       setSelectedShapeId(kind === "shape" ? id : null);
       setEditingShapeId((was) => (kind === "shape" && was === id ? was : null));
@@ -512,7 +498,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
   const selectVideo = useCallback((id: string | null) => selectOne("video", id), [selectOne]);
   const selectImage = useCallback((id: string | null) => selectOne("image", id), [selectOne]);
-  const selectAssistant = useCallback((id: string | null) => selectOne("assistant", id), [selectOne]);
   const selectShape = useCallback((id: string | null) => selectOne("shape", id), [selectOne]);
   const deselectAll = () => {
     setGroup([]);
@@ -523,7 +508,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setSelectedNoteId(null);
     setSelectedShapeId(null);
     setEditingShapeId(null);
-    setSelectedAssistantId(null);
     setSelectedVideoId(null);
     setSelectedImageId(null);
     setSelectedStrokeId(null);
@@ -552,7 +536,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     stroke: selectedStrokeId,
     video: selectedVideoId,
     image: selectedImageId,
-    assistant: selectedAssistantId,
     shape: selectedShapeId,
   });
   useEffect(() => {
@@ -565,7 +548,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       stroke: selectedStrokeId,
       video: selectedVideoId,
       image: selectedImageId,
-      assistant: selectedAssistantId,
       shape: selectedShapeId,
     };
   });
@@ -583,18 +565,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       stroke: selectedStrokeId,
       video: selectedVideoId,
       image: selectedImageId,
-      assistant: selectedAssistantId,
       shape: selectedShapeId,
       editingModel,
     };
     const focused = document.activeElement;
     if (
       focused instanceof HTMLElement &&
-      focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-image], [data-assistant], [data-shape]")
+      focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-image], [data-shape]")
     )
       focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.image || was.assistant || was.shape)
-      flushSync(deselectAll);
+    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.image || was.shape) flushSync(deselectAll);
     const image = await canvas.current?.captureItems().catch(() => null);
     if (!Object.values(selection.current).some(Boolean)) {
       setSelectedNoteId(was.note);
@@ -605,7 +585,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedStrokeId(was.stroke);
       setSelectedVideoId(was.video);
       setSelectedImageId(was.image);
-      setSelectedAssistantId(was.assistant);
       setSelectedShapeId(was.shape);
       setEditingModel(was.editingModel);
     }
@@ -623,7 +602,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedStrokeId ||
     selectedVideoId ||
     selectedImageId ||
-    selectedAssistantId ||
     selectedShapeId ||
     editingShapeId ||
     group.length > 0 ||
@@ -939,7 +917,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- AI assistants ----------
-  const { createAssistant, updateAssistant, deleteAssistant } = changes;
   const config = useConfig();
   const apiKeys = useApiKeys(signedIn && config.apiKeys);
   const asking = useMemo(() => ({ available: config.apiKeys, signedIn, keys: apiKeys }), [config.apiKeys, signedIn, apiKeys]);
@@ -956,29 +933,37 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     }),
     [config.apiKeys, apiKeys, myAgents, rt.online, author, sendRequest],
   );
-  /** Adds an AI assistant, centred on a world point, and selects it. */
-  const addAssistant = useCallback(
-    (x: number, y: number) => {
-      const { w, h } = ASSISTANT_DEFAULT_SIZE;
-      const created = createAssistant(place(x - w / 2, y - h / 2));
-      chooseTool("select");
-      created?.then(
-        (assistant) => selectAssistant(assistant.id),
-        () => {},
-      );
-    },
-    [createAssistant, chooseTool, selectAssistant, place],
-  );
-  const moveAssistant = useCallback((id: string, x: number, y: number) => updateAssistant(id, { x, y }), [updateAssistant]);
-  const resizeAssistant = useCallback((id: string, w: number, h: number) => updateAssistant(id, { w, h }), [updateAssistant]);
-  const setAssistantProvider = useCallback((id: string, provider: AiProvider) => void updateAssistant(id, { provider }), [updateAssistant]);
-  // Asking and clearing aren't undoable: they go straight to the server.
+  // Its conversation is the canvas's, not something on it: changes to it go straight to the server, outside undo.
   const { request } = rt;
-  const askAssistant = useCallback((id: string, question: string) => request({ type: "assistant.ask", assistantId: id, question }), [request]);
+  const setAssistantProvider = useCallback(
+    (id: string, provider: AiProvider) => void request({ type: "assistant.update", assistantId: id, provider })?.catch(() => {}),
+    [request],
+  );
+  /** Asks in a conversation, first starting the canvas's one if there's none. Its place is only for canvases from when assistants were items. */
+  const askAssistant = useCallback(
+    (id: string | null, provider: AiProvider, question: string) => {
+      const ask = async (assistantId: string) => {
+        const sent = request({ type: "assistant.ask", assistantId, question });
+        if (!sent) throw new Error("Not connected. Try again in a moment.");
+        await sent;
+        return assistantId;
+      };
+      if (id) return ask(id);
+      const started = request({ type: "assistant.create", x: 0, y: 0, provider });
+      return started && started.then((answer) => ask((answer as Assistant).id));
+    },
+    [request],
+  );
   const clearAssistant = useCallback((id: string) => void request({ type: "assistant.clear", assistantId: id })?.catch(() => {}), [request]);
-  const removeAssistant = (id: string) => {
-    deleteAssistant(id);
-    setSelectedAssistantId(null);
+  const assistantButton = useRef<HTMLButtonElement>(null);
+  const closeAssistant = useCallback(() => {
+    setShowAssistant(false);
+    assistantButton.current?.focus({ preventScroll: true });
+  }, []);
+  /** Opens or closes the panel; opening it rolls up the comments list it would cover. */
+  const toggleAssistant = () => {
+    if (!showAssistant) setListOpen(false);
+    setShowAssistant(!showAssistant);
   };
 
   // ---------- Highlighter ----------
@@ -1110,7 +1095,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedChecklist ??
     selectedVideo ??
     selectedImage ??
-    selectedAssistant ??
     selectedShape ??
     selectedStroke;
   const selectedItemId = selectedItem?.id;
@@ -1129,7 +1113,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     else if (selectedChecklist) void updateChecklist(selectedChecklist.id, { z });
     else if (selectedVideo) void updateVideo(selectedVideo.id, { z });
     else if (selectedImage) void updateImage(selectedImage.id, { z });
-    else if (selectedAssistant) void updateAssistant(selectedAssistant.id, { z });
     else if (selectedShape) void updateShape(selectedShape.id, { z });
     else if (selectedStroke) void updateStroke(selectedStroke.id, { z });
   };
@@ -1142,19 +1125,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         ? removeStroke(selectedStroke.id)
         : selectedImage
           ? removeImage(selectedImage.id)
-          : selectedAssistant
-            ? removeAssistant(selectedAssistant.id)
-            : selectedVideo
-              ? removeVideo(selectedVideo.id)
-              : selectedChecklist
-                ? removeChecklist(selectedChecklist.id)
-                : selectedModel
-                  ? removeModel(selectedModel.id)
-                  : selectedWidget
-                    ? removeWidget(selectedWidget.id)
-                    : selectedDiagram
-                      ? removeDiagram(selectedDiagram.id)
-                      : removeSelectedNote();
+          : selectedVideo
+            ? removeVideo(selectedVideo.id)
+            : selectedChecklist
+              ? removeChecklist(selectedChecklist.id)
+              : selectedModel
+                ? removeModel(selectedModel.id)
+                : selectedWidget
+                  ? removeWidget(selectedWidget.id)
+                  : selectedDiagram
+                    ? removeDiagram(selectedDiagram.id)
+                    : removeSelectedNote();
 
   // ---------- Several items selected ----------
   /** Each live item's kind, to select one by its id. */
@@ -1169,10 +1150,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     add("stroke", rt.strokes);
     add("video", rt.videos);
     add("image", rt.images);
-    add("assistant", rt.assistants);
     add("shape", rt.shapes);
     return m;
-  }, [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, rt.videos, rt.images, rt.assistants, rt.shapes]);
+  }, [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, rt.videos, rt.images, rt.shapes]);
   /** Each live item's box (a line's or stroke's too, whatever its stored point), and its stored place and layer. */
   const boxes = useMemo(() => new Map(noteItems.map((i) => [i.id, i])), [noteItems]);
   const stored = useMemo(() => new Map(stacked.map((i) => [i.id, i])), [stacked]);
@@ -1238,7 +1218,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setSelectedStrokeId(null);
       setSelectedVideoId(null);
       setSelectedImageId(null);
-      setSelectedAssistantId(null);
       setSelectedShapeId(null);
       setEditingShapeId(null);
       setEditingModel(false);
@@ -1275,10 +1254,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         pickImages({ x, y });
         return;
       }
-      if (toolRef.current === "assistant") {
-        if (!readOnly) addAssistant(x, y);
-        return;
-      }
       if (toolRef.current === "shape" || toolRef.current === "text") {
         if (!readOnly) addShape(x, y, toolRef.current);
         return;
@@ -1306,7 +1281,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       addModel,
       modelAssetId,
       addChecklist,
-      addAssistant,
       addShape,
       pickImages,
     ],
@@ -1337,7 +1311,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "checklist") return addChecklist(at.x, at.y);
     if (what === "video") return setVideoDialog({ place: { x: at.x, y: at.y } });
     if (what === "image") return pickImages({ x: at.x, y: at.y });
-    if (what === "assistant") return addAssistant(at.x, at.y);
     if (what === "shape" || what === "text") return addShape(at.x, at.y, what);
     chooseTool("comment");
     setMoving(null);
@@ -1352,8 +1325,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as Element;
     if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
-    if (readOnly || playback || !rt.canvas) return;
+    if (playback || !rt.canvas) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === "a") {
+      // Also on a locked canvas: its conversation can be read.
+      toggleAssistant();
+      e.preventDefault();
+      return;
+    }
+    if (readOnly) return;
     if (key === "v") {
       chooseTool("select");
     } else if (key === "n") {
@@ -1377,9 +1357,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "i") {
       if (toolRef.current !== "image") chooseTool("image");
       else pickImages(null);
-    } else if (key === "a") {
-      if (toolRef.current !== "assistant") chooseTool("assistant");
-      else if (connected && canvas.current) addAssistant(canvas.current.centre().x, canvas.current.centre().y);
     } else if (key === "s") {
       if (toolRef.current !== "shape") chooseTool("shape");
       else if (connected && canvas.current) addShape(canvas.current.centre().x, canvas.current.centre().y, "shape");
@@ -1416,16 +1393,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         selectedChecklist ||
         selectedVideo ||
         selectedImage ||
-        selectedAssistant ||
         selectedShape ||
         selectedStroke)
     ) {
       removeSelected();
     } else if (key === "Enter" && selectedShape && selectedShape.type !== "line" && !target.closest?.("button, a, select")) {
       editShape(selectedShape.id);
-    } else if (key === "Enter" && selectedAssistant && !target.closest?.("button, a, select")) {
-      // Into its question box.
-      document.querySelector<HTMLTextAreaElement>(`[data-assistant="${selectedAssistant.id}"] textarea`)?.focus({ preventScroll: true });
     } else if (key === "Enter" && selectedVideo && !target.closest?.("button, a")) {
       setVideoDialog({ place: null });
     } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
@@ -1445,7 +1418,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         selectedChecklist ||
         selectedVideo ||
         selectedImage ||
-        selectedAssistant ||
         selectedShape ||
         selectedStroke)
     ) {
@@ -1770,6 +1742,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onPlay: steps.length > 0 ? playbackToggle : null,
   };
 
+  const assistantToggle = rt.canvas && !playback && (
+    <AssistantButton ref={assistantButton} open={showAssistant} answering={rt.assistants.some((a) => a.pending)} onClick={toggleAssistant} />
+  );
+
   if (rt.notFound) return <NotFound what="canvas" />;
   if (rt.deletedBy) return <NotFound what="deleted" by={rt.deletedBy === author ? undefined : rt.deletedBy} />;
 
@@ -1971,22 +1947,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onResize={resizeVideo}
                             onComment={commentOnNote}
                           />
-                          <AssistantsLayer
-                            assistants={rt.assistants}
-                            tool={tool}
-                            selectedId={selectedAssistantId}
-                            layers={layers}
-                            readOnly={notesReadOnly}
-                            asking={asking}
-                            onSelect={selectAssistant}
-                            onMove={moveAssistant}
-                            onResize={resizeAssistant}
-                            onProvider={setAssistantProvider}
-                            onAsk={askAssistant}
-                            onClear={clearAssistant}
-                            onOpenKeys={setKeysFor}
-                            onComment={commentOnNote}
-                          />
                           <DiagramsLayer
                             diagrams={rt.diagrams}
                             tool={tool}
@@ -2130,6 +2090,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         />
                       </div>
                     )}
+                    {wide && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
                     <div className="pointer-events-auto">
                       <UndoButtons
                         undoLabel={changes.undoLabel}
@@ -2141,6 +2102,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   </div>
                   <UndoNoticeBar notice={changes.notice} />
+                  {rt.canvas && (
+                    <AssistantPanel
+                      open={showAssistant && !playback}
+                      assistants={rt.assistants}
+                      readOnly={notesReadOnly}
+                      asking={asking}
+                      onProvider={setAssistantProvider}
+                      onAsk={askAssistant}
+                      onClear={clearAssistant}
+                      onOpenKeys={setKeysFor}
+                      onClose={closeAssistant}
+                    />
+                  )}
+                  {/* On phones the tools already fill the left: above the comments' button instead. */}
+                  {!wide && !showAssistant && assistantToggle && <div className="absolute right-4 bottom-16 z-10">{assistantToggle}</div>}
                   {!pinnedView && !showComments && rt.canvas && (
                     // Narrow screens: the comments panel's button, at the bottom right where a thumb reaches it.
                     <button
@@ -2178,7 +2154,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     // What the tool or selection can change: at the bottom where there's room, centred in the space right of the zoom
                     // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases, clear of the tools at the left.
                     // Hidden while moving a thread, whose bar is there.
-                    <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[11.5rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem]">
+                    <div
+                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
+                        showAssistant ? "@min-[57rem]:pr-[25.5rem]" : ""
+                      }`}
+                    >
                       {/* At most as wide as the room: a long bar (a shape's options on a phone) wraps instead of covering the tools. */}
                       <div className="pointer-events-auto max-w-full">
                         {grouped ? (
@@ -2203,7 +2183,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedStroke={selectedStroke}
                             selectedVideo={selectedVideo}
                             selectedImage={selectedImage}
-                            selectedAssistant={selectedAssistant}
                             selectedShape={selectedShape}
                             onShapeChange={(fields) => selectedShape && void updateShape(selectedShape.id, fields)}
                             onEditShape={() => selectedShape && editShape(selectedShape.id)}
@@ -2295,7 +2274,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         <Tooltip side="bottom" label={listOpen ? "Roll up the list" : "Show the list"} keys={listOpen ? ["Esc"] : undefined}>
                           <button
                             className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-muted hover:bg-card hover:text-fg"
-                            onClick={() => setListOpen((open) => !open)}
+                            onClick={() => {
+                              if (!listOpen) setShowAssistant(false); // the list needs the room
+                              setListOpen(!listOpen);
+                            }}
                             aria-expanded={listOpen}
                             aria-controls="comments-list"
                             aria-label={listOpen ? "Roll up the list" : "Show the list"}

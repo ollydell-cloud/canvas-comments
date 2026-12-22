@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS } from "../shared/modelLibrary.js";
-import type { Assistant, CanvasImage, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
+import type { CanvasImage, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
 import {
   FIND_SPACE_GAP,
   MAX_BATCH,
@@ -95,7 +95,6 @@ function data(threads: Thread[]): McpData {
     images: () => [],
     widgets: () => [],
     models: () => [],
-    assistants: () => [],
     shapes: () => [],
     strokes: () => [],
   };
@@ -174,15 +173,14 @@ describe("readCanvas", () => {
       ...data(THREADS),
       checklists: (id) => (id === "a" ? [checklist] : []),
       diagrams: (id) => (id === "a" ? [diagram] : []),
-      assistants: (id) => (id === "a" ? [{ id: "ai1", canvasId: "a", x: -500, y: 0, w: 300, h: 400, provider: "anthropic" } as Assistant] : []),
     };
     const result = readCanvas(d, ORIGIN, "a", false)!;
     expect(result.checklists[0]).toMatchObject({ id: "k1", x: 300, y: 0, w: 280 });
     expect(result.checklists[0]!.h).toBeGreaterThan(0);
     expect(result.diagrams[0]).toMatchObject({ x: 0, y: 400, w: 400, h: 300 });
-    expect(result.assistants).toEqual([{ id: "ai1", x: -500, y: 0, w: 300, h: 400, provider: "anthropic" }]);
+    expect(result).not.toHaveProperty("assistants"); // a panel of the app's, not something on the canvas
     expect(result.otherItems).toEqual([]);
-    expect(result.bounds).toEqual({ x: -500, y: 0, w: 1080, h: 700 });
+    expect(result.bounds).toEqual({ x: 0, y: 0, w: 580, h: 700 });
   });
 
   it("lists highlighter strokes and pictures with their boxes, and counts them as taking space", () => {
@@ -436,15 +434,6 @@ describe("itemView", () => {
   it("shows the items the tools only move with their place, size and what they are", () => {
     expect(itemView({ kind: "image", item: image })).toEqual({ kind: "image", id: "i1", x: 600, y: 0, w: 400, h: 300, name: "Moodboard" });
     expect(itemView({ kind: "stroke", item: stroke })).toEqual({ kind: "stroke", id: "s9", x: -100, y: 500, w: 50, h: 20, color: "yellow" });
-    expect(itemView({ kind: "assistant", item: { id: "ai1", x: 1, y: 2, w: 300, h: 400, provider: "anthropic" } as Assistant })).toEqual({
-      kind: "assistant",
-      id: "ai1",
-      x: 1,
-      y: 2,
-      w: 300,
-      h: 400,
-      provider: "anthropic",
-    });
   });
 
   it("shows each kind with its kind and rounded positions", () => {

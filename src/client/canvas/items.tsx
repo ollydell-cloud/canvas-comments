@@ -22,8 +22,6 @@ export type CanvasItem = Rect & { id: string; label: string } & (
     | { kind: "picture"; file: string }
     /** A video, by its link (Videos.tsx). */
     | { kind: "video"; url: string }
-    /** An AI assistant (Assistants.tsx). */
-    | { kind: "assistant" }
     /** A shape or text box (Shapes.tsx): its type and fill, for the map. */
     | { kind: "shape"; type: string; fill: string | null }
     /** A model from the 3D library (Models.tsx); "model" is a template's own. */
@@ -207,8 +205,6 @@ function ItemBody({ item, zoom }: { item: CanvasItem; zoom: number }) {
       return null; // drawn by VideosLayer
     case "picture":
       return null; // drawn by ImagesLayer
-    case "assistant":
-      return null; // drawn by AssistantsLayer
     case "shape":
       return null; // drawn by ShapesLayer
     case "asset":

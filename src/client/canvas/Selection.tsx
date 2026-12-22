@@ -5,7 +5,7 @@ import { WorldContext } from "./world.js";
 import { useDragCursor } from "../dragCursor.js";
 
 /** The attributes the items' elements carry their ids in (as in InfiniteCanvas's Shift + click). */
-const KINDS = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "assistant", "shape"];
+const KINDS = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "shape"];
 const elementsOf = (ids: readonly string[]) =>
   ids.length ? [...document.querySelectorAll<HTMLElement>(ids.flatMap((id) => KINDS.map((k) => `[data-${k}="${CSS.escape(id)}"]`)).join(", "))] : [];
 /** Moves elements by (dx, dy) world units, on top of their own transform, or back with null. */

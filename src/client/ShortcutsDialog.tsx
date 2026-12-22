@@ -16,7 +16,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["C"], "Comment tool, and add a comment in the centre of the view"],
       [
         ["V"],
-        "Select tool, the one a canvas opens with: select and move sticky notes, diagrams, widgets, 3D models, checklists, videos, pictures, AI assistants and highlights",
+        "Select tool, the one a canvas opens with: select and move sticky notes, diagrams, widgets, 3D models, checklists, videos, pictures, shapes and highlights",
       ],
       [["N"], "Sticky note tool: click where a note goes (press again to add one in the centre)"],
       [["D"], "Diagram tool: click where a diagram goes (press again to add one in the centre)"],
@@ -25,7 +25,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["L"], "Checklist tool: click where a checklist goes (press again to add one in the centre)"],
       [["Y"], "Video tool: click where a video goes, then paste its link (press again to add one in the centre)"],
       [["I"], "Image tool: click where a picture goes, then choose it (press again to choose one for the centre)"],
-      [["A"], "AI assistant tool: click where an assistant goes (press again to add one in the centre)"],
+      [["A"], "Open or close the AI assistant"],
       [["H"], "Highlighter tool: press and drag to draw see-through lines, over anything"],
       [["E"], "Eraser tool: press and drag over a highlighter line to rub out that part of it"],
       [[MAC ? "⌘" : "Ctrl", "Z"], "Undo your last change"],
@@ -140,7 +140,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
   },
   {
     title: "Arrange",
-    note: "With a note, diagram, widget, model, checklist, video, picture, AI assistant or highlight selected: which is on top where they overlap.",
+    note: "With a note, diagram, widget, model, checklist, video, picture or highlight selected: which is on top where they overlap.",
     keys: [
       [[MAC ? "⌘" : "Ctrl", "]"], "Bring forward"],
       [[MAC ? "⌘" : "Ctrl", "["], "Send backward"],

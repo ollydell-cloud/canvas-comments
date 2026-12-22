@@ -84,6 +84,6 @@ Each of these is one step for **Undo**. Others see the items move once you let g
 
 ## Example items
 
-The pictures, 3D shapes and sticky notes a kind of canvas starts with are fixed examples: you can't move, change or delete them. Its checklists are real ones: tick, change, move or delete them like any [checklist](checklists.md). What you add yourself, such as [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [videos](videos.md), [pictures](pictures.md) and [AI assistants](ai-assistant-widget.md), you can change too.
+The pictures, 3D shapes and sticky notes a kind of canvas starts with are fixed examples: you can't move, change or delete them. Its checklists are real ones: tick, change, move or delete them like any [checklist](checklists.md). What you add yourself, such as [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [videos](videos.md) and [pictures](pictures.md), you can change too.
 
 See all shortcuts on one page in [Keyboard and gestures](shortcuts.md).

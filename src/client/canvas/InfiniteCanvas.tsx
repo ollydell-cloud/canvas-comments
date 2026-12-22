@@ -193,7 +193,7 @@ export interface SelectHandler {
 }
 
 /** The attributes the items' elements carry their ids in. */
-const ITEM_ATTRIBUTES = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "assistant", "shape"].map((k) => `data-${k}`);
+const ITEM_ATTRIBUTES = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "shape"].map((k) => `data-${k}`);
 const ITEM_SELECTOR = ITEM_ATTRIBUTES.map((a) => `[${a}]`).join(", ");
 /** The id of the item an element is in, if any. */
 function itemIdOf(target: Element): string | null {
