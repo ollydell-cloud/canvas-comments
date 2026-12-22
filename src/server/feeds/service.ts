@@ -135,6 +135,8 @@ server.on("upgrade", (req, socket, head) => {
 const alive = new WeakSet<WebSocket>();
 
 wss.on("connection", (ws) => {
+  // As in index.ts: without a listener, one bad message would stop the service.
+  ws.on("error", (err) => console.warn("Closed a link after a bad message:", err.message));
   alive.add(ws);
   wants.set(ws, new Set());
   ws.on("pong", () => alive.add(ws));
