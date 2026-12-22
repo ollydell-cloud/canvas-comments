@@ -34,7 +34,11 @@ export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "
   },
   line: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
   text: { fill: null, stroke: null, strokeWidth: 0, radius: 0, text: "Text", fontSize: 24, fontWeight: 400, align: "left", textColor: null, rotation: 0 },
+  frame: { fill: null, stroke: null, strokeWidth: 0, radius: 8, text: "", fontSize: 16, fontWeight: 600, align: "left", textColor: null, rotation: 0 },
 };
+
+/** A new frame's size, in world units. */
+export const FRAME_DEFAULT_SIZE = { w: 800, h: 600 };
 
 /** The smallest side of a box that replaces a line, in world units: a level line has no height of its own. */
 export const RETYPED_MIN_SIZE = 40;

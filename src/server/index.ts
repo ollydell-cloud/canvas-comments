@@ -48,7 +48,8 @@ import { AgentPresence, AnswerChanges, LastBatches, agentStatus } from "./agents
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, generatedFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
-import { retypedFields } from "../shared/shapeLook.js";
+import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
+import { carried, type Framed } from "../shared/frames.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -182,9 +183,11 @@ import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
 import {
+  canvasBoxes,
   type ChangedItem,
   handleMcp,
   type ItemChanges,
+  type ItemMove,
   itemView,
   type McpData,
   type McpWrites,
@@ -1241,7 +1244,7 @@ const MCP_WRITES: McpWrites = {
       case "shape": {
         if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
         const type = cleanShapeType(item.style?.shapeType ?? "rect");
-        const fallback = type === "text" ? { w: 240, h: 48 } : type === "line" ? { w: 200, h: 0 } : { w: 200, h: 120 };
+        const fallback = type === "text" ? { w: 240, h: 48 } : type === "line" ? { w: 200, h: 0 } : type === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
         const fields = cleanShapeFields(
           { ...item.style, shapeType: type, x: item.x, y: item.y, w: item.w ?? fallback.w, h: item.h ?? fallback.h, text: item.text },
           type,
@@ -1329,18 +1332,30 @@ const MCP_WRITES: McpWrites = {
     const newModel = changes.model === undefined ? undefined : await cleanMcpModel(changes.model); // first: it waits, and the item may change meanwhile
     const found = liveItem(canvas.id, itemId);
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
-    claimToChange(canvas.id, author, [itemId]);
-    const before = snapshot(found);
-    if (await applyItemChanges(author, canvas.id, found, changes)) {
-      keepChange(canvas.id, author, [{ before, after: snapshot(found) }]);
-      agentShowed(canvas.id, author, "editing", found);
+    // A frame that's moved, not resized, takes what's in it along.
+    const { x, y, w, h } = changes;
+    const inside = x === undefined || y === undefined || w !== undefined || h !== undefined ? [] : withContents(canvas.id, [{ itemId, x, y }]).slice(1);
+    claimToChange(canvas.id, author, [itemId, ...inside.map((m) => m.itemId)]);
+    const steps: BatchStep[] = [];
+    const change = async (f: McpItem, to: ItemChanges) => {
+      const before = snapshot(f);
+      if (await applyItemChanges(author, canvas.id, f, to)) steps.push({ before, after: snapshot(f) });
+    };
+    try {
+      await change(found, changes);
+      for (const { itemId: id, x, y } of inside) await change(liveItem(canvas.id, id), { x, y });
+    } finally {
+      if (steps.length > 0) keepChange(canvas.id, author, steps);
     }
+    if (steps.length > 0) agentShowed(canvas.id, author, "editing", found);
     return mcpPublic(found);
   },
   async moveItems(author, canvasId, moves) {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
     if (new Set(moves.map((m) => m.itemId)).size !== moves.length) throw new UserError("Each item can be moved once per call.");
+    const asked = moves.map((m) => liveItem(canvas.id, m.itemId));
+    moves = withContents(canvas.id, moves);
     const found = moves.map((m) => liveItem(canvas.id, m.itemId));
     // Every move checked first, so a mistake doesn't leave half of them done.
     moves.forEach((m, i) => refuseFields(found[i]!, { w: m.w, h: m.h }));
@@ -1349,7 +1364,7 @@ const MCP_WRITES: McpWrites = {
       author,
       moves.map((m) => m.itemId),
     );
-    moves.forEach(() => limitWrite(author, "notes"));
+    asked.forEach(() => limitWrite(author, "notes"));
     const steps: BatchStep[] = [];
     try {
       for (const [i, m] of moves.entries()) {
@@ -1372,7 +1387,7 @@ const MCP_WRITES: McpWrites = {
         ),
         boxes,
       );
-    return found.map(mcpPublic);
+    return asked.map(mcpPublic);
   },
   async arrangeItems(author, canvasId, itemIds, to) {
     const canvas = requireCanvas(canvasId);
@@ -1530,6 +1545,35 @@ function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
   const stroke = strokes.find(canvasId, itemId);
   if (stroke) return { kind: "stroke", item: stroke };
   return undefined;
+}
+
+/** A canvas's live items as boxes, to tell what's in its frames (shared/frames.ts). */
+function framedItems(canvasId: string): Framed[] {
+  return canvasBoxes(MCP_DATA, canvasId, "blank").map((b) => ({ ...b, frame: b.frame === true }));
+}
+
+/**
+ * An assistant's moves with what the moved frames hold, unless it moves those itself: placed as they
+ * lay in the frame. A frame that's also resized is given a new box, so what's in it stays.
+ */
+function withContents(canvasId: string, moves: readonly ItemMove[]): ItemMove[] {
+  const items = framedItems(canvasId);
+  const own = new Set(moves.map((m) => m.itemId));
+  const shifts = new Map(
+    moves.flatMap((m) => {
+      const { x, y } = liveItem(canvasId, m.itemId).item;
+      const stays = m.w !== undefined || m.h !== undefined;
+      return [[m.itemId, stays ? { dx: 0, dy: 0 } : { dx: m.x - x, dy: m.y - y }] as const];
+    }),
+  );
+  const contents = [...carried(items, shifts)].filter(([id, by]) => !own.has(id) && (by.dx !== 0 || by.dy !== 0));
+  return [
+    ...moves,
+    ...contents.map(([itemId, { dx, dy }]) => {
+      const { x, y } = liveItem(canvasId, itemId).item;
+      return { itemId, x: x + dx, y: y + dy };
+    }),
+  ];
 }
 
 /** How many items of each kind a canvas has, and may have: for bringing items back. */

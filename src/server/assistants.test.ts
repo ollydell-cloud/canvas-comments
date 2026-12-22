@@ -153,7 +153,7 @@ describe("canvasText with shapes", () => {
         { type: "ellipse", text: "  " },
       ],
     });
-    expect(text).toContain("## Shapes and text boxes (4)\n\n- Rectangle: Sign up\n- Text box: Pricing page\n- 2 without words");
+    expect(text).toContain("## Shapes, text boxes and frames (4)\n\n- Rectangle: Sign up\n- Text box: Pricing page\n- 2 without words");
   });
 });
 

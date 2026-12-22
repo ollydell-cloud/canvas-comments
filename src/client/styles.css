@@ -12,6 +12,20 @@
   }
 }
 
+/* Laptop screens that aren't tall enough for the tools, the assistant and undo at full size. */
+@custom-variant snug {
+  @media (max-height: 860px) {
+    @slot;
+  }
+}
+
+/* Small phones held upright: too low for one column of tools, so they go in two. */
+@custom-variant small-phone {
+  @media (max-width: 639px) and (min-height: 501px) and (max-height: 640px) {
+    @slot;
+  }
+}
+
 /* Short screens (phones in landscape): the tools go in three columns, with undo beside them, so none is cut off. */
 @custom-variant short {
   @media (max-height: 500px) {

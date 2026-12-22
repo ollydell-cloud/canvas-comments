@@ -174,7 +174,7 @@ A picture is an image file someone uploaded, shown on a canvas. The file is stor
 interface Shape {
   id: string;              // UUID
   canvasId: string;
-  type: "rect" | "ellipse" | "line" | "text"; // SHAPE_TYPES; "text" is a text box with no box drawn
+  type: "rect" | "ellipse" | "line" | "text" | "frame"; // SHAPE_TYPES; "text" is a text box with no box drawn, "frame" a named box that holds what's inside it
   x: number;               // top left corner, in world coordinates
   y: number;
   w: number;               // a box's size, 1–20,000 (LIMITS.shapeSizeMax); a line goes from (x, y) to (x + w, y + h), so its w and h may be 0 or negative
@@ -200,8 +200,9 @@ interface Shape {
 Shapes and text boxes are one item kind with a `type`, so a new kind of shape is a new `type`, not a new store or message set (see `DECISIONS.md`, 129). Rules, in `src/server/shapes.ts`:
 
 - **Anyone** who can comment can add, change, move, resize or delete any shape; on a locked canvas, only the owner.
-- **Defaults** by type (`SHAPE_DEFAULTS`): a light blue rectangle with a blue outline and rounded corners; a light green ellipse; a 3-unit line in the text colour; a text box reading "Text". `shape.create` needs a type, a place and a size; every other field is optional.
+- **Defaults** by type (`SHAPE_DEFAULTS`): a light blue rectangle with a blue outline and rounded corners; a light green ellipse; a 3-unit line in the text colour; a text box reading "Text"; a frame in the theme's card colour. `shape.create` needs a type, a place and a size; every other field is optional.
 - **Fields** (`cleanShapeFields()`): only those given; `x` with `y`; sizes by the type it will be (`cleanShapeSize()`: a line's may be negative); rotation turned into 0–359; colours lower-cased; text cleaned of control characters, keeping new lines.
+- **Frames** can't be turned, or change to or from another type; `text` is the name. What's in one isn't stored: it's worked out from where things are (`src/shared/frames.ts`; [Canvas, Frames](canvas.md#frames)). A `shape.update` moves only the frame itself: clients send what's in it along, in one `items.update`.
 - **Changes:** `updateShape()` says what changed: `edited` (its type, look or text), `position`, `size` or `order`. Turning a line into a box makes its size positive, keeping the area it covered. Comments pinned to a shape move with it.
 - **History:** `shape.added`, `shape.edited` (typing saves as it goes, so edits by one person within two minutes are one entry, like a note's), `shape.moved`, `shape.resized`, `shape.deleted` and `shape.restored`, with `shapeId` and the text's first words or the type's name as `subject` (`shapeSubject()`).
 - **Deleting** keeps the shape for a day for `shape.restore`, like notes.

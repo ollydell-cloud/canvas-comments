@@ -6,10 +6,11 @@ import { useDragCursor } from "../dragCursor.js";
 
 /** The attributes the items' elements carry their ids in (as in InfiniteCanvas's Shift + click). */
 const KINDS = ["note", "diagram", "widget", "model", "checklist", "stroke", "video", "image", "shape"];
-const elementsOf = (ids: readonly string[]) =>
+/** The elements of these items, whatever their kinds. */
+export const elementsOf = (ids: readonly string[]) =>
   ids.length ? [...document.querySelectorAll<HTMLElement>(ids.flatMap((id) => KINDS.map((k) => `[data-${k}="${CSS.escape(id)}"]`)).join(", "))] : [];
 /** Moves elements by (dx, dy) world units, on top of their own transform, or back with null. */
-function shiftElements(elements: readonly HTMLElement[], by: { dx: number; dy: number } | null) {
+export function shiftElements(elements: readonly HTMLElement[], by: { dx: number; dy: number } | null) {
   for (const el of elements) el.style.translate = by ? `${by.dx}px ${by.dy}px` : "";
 }
 
@@ -34,10 +35,13 @@ export function SelectionGroup({
   boxes,
   bounds,
   readOnly,
+  carries,
   onMove,
   onPick,
 }: {
   ids: readonly string[];
+  /** What moves with them without being selected: the selected frames' contents. */
+  carries: readonly string[];
   boxes: readonly Rect[];
   bounds: Rect;
   readOnly: boolean;
@@ -70,7 +74,7 @@ export function SelectionGroup({
     if (!d.moved) {
       if (Math.hypot(e.clientX - d.client.x, e.clientY - d.client.y) <= 4) return;
       d.moved = true;
-      d.elements = [...elementsOf(ids), root.current!];
+      d.elements = [...elementsOf([...ids, ...carries]), root.current!];
       dragCursor("grabbing");
     }
     const at = world.toWorld(e.clientX, e.clientY);

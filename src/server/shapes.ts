@@ -5,7 +5,7 @@ import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /**
- * Shapes and text boxes: one item kind with a `type` (rect, ellipse, line, text), so a new type
+ * Shapes, text boxes and frames: one item kind with a `type` (rect, ellipse, line, text, frame), so a new type
  * is one more value rather than a new store and message set. Rules for shape.create and
  * shape.update, like notes.ts and images.ts. See DECISIONS.md (129).
  */
@@ -20,7 +20,7 @@ export type ShapeChange = "edited" | "position" | "size" | "order";
 export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
 
 export function cleanShapeType(value: unknown): ShapeType {
-  if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line or text.");
+  if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text or frame.");
   return value as ShapeType;
 }
 
@@ -68,6 +68,7 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
   if (msg.w !== undefined) fields.w = cleanShapeSize(msg.w, kind, "width");
   if (msg.h !== undefined) fields.h = cleanShapeSize(msg.h, kind, "height");
   if (msg.rotation !== undefined) fields.rotation = ((inRange(msg.rotation, -360, 360, "rotation") % 360) + 360) % 360;
+  if (kind === "frame" && fields.rotation) throw new UserError("A frame can't be turned.");
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.5);
@@ -115,6 +116,9 @@ const LOOK = ["type", "rotation", "fill", "stroke", "strokeWidth", "radius", "te
 
 /** Applies a shape.update's fields, and says what changed. A box's size must stay positive if its type changes. */
 export function updateShape(shape: StoredShape, fields: ShapeFields, author: string, now = new Date()): ShapeChange[] {
+  if (fields.type !== undefined && fields.type !== shape.type && (fields.type === "frame" || shape.type === "frame")) {
+    throw new UserError(shape.type === "frame" ? "A frame can't become another shape." : "A shape can't become a frame: add a frame round it instead.");
+  }
   const changes: ShapeChange[] = [];
   let edited = false;
   for (const key of LOOK) {
@@ -158,7 +162,7 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
 export function shapeSubject(shape: Pick<Shape, "type" | "text">): string {
   const text = shape.text.replace(/\s+/g, " ").trim();
   if (text) return text;
-  return { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text" }[shape.type];
+  return { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text", frame: "Frame" }[shape.type];
 }
 
 /** The box a shape covers, with positive width and height (a line's may point either way). */

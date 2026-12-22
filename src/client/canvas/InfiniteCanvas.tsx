@@ -774,7 +774,7 @@ export function InfiniteCanvas({
   const drawing = useRef<number | null>(null);
 
   /** A Shift + drag drawing a selection rectangle: its pointer and where it started, in client coordinates. */
-  const marquee = useRef<{ pointerId: number; start: Point; now: Point } | null>(null);
+  const marquee = useRef<{ pointerId: number; start: Point; now: Point; frame: string | null } | null>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   /** Shows the rectangle between the press and the pointer, in the viewport's coordinates; hides it with null. */
   const showMarquee = (m: { start: Point; now: Point } | null) => {
@@ -797,14 +797,16 @@ export function InfiniteCanvas({
     if (!id && target.closest(INTERACTIVE)) return false;
     e.stopPropagation();
     e.preventDefault();
-    if (id) {
+    // A frame is something to draw the rectangle in, round what it holds: only a click selects it.
+    const frame = id && !target.closest("[data-selection]") && target.closest("[data-frame]") ? id : null;
+    if (id && !frame) {
       select.toggle(id);
       return true;
     }
     stopAnimation();
     e.currentTarget.setPointerCapture(e.pointerId);
     const at = { x: e.clientX, y: e.clientY };
-    marquee.current = { pointerId: e.pointerId, start: at, now: at };
+    marquee.current = { pointerId: e.pointerId, start: at, now: at, frame };
     return true;
   };
 
@@ -920,8 +922,10 @@ export function InfiniteCanvas({
     if (m?.pointerId === e.pointerId) {
       marquee.current = null;
       showMarquee(null);
-      // A Shift + click on empty canvas, or a cancelled drag, selects nothing new.
-      if (e.type !== "pointerup" || Math.hypot(e.clientX - m.start.x, e.clientY - m.start.y) <= CLICK_SLOP) return;
+      // A Shift + click on empty canvas, or a cancelled drag, selects nothing new; one on a frame selects the frame.
+      const clicked = Math.hypot(e.clientX - m.start.x, e.clientY - m.start.y) <= CLICK_SLOP;
+      if (e.type === "pointerup" && clicked && m.frame) select?.toggle(m.frame);
+      if (e.type !== "pointerup" || clicked) return;
       const a = world.toWorld(m.start.x, m.start.y);
       const b = world.toWorld(e.clientX, e.clientY);
       select?.marquee({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });

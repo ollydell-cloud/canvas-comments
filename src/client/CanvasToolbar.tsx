@@ -106,7 +106,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "text" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "text" | "frame" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -264,6 +264,13 @@ const TOOLS: {
     icon: <path d="M5 6V4h14v2M12 4v16M9 20h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
   },
   {
+    tool: "frame",
+    label: "Frame",
+    key: "F",
+    title: "A named box that holds what's inside it and moves it along: click where it goes, or drag it onto the canvas",
+    icon: <path d="M7 3v18M17 3v18M3 7h18M3 17h18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
+  },
+  {
     tool: "comment",
     label: "Comment",
     key: "C",
@@ -336,13 +343,13 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
       role="toolbar"
       aria-label="Canvas tools"
       aria-orientation="vertical"
-      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 short:grid short:grid-cols-3 short:rounded-3xl"
+      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 snug:gap-0 small-phone:grid small-phone:grid-cols-2 small-phone:rounded-3xl short:grid short:grid-cols-3 short:rounded-3xl"
     >
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            // A little smaller on phones, so the tools, the assistant and undo fit above the zoom controls (in three columns on short screens).
-            className={`${BUTTON} compact:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
+            // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in two columns on small phones, three on short screens).
+            className={`${BUTTON} compact:size-8 snug:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
             onPointerDown={(e) => onPointerDown(e, t.tool)}
@@ -373,7 +380,8 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
             ghost.tool === "video" ||
             ghost.tool === "image" ||
             ghost.tool === "shape" ||
-            ghost.tool === "text" ? (
+            ghost.tool === "text" ||
+            ghost.tool === "frame" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -414,7 +422,7 @@ export function AssistantButton({
       >
         <button
           ref={ref}
-          className={`${BUTTON} relative compact:size-8`}
+          className={`${BUTTON} relative compact:size-8 snug:size-8`}
           onClick={onClick}
           aria-pressed={open}
           aria-expanded={open}
@@ -772,7 +780,8 @@ export function ContextToolbar({
       {anySelected && (
         <>
           <span className="mx-1 h-6 w-px bg-line" />
-          <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={BUTTON} />
+          {/* A frame is always under the rest. */}
+          {selectedShape?.type !== "frame" && <ArrangeMenu arrange={disabled ? null : arrange} onArrange={onArrange} button={BUTTON} />}
           <Tooltip label={deleteLabel} keys={["Delete"]}>
             <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={deleteLabel}>
               <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
@@ -810,6 +819,7 @@ function ShapeOptions({
   disabled: boolean;
 }) {
   const isLine = shape.type === "line";
+  const isFrame = shape.type === "frame";
   const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
     <Tooltip key={c ?? "none"} label={label}>
       <button
@@ -827,6 +837,23 @@ function ShapeOptions({
       </button>
     </Tooltip>
   );
+  if (isFrame)
+    return (
+      <>
+        <div role="radiogroup" aria-label="Fill" className="flex items-center">
+          {swatch(null, shape.fill, "Default fill", () => onChange({ fill: null }))}
+          {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c })))}
+        </div>
+        <span className="mx-1 h-6 w-px bg-line" />
+        <Tooltip label="Rename" keys={["Enter"]} detail="Or double-click the frame">
+          <button className={BUTTON} aria-label="Rename" disabled={disabled} onClick={onEdit}>
+            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </Tooltip>
+      </>
+    );
   return (
     <>
       <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
@@ -1093,6 +1120,7 @@ export function GroupToolbar({
   onAlign,
   onDistribute,
   onArrange,
+  onFrame,
   onDelete,
   disabled,
 }: {
@@ -1100,6 +1128,8 @@ export function GroupToolbar({
   onAlign: (to: Align) => void;
   onDistribute: (axis: Distribute) => void;
   onArrange: (to: Arrange) => void;
+  /** Adds a frame round them. */
+  onFrame: () => void;
   onDelete: () => void;
   disabled: boolean;
 }) {
@@ -1135,6 +1165,11 @@ export function GroupToolbar({
       ))}
       <span className="mx-1 h-6 w-px bg-line" />
       <ArrangeMenu arrange={disabled ? null : GROUP_ARRANGE} onArrange={onArrange} button={BUTTON} />
+      <Tooltip label="Frame them" detail="Add a frame round them, to move them together">
+        <button className={BUTTON} onClick={onFrame} disabled={disabled} aria-label="Frame them">
+          {icon("M7 3v18M17 3v18M3 7h18M3 17h18")}
+        </button>
+      </Tooltip>
       <Tooltip label={`Delete ${count} items`} keys={["Delete"]}>
         <button className={BUTTON} onClick={onDelete} disabled={disabled} aria-label={`Delete ${count} items`}>
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">

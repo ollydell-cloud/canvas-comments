@@ -16,18 +16,22 @@ interface Props {
   disabled: boolean;
 }
 
-/** Undo and redo, one above the other, under the canvas's tools at its left (App.tsx places them). */
+/** Undo and redo, under the canvas's tools at its left (App.tsx places them): one above the other, or side by side on upright phones, to leave the tools room. */
 export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled }: Props) {
   const button =
-    "grid size-9 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+    "grid size-9 compact:size-8 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
-    <div role="group" aria-label="Undo and redo" className="flex flex-col overflow-hidden rounded-full border border-line bg-card p-1 shadow-lg">
+    <div
+      role="group"
+      aria-label="Undo and redo"
+      className="flex flex-col compact:flex-row short:flex-col overflow-hidden rounded-full border border-line bg-card p-1 shadow-lg"
+    >
       <Tooltip side="right" label={undoLabel ? `Undo ${undoLabel}` : "Nothing to undo"} keys={UNDO_KEYS}>
         <button className={button} onClick={onUndo} disabled={disabled || !undoLabel} aria-label={undoLabel ? `Undo ${undoLabel}` : "Undo"}>
           <ArrowIcon />
         </button>
       </Tooltip>
-      <span className="mx-2 h-px bg-line" />
+      <span className="mx-2 h-px bg-line compact:mx-0 compact:my-2 compact:h-auto compact:w-px short:mx-2 short:my-0 short:h-px short:w-auto" />
       <Tooltip side="right" label={redoLabel ? `Redo ${redoLabel}` : "Nothing to redo"} keys={REDO_KEYS}>
         <button className={button} onClick={onRedo} disabled={disabled || !redoLabel} aria-label={redoLabel ? `Redo ${redoLabel}` : "Redo"}>
           <ArrowIcon flip />

@@ -1592,6 +1592,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask for it in the assistant's panel, or want to redo.
 
+### 146. A frame holds what lies inside it; nothing is stored about it
+
+**Decision:** Frames are shapes (`type: "frame"`). An item is in a frame when its middle is inside and it's no bigger; the smallest frame has it. This is worked out from where things are, whenever it's needed, by `src/shared/frames.ts`. Frames are always drawn under every other item, larger ones first. Moving a frame moves what's in it as one change. This is step C of the Canvas Comment project's `spec-design-primitives.md`, which planned a `parentId` on every item kind.
+
+**Why:**
+- **What you see is what it holds:** since nothing can hide behind a frame, there's never something in it you can't see, or something that looks inside but stays behind.
+- **Assistants get it right without trying:** placing an item inside is enough. With a `parentId`, forgetting it would leave the item behind.
+- **No new field on nine kinds of item,** and nothing to keep in step when items are moved, resized, restored, copied or undone.
+- **The mover sends every item's place,** rather than the server moving what's inside: undo then puts back exactly what moved, even if the frame was dropped over other items.
+
+**Cost:**
+- **A frame picks up what it's dropped on:** items it's moved over are in it from then on.
+- **No choosing:** something can't lie on a frame without being in it, or be in it from outside.
+- **Overlapping frames** both show under all the items, so it can be unclear whose they are.
+
+**Revisit when:** auto-layout or components need an order or a link that places don't give (then the frame can list its items).
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -68,7 +68,7 @@ When other people have the same canvas open, you see their mouse pointers move a
 With the **Select** tool you can choose several items at once and move, line up or delete them together. They can be of any kinds: notes, shapes, pictures, diagrams, widgets, highlighter lines and so on.
 
 - **Shift + click** an item to add it to what's selected, or to take it out.
-- **Shift + drag** on an empty part of the canvas to draw a box: everything it touches is added.
+- **Shift + drag** on an empty part of the canvas to draw a box: everything it touches is added (a frame, only if the box goes all round it).
 - **⌘ + A** (Mac) or **Ctrl + A** selects everything on the canvas you can change (up to 500 items).
 
 Several selected items show a dashed box round them all. Then:
@@ -77,6 +77,7 @@ Several selected items show a dashed box round them all. Then:
 - **Pick one:** click inside the box without dragging to select just the item under the pointer.
 - **Line them up:** in the bar that opens, the six align buttons line up their left edges, centres or right edges, or their top edges, middles or bottom edges. **Space out evenly across** and **Space out evenly down** make the gaps between three or more items equal, keeping the first and last where they are.
 - **Arrange:** **Bring to front** or **Send to back** moves them all, keeping their order among themselves.
+- **Frame them:** adds a [frame](shapes-and-text.md#frames) round them, to move them together from then on.
 - **Delete:** the bin button, or **Delete**.
 - **Stop:** press **Escape**, or click an empty part of the canvas.
 

@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS, PENDING_ASSET, generatedAssetId } from "../shared/modelLibrary.js";
-import type { CanvasImage, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
+import type { CanvasImage, Shape, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
 import {
   FIND_SPACE_GAP,
   MAX_BATCH,
@@ -232,6 +232,31 @@ describe("readCanvas", () => {
     expect(result.threads).toHaveLength(MAX_THREADS);
     expect(result.threads[0]!.id).toBe(`m${MAX_THREADS + 4}`);
     expect(result.threadsLeftOut.overLimit).toBe(5);
+  });
+});
+
+describe("frames for assistants", () => {
+  const frame = (id: string, over: object = {}) => ({ id, type: "frame", text: "Hero", x: -48, y: -48, w: 600, h: 400, ...over }) as unknown as Shape;
+  const d: McpData = { ...data([]), shapes: (id) => (id === "a" ? [frame("f"), frame("g", { text: "", x: 2000 })] : []) };
+
+  it("lists each frame with what's in it", () => {
+    expect(readCanvas(d, "", "a", false)!.frames).toEqual([
+      { id: "f", name: "Hero", items: ["n1"] },
+      { id: "g", name: "Frame", items: [] },
+    ]);
+    expect(readCanvas(data([]), "", "a", false)!.frames).toEqual([]);
+  });
+
+  it("finds space inside a frame, and beside an item in one, before going outside", () => {
+    const inFrame = (s: { x: number; y: number; w: number; h: number }) => s.x >= -48 && s.y >= -48 && s.x + s.w <= 552 && s.y + s.h <= 352;
+    const asked = spaceOn(d, "a", 100, 100, undefined, undefined, "f")!;
+    expect(asked).toMatchObject({ frame: "f" });
+    expect(inFrame(asked)).toBe(true);
+    expect(inFrame(spaceOn(d, "a", 100, 100, "n1")!)).toBe(true);
+    const wide = spaceOn(d, "a", 700, 100, "n1")!;
+    expect(wide.x >= 552 || wide.y >= 352 || wide.x + 700 <= -48 || wide.y + 100 <= -48).toBe(true); // clear of the frame
+    expect(() => spaceOn(d, "a", 700, 100, undefined, undefined, "f")).toThrow("no room");
+    expect(() => spaceOn(d, "a", 10, 10, undefined, undefined, "n1")).toThrow("no frame");
   });
 });
 

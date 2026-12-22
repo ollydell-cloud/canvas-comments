@@ -17,6 +17,7 @@ import {
   RENAMED_FEEDS,
   type NoteColor,
   type Thread,
+  GRID_SIZE,
   VIDEO_DEFAULT_SIZE,
   WIDGET_DEFAULT_SIZE,
   MODEL_DEFAULT_SIZE,
@@ -37,7 +38,7 @@ import { ClaimOutlines } from "./canvas/ClaimOutlines.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, type DrawHandler, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
 import { SelectionGroup } from "./canvas/Selection.js";
-import { alignBoxes, boundsOf as boxAround, distributeBoxes, groupZ, touches } from "../shared/arrange.js";
+import { alignBoxes, boundsOf as boxAround, distributeBoxes, encloses, groupZ, touches } from "../shared/arrange.js";
 import { boundsOf } from "./canvas/camera.js";
 import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
@@ -60,7 +61,7 @@ import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagram
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
 import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
-import { type ShapePreview, ShapesLayer, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
+import { type ShapePreview, ShapesLayer, isFrameItem, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
@@ -88,9 +89,12 @@ import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } fro
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
 import { ModelBrowser } from "./ModelBrowser.js";
 import { ModelEditor } from "./ModelEditor.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
+import { carried, type Framed, frameContents } from "../shared/frames.js";
+import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
 import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
 
@@ -885,12 +889,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Shapes and text ----------
   const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
-  /** Adds a rectangle (Shape tool) or a text box (Text tool, then writing in it) centred on a world point. */
+  /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
+  const framed = useMemo((): Framed[] => noteItems.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i) })), [noteItems]);
+  const contents = useMemo(() => frameContents(framed), [framed]);
+  /** A frame being deleted that has something in it: asks what to do with that. */
+  const [deletingFrame, setDeletingFrame] = useState<string | null>(null);
+  /** Adds a rectangle (Shape tool), a text box (Text tool, then writing in it) or a frame centred on a world point. */
   const addShape = useCallback(
-    (x: number, y: number, kind: "shape" | "text") => {
-      const size = kind === "text" ? { w: 240, h: 48 } : { w: 200, h: 120 };
+    (x: number, y: number, kind: "shape" | "text" | "frame") => {
+      const size = kind === "text" ? { w: 240, h: 48 } : kind === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
       const at = place(x - size.w / 2, y - size.h / 2);
-      const created = createShape({ shapeType: kind === "text" ? "text" : "rect", ...at, ...size });
+      const created = createShape({ shapeType: kind === "shape" ? "rect" : kind, ...at, ...size });
       chooseTool("select");
       created?.then(
         (shape) => {
@@ -903,6 +912,26 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     [createShape, chooseTool, place],
   );
   const changeShape = useCallback((id: string, fields: ShapeFields, merge?: string) => updateShape(id, fields, merge), [updateShape]);
+  const stored = useMemo(() => new Map(stacked.map((i) => [i.id, i])), [stacked]);
+  /** Moves each of these items by its own shift, and what the frames among them hold: one change, one undo step. */
+  const shiftItems = useCallback(
+    (shifts: ReadonlyMap<string, { dx: number; dy: number }>) => {
+      const changes = [...carried(framed, shifts)].flatMap(([id, { dx, dy }]) => {
+        const item = stored.get(id);
+        return item ? [{ id, x: Math.round((item.x + dx) * 10) / 10, y: Math.round((item.y + dy) * 10) / 10 }] : [];
+      });
+      return changes.length ? updateItems(changes) : null;
+    },
+    [framed, stored, updateItems],
+  );
+  /** A frame that's dragged takes what's in it along. */
+  const moveFrame = useCallback(
+    (id: string, x: number, y: number) => {
+      const frame = stored.get(id);
+      return frame ? shiftItems(new Map([[id, { dx: x - frame.x, dy: y - frame.y }]])) : null;
+    },
+    [stored, shiftItems],
+  );
   const editShape = useCallback(
     (id: string | null) => {
       if (id && notesReadOnly) return;
@@ -912,6 +941,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     [notesReadOnly],
   );
   const removeShape = (id: string) => {
+    if (contents.get(id)?.length) return setDeletingFrame(id);
     deleteShape(id);
     setSelectedShapeId(null);
     setEditingShapeId(null);
@@ -1159,9 +1189,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     add("shape", rt.shapes);
     return m;
   }, [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, rt.videos, rt.images, rt.shapes]);
-  /** Each live item's box (a line's or stroke's too, whatever its stored point), and its stored place and layer. */
+  /** Each live item's box (a line's or stroke's too, whatever its stored point). */
   const boxes = useMemo(() => new Map(noteItems.map((i) => [i.id, i])), [noteItems]);
-  const stored = useMemo(() => new Map(stacked.map((i) => [i.id, i])), [stacked]);
   /** The selection of several, without items deleted meanwhile; shown only with two or more left. */
   const liveGroup = useMemo(() => group.filter((id) => boxes.has(id)), [group, boxes]);
   const grouped = liveGroup.length >= 2 && !notesReadOnly;
@@ -1185,21 +1214,29 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
             const now = selectedIds();
             selectIds(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
           },
-          marquee: (rect) => selectIds([...new Set([...selectedIds(), ...noteItems.filter((i) => touches(i, rect)).map((i) => i.id)])]),
+          marquee: (rect) =>
+            selectIds([...new Set([...selectedIds(), ...noteItems.filter((i) => (isFrameItem(i) ? encloses(rect, i) : touches(i, rect))).map((i) => i.id)])]),
         }
       : null;
-  /** Moves each of these items by its own shift: one change, one undo step. */
-  const shiftItems = (shifts: ReadonlyMap<string, { dx: number; dy: number }>) => {
-    const changes = [...shifts].flatMap(([id, { dx, dy }]) => {
-      const item = stored.get(id);
-      return item ? [{ id, x: Math.round((item.x + dx) * 10) / 10, y: Math.round((item.y + dy) * 10) / 10 }] : [];
-    });
-    return changes.length ? updateItems(changes) : null;
-  };
   const moveGroup = (dx: number, dy: number) => shiftItems(new Map(liveGroup.map((id) => [id, { dx, dy }])));
   const arrangeGroup = (to: Arrange) => {
     const z = groupZ(stacked, liveGroup, to === "front" || to === "forward" ? "front" : "back");
     if (z.size) void updateItems([...z].map(([id, value]) => ({ id, z: value })));
+  };
+  /** What moves with the selection without being in it: the contents of its frames. */
+  const groupCarries = useMemo(
+    () => [...new Set(liveGroup.flatMap((id) => contents.get(id) ?? []))].filter((id) => !liveGroup.includes(id)),
+    [liveGroup, contents],
+  );
+  /** Adds a frame round the selected items, with some room, and selects it. */
+  const frameGroup = () => {
+    if (!groupBounds) return;
+    const { x, y, w, h } = groupBounds;
+    const pad = GRID_SIZE * 2;
+    createShape({ shapeType: "frame", x: x - pad, y: y - pad, w: w + 2 * pad, h: h + 2 * pad })?.then(
+      (frame) => selectOne("shape", frame.id),
+      () => {},
+    );
   };
   const removeGroup = () => {
     deleteItems(liveGroup);
@@ -1260,7 +1297,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         pickImages({ x, y });
         return;
       }
-      if (toolRef.current === "shape" || toolRef.current === "text") {
+      if (toolRef.current === "shape" || toolRef.current === "text" || toolRef.current === "frame") {
         if (!readOnly) addShape(x, y, toolRef.current);
         return;
       }
@@ -1317,7 +1354,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "checklist") return addChecklist(at.x, at.y);
     if (what === "video") return setVideoDialog({ place: { x: at.x, y: at.y } });
     if (what === "image") return pickImages({ x: at.x, y: at.y });
-    if (what === "shape" || what === "text") return addShape(at.x, at.y, what);
+    if (what === "shape" || what === "text" || what === "frame") return addShape(at.x, at.y, what);
     chooseTool("comment");
     setMoving(null);
     setSelectedNoteId(null);
@@ -1369,6 +1406,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (key === "t") {
       if (toolRef.current !== "text") chooseTool("text");
       else if (connected && canvas.current) addShape(canvas.current.centre().x, canvas.current.centre().y, "text");
+    } else if (key === "f") {
+      if (toolRef.current !== "frame") chooseTool("frame");
+      else if (connected && canvas.current) addShape(canvas.current.centre().x, canvas.current.centre().y, "frame");
     } else if (key === "h") {
       chooseTool("highlighter");
       deselectAll();
@@ -1924,6 +1964,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             tool={tool}
                             selectedId={selectedShapeId}
                             editingId={editingShapeId}
+                            contents={contents}
+                            onMoveFrame={moveFrame}
                             onEdit={editShape}
                             preview={shapePreview}
                             layers={layers}
@@ -2045,6 +2087,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         <SelectionGroup
                           ids={liveGroup}
                           boxes={groupBoxes}
+                          carries={groupCarries}
                           bounds={groupBounds}
                           readOnly={!connected}
                           onMove={moveGroup}
@@ -2163,7 +2206,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases, clear of the tools at the left.
                     // Hidden while moving a thread, whose bar is there.
                     <div
-                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
+                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] small-phone:pl-[6.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
                         showAssistant ? "@min-[57rem]:pr-[25.5rem]" : ""
                       }`}
                     >
@@ -2175,6 +2218,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onAlign={(to) => void shiftItems(alignBoxes(groupBoxes, to))}
                             onDistribute={(axis) => void shiftItems(distributeBoxes(groupBoxes, axis))}
                             onArrange={arrangeGroup}
+                            onFrame={frameGroup}
                             onDelete={removeGroup}
                             disabled={!connected}
                           />
@@ -2235,7 +2279,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       />
                     </div>
                   )}
-                  {selectedShape && shapeLookId === selectedShape.id && !notesReadOnly && !playback && (
+                  {selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id && !notesReadOnly && !playback && (
                     // Where the model editor goes.
                     <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                       <ShapeEditor
@@ -2247,6 +2291,30 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       />
                     </div>
                   )}
+                  <ConfirmDialog
+                    open={deletingFrame !== null && !!contents.get(deletingFrame)?.length}
+                    title={`Delete “${rt.shapes.find((s) => s.id === deletingFrame)?.text || "Frame"}”?`}
+                    confirmLabel={`Delete all ${(contents.get(deletingFrame ?? "")?.length ?? 0) + 1}`}
+                    other={{
+                      label: "Frame only",
+                      onClick: () => {
+                        deleteShape(deletingFrame!);
+                        setDeletingFrame(null);
+                        deselectAll();
+                      },
+                    }}
+                    onCancel={() => setDeletingFrame(null)}
+                    onConfirm={() => {
+                      deleteItems([deletingFrame!, ...contents.get(deletingFrame!)!]);
+                      setDeletingFrame(null);
+                      deselectAll();
+                    }}
+                  >
+                    <p>
+                      It has {contents.get(deletingFrame ?? "")?.length === 1 ? "1 item" : `${contents.get(deletingFrame ?? "")?.length ?? 0} items`} in it. You
+                      can delete them too, or only the frame and leave them on the canvas. <b>Undo</b> brings back what you delete.
+                    </p>
+                  </ConfirmDialog>
                   {playback && (
                     // While playing, the playback controls take the toolbar's place at the bottom centre.
                     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4 max-sm:bottom-16">

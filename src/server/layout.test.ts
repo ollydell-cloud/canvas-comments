@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GRID_SIZE } from "../shared/protocol.js";
-import { type Box, FIND_SPACE_MAX_BOXES, boundsOf, findSpace, overlaps } from "./layout.js";
+import { type Box, FIND_SPACE_MAX_BOXES, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
 
 describe("boundsOf", () => {
   it("is the box around every box, or null for none", () => {
@@ -59,5 +59,20 @@ describe("findSpace", () => {
     const many = Array.from({ length: FIND_SPACE_MAX_BOXES + 1 }, (_, i) => ({ x: 0, y: i * 10, w: 5, h: 5 }));
     const spot = findSpace(many, 50, 50, { x: 0, y: 0 });
     expect(free(many, spot, 50, 50)).toBe(true);
+  });
+});
+
+describe("findSpaceIn", () => {
+  const frame = { x: 0, y: 0, w: 480, h: 240 };
+  it("finds a spot inside the frame, clear of what's in it", () => {
+    expect(findSpaceIn(frame, [], 100, 100, { x: 24, y: 24 })).toEqual({ x: 24, y: 24 });
+    const next = findSpaceIn(frame, [{ x: 24, y: 24, w: 100, h: 100 }], 100, 100, { x: 24, y: 24 })!;
+    expect(next.x).toBeGreaterThanOrEqual(148);
+    expect(next.x + 100).toBeLessThanOrEqual(456);
+  });
+  it("ignores what's outside, and says when there's no room", () => {
+    expect(findSpaceIn(frame, [{ x: 600, y: 0, w: 50, h: 50 }], 100, 100, { x: 0, y: 0 })).toEqual({ x: 24, y: 24 });
+    expect(findSpaceIn(frame, [], 470, 100, { x: 0, y: 0 })).toBeNull();
+    expect(findSpaceIn(frame, [{ x: 24, y: 24, w: 420, h: 180 }], 100, 100, { x: 0, y: 0 })).toBeNull();
   });
 });

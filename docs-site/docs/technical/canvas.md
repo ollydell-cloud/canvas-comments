@@ -258,7 +258,21 @@ Shapes and text boxes (`src/client/canvas/Shapes.tsx`; the data in [Data model](
 - **Editor:** **Edit shape** opens `ShapeEditor.tsx` where the model editor goes: fill, outline, thickness, corners, text colour and angle (a line's colour and thickness), each colour with a picker for any other. It works like `ModelEditor`: a change shows at once (`shapePreview` in `App.tsx`, the layer's `preview`), is sent once it rests for 300 ms, and a run of changes to the same field is one undo step. `shapeLookId` is the shape it's open for, so selecting something else closes it.
 - **Replacing its type:** `retypedFields()` in `src/shared/shapeLook.ts` gives what else must change so the result can be seen: a line's box becomes at least `RETYPED_MIN_SIZE` (40) each way, a box with neither fill nor outline takes the type's own, a turned box's turn goes into a line's ends. The client sends these with `shapeType`, so undo puts them all back; the item tools apply them on the server (`applyItemChanges()`).
 - **Undo:** `shape.create`, `shape.update` and `shape.delete` are `Step`s in `src/client/undo.ts`; a step's fields use `shape.update`'s names, so a shape's `type` is `shapeType` (`shapeView()`).
+- **Frames:** below.
 - **Not yet:** copying and pasting shapes, and drawing a shape by dragging out its size. See the Canvas Comment project's `spec-design-primitives.md`, step A.
+
+### Frames
+
+A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't stored: `src/shared/frames.ts` works it out from the items' boxes, the same for the app and the item tools.
+
+- **What's in one** (`framesOf()`): an item whose middle is inside, and that's no bigger than the frame either way. With several, the smallest frame has it, so frames can be in frames; only in larger ones, so never in each other. `frameContents()` lists everything in each, inner frames' items included.
+- **Layers:** `byLayer()` in `src/shared/layers.ts` puts frames under all other items, larger ones first, whatever their `z`. So what's inside always shows, and what you see in a frame is what it holds. A frame has no **Arrange**, and `arrangedZ()` and `groupZ()` pass frames over.
+- **Moving** one (`moveFrame()` in `App.tsx`): `carried()` adds a move for everything in it, and `shiftItems()` sends them as one `items.update`, so it's one undo step that puts back exactly what moved. While dragging, the items' elements are moved with `shiftElements()`, as for several selected items. A selection with a frame in it carries that frame's items too. Resizing moves nothing else.
+- **Drawing:** a `div` with its fill, or the theme's card colour, and its name above, in letters that grow with its width (`frameNameSize()`). Dragging the name works too, for a full frame. With any tool but **Select** and **Comment**, a frame lets the pointer through, so the tools work inside it as on the canvas.
+- **Adding:** the **Frame** tool (`F`), 800 × 600 (`FRAME_DEFAULT_SIZE`), or **Frame them** with several items selected (`frameGroup()`), two grid squares larger all round.
+- **Selecting:** a Shift + drag that starts in a frame draws the rectangle there, and takes a frame only if it encloses it (`encloses()`), so what's in it can be chosen. Shift + click still adds the frame.
+- **Deleting** one with something in it asks whether to delete that too.
+- **Tests:** `frames.test.ts`, `layers.test.ts`.
 
 ## 3D models
 

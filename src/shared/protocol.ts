@@ -915,7 +915,8 @@ export interface CanvasImage {
 }
 
 /** The kinds of shape: a rectangle, an ellipse, a straight line, or a text box with no box drawn. */
-export const SHAPE_TYPES = ["rect", "ellipse", "line", "text"] as const;
+/** `frame`: a named box that holds the items inside it (shared/frames.ts); it can't be turned, or become another type. */
+export const SHAPE_TYPES = ["rect", "ellipse", "line", "text", "frame"] as const;
 export type ShapeType = (typeof SHAPE_TYPES)[number];
 /** A colour a shape is drawn with: `#rrggbb`. */
 export const SHAPE_COLOR = /^#[0-9a-f]{6}$/;
@@ -937,14 +938,14 @@ export interface Shape {
   h: number;
   /** Turned about its middle, in whole degrees, 0 to 359. */
   rotation: number;
-  /** `#rrggbb`, or null for none. */
+  /** `#rrggbb`, or null for none (a frame's: the theme's card colour). */
   fill: string | null;
   /** `#rrggbb`, or null: none for a box, the theme's text colour for a line. */
   stroke: string | null;
   strokeWidth: number;
   /** A rectangle's corners, in world units. */
   radius: number;
-  /** Text inside the shape; a text box's whole content. Plain text. */
+  /** Text inside the shape; a text box's whole content; a frame's name, shown above it. Plain text. */
   text: string;
   fontSize: number;
   fontWeight: (typeof SHAPE_FONT_WEIGHTS)[number];
