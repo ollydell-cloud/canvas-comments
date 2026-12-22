@@ -78,7 +78,7 @@ await wait(300);
 await page.getByRole("button", { name: "Comment (C)" }).click();
 await page.mouse.move(spot.x, spot.y, { steps: 10 });
 await page.mouse.click(spot.x, spot.y);
-await page.getByPlaceholder("Add a comment…").waitFor();
+await page.getByPlaceholder(/^Add a comment/).waitFor();
 const IDEA = "Could the bowl's glaze work on this one too?";
 await page.keyboard.type(IDEA, { delay: 45 });
 await wait(300);
