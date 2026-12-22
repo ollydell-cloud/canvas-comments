@@ -276,6 +276,20 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 - **Download as image** (`downloadFrame()` in `App.tsx`): `captureFrame()` in `thumbnail.ts` copies the frame's element and those of `contents` with `modern-screenshot`, as thumbnails are (`copyLayer()`), cut to the frame's box. Everything else in the items layer is filtered out, and so are names (`[data-frame-name]`), the selection's ring and handles, and widgets' search boxes (`[data-control]`). The theme's hairline round a frame without an outline is made transparent in the copy. `imageScale()` in `frameImage.ts` gives 2 pixels to a world unit, or less so it stays within 4096² pixels (iPhones' limit) and 8192 a side. 3D models and widgets' canvases draw themselves at that scale for it, whatever the zoom: `registerSnapshot()`'s function takes the `scale`. `saveImage()` opens the share sheet on touch devices that can share files, else downloads.
 - **Tests:** `frames.test.ts`, `layers.test.ts`, `frameImage.test.ts`.
 
+### Auto-layout
+
+A frame's `layout` (`{ direction, gap, padding, align }`, or null) keeps what's in it in a row or a column. The server works out the places, so every browser and assistant sees the same.
+
+- **When:** every message that can change items (`CHANGES_ITEMS` in `index.ts`) and every item write of the tools (`MCP_WRITES`) runs in `withLayouts()`. It notes where the canvas's items are, makes the change, then `relayout()` applies what `layOut()` says with `applyItemChanges()`: saved and broadcast, pins moved, no line in the history. On a canvas without a laid out frame it does nothing.
+- **What `layOut(before, after, joins)` does** (`src/shared/autoLayout.ts`, pure): finds what's in each laid out frame, orders it, and places it, inner frames first, since their size decides the outer's.
+- **The order isn't stored.** Items that stayed keep the order they had `before`, whatever their new sizes. One that was moved, added or brought back goes where it would start nearest to where it is now, so putting it back where it was, as undo does, is exact.
+- **What's in it:** as for any frame, and also an item that outgrew it, one dropped where the next would go (just past the end), and one an assistant put in by name (`joins`).
+- **Size:** along the layout, the frame fits what's in it; across, it only grows. An empty frame keeps its size.
+- **Highlighter strokes** are `loose`: they're in the frame, but not placed.
+- **Undo:** `frame.layout` moves everything in the frame, so its undo step (`layout` in `undo.ts`) has their places and the frame's size, which the server puts back first. For an assistant, what the layouts moved is part of its change (`keepLaid()`).
+- **Layers panel:** `flowOrders()` gives the order to list, and `shiftToIndex()` how far to move an item to another place in it.
+- **Tests:** `autoLayout.test.ts`.
+
 ### Layers panel
 
 `LayersPanel.tsx` (`P`, or the button at the end of the zoom controls, `InfiniteCanvas`'s `controls`) lists every item, front first, with what's in each frame under it. The list is worked out by `layerRows()` in `layerTree.ts`.

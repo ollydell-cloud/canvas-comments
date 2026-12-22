@@ -34,6 +34,8 @@ sidebar_label: Project structure
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
+│   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), flowOrders(), shiftToIndex()
+│   │   ├── autoLayout.test.ts Tests for them
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
 │   │   ├── gltf.ts            Checks on binary glTF files (glbProblem()), before a 3D model is uploaded and before it's kept

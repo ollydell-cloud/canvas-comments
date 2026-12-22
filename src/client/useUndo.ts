@@ -18,6 +18,7 @@ import {
   type ShapeType,
   type Widget,
   type WidgetView,
+  type FrameLayout,
   type ItemFlagChange,
   type ItemPlacementChange,
 } from "../shared/protocol.js";
@@ -87,6 +88,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "shape.delete",
   "items.update",
   "items.flags",
+  "frame.layout",
   "items.delete",
 ]);
 
@@ -161,6 +163,8 @@ export interface Undo {
   deleteShape: (shapeId: string) => boolean;
   /** Moves or re-layers several items of any kinds at once: one undo step. */
   updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
+  /** Gives a frame a layout, or none; `inside`: what's in it, put back where it was when this is undone. */
+  setLayout: (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => void;
   /** Hides, shows, locks or unlocks items (the layers panel): one step, or one per LIMITS.batchMax. */
   setFlags: (items: ItemFlagChange[]) => void;
   /** Deletes several items of any kinds at once: one undo step. */
@@ -244,9 +248,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
 
   /** Sends a change; once the server has it, records how to undo it. */
   const change = useCallback(
-    (msg: Change, merge?: string): Promise<Answer> | null => {
+    (msg: Change, merge?: string, undo?: Entry | null): Promise<Answer> | null => {
       const before = state();
-      const found = undoFor(msg, before);
+      const found = undo ?? undoFor(msg, before);
       const entry = found && merge !== undefined ? { ...found, merge } : found;
       const sent = request(msg);
       sent?.then(
@@ -391,6 +395,15 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
   const updateItems = useCallback((items: ItemPlacementChange[]) => change({ type: "items.update", items }), [change]);
+  const setLayout = useCallback(
+    (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => {
+      // More than the server takes at once can't be put back one by one: then undo only takes the layout away.
+      const items = inside.length <= LIMITS.batchMax ? inside.map((id) => ({ id, x: 0, y: 0 })) : [];
+      const step = inverse({ kind: "layout", shapeId, layout, items }, state());
+      change({ type: "frame.layout", shapeId, layout }, undefined, step && { step, label: "layout" })?.catch(() => {});
+    },
+    [change, state],
+  );
   const setFlags = useCallback(
     (items: ItemFlagChange[]) => {
       for (let i = 0; i < items.length; i += LIMITS.batchMax) change({ type: "items.flags", items: items.slice(i, i + LIMITS.batchMax) })?.catch(() => {});
@@ -488,6 +501,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     deleteShape,
     updateItems,
     setFlags,
+    setLayout,
     deleteItems,
     createStroke,
     updateStroke,

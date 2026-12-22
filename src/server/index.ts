@@ -51,7 +51,8 @@ import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
-import { carried, type Framed, type Shift } from "../shared/frames.js";
+import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
+import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
 import {
   canvasSummaries,
   cleanCanvasName,
@@ -190,6 +191,7 @@ import {
   type ChangedItem,
   handleMcp,
   type ItemChanges,
+  type Into,
   type ItemMove,
   itemView,
   type McpData,
@@ -851,6 +853,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "items.delete": "notes",
   "items.restore": "notes",
   "items.flags": "notes",
+  "frame.layout": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -1094,6 +1097,9 @@ function agentActed(canvasId: string, owner: string, at: Point, status: string, 
 
 /** Shows an assistant's change to one item (agentActed()): its pointer to the item's middle, and the item outlined. */
 function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing", f: McpItem): void {
+  const run = layoutRun.getStore();
+  // Once the layouts have put it in its place (withLayouts()).
+  if (run && !run.laying) return void run.shown.push(() => agentShowed(canvasId, owner, verb, f));
   const box = boxOf(f);
   agentActed(canvasId, owner, middleOf(box), agentStatus(verb, [f.kind]), [box]);
 }
@@ -1133,7 +1139,7 @@ agentSweep.unref();
  * (as robotReply()), so everyone on the canvas sees them at once. Not undoable with the app's undo,
  * which is each tab's own.
  */
-const MCP_WRITES: McpWrites = {
+const WRITES: McpWrites = {
   async startThread(author, canvasId, text, at: PinAt) {
     limitWrite(author, "threads");
     const canvas = requireCanvas(canvasId);
@@ -1238,10 +1244,15 @@ const MCP_WRITES: McpWrites = {
     agentAdded(canvas.id, author, { kind: "note", item: note });
     return publicNote(note);
   },
-  async addItem(author, canvasId, item) {
+  async addItem(author, canvasId, item, into) {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
+    if (into) {
+      // Near where the layout will put it, for the assistant's pointer; the layout does the rest.
+      const { x, y, w, h, layout } = layoutFrame(canvas.id, into);
+      item = { ...item, ...(layout!.direction === "row" ? { x: x + w, y: y + layout!.padding } : { x: x + layout!.padding, y: y + h }) };
+    }
     switch (item.kind) {
       case "note": {
         if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
@@ -1281,7 +1292,7 @@ const MCP_WRITES: McpWrites = {
         const type = cleanShapeType(item.style?.shapeType ?? "rect");
         const fallback = type === "text" ? { w: 240, h: 48 } : type === "line" ? { w: 200, h: 0 } : type === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
         const fields = cleanShapeFields(
-          { ...item.style, shapeType: type, x: item.x, y: item.y, w: item.w ?? fallback.w, h: item.h ?? fallback.h, text: item.text },
+          { ...item.style, shapeType: type, x: item.x, y: item.y, w: item.w ?? fallback.w, h: item.h ?? fallback.h, text: item.text, layout: item.layout },
           type,
         );
         const shape = createShape(canvas.id, author, type, fields);
@@ -1360,13 +1371,14 @@ const MCP_WRITES: McpWrites = {
       place.release();
     }
   },
-  async updateItem(author, canvasId, itemId, changes) {
+  async updateItem(author, canvasId, itemId, changes, into) {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
     const newModel = changes.model === undefined ? undefined : await cleanMcpModel(changes.model); // first: it waits, and the item may change meanwhile
     const found = liveItem(canvas.id, itemId);
     refuseLocked(canvas, [itemId]);
+    if (into) layoutFrame(canvas.id, into, itemId);
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     // A frame that's moved, not resized, takes what's in it along.
     const { x, y, w, h } = changes;
@@ -1553,6 +1565,43 @@ const MCP_WRITES: McpWrites = {
   },
 };
 
+/** An item as it is once the layouts have made room. */
+const asLaid = (changed: ChangedItem): ChangedItem => {
+  const found = mcpItem(changed.item.canvasId, changed.item.id);
+  return found ? mcpPublic(found) : changed;
+};
+const joining = (into: Into | undefined, itemId: string, canvasId: string): ReadonlyMap<string, Join> | undefined =>
+  into && new Map([[itemId, { frame: layoutFrame(canvasId, into, into.frame ? undefined : itemId).id, index: into.index }]]);
+const NO_JOINS: ReadonlyMap<string, Join> = new Map();
+
+/** The writes that change items, each followed by the canvas's layouts (withLayouts()): a new one that does belongs here too. */
+const MCP_WRITES: McpWrites = {
+  ...WRITES,
+  addNote: (author, canvasId, ...rest) => withLayouts(author, canvasId, () => WRITES.addNote(author, canvasId, ...rest)),
+  addItem: async (author, canvasId, item, into) =>
+    asLaid(
+      await withLayouts(
+        author,
+        canvasId,
+        () => WRITES.addItem(author, canvasId, item, into),
+        (added) => joining(into, added.item.id, canvasId) ?? NO_JOINS,
+      ),
+    ),
+  createModel: async (author, canvasId, wanted) => asLaid(await withLayouts(author, canvasId, () => WRITES.createModel(author, canvasId, wanted))),
+  updateItem: async (author, canvasId, itemId, changes, into) =>
+    asLaid(
+      await withLayouts(
+        author,
+        canvasId,
+        () => WRITES.updateItem(author, canvasId, itemId, changes, into),
+        () => joining(into, itemId, canvasId) ?? NO_JOINS,
+      ),
+    ),
+  deleteItems: (author, canvasId, ids) => withLayouts(author, canvasId, () => WRITES.deleteItems(author, canvasId, ids)),
+  restoreItems: async (author, canvasId, ids) => (await withLayouts(author, canvasId, () => WRITES.restoreItems(author, canvasId, ids))).map(asLaid),
+  moveItems: async (author, canvasId, moves) => (await withLayouts(author, canvasId, () => WRITES.moveItems(author, canvasId, moves))).map(asLaid),
+};
+
 /** An item of any kind as stored (deleted ones too), with its kind: what the MCP item tools change. */
 type McpItem =
   | { kind: "note"; item: StoredNote }
@@ -1589,7 +1638,7 @@ function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
 }
 
 /** A canvas's live items as boxes, to tell what's in its frames (shared/frames.ts). */
-function framedItems(canvasId: string): Framed[] {
+function framedItems(canvasId: string): LaidItem[] {
   return canvasBoxes(MCP_DATA, canvasId, "blank").map((b) => ({ ...b, frame: b.frame === true }));
 }
 
@@ -1670,14 +1719,14 @@ function liveItem(canvasId: string, itemId: string): McpItem {
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
 function refuseFields(
   found: McpItem,
-  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "model" | "look", unknown>>,
+  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "layout" | "model" | "look", unknown>>,
 ): void {
   const sized = ["w", "h"];
   const allowed = (<Record<McpItem["kind"], string[]>>{
     note: ["text", "color"],
     checklist: ["w", "title", "tasks"],
     diagram: ["w", "h", "mermaid"],
-    shape: ["w", "h", "text", "style"],
+    shape: ["w", "h", "text", "style", "layout"],
     image: sized,
     video: sized,
     widget: sized,
@@ -1759,8 +1808,8 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
  * for a task's `done`). True if anything changed. For update_item, move_items, arrange_items and undo.
  */
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, style, model: assetId, look, part, piece, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, model: assetId, look });
+  const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, model: assetId, look, part, piece, z } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, model: assetId, look });
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = async (id: string, from: Point, to: Point) => {
     const moved = moveNoteThreads(store.list(canvasId), id, to.x - from.x, to.y - from.y);
@@ -1823,7 +1872,9 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       const from = { x: shape.x, y: shape.y };
       // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
       const type = style?.shapeType ?? shape.type;
-      const given = Object.fromEntries(Object.entries({ ...style, x, y, w, h, text, z }).filter(([, value]) => value !== undefined));
+      const given = Object.fromEntries(
+        Object.entries({ ...style, x, y, w, h, text, z, layout: layout && { ...shape.layout, ...layout } }).filter(([, value]) => value !== undefined),
+      );
       const done = updateShape(shape, cleanShapeFields({ ...retypedFields(shape, cleanShapeType(type)), ...given }, type), author);
       if (done.length === 0) return false;
       await shapes.put(shape);
@@ -2019,6 +2070,88 @@ function keepChange(canvasId: string, owner: string, steps: BatchStep[]): void {
   const name = acting?.name ?? agentNameFor(owner);
   lastBatches.set(canvasId, owner, { id: acting?.name ?? acting?.key ?? name, name }, steps);
   acting?.changes?.push(steps);
+  const run = layoutRun.getStore();
+  if (run) run.steps = steps;
+}
+
+// ---------- Auto-layout (shared/autoLayout.ts) ----------
+
+/** A change being made in withLayouts(), and what it kept for undo, if an assistant made it. */
+const layoutRun = new AsyncLocalStorage<{ steps: BatchStep[] | null; laying: boolean; shown: (() => void)[] }>();
+
+/** A canvas's items for its layouts, or null when no frame on it has one: then there's nothing to do. */
+const laidItems = (canvasId: string): LaidItem[] | null => (shapes.live(canvasId).some((s) => s.layout) ? framedItems(canvasId) : null);
+
+/**
+ * Makes a change (`run`), then has the canvas's layouts arrange their frames again, as `author`: every change to
+ * items goes through here once, from the app (the message handler) and from assistants (LAYING_WRITES). `joins`: items
+ * the change puts in a frame by name. What moves with it is part of the same change for an assistant's undo.
+ */
+async function withLayouts<T>(
+  author: string,
+  canvasId: string,
+  run: () => Promise<T>,
+  joins?: (result: T) => ReadonlyMap<string, Join>,
+  undoing = false,
+): Promise<T> {
+  if (layoutRun.getStore()) return run(); // part of a change that ends with it already
+  const before = laidItems(canvasId);
+  const change: { steps: BatchStep[] | null; laying: boolean; shown: (() => void)[] } = { steps: null, laying: false, shown: [] };
+  return layoutRun.run(change, async () => {
+    let into: ReadonlyMap<string, Join> | undefined;
+    try {
+      const result = await run();
+      into = joins?.(result);
+      return result;
+    } finally {
+      change.laying = true;
+      const moved = await relayout(author, canvasId, before, into);
+      if (moved.length > 0 && actingAs.getStore() && !undoing) keepLaid(canvasId, author, change.steps, moved);
+      for (const show of change.shown) show();
+    }
+  });
+}
+
+/** Moves and resizes what the layouts say, without a line in the history for each. */
+async function relayout(author: string, canvasId: string, before: LaidItem[] | null, joins: ReadonlyMap<string, Join> | undefined): Promise<BatchStep[]> {
+  const after = laidItems(canvasId);
+  if (!after) return [];
+  const moved: BatchStep[] = [];
+  for (const [id, { dx, dy, size }] of layOut(before, after, joins)) {
+    const found = mcpItem(canvasId, id);
+    if (!found || found.item.deletedAt !== null) continue;
+    const was = snapshot(found);
+    const to = dx || dy ? { x: Math.round((found.item.x + dx) * 10) / 10, y: Math.round((found.item.y + dy) * 10) / 10 } : {};
+    if (await applyItemChanges(author, canvasId, found, { ...to, ...size })) moved.push({ before: was, after: snapshot(found) });
+  }
+  return moved;
+}
+
+/** Makes what the layouts moved part of the assistant's change that made them, so undoing it puts all of it back. */
+function keepLaid(canvasId: string, author: string, kept: BatchStep[] | null, moved: BatchStep[]): void {
+  if (!kept) return keepChange(canvasId, author, moved);
+  for (const step of moved) {
+    const same = kept.find((k) => k.after.item.id === step.after.item.id);
+    if (same) same.after = step.after;
+    else kept.push(step);
+  }
+}
+
+/** The laid out frame an assistant names to put an item in (`into`), or the one the item is in now. */
+function layoutFrame(canvasId: string, into: Into, itemId?: string): StoredShape {
+  const items = framedItems(canvasId);
+  const id = into.frame ?? (itemId === undefined ? undefined : framesOf(items).get(itemId));
+  const frame = id === undefined ? undefined : shapes.find(canvasId, id);
+  if (!frame || frame.deletedAt !== null || frame.type !== "frame")
+    throw new UserError(
+      into.frame ? "There's no frame with that id on this canvas. Use get_canvas to see them." : "That item isn't in a frame: give frame too.",
+    );
+  if (!frame.layout)
+    throw new UserError(
+      "That frame has no layout, so its items have no order. Give it one with update_item's layout, or place the item with x and y (find_space finds room in a frame).",
+    );
+  if (itemId !== undefined && (itemId === frame.id || frameContents(items).get(itemId)?.includes(frame.id))) throw new UserError("A frame can't go in itself.");
+  return frame;
 }
 
 /** What each assistant's reply in a thread changed, to undo the whole answer from the reply (agents.ts, AnswerChanges). */
@@ -2052,7 +2185,16 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
       return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, mermaid: f.item.source };
     case "shape": {
       const { x, y, z, w, h, text, type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } = f.item;
-      return { x, y, z, w, h, text, style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } };
+      return {
+        x,
+        y,
+        z,
+        w,
+        h,
+        text,
+        style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor },
+        layout: f.item.layout,
+      };
     }
     case "model": {
       const { x, y, z, w, h, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = f.item;
@@ -2108,7 +2250,10 @@ interface Undone {
 }
 
 /** Undoes these steps, latest first. */
-async function undoSteps(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
+const undoSteps = (owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> =>
+  withLayouts(owner, canvasId, () => putBack(owner, canvasId, steps), undefined, true);
+
+async function putBack(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
   const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
   const undone = new Set<string>();
   const skipped = new Set<string>();
@@ -2116,6 +2261,8 @@ async function undoSteps(owner: string, canvasId: string, steps: readonly BatchS
   // Locked items stay as they are, except where a frame being put back takes them along.
   const canvas = requireCanvas(canvasId);
   const locked = new Set(canvas.lockedItems);
+  // In a laid out frame, an item moving to make room isn't someone working on it.
+  const laidOut = new Set((laidItems(canvasId) ?? []).flatMap((f) => (f.layout ? (frameContents(framedItems(canvasId)).get(f.id) ?? []) : [])));
   const along = carriedWhileLocked(
     canvas,
     steps.flatMap((s) => (s.before ? [{ id: s.after.item.id, x: s.before.item.x, y: s.before.item.y }] : [])),
@@ -2148,7 +2295,9 @@ async function undoSteps(owner: string, canvasId: string, steps: readonly BatchS
         if (!kept) skipped.add(itemId); // its old fields don't fit what others made of it since
         continue;
       }
-    } else if (!unchangedSince(asMade(step.after, current), current.item)) {
+    } else if (
+      !unchangedSince(asMade(step.after, current), laidOut.has(itemId) ? { ...current.item, x: step.after.item.x, y: step.after.item.y } : current.item)
+    ) {
       skipped.add(itemId); // it was added, brought back or deleted, and someone has worked on it since
       continue;
     } else if (leftLive) {
@@ -2212,6 +2361,7 @@ const MCP_DATA: McpData = {
  * own time where it has one (a comment's or event's), so the rebuilt history stops just before it.
  */
 async function record(canvasId: string, type: HistoryType, by: string | null, fields: Partial<HistoryEntry> = {}, at?: string): Promise<void> {
+  if (layoutRun.getStore()?.laying) return; // a layout making room for a change that has its own entry
   const entry = newEntry(type, by, fields, at);
   await history.add(canvasId, entry);
   broadcast({ type: "history.add", entry }, canvasId);
@@ -3205,6 +3355,9 @@ function requireThread(ws: WebSocket, threadId: unknown): Thread {
   return thread;
 }
 
+/** Messages that can change what's in a laid out frame. */
+const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|items|strokes|models)\./;
+
 /** `carried`: items moved by the frame they're in, which a lock on them doesn't stop (items.update). */
 async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<string>): Promise<void> {
   if (msg.type === "hello") {
@@ -3826,6 +3979,26 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       for (const change of changes) await recordShapeChange(shape, change, author);
       return;
     }
+    case "frame.layout": {
+      const frame = requireShape(ws, msg.shapeId);
+      if (frame.type !== "frame") throw new UserError("Only a frame has a layout.");
+      const fields = cleanShapeFields({ layout: msg.layout, w: msg.w, h: msg.h }, "frame");
+      if (fields.layout === undefined) throw new UserError("Say which layout, or none.");
+      // Undo: what's in the frame goes back first, only that.
+      const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
+      for (const { id, x, y } of msg.items === undefined || (Array.isArray(msg.items) && msg.items.length === 0) ? [] : cleanPlacementChanges(msg.items)) {
+        const found = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
+        if (found && x !== undefined)
+          await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, frame.canvasId, found, { x, y }));
+      }
+      const changes = updateShape(frame, fields, author);
+      const requestId = cleanRequestId(msg.requestId);
+      if (changes.length > 0) await shapes.put(frame);
+      if (changes.length > 0) publishShape(ws, { type: "shape.upsert", shape: publicShape(frame) }, requestId);
+      else if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(frame), requestId });
+      if (changes.includes("edited")) await recordShapeChange(frame, "edited", author);
+      return;
+    }
     case "shape.delete": {
       const shape = requireShape(ws, msg.shapeId);
       shape.deletedAt = new Date().toISOString();
@@ -4445,7 +4618,9 @@ wss.on("connection", (ws, req) => {
     // Every request gets one answer: if handling it sent nothing carrying its id, an "ok".
     const answers = answered.get(ws) ?? answered.set(ws, new Set()).get(ws)!;
     try {
-      await handle(ws, msg);
+      const [canvasId, author] = [rooms.get(ws), authors.get(ws)];
+      if (canvasId && author && CHANGES_ITEMS.test(msg.type)) await withLayouts(author, canvasId, () => handle(ws, msg));
+      else await handle(ws, msg);
       if (requestId && !answers.has(requestId)) send(ws, { type: "ok", requestId });
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);

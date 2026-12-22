@@ -108,6 +108,8 @@ export const LIMITS = {
   shapeRadiusMax: 1000,
   shapeFontMin: 8,
   shapeFontMax: 400,
+  /** A frame's layout: the most its gap and padding can be. */
+  layoutSpaceMax: 1000,
   /**
    * AI assistants on one canvas; a question's length; an answer's, as kept (longer ones are cut);
    * the messages a conversation keeps (older ones are dropped); and an assistant's smallest and
@@ -930,6 +932,17 @@ export const SHAPE_ALIGNS = ["left", "center", "right"] as const;
  * A shape or text box on a canvas (shapes.ts). One item kind for every type, so a new type is a
  * new `type`, not a new store. See DECISIONS.md (129) and docs-site/docs/technical/data-model.md, Shapes.
  */
+/** How a frame arranges what's in it (auto-layout, shared/autoLayout.ts): one after the other, `gap` apart, `padding` from its edges. */
+export interface FrameLayout {
+  direction: (typeof LAYOUT_DIRECTIONS)[number];
+  gap: number;
+  padding: number;
+  /** Across the row or column: at its top or left, in its middle, or at its bottom or right. */
+  align: (typeof LAYOUT_ALIGNS)[number];
+}
+export const LAYOUT_DIRECTIONS = ["row", "column"] as const;
+export const LAYOUT_ALIGNS = ["start", "center", "end"] as const;
+
 export interface Shape {
   id: string;
   canvasId: string;
@@ -955,6 +968,8 @@ export interface Shape {
   align: (typeof SHAPE_ALIGNS)[number];
   /** `#rrggbb`, or null for the theme's text colour. */
   textColor: string | null;
+  /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
+  layout: FrameLayout | null;
   /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
   z: number;
   createdBy: string;
@@ -1718,6 +1733,11 @@ export type ClientMessage =
     >)
   /** Changes any of a shape's fields (its type too). Answered with shape.upsert. Comments pinned to it move with it. */
   | ({ type: "shape.update"; shapeId: string; shapeType?: ShapeType; requestId?: string } & Omit<ShapeFieldsInput, "type">)
+  /**
+   * Gives a frame an auto-layout, changes it, or takes it away (null). `w`, `h` and `items` (places of what's in the
+   * frame) are for undo: they're put back first, then a layout given arranges them. Answered with shape.upsert.
+   */
+  | { type: "frame.layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items?: ItemPlacementChange[]; requestId?: string }
   /** Deletes a shape; the server keeps it for LIMITS.trashTtlMs, for shape.restore. Answered with shape.remove. */
   | { type: "shape.delete"; shapeId: string; requestId?: string }
   /** Brings back a shape deleted in the last LIMITS.trashTtlMs (undo). Answered with shape.upsert. */

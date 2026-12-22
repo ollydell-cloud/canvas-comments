@@ -145,6 +145,7 @@ channels:
       itemsDelete: { $ref: "#/components/messages/itemsDelete" }
       itemsRestore: { $ref: "#/components/messages/itemsRestore" }
       itemsFlags: { $ref: "#/components/messages/itemsFlags" }
+      frameLayout: { $ref: "#/components/messages/frameLayout" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -716,6 +717,12 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/itemsRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsAnswers }
+  receiveFrameLayout:
+    action: receive
+    title: Give a frame an auto-layout, change it, or take it away
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/frameLayout" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
   receiveItemsFlags:
     action: receive
     title: Hide, show, lock or unlock items of any kinds
@@ -2084,6 +2091,31 @@ components:
         properties:
           type: { const: items.restore }
           itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    frameLayout:
+      name: frame.layout
+      title: frame.layout
+      summary: Give a frame an auto-layout, change it, or take it away (null). w, h and items are for undo, put back first. Answered with shape.upsert, then an upsert for each item the layout moves.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId, layout]
+        properties:
+          type: { const: frame.layout }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }] }
+          w: { type: number, minimum: 1, maximum: 20000 }
+          h: { type: number, minimum: 1, maximum: 20000 }
+          items:
+            type: array
+            maxItems: 500
+            items:
+              type: object
+              required: [id, x, y]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                x: { type: number }
+                y: { type: number }
           requestId: { $ref: "#/components/schemas/RequestId" }
     itemsFlags:
       name: items.flags
@@ -3513,6 +3545,15 @@ components:
         resolvedAt: { oneOf: [{ $ref: "#/components/schemas/Timestamp" }, { type: "null" }] }
         comments: { type: array, maxItems: 500, items: { $ref: "#/components/schemas/Comment" } }
         events: { type: array, items: { $ref: "#/components/schemas/ThreadEvent" } }
+    FrameLayout:
+      type: object
+      description: How a frame arranges what's in it. When set, gap and padding default to 24 and align to start.
+      required: [direction]
+      properties:
+        direction: { type: string, enum: [row, column] }
+        gap: { type: integer, minimum: 0, maximum: 1000 }
+        padding: { type: integer, minimum: 0, maximum: 1000 }
+        align: { type: string, enum: [start, center, end] }
     CanvasThumbnail:
       type: object
       required: [key, at, type]

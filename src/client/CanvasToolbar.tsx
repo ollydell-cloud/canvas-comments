@@ -6,6 +6,7 @@ import {
   type CanvasModel,
   type Checklist,
   type Diagram,
+  type FrameLayout,
   ERASER_SIZES,
   feedInfo,
   HIGHLIGHTER_SIZES,
@@ -21,6 +22,7 @@ import {
 } from "../shared/protocol.js";
 import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES } from "./canvas/Shapes.js";
+import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { retypedFields } from "../shared/shapeLook.js";
 import { PENDING_ASSET, isGenerated, isUploaded, modelAsset, modelName } from "../shared/modelLibrary.js";
 import { SparkIcon } from "./SparkIcon.js";
@@ -101,6 +103,8 @@ interface ContextProps {
   onDownloadDiagram: (source: string) => void;
   /** Downloads the selected frame as a picture; whether one is being made. */
   onDownloadFrame: () => void;
+  /** Changes the selected frame's auto-layout. */
+  onFrameLayout: (layout: FrameLayout | null) => void;
   downloadingFrame: boolean;
   /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
   arrange: Record<Arrange, boolean> | null;
@@ -486,6 +490,7 @@ export function ContextToolbar({
   onEditDiagram,
   onDownloadDiagram,
   onDownloadFrame,
+  onFrameLayout,
   downloadingFrame,
   arrange,
   onArrange,
@@ -646,6 +651,7 @@ export function ContextToolbar({
         <ShapeOptions
           shape={selectedShape}
           onDownload={onDownloadFrame}
+          onLayout={onFrameLayout}
           downloading={downloadingFrame}
           onChange={onShapeChange}
           onEdit={onEditShape}
@@ -836,7 +842,88 @@ export function DownloadFrameButton({ onDownload, busy }: { onDownload: () => vo
   );
 }
 
+/** The gaps and paddings offered, in world units. */
+const LAYOUT_SPACES = [0, 8, 12, 16, 24, 32, 48, 64, 96];
+const LAYOUT_ALIGN_NEXT = { start: "center", center: "end", end: "start" } as const;
+const LAYOUT_ALIGN_NAMES = {
+  row: { start: "at the top", center: "in the middle", end: "at the bottom" },
+  column: { start: "at the left", center: "in the centre", end: "at the right" },
+} as const;
+/** The align button's picture: two bars against, or about, a line. */
+const LAYOUT_ALIGN_PATHS = {
+  row: { start: "M4 4h16M8 7v11M16 7v7", center: "M4 12h16M8 5v14M16 8v8", end: "M4 20h16M8 6v11M16 10v7" },
+  column: { start: "M4 4v16M7 8h11M7 16h7", center: "M12 4v16M5 8h14M8 16h8", end: "M20 4v16M6 8h11M10 16h7" },
+} as const;
+
+/** A frame's auto-layout: none, a row or a column, and then its gap, padding and how it lines things up. */
+function LayoutOptions({ layout, onChange, disabled }: { layout: FrameLayout | null; onChange: (layout: FrameLayout | null) => void; disabled: boolean }) {
+  const choice = (direction: FrameLayout["direction"] | null, label: string, detail: string, path: string) => (
+    <Tooltip label={label} detail={detail}>
+      <button
+        role="radio"
+        aria-checked={(layout?.direction ?? null) === direction}
+        aria-pressed={(layout?.direction ?? null) === direction}
+        aria-label={label}
+        className={BUTTON}
+        disabled={disabled}
+        onClick={() => onChange(direction && { ...LAYOUT_DEFAULTS, ...layout, direction })}
+      >
+        <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d={path} />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  const space = (key: "gap" | "padding", name: string, detail: string) =>
+    layout && (
+      <Tooltip label={name} detail={detail}>
+        <select
+          aria-label={name}
+          className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
+          value={layout[key]}
+          disabled={disabled}
+          onChange={(e) => onChange({ ...layout, [key]: Number(e.target.value) })}
+        >
+          {[...new Set([...LAYOUT_SPACES, layout[key]])]
+            .sort((a, b) => a - b)
+            .map((n) => (
+              <option key={n} value={n}>
+                {name} {n}
+              </option>
+            ))}
+        </select>
+      </Tooltip>
+    );
+  return (
+    // In the bar itself, so it wraps with the rest on a phone.
+    <>
+      <div role="radiogroup" aria-label="Layout" className="flex items-center gap-0.5">
+        {choice(null, "No layout", "Items stay where you put them", "M4 5h7v6H4zM14 9h6v5h-6zM7 14h5v5H7z")}
+        {choice("row", "Row", "Keeps what's in the frame side by side", "M4 6h4v12H4zM10 6h4v12h-4zM16 6h4v12h-4z")}
+        {choice("column", "Column", "Keeps what's in the frame one under the other", "M6 4h12v4H6zM6 10h12v4H6zM6 16h12v4H6z")}
+      </div>
+      {space("gap", "Gap", "Between the items")}
+      {space("padding", "Padding", "Between the items and the frame's edges")}
+      {layout && (
+        <Tooltip label={`Lined up ${LAYOUT_ALIGN_NAMES[layout.direction][layout.align]}`} detail="Click for the next way">
+          <button
+            className={BUTTON}
+            aria-label={`Items lined up ${LAYOUT_ALIGN_NAMES[layout.direction][layout.align]}; change`}
+            disabled={disabled}
+            onClick={() => onChange({ ...layout, align: LAYOUT_ALIGN_NEXT[layout.align] })}
+          >
+            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+              <path d={LAYOUT_ALIGN_PATHS[layout.direction][layout.align]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
+        </Tooltip>
+      )}
+    </>
+  );
+}
+
 function ShapeOptions({
+  onLayout,
   shape,
   onDownload,
   downloading,
@@ -852,6 +939,8 @@ function ShapeOptions({
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
+  /** A frame's auto-layout, or none. */
+  onLayout: (layout: FrameLayout | null) => void;
   /** A frame's Download as image, and whether it's being made. */
   onDownload: () => void;
   downloading: boolean;
@@ -883,6 +972,8 @@ function ShapeOptions({
           {swatch(null, shape.fill, "Default fill", () => onChange({ fill: null }))}
           {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c })))}
         </div>
+        <span className="mx-1 h-6 w-px bg-line" />
+        <LayoutOptions layout={shape.layout} onChange={onLayout} disabled={disabled} />
         <span className="mx-1 h-6 w-px bg-line" />
         <Tooltip label="Rename" keys={["Enter"]} detail="Or double-click the frame">
           <button className={BUTTON} aria-label="Rename" disabled={disabled} onClick={onEdit}>

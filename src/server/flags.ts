@@ -61,6 +61,7 @@ const ALLOWED = new Set(["type", "requestId", "z"]);
 /** The items a message would change, move or delete, which must not be locked. Adding, bringing back and layering items is allowed. */
 export function itemsChangedBy(msg: ClientMessage): string[] {
   if (msg.type === "strokes.swap" || msg.type === "models.swap") return Array.isArray(msg.remove) ? msg.remove : [];
+  if (msg.type === "frame.layout") return typeof msg.shapeId === "string" ? [msg.shapeId] : [];
   const [kind, action] = msg.type.split(".") as [string, string];
   if (kind === "assistant" || !(ITEM_KINDS as readonly string[]).includes(kind) || action === "create" || action === "restore") return [];
   const fields = msg as unknown as Record<string, unknown>;

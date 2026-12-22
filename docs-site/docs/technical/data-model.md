@@ -193,6 +193,7 @@ interface Shape {
   fontWeight: 400 | 600 | 700;
   align: "left" | "center" | "right";
   textColor: string | null; // "#rrggbb", or null for the theme's text colour
+  layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000
   z: number;               // layer order, shared with the other items (see Sticky note)
   createdBy: string;
   createdAt: string;

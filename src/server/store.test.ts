@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Canvas } from "../shared/protocol.js";
 import { DEFAULT_CANVAS_OPTIONS, LIMITS } from "../shared/protocol.js";
-import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, VideoStore, WidgetStore } from "./store.js";
+import { CanvasStore, ChecklistStore, DiagramStore, ModelStore, NoteStore, ThreadStore, TrashStore, VideoStore, WidgetStore, ShapeStore } from "./store.js";
 import { createChecklist, seedChecklists } from "./checklists.js";
 import { STARTING_CHECKLISTS } from "../shared/checklist.js";
 import { createModel } from "./models.js";
@@ -517,5 +517,28 @@ describe("ModelStore", () => {
     await reloaded.load();
     expect(reloaded.live("demo")[0]!.shape).toEqual(DEFAULT_SHAPE);
     expect(JSON.stringify(await readJson("demo"))).toContain("stretchX");
+  });
+});
+
+describe("ShapeStore", () => {
+  it("gives shapes saved before frames had layouts none", async () => {
+    const old = {
+      id: ID_B,
+      canvasId: ID_A,
+      type: "frame",
+      x: 0,
+      y: 0,
+      w: 400,
+      h: 300,
+      text: "Hero",
+      z: 1,
+      createdAt: "2026-12-20T10:00:00.000Z",
+      deletedAt: null,
+      deletedBy: null,
+    };
+    await writeFile(path.join(dir, `${ID_A}.json`), JSON.stringify({ id: ID_A, shapes: [old] }));
+    const store = new ShapeStore(dir);
+    await store.load();
+    expect(store.live(ID_A)[0]).toMatchObject({ text: "Hero", layout: null });
   });
 });

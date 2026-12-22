@@ -500,6 +500,7 @@ describe("itemView", () => {
       fontWeight: 400,
       align: "center",
       textColor: null,
+      layout: null,
       z: 4,
       createdBy: "Ada",
       createdAt: "2026-02-01T00:00:00.000Z",

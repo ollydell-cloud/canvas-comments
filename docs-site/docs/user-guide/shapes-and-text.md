@@ -57,6 +57,19 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 
 Frames always lie under everything else, so nothing in one is ever hidden behind it. A frame can hold smaller frames. To select what's in a frame, hold **Shift** and drag inside it. The [Layers](layers.md) panel lists each frame with what's in it, and can hide or lock it all.
 
+### Rows and columns
+
+A frame can keep what's in it lined up and evenly spaced. Select it and choose **Row** or **Column** in the bar.
+
+- **Change the order:** drag an item to its new place. You can also drag it in the [Layers](layers.md) panel.
+- **Add or take away:** drop something in the frame, or just past its end, and the rest make room. Drag it out or delete it, and they close up.
+- **Gap** is the space between items, and **Padding** the space to the frame's edges.
+- **Line them up:** the last button puts items at the left, centre or right of a column, or at the top, middle or bottom of a row.
+- **Size:** a column is as tall as its items need, and a row as wide. The other way, the frame keeps the size you give it, and grows if an item needs more.
+- **Both ways:** put rows in a column, or columns in a row.
+
+Highlighter lines are left where they are, and hidden items keep their place. A [locked](layers.md#lock) item still moves along when others make room. **No layout** lets you place things freely again.
+
 ### Download a frame as an image
 
 Select a frame and choose **Download as image**. You get a PNG named after the frame, twice its size so it's sharp. On a phone or tablet, the share sheet opens, so you can save it with your photos or send it on.

@@ -687,6 +687,7 @@ describe("shapes", () => {
     stroke: "#3b82f6",
     strokeWidth: 2,
     radius: 8,
+    layout: null,
     text: "Plan",
     fontSize: 20,
     fontWeight: 400,
@@ -811,5 +812,20 @@ describe("hiding and locking items", () => {
     const after = state([], { ...canvas, hiddenItems: ["a", "b", "c"] });
     expect(messageFor(entry!.step, after)).toEqual({ type: "items.flags", items: (entry!.step as { items: unknown }).items });
     expect(messageFor(entry!.step, state([], canvas))).toBe("unchanged");
+  });
+});
+
+describe("a frame's layout", () => {
+  const layout = { direction: "column", gap: 24, padding: 24, align: "start" } as const;
+  const frame = (extra: Partial<Shape>) => ({ id: "f", type: "frame", x: 0, y: 0, w: 400, h: 300, layout: null, ...extra }) as Shape;
+  const inside = (x: number) => ({ id: "a", x, y: 5 }) as Shape;
+  const on = (...shapes: Shape[]) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], shapes);
+  it("is undone with the places it moved, and redone", () => {
+    const undo = inverse({ kind: "layout", shapeId: "f", layout, items: [{ id: "a", x: 0, y: 0 }] }, on(frame({}), inside(90)))!;
+    expect(undo).toEqual({ kind: "layout", shapeId: "f", layout: null, w: 400, h: 300, items: [{ id: "a", x: 90, y: 5 }] });
+    const laid = on(frame({ layout, h: 98 }), inside(24));
+    expect(messageFor(undo, laid)).toEqual({ type: "frame.layout", shapeId: "f", layout: null, w: 400, h: 300, items: [{ id: "a", x: 90, y: 5 }] });
+    expect(inverse(undo, laid)).toMatchObject({ layout, h: 98, items: [{ id: "a", x: 24 }] });
+    expect(messageFor(undo, on(frame({})))).toBe("unchanged");
   });
 });

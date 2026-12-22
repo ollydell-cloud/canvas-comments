@@ -481,6 +481,10 @@ export class AssistantStore extends CanvasItemStore<"assistants", StoredAssistan
 /** Shapes and text boxes: `<dir>/<canvasId>.json` holds `{ id, shapes: [...] }`. */
 export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
   constructor(dir: string) {
-    super(dir, "shapes", publicShape);
+    super(dir, "shapes", publicShape, (shape) => {
+      if (shape.layout !== undefined) return false;
+      shape.layout = null; // saved before frames had layouts
+      return true;
+    });
   }
 }
