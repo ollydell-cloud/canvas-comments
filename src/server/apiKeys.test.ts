@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { AiProvider } from "../shared/ai.js";
+import type { KeyProvider } from "../shared/ai.js";
 import { ApiKeyError, ApiKeyStore, cleanApiKey, cleanModel, handleApiKeys } from "./apiKeys.js";
 
 const SECRET = "a-test-secret-that-is-long-enough-1234";
@@ -135,14 +135,14 @@ describe("handleApiKeys", () => {
   let base: string;
   let keys: ApiKeyStore | null;
   let accountId: string | null;
-  let checked: [AiProvider, string][];
+  let checked: [KeyProvider, string][];
   let refuse: string | null;
   let recentAdds: Map<string, number[]>;
 
   beforeAll(async () => {
     server = http.createServer(async (req, res) => {
       const url = new URL(req.url ?? "/", "http://x");
-      const check = async (provider: AiProvider, key: string) => (checked.push([provider, key]), refuse);
+      const check = async (provider: KeyProvider, key: string) => (checked.push([provider, key]), refuse);
       if (!(await handleApiKeys(req, res, url, { keys, accountId, origin: ORIGIN, check, recentAdds }))) res.writeHead(418).end();
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -189,6 +189,20 @@ describe("handleApiKeys", () => {
     expect(bad.status).toBe(400);
     expect((await patch("openrouter", { model: null })).status).toBe(200);
     expect(keys!.model("github:1", "openrouter")).toBe("anthropic/claude-haiku-5.5");
+  });
+
+  it("keeps a key for making 3D models, which has no model to choose", async () => {
+    const added = await put("tripo", { key: "tsk_abcdefgh12345678" });
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({ info: { provider: "tripo", hint: "5678", model: null } });
+    expect(checked).toEqual([["tripo", "tsk_abcdefgh12345678"]]);
+    expect(keys!.get("github:1", "tripo")).toBe("tsk_abcdefgh12345678");
+    const patched = await fetch(`${base}/api/keys/tripo`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ model: "x" }),
+    });
+    expect(patched.status).toBe(404);
   });
 
   it("doesn't keep a key the provider refuses", async () => {

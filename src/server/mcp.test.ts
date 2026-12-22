@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS } from "../shared/modelLibrary.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS, PENDING_ASSET, generatedAssetId } from "../shared/modelLibrary.js";
 import type { CanvasImage, CanvasModel, CanvasSummary, Checklist, Comment, Diagram, Note, Stroke, Thread } from "../shared/protocol.js";
 import {
   FIND_SPACE_GAP,
@@ -27,6 +27,7 @@ import {
   wholeLook,
   writeTools,
 } from "./mcp.js";
+import { createModel, publicModel } from "./models.js";
 import { UserError } from "./threads.js";
 
 const ORIGIN = "https://example.test";
@@ -394,6 +395,11 @@ describe("3D models", () => {
     expect(() => refuseLook("bar-stool", { color: "#ff0000" })).toThrow(/seat, legs, footrest/);
     expect(() => refuseLook("bar-stool", { materials: { seat: "oak" }, explode: 1 })).not.toThrow();
     expect(() => refuseLook("cube", { color: "#ff0000" })).not.toThrow();
+    // One made to order keeps its own colours and textures.
+    const made = generatedAssetId(`${"a".repeat(64)}.glb`);
+    expect(() => refuseLook(made, { color: "#ff0000" })).toThrow(/create_3d_model/);
+    expect(() => refuseLook(PENDING_ASSET, { finish: "metal" })).toThrow(/create_3d_model/);
+    expect(() => refuseLook(made, { wireframe: true, orientation: { x: 0, y: 0, z: 0 } })).not.toThrow();
   });
 
   it("shows a model with its library model and look", () => {
@@ -521,6 +527,12 @@ function fakeWrites() {
       if (item.kind === "diagram") return { kind: "diagram", item: { ...diagram, canvasId, x: item.x, y: item.y, source: item.mermaid } };
       if (item.kind === "checklist") return { kind: "checklist", item: { ...checklist, canvasId, x: item.x, y: item.y, title: item.title ?? "Checklist" } };
       return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.kind === "model" ? item.model : (item.text ?? "") } };
+    },
+    async createModel(author, canvasId, wanted) {
+      calls.push(["createModel", author, canvasId, wanted]);
+      const model = createModel(canvasId, author, { x: wanted.x, y: wanted.y, assetId: PENDING_ASSET, name: wanted.name });
+      model.generation = { prompt: wanted.prompt, status: "working", progress: 0, error: null };
+      return { kind: "model", item: publicModel(model) };
     },
     async updateItem(author, canvasId, itemId, changes) {
       calls.push(["updateItem", author, canvasId, itemId, changes]);
@@ -669,6 +681,7 @@ describe("handleMcp over HTTP", () => {
       "align_items",
       "arrange_items",
       "claim_items",
+      "create_3d_model",
       "delete_items",
       "find_space",
       "get_canvas",
@@ -743,6 +756,17 @@ describe("handleMcp over HTTP", () => {
       ["deleteItems", "Ada", "a", ["n1", "k1"]],
       ["restoreItems", "Ada", "a", ["n1"]],
     ]);
+    await client.close();
+  });
+
+  it("has a new 3D model made, and shows it as being made", async () => {
+    const client = await connect(TOKEN);
+    const before = fake.calls.length;
+    const wanted = { prompt: "A ceramic teapot shaped like an elephant", name: "Elephant teapot", x: 10, y: 20 };
+    const made = result(await client.callTool({ name: "create_3d_model", arguments: { canvasId: "a", ...wanted } }));
+    expect(made.item).toMatchObject({ kind: "model", name: "Elephant teapot", madeFrom: wanted.prompt, status: "working", progress: 0, w: 280 });
+    expect(made.item.look).not.toHaveProperty("color");
+    expect(fake.calls.slice(before)).toEqual([["createModel", "Ada", "a", wanted]]);
     await client.close();
   });
 

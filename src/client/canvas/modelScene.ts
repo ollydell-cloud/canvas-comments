@@ -4,9 +4,18 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { type Finish, type ModelMaterial, type ModelOrientation, type ModelShape, modelMaterial, modelUrl, sameMaterials } from "../../shared/modelLibrary.js";
+import {
+  type Finish,
+  type ModelMaterial,
+  type ModelOrientation,
+  type ModelShape,
+  isGenerated,
+  modelMaterial,
+  modelUrl,
+  sameMaterials,
+} from "../../shared/modelLibrary.js";
 import { type Pieces, explodePositions, findFaces, findPieces } from "./explode.js";
-import { FIT_RADIUS, fitted, reshapePositions } from "./reshape.js";
+import { FIT_RADIUS, fitted, joinSeams, reshapePositions } from "./reshape.js";
 import { MAX_DRAW_SIDE, renderInto, sharedRenderer } from "./glRenderer.js";
 import type { PartPlace } from "./extractLayout.js";
 
@@ -37,6 +46,9 @@ function partMaterial(m: ModelMaterial, doubleSided: boolean): THREE.MeshStandar
   return new THREE.MeshPhysicalMaterial({ ...base, clearcoat: m.clearcoat, clearcoatRoughness: 0.2 });
 }
 
+/** How much darker a made-to-order model's own colours are drawn: under the canvas's bright lights, a texture made to be seen as it is would wash out (as in partMaterial()). */
+const MADE_TO_ORDER_SHADE = 0.5;
+
 // ---------- Loading ----------
 
 interface Source {
@@ -45,6 +57,8 @@ interface Source {
   /** Each group's part id (its glTF material's name), for a model with parts; empty for one without. */
   parts: string[];
   doubleSided: boolean;
+  /** A model made to order (isGenerated()): its file's own materials and textures, one for each group, which it's always drawn in; copies of them, never these. */
+  own?: THREE.Material[];
   /** Its pieces, for pulling it apart: found the first time it's exploded (piecesOf()). */
   pieces?: Pieces;
 }
@@ -72,11 +86,12 @@ export async function pieceCount(look: { assetId: string; part: string | null; p
 /** A geometry with the vertices its faces share copied, one for each face (Pieces' `split`): it looks the same, but each face can move on its own. */
 function splitGeometry(geometry: THREE.BufferGeometry, split: NonNullable<Pieces["split"]>): THREE.BufferGeometry {
   const copy = new THREE.BufferGeometry();
-  for (const name of ["position", "normal"]) {
-    const from = geometry.getAttribute(name).array;
-    const to = new Float32Array(split.from.length * 3);
-    split.from.forEach((v, i) => to.set(from.subarray(v * 3, v * 3 + 3) as Float32Array, i * 3));
-    copy.setAttribute(name, new THREE.BufferAttribute(to, 3));
+  for (const name of ["position", "normal", "uv"]) {
+    if (!geometry.hasAttribute(name)) continue;
+    const { array: from, itemSize: n } = geometry.getAttribute(name);
+    const to = new Float32Array(split.from.length * n);
+    split.from.forEach((v, i) => to.set(from.subarray(v * n, v * n + n) as Float32Array, i * n));
+    copy.setAttribute(name, new THREE.BufferAttribute(to, n));
   }
   copy.setIndex(new THREE.BufferAttribute(split.index, 1));
   for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
@@ -107,6 +122,58 @@ function joined(meshes: THREE.Mesh[]): { geometry: THREE.BufferGeometry; parts: 
   geometry.setIndex(indices);
   return { geometry, parts };
 }
+
+/**
+ * A model made to order (src/server/modelMaker.ts) as one geometry, a group for each of its meshes,
+ * with their own materials. Unlike the library's files, it can be any size, anywhere, its meshes
+ * placed by their nodes: each is put in place, turned to face the front (the service's models face
+ * +x; the canvas looks from +z), and the whole fitted to its frame.
+ */
+function madeToOrder(scene: THREE.Object3D, meshes: THREE.Mesh[]): Source {
+  scene.rotation.y = -Math.PI / 2;
+  scene.updateMatrixWorld(true);
+  const vertices = meshes.reduce((n, m) => n + m.geometry.getAttribute("position").count, 0);
+  const positions = new Float32Array(vertices * 3);
+  const normals = new Float32Array(vertices * 3);
+  const uvs = new Float32Array(vertices * 2);
+  const indices: number[] = [];
+  const geometry = new THREE.BufferGeometry();
+  const own: THREE.Material[] = [];
+  const at = new THREE.Vector3();
+  let offset = 0;
+  for (const mesh of meshes) {
+    const g = mesh.geometry;
+    if (!g.hasAttribute("normal")) g.computeVertexNormals();
+    // Read through the attributes: they may be interleaved, or packed as small integers.
+    const position = g.getAttribute("position");
+    const normal = g.getAttribute("normal");
+    const uv = g.hasAttribute("uv") ? g.getAttribute("uv") : null;
+    const turn = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
+    for (let i = 0; i < position.count; i++) {
+      at.fromBufferAttribute(position, i)
+        .applyMatrix4(mesh.matrixWorld)
+        .toArray(positions, (offset + i) * 3);
+      at.fromBufferAttribute(normal, i)
+        .applyMatrix3(turn)
+        .normalize()
+        .toArray(normals, (offset + i) * 3);
+      if (uv) uvs.set([uv.getX(i), uv.getY(i)], (offset + i) * 2);
+    }
+    const start = indices.length;
+    const count = g.index?.count ?? position.count;
+    for (let i = 0; i < count; i++) indices.push(offset + (g.index ? g.index.getX(i) : i));
+    geometry.addGroup(start, count, own.length);
+    own.push([mesh.material].flat()[0]!);
+    offset += position.count;
+    g.dispose();
+  }
+  geometry.setAttribute("position", new THREE.BufferAttribute(fitted(positions), 3));
+  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  return { geometry, parts: [], doubleSided: own.some((m) => m.side === THREE.DoubleSide), own };
+}
+
 const sources = new Map<string, Promise<Source>>();
 let loader: GLTFLoader | null = null;
 
@@ -191,7 +258,7 @@ function pieceOf(part: Source, piece: number | null): Source {
 /** What a model shows: the whole library model, one part of it, or one piece of a part. */
 const shownOf = (source: Source, look: { part: string | null; piece: number | null }) => pieceOf(partOf(source, look.part), look.part ? look.piece : null);
 
-/** A library model's geometry, loaded once per page. */
+/** A model's geometry, from the library or made to order, loaded once per page. */
 function load(assetId: string): Promise<Source> {
   let source = sources.get(assetId);
   if (!source) {
@@ -202,6 +269,7 @@ function load(assetId: string): Promise<Source> {
         if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
       });
       if (meshes.length === 0) throw new Error(`No mesh in ${assetId}`);
+      if (isGenerated(assetId)) return madeToOrder(gltf.scene, meshes);
       const doubleSided = (meshes[0]!.material as THREE.Material).side === THREE.DoubleSide;
       return { ...joined(meshes), doubleSided };
     });
@@ -224,6 +292,7 @@ function exploded(geometry: THREE.BufferGeometry, pieces: Pieces, amount: number
   const copy = new THREE.BufferGeometry();
   copy.setAttribute("position", new THREE.BufferAttribute(moved, 3));
   copy.setAttribute("normal", geometry.getAttribute("normal").clone());
+  if (geometry.hasAttribute("uv")) copy.setAttribute("uv", geometry.getAttribute("uv").clone());
   if (geometry.index) copy.setIndex(geometry.index.clone());
   for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
   return { geometry: copy, grow };
@@ -239,6 +308,11 @@ function shaped(geometry: THREE.BufferGeometry, shape: ModelShape): THREE.Buffer
   if (geometry.index) copy.setIndex(geometry.index);
   for (const g of geometry.groups) copy.addGroup(g.start, g.count, g.materialIndex);
   copy.computeVertexNormals();
+  if (geometry.hasAttribute("uv")) {
+    copy.setAttribute("uv", geometry.getAttribute("uv").clone());
+    // Where its texture is cut, vertices are doubled: they must still be lit as one.
+    joinSeams(positions, geometry.getAttribute("normal").array as Float32Array, copy.getAttribute("normal").array as Float32Array);
+  }
   return copy;
 }
 
@@ -460,8 +534,15 @@ export class ModelView {
     if (!source || !look) return;
     const { geometry, grow, doubleSided } = geometryFor(source, look);
     // A model with parts: a material for each group; a part without a known material is drawn in its colour and finish.
-    const material =
-      source.parts.length > 0
+    // One made to order: copies of its own materials, which share their textures.
+    const material = source.own
+      ? source.own.map((own) => {
+          const m = own.clone() as THREE.MeshStandardMaterial;
+          m.color.multiplyScalar(MADE_TO_ORDER_SHADE);
+          if (doubleSided) m.side = THREE.DoubleSide;
+          return m;
+        })
+      : source.parts.length > 0
         ? source.parts.map((part) => {
             const m = modelMaterial(look.materials[part] ?? "");
             return m ? partMaterial(m, doubleSided) : materialFor(look.color, look.finish, doubleSided);

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, MODEL_ASSETS, SHAPE_LIMITS } from "../shared/modelLibrary.js";
+import {
+  DEFAULT_ORIENTATION,
+  DEFAULT_SHAPE,
+  MODEL_ASSETS,
+  PENDING_ASSET,
+  SHAPE_LIMITS,
+  generatedAssetId,
+  generatedFile,
+  modelUrl,
+} from "../shared/modelLibrary.js";
 import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
   cleanExtractParts,
@@ -300,5 +309,41 @@ describe("taking a model apart", () => {
     expect(() => updateModel(seat, { part: "seat", piece: 1 }, "Bo")).toThrow(/no such piece/);
     expect(updateModel(seat, { part: null }, "Bo")).toEqual(["look"]);
     expect(seat).toMatchObject({ assetId: "bar-stool", part: null, piece: null });
+  });
+});
+
+describe("models made to order", () => {
+  const FILE = `${"b".repeat(64)}.glb`;
+  const made = generatedAssetId(FILE);
+
+  it("are named by their file, and drawn from it", () => {
+    expect(generatedFile(made)).toBe(FILE);
+    expect(modelUrl(made)).toBe(`/api/models/${FILE}`);
+    expect(generatedFile("cube")).toBeNull();
+    expect(cleanAssetId(made)).toBe(made);
+    expect(() => cleanAssetId("generated-../secret")).toThrow(/library/);
+    expect(() => cleanAssetId(PENDING_ASSET)).toThrow(/isn't ready/);
+  });
+
+  it("have the name they were given, tidied, until another model takes their place", () => {
+    const m = createModel("c1", "Ann", cleanModelFields({ x: 0, y: 0, assetId: made, name: "  Elephant\n teapot " }));
+    expect(modelSubject(m)).toBe("Elephant teapot");
+    updateModel(m, { assetId: "cube" }, "Ann");
+    expect(modelSubject(m)).toBe("Cube");
+    expect(() => cleanModelFields({ name: 3 })).toThrow(/name/);
+  });
+
+  it("can be moved but not replaced while they're being made, and never show their task", () => {
+    const m = createModel("c1", "Ann", { x: 0, y: 0, assetId: PENDING_ASSET, name: "Elephant teapot" });
+    m.job = { taskId: "t1", accountId: "github:1", startedAt: m.createdAt };
+    expect(updateModel(m, { x: 5, y: 6 }, "Bo")).toEqual(["position"]);
+    expect(() => updateModel(m, { assetId: "cube" }, "Bo")).toThrow(/isn't made yet/);
+    expect(publicModel(m)).not.toHaveProperty("job");
+  });
+
+  it("gives models saved before them no name, generation or task", () => {
+    const { name: _n, generation: _g, job: _j, ...old } = createModel("c1", "Ann", { x: 0, y: 0, assetId: "cube" });
+    expect(upgradeModel(old as StoredModel)).toBe(true);
+    expect(old).toMatchObject({ name: null, generation: null, job: null });
   });
 });

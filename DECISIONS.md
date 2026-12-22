@@ -1557,6 +1557,25 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to undo a whole answer at once.
 
+### 144. New 3D models are made by Tripo, with each person's own key, and appear on the canvas when they're ready
+
+**Decision:** The AI assistants have a tool, `create_3d_model`, that has a new 3D model made from a description ("an elephant-shaped teapot"). Tripo makes it, with the asking person's own key, kept like their other keys (119). The tool answers at once, and a placeholder with its progress holds the model's place until the file arrives. The file is kept with the uploaded pictures.
+
+**Why:**
+- **A service for 3D, not the assistant itself:** a language model can write simple shapes as code, but not a textured object someone would recognise. Tripo takes plain text and gives glTF, which the canvas already draws.
+- **The person's own key:** the same rule as for answers. The app would otherwise pay for every model anyone asks for.
+- **The assistant writes the description:** it knows the canvas and the conversation, and a fuller description gives a better model. Tripo sees nothing else.
+- **Not waiting:** making one takes minutes, longer than an answer may. The task is saved with the model, so a restart or a deploy doesn't lose something that's been paid for.
+- **Our own copy of the file:** Tripo deletes its files after about a week.
+
+**Cost:**
+- **A second key to set up** before the first model.
+- **Its colours can't be changed** in the editor: they're in its textures.
+- **Storage:** a few MB for each model, in the nightly backup too. Each person can have 20 made in a day.
+- **One supplier:** `modelMaker.ts` is the only file that knows Tripo; another service needs its own three functions there and an entry in `MODEL_MAKERS`.
+
+**Revisit when:** people want to make one from a picture, change one they've made, or the app pays for a few itself.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -18,6 +18,8 @@ export type CopiedItem =
       y: number;
       size: number;
       assetId: string;
+      /** The name of one made to order; null for a library model. */
+      name: string | null;
       /** The one part it shows, or null for the whole model. */
       part: string | null;
       /** The one piece of that part it shows, or null for the whole part. */

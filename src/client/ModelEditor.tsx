@@ -16,9 +16,11 @@ import {
   SHAPE_LIMITS,
   isDefaultOrientation,
   isDefaultShape,
+  isGenerated,
   modelAsset,
   modelMaterial,
   modelName,
+  modelUrl,
   modelPart,
 } from "../shared/modelLibrary.js";
 import type { CanvasModel } from "../shared/protocol.js";
@@ -182,7 +184,9 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
         <CloseButton label="Close the model editor" onClick={onClose} className="-mr-1" />
       </div>
 
-      {parts ? (
+      {isGenerated(model.assetId) ? (
+        <MadeToOrder model={model} labelClass={label} />
+      ) : parts ? (
         <PartMaterials
           parts={parts}
           materials={materials}
@@ -278,6 +282,22 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
         </button>
       </div>
     </section>
+  );
+}
+
+/** A model made to order by AI: what it was made from, and its file. It keeps its own colours and textures. */
+function MadeToOrder({ model, labelClass: label }: { model: CanvasModel; labelClass: string }) {
+  return (
+    <>
+      <h3 className={`${label} mt-2`}>Made by AI</h3>
+      {model.generation && <p className="mt-1 max-h-24 overflow-y-auto text-xs break-words text-muted">{model.generation.prompt}</p>}
+      <p className="mt-1 text-xs text-muted">
+        It has its own colours and materials. For a different one, ask the AI assistant again.{" "}
+        <a href={modelUrl(model.assetId)} download={`${modelName(model)}.glb`} className="underline hover:text-accent">
+          Download the .glb file
+        </a>
+      </p>
+    </>
   );
 }
 

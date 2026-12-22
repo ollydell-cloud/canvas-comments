@@ -3,6 +3,7 @@ import { type CanvasModel, LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol
 import {
   DEFAULT_ORIENTATION,
   DEFAULT_SHAPE,
+  PENDING_ASSET,
   EXPLODE_LIMITS,
   FINISHES,
   type Finish,
@@ -18,10 +19,15 @@ import {
   sameMaterials,
 } from "../shared/modelLibrary.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import { UserError } from "./threads.js";
+import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
-export type StoredModel = CanvasModel & { deletedAt: string | null; deletedBy: string | null };
+export type StoredModel = CanvasModel & {
+  deletedAt: string | null;
+  deletedBy: string | null;
+  /** The service's task while a model made to order is being made, to pick it up again after a restart (modelJobs.ts); never sent to clients. */
+  job: { taskId: string; accountId: string; startedAt: string } | null;
+};
 
 /** What a model.update changed, for History: its library shape, colour, finish, materials or wireframe ("look"), reshaping or explosion ("shape"), orientation, place, size or layer. */
 export type ModelChange = "look" | "shape" | "orientation" | "position" | "size" | "order";
@@ -46,6 +52,15 @@ export interface ModelFields {
   part?: string | null;
   /** Only this piece of that part, or null for the whole part; checked against the part's pieces when it's applied. */
   piece?: number | null;
+  /** A made-to-order model's name: only when it's created. */
+  name?: string | null;
+}
+
+/** A made-to-order model's name: control characters removed, whitespace collapsed, cut to LIMITS.modelNameMax; null when empty. */
+export function cleanModelName(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string") throw new UserError("A model's name must be text.");
+  return value.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, LIMITS.modelNameMax).trim() || null;
 }
 
 /** A piece's number: a whole number from 0; checked against the part's pieces with the model. */
@@ -56,6 +71,7 @@ export function cleanPiece(value: unknown): number {
 }
 
 export function cleanAssetId(value: unknown): string {
+  if (value === PENDING_ASSET) throw new UserError("That model isn't ready yet.");
   if (typeof value !== "string" || !modelAsset(value)) throw new UserError("There's no such model in the library.");
   return value;
 }
@@ -153,8 +169,10 @@ export function cleanModelFields(msg: {
   z?: unknown;
   part?: unknown;
   piece?: unknown;
+  name?: unknown;
 }): ModelFields {
   const fields: ModelFields = {};
+  if (msg.name !== undefined) fields.name = cleanModelName(msg.name);
   if (msg.assetId !== undefined) fields.assetId = cleanAssetId(msg.assetId);
   if (msg.color !== undefined) fields.color = cleanModelColor(msg.color);
   if (msg.finish !== undefined) fields.finish = cleanFinish(msg.finish);
@@ -200,6 +218,9 @@ export function createModel(canvasId: string, author: string, fields: ModelField
     w: fields.w ?? MODEL_DEFAULT_SIZE,
     h: fields.h ?? MODEL_DEFAULT_SIZE,
     assetId: fields.assetId,
+    name: fields.name ?? null,
+    generation: null,
+    job: null,
     part: fields.part ?? null,
     piece: fields.part ? (fields.piece ?? null) : null,
     color: fields.color ?? asset.color,
@@ -225,6 +246,9 @@ const sameShape = (a: ModelShape, b: ModelShape) => (Object.keys(DEFAULT_SHAPE) 
 export function updateModel(model: StoredModel, fields: ModelFields, author: string, now = new Date()): ModelChange[] {
   const changes: ModelChange[] = [];
   const assetId = fields.assetId ?? model.assetId;
+  // Its service's file will take its place (modelJobs.ts), and nothing could undo it: there's no file to go back to.
+  if (model.assetId === PENDING_ASSET && assetId !== PENDING_ASSET)
+    throw new UserError("This 3D model isn't made yet, so it can't be changed for another: delete it and add another instead.");
   if (fields.materials) checkParts(assetId, fields.materials);
   // Parts not named keep their material, unless it's another library model: then they take its own.
   const materials = materialsFor(assetId, { ...(assetId === model.assetId ? model.materials : {}), ...fields.materials });
@@ -287,6 +311,13 @@ export function updateModel(model: StoredModel, fields: ModelFields, author: str
 /** A model saved by an older version: any field it lacks gets its default; true if one did. */
 export function upgradeModel(model: StoredModel): boolean {
   let changed = false;
+  // Saved before models could be made to order.
+  for (const key of ["name", "generation", "job"] as const) {
+    if (model[key] === undefined) {
+      model[key] = null;
+      changed = true;
+    }
+  }
   const shape = (model.shape ?? {}) as Partial<ModelShape>;
   for (const key of Object.keys(DEFAULT_SHAPE) as (keyof ModelShape)[]) {
     if (typeof shape[key] !== "number") {
@@ -335,12 +366,12 @@ export function upgradeModel(model: StoredModel): boolean {
 }
 
 /** A model as clients see it: without the deleted fields. */
-export function publicModel({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...model }: StoredModel): CanvasModel {
+export function publicModel({ deletedAt: _deletedAt, deletedBy: _deletedBy, job: _job, ...model }: StoredModel): CanvasModel {
   return model;
 }
 
 /** A model's name in the library, for History ("Torus knot", "Bar stool seat", "Bar stool legs, piece 2"). */
-export const modelSubject = (model: { assetId: string; part: string | null; piece: number | null }) => modelName(model);
+export const modelSubject = (model: { assetId: string; part: string | null; piece: number | null; name?: string | null }) => modelName(model);
 
 /** Where one part, or one piece of a part, goes when a model is taken apart (model.extract): its frame, cleaned. */
 export interface ExtractedPart {

@@ -1,17 +1,20 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { IMAGE_FILE, type ImageFileType } from "../shared/protocol.js";
+import { type ImageFileType, UPLOAD_FILE } from "../shared/protocol.js";
 import { database } from "./persistence.js";
 
 /** Content types of the image files the server keeps, by type. */
 export const IMAGE_CONTENT_TYPES: Record<ImageFileType, string> = { png: "image/png", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
+/** What the store keeps: pictures, and 3D models made to order (modelMaker.ts), as binary glTF. */
+export type UploadType = ImageFileType | "glb";
+
 /**
- * Uploaded image files, for pictures on canvases (images.ts): each kept once, named by its
- * SHA-256 and type (IMAGE_FILE), however many pictures show it; a copied canvas's pictures show the
+ * Uploaded image files, for pictures on canvases (images.ts), and the files of 3D models made to order: each kept once, named by its
+ * SHA-256 and type (UPLOAD_FILE), however many pictures show it; a copied canvas's pictures show the
  * same files. With files, `<dir>/<name>`; with Postgres, the `uploads` table. prune() deletes files
- * no picture uses any more, deleted pictures that can still be brought back included.
+ * no picture or model uses any more, deleted ones that can still be brought back included.
  */
 export class UploadStore {
   constructor(private readonly dir: string) {}
@@ -22,17 +25,17 @@ export class UploadStore {
   }
 
   private file(name: string): string {
-    if (!IMAGE_FILE.test(name)) throw new Error(`Invalid upload name: ${name}`);
+    if (!UPLOAD_FILE.test(name)) throw new Error(`Invalid upload name: ${name}`);
     return path.join(this.dir, name);
   }
 
   /** The name a file of these bytes and type is kept under. */
-  static nameOf(data: Buffer, type: ImageFileType): string {
+  static nameOf(data: Buffer, type: UploadType): string {
     return `${createHash("sha256").update(data).digest("hex")}.${type}`;
   }
 
-  /** Keeps an image file of the given type (checked by the caller), and returns its name. The same bytes twice are kept once. */
-  async save(data: Buffer, type: ImageFileType): Promise<string> {
+  /** Keeps a file of the given type (checked by the caller), and returns its name. The same bytes twice are kept once. */
+  async save(data: Buffer, type: UploadType): Promise<string> {
     const name = UploadStore.nameOf(data, type);
     const db = database();
     if (db) {
@@ -53,7 +56,7 @@ export class UploadStore {
   }
 
   async has(name: string): Promise<boolean> {
-    if (!IMAGE_FILE.test(name)) return false;
+    if (!UPLOAD_FILE.test(name)) return false;
     const db = database();
     if (db) return (await db.query("SELECT 1 FROM uploads WHERE name = $1", [name])).rows.length > 0;
     try {
@@ -94,7 +97,7 @@ export class UploadStore {
       return 0;
     }
     for (const name of names) {
-      if (!IMAGE_FILE.test(name) || used.has(name)) continue;
+      if (!UPLOAD_FILE.test(name) || used.has(name)) continue;
       const file = path.join(this.dir, name);
       try {
         if ((await stat(file)).mtimeMs >= before.getTime()) continue;

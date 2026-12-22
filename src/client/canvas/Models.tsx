@@ -1,7 +1,8 @@
 import { lazy, memo, Suspense, use, useRef, useState } from "react";
 import { LIMITS, type CanvasModel } from "../../shared/protocol.js";
-import { modelAsset, modelMaterial, modelName } from "../../shared/modelLibrary.js";
+import { PENDING_ASSET, modelAsset, modelMaterial, modelName } from "../../shared/modelLibrary.js";
 import { useDragCursor } from "../dragCursor.js";
+import { SparkIcon } from "../SparkIcon.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
 import { SettledZoomContext, WorldContext } from "./world.js";
@@ -9,7 +10,7 @@ import { SettledZoomContext, WorldContext } from "./world.js";
 const LibraryModel = lazy(() => import("./LibraryModel.js"));
 
 /** "3D model · Torus knot", "3D model · Bar stool seat": a model's name, above it and for screen readers. */
-export const modelLabel = (model: Pick<CanvasModel, "assetId" | "part" | "piece">) => `3D model · ${modelName(model)}`;
+export const modelLabel = (model: Pick<CanvasModel, "assetId" | "part" | "piece" | "name">) => `3D model · ${modelName(model)}`;
 
 /** Models as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function modelItems(models: readonly CanvasModel[]): CanvasItem[] {
@@ -62,7 +63,7 @@ interface LayerProps extends ModelHandlers {
   layers: ReadonlyMap<string, number>;
 }
 
-/** The canvas's 3D models from the library, in world space, stacked with the notes, diagrams and widgets by `layers`. */
+/** The canvas's 3D models, from the library and made to order, in world space, stacked with the notes, diagrams and widgets by `layers`. */
 export function ModelsLayer({ models, selectedId, preview, layers, ...rest }: LayerProps) {
   return (
     <>
@@ -174,7 +175,7 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onDoubleClick={() => !readOnly && onEdit(model.id)}
+      onDoubleClick={() => !readOnly && model.assetId !== PENDING_ASSET && onEdit(model.id)}
       // Keyboard: Tab selects a model (Delete then deletes it, Enter edits it).
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(model.id)}
     >
@@ -185,28 +186,32 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
       >
         {label}
       </div>
-      <Suspense
-        fallback={
-          <div data-loading className="grid size-full place-items-center text-sm text-muted">
-            Loading 3D…
-          </div>
-        }
-      >
-        <LibraryModel
-          assetId={model.assetId}
-          part={model.part}
-          piece={model.piece}
-          color={preview?.color ?? model.color}
-          finish={preview?.finish ?? model.finish}
-          materials={preview?.materials ?? model.materials}
-          wireframe={preview?.wireframe ?? model.wireframe}
-          explode={preview?.explode ?? model.explode}
-          shape={preview?.shape ?? model.shape}
-          orientation={preview?.orientation ?? model.orientation}
-          size={size}
-          zoom={zoom}
-        />
-      </Suspense>
+      {model.assetId === PENDING_ASSET ? (
+        <BeingMade model={model} />
+      ) : (
+        <Suspense
+          fallback={
+            <div data-loading className="grid size-full place-items-center text-sm text-muted">
+              Loading 3D…
+            </div>
+          }
+        >
+          <LibraryModel
+            assetId={model.assetId}
+            part={model.part}
+            piece={model.piece}
+            color={preview?.color ?? model.color}
+            finish={preview?.finish ?? model.finish}
+            materials={preview?.materials ?? model.materials}
+            wireframe={preview?.wireframe ?? model.wireframe}
+            explode={preview?.explode ?? model.explode}
+            shape={preview?.shape ?? model.shape}
+            orientation={preview?.orientation ?? model.orientation}
+            size={size}
+            zoom={zoom}
+          />
+        </Suspense>
+      )}
       {selected && !readOnly && (
         <div
           data-resize
@@ -221,3 +226,39 @@ const ModelFrame = memo(function ModelFrame({ model, preview, layer, selected, t
     </div>
   );
 });
+
+/**
+ * What shows in a model's place while an AI service makes it (`generation`), or when it couldn't: the
+ * model itself takes its place when it's ready. Not `data-loading`: a thumbnail doesn't wait minutes for it.
+ */
+function BeingMade({ model }: { model: CanvasModel }) {
+  const { status, progress, error } = model.generation ?? { status: "failed", progress: 0, error: null };
+  const failed = status === "failed";
+  return (
+    <div
+      className={`flex size-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border-2 border-dashed bg-card/80 p-3 text-center text-fg ${
+        failed ? "border-danger/60" : "border-line"
+      }`}
+    >
+      <SparkIcon className={`size-7 shrink-0 ${failed ? "text-danger" : "text-accent motion-safe:animate-pulse"}`} />
+      <div className="line-clamp-2 max-w-full text-sm font-medium">{modelName(model)}</div>
+      {failed ? (
+        <p className="line-clamp-4 max-w-full text-xs text-muted">{error ?? "It couldn't be made."}</p>
+      ) : (
+        <>
+          <div
+            role="progressbar"
+            aria-label={`Making ${modelName(model)}`}
+            aria-valuenow={progress}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="h-1.5 w-3/5 shrink-0 overflow-hidden rounded-full bg-fg/10"
+          >
+            <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${progress}%` }} />
+          </div>
+          <p className="text-xs text-muted tabular-nums">Being made · {progress}%</p>
+        </>
+      )}
+    </div>
+  );
+}

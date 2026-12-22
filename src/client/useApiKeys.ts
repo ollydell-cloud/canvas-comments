@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import type { AiProvider, ApiKeyInfo } from "../shared/ai.js";
+import type { ApiKeyInfo } from "../shared/ai.js";
 
 /**
  * The signed-in person's own AI API keys, as the server describes them (`GET /api/keys`,
@@ -45,5 +45,3 @@ export function useApiKeys(enabled: boolean): readonly ApiKeyInfo[] | null {
   }, [enabled]);
   return enabled ? current : null;
 }
-
-export const hasKey = (keys: readonly ApiKeyInfo[] | null, provider: AiProvider) => keys?.some((k) => k.provider === provider) ?? false;

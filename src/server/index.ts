@@ -15,6 +15,7 @@ import {
   type HistoryEntry,
   type HistoryType,
   LIMITS,
+  GLB_FILE,
   IMAGE_FILE,
   type ImageFileType,
   type ServerMessage,
@@ -46,7 +47,7 @@ import { ROBOT_NAMES, Robots } from "./robots.js";
 import { AgentPresence, LastBatches, agentStatus } from "./agents.js";
 import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
-import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, modelAsset } from "../shared/modelLibrary.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, generatedFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { retypedFields } from "../shared/shapeLook.js";
 import {
   canvasSummaries,
@@ -129,6 +130,7 @@ import {
   cleanExtractParts,
   cleanModelFields,
   cleanModelIds,
+  cleanModelName,
   createModel,
   extractModel,
   modelSubject,
@@ -170,10 +172,12 @@ import {
   type StoredAssistant,
   updateAssistant,
 } from "./assistants.js";
+import { ModelJobs } from "./modelJobs.js";
+import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
 import { unchangedSince, undoFields } from "./agentUndo.js";
 import { AiError, answer, checkKey } from "./aiProviders.js";
-import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
+import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider, isAiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
@@ -583,7 +587,7 @@ const server = http.createServer(async (req, res) => {
       keys: apiKeys,
       accountId: signedInAccountId(req),
       origin: originOf(req.headers),
-      check: (provider, key) => checkKey(provider, key),
+      check: (provider, key) => (isAiProvider(provider) ? checkKey(provider, key) : checkMakerKey(key)),
       recentAdds: recentKeyAdds,
     })
   )
@@ -636,6 +640,25 @@ const server = http.createServer(async (req, res) => {
       return void res.end(req.method === "HEAD" ? undefined : data);
     } catch {
       return sendJson(res, 404, { error: "No such picture" });
+    }
+  }
+
+  // The file of a 3D model made to order (modelJobs.ts), named like an uploaded picture, by its content.
+  const modelFile = /^\/api\/models\/([^/]+)$/.exec(url.pathname);
+  if (modelFile) {
+    const name = modelFile[1]!;
+    if (!GLB_FILE.test(name)) return sendJson(res, 404, { error: "No such model" });
+    try {
+      const data = await uploads.read(name);
+      res.writeHead(200, {
+        "content-type": "model/gltf-binary",
+        "content-length": data.length,
+        "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+      });
+      return void res.end(req.method === "HEAD" ? undefined : data);
+    } catch {
+      return sendJson(res, 404, { error: "No such model" });
     }
   }
 
@@ -1223,7 +1246,7 @@ const MCP_WRITES: McpWrites = {
       }
       case "model": {
         if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-        refuseLook(cleanMcpModel(item.model), item.look);
+        refuseLook(await cleanMcpModel(item.model), item.look);
         const model = createModel(
           canvas.id,
           author,
@@ -1244,15 +1267,58 @@ const MCP_WRITES: McpWrites = {
       }
     }
   },
+  async createModel(author, canvasId, wanted) {
+    limitWrite(author, "notes");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const room = () => {
+      if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
+    };
+    room();
+    const prompt = wanted.prompt.replace(/\s+/g, " ").trim();
+    if (!prompt) throw new UserError("Say what the 3D model should be.");
+    // Everything that could refuse it comes before asking the service: from then on it costs the person credits.
+    const fields = cleanModelFields({ x: wanted.x, y: wanted.y, w: wanted.size ?? MODEL_DEFAULT_SIZE, h: wanted.size ?? MODEL_DEFAULT_SIZE });
+    const account = accounts.byName(author);
+    const key = account && apiKeys?.get(account.id, "tripo");
+    if (!key) {
+      throw new UserError(
+        "Making new 3D models needs a Tripo API key, and this person hasn't added one. Tell them to add it under API keys on the dashboard; " +
+          "until then, only models from the library (list_models) can be added.",
+      );
+    }
+    const refusal = modelJobs.refusal(account.id);
+    if (refusal) throw new UserError(refusal);
+    const place = modelJobs.reserve(account.id);
+    try {
+      const taskId = await startModel(key, prompt);
+      apiKeys?.checked(account.id, "tripo");
+      if (!canvases.get(canvas.id)) throw new UserError("That canvas doesn't exist.");
+      room();
+      const model = createModel(canvas.id, author, { ...fields, assetId: PENDING_ASSET, name: cleanModelName(wanted.name) });
+      model.generation = { prompt, status: "working", progress: 0, error: null };
+      model.job = { taskId, accountId: account.id, startedAt: model.createdAt };
+      model.z = topZ(canvas.id);
+      await models.put(model);
+      broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
+      await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
+      agentAdded(canvas.id, author, { kind: "model", item: model });
+      const shown = publicModel(model);
+      void modelJobs.follow(canvas.id, model.id);
+      return { kind: "model", item: shown };
+    } catch (err) {
+      throw err instanceof MakerError ? new UserError(err.message) : err;
+    } finally {
+      place.release();
+    }
+  },
   async updateItem(author, canvasId, itemId, changes) {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
+    const newModel = changes.model === undefined ? undefined : await cleanMcpModel(changes.model); // first: it waits, and the item may change meanwhile
     const found = liveItem(canvas.id, itemId);
-    if (found.kind === "model") {
-      const assetId = changes.model === undefined ? found.item.assetId : cleanMcpModel(changes.model);
-      refuseLook(assetId, changes.look);
-    }
+    if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     claimToChange(canvas.id, author, [itemId]);
     const before = snapshot(found);
     if (await applyItemChanges(author, canvas.id, found, changes)) {
@@ -1544,9 +1610,39 @@ interface RestoredFields {
 }
 
 /** A library model's id from an assistant, or an error that says where to find them. */
-function cleanMcpModel(id: string): string {
-  if (!modelAsset(id)) throw new UserError(`There's no "${id}" in the 3D model library. Use list_models to see the ids.`);
+async function cleanMcpModel(id: string): Promise<string> {
+  if (id === PENDING_ASSET || !modelAsset(id)) throw new UserError(`There's no "${id}" in the 3D model library. Use list_models to see the ids.`);
+  await requireModelFile(id);
   return id;
+}
+
+/** A made-to-order model can be used again (pasted, or put in another's place) only while the server has its file. */
+async function requireModelFile(assetId: string | undefined): Promise<void> {
+  const file = assetId === undefined ? null : generatedFile(assetId);
+  if (file && !(await uploads.has(file))) throw new UserError("That 3D model's file is gone. Ask for it to be made again.");
+}
+
+/**
+ * Follows the 3D models being made to order for people's assistants (createModel in MCP_WRITES) until
+ * they're ready, those from before a restart included.
+ */
+const modelJobs = new ModelJobs({
+  key: (accountId) => apiKeys?.get(accountId, "tripo") ?? null,
+  find: (canvasId, modelId) => models.find(canvasId, modelId),
+  show: (model) => {
+    if (model.deletedAt === null) broadcast({ type: "model.upsert", model: publicModel(model) }, model.canvasId);
+  },
+  save: (model) => models.put(model),
+  keep: (data) => uploads.save(data, "glb"),
+  made: (model) => record(model.canvasId, "model.generated", model.createdBy, { modelId: model.id, subject: modelSubject(model) }),
+});
+modelJobs.resume(models.unfinished());
+
+/** An item as an assistant's change left it, for undoing that: a 3D model that was still being made then and has come along since isn't changed by anyone. */
+function asMade(after: McpItem, current: McpItem): McpItem["item"] {
+  if (after.kind !== "model" || current.kind !== "model" || after.item.assetId !== PENDING_ASSET) return after.item;
+  const { assetId, generation, job } = current.item;
+  return assetId === PENDING_ASSET || isGenerated(assetId) ? { ...after.item, assetId, generation, job } : after.item;
 }
 
 /** What the tools call each kind in a refusal. */
@@ -1899,7 +1995,7 @@ async function undoBatch(
         if (!kept) skipped++; // its old fields don't fit what others made of it since
         continue;
       }
-    } else if (!unchangedSince(step.after.item, current.item)) {
+    } else if (!unchangedSince(asMade(step.after, current), current.item)) {
       skipped++; // it was added, brought back or deleted, and someone has worked on it since
       continue;
     } else if (leftLive) {
@@ -3005,9 +3101,11 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
           deletedBy: null,
         });
       for (const widget of widgets.live(from.id)) await widgets.put({ ...widget, id: randomUUID(), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const model of models.live(from.id))
+      for (const model of models.live(from.id)) {
+        if (model.assetId === PENDING_ASSET) continue; // still being made, for the original
         await models.put({
           ...model,
+          job: null,
           shape: { ...model.shape },
           orientation: { ...model.orientation },
           materials: { ...model.materials },
@@ -3016,6 +3114,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
           deletedAt: null,
           deletedBy: null,
         });
+      }
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
       return;
@@ -3837,7 +3936,9 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     case "model.create": {
       const canvas = currentCanvas(ws);
       if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-      const model = createModel(canvas.id, author, cleanModelFields(msg));
+      const fields = cleanModelFields(msg);
+      await requireModelFile(fields.assetId);
+      const model = createModel(canvas.id, author, fields);
       model.z = topZ(canvas.id);
       await models.put(model);
       publishModel(ws, { type: "model.upsert", model: publicModel(model) }, cleanRequestId(msg.requestId));
@@ -3845,8 +3946,9 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
       return;
     }
     case "model.update": {
-      const model = requireModel(ws, msg.modelId);
       const fields = cleanModelFields(msg);
+      await requireModelFile(fields.assetId);
+      const model = requireModel(ws, msg.modelId);
       const from = { x: model.x, y: model.y };
       const changes = updateModel(model, fields, author);
       const requestId = cleanRequestId(msg.requestId);
@@ -4147,7 +4249,7 @@ const heartbeat = setInterval(() => {
   if (Date.now() - uploadsPrunedAt > UPLOAD_PRUNE_EVERY_MS) {
     uploadsPrunedAt = Date.now();
     uploads
-      .prune(new Set([...images.files(), ...wallpaperFiles(canvases.list())]), UPLOAD_GRACE_MS)
+      .prune(new Set([...images.files(), ...models.files(), ...wallpaperFiles(canvases.list())]), UPLOAD_GRACE_MS)
       .catch((err) => console.error("Couldn't prune uploaded pictures:", err));
   }
 }, 30_000);

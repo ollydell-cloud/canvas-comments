@@ -32,6 +32,15 @@ Type in **Find a model** to search by name or by what it looks like (**ring**, *
 
 The models are standard glTF files, the open format most 3D apps use, so you can download them and open them elsewhere: the link at the bottom of the library downloads the model shown as chosen.
 
+## Have a new model made
+
+If the library doesn't have what you need, the [AI assistant](ai-assistant-widget.md#have-a-3d-model-made) can have a new one made from a description: "Create an elephant-shaped teapot". It takes a few minutes. Until it's ready, a dashed box holds its place and shows how far along it is.
+
+A model made this way works like the others: move it, resize it, turn it, stretch it, twist it, copy it, comment on it. Two things differ:
+
+- **It keeps its own colours and materials.** Its editor shows the description it was made from in place of **Colour** and **Finish**. For another colour or design, ask the assistant for a new one.
+- **Its file is yours to download.** Select **Download the .glb file** in its editor to open it in another 3D app.
+
 ## Change a model
 
 Select it with the **Select** tool (press **V**), then:

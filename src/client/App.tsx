@@ -69,7 +69,7 @@ import { useApiKeys } from "./useApiKeys.js";
 import { MentionsContext, useMyAgents } from "./mentionsContext.js";
 import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
-import type { AiProvider } from "../shared/ai.js";
+import { type AiProvider, isAiProvider } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
 import { parseVideoLink } from "../shared/video.js";
 import {
@@ -82,7 +82,7 @@ import {
   strokeItems as strokesAsItems,
 } from "./canvas/Strokes.js";
 import { eraseStroke } from "../shared/stroke.js";
-import { materialsFor } from "../shared/modelLibrary.js";
+import { PENDING_ASSET, materialsFor } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems, widgetLabel } from "./canvas/Widgets.js";
 import { type ModelPreview, ModelsLayer, modelItems as modelsAsItems, modelLabel } from "./canvas/Models.js";
@@ -920,20 +920,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- AI assistants ----------
   const config = useConfig();
   const apiKeys = useApiKeys(signedIn && config.apiKeys);
-  const asking = useMemo(() => ({ available: config.apiKeys, signedIn, keys: apiKeys }), [config.apiKeys, signedIn, apiKeys]);
+  // The keys that answer questions: not one for making 3D models, which the assistant uses by itself.
+  const answering = useMemo(() => apiKeys?.flatMap((k) => (isAiProvider(k.provider) ? [k.provider] : [])) ?? null, [apiKeys]);
+  const asking = useMemo(() => ({ available: config.apiKeys, signedIn, providers: answering }), [config.apiKeys, signedIn, answering]);
   const sendRequest = rt.request;
   const myAgents = useMyAgents(signedIn);
   // What a comment box offers after "@": my assistants (the providers I have a key for) and who's here; and Stop for my mentions.
   const mentionables = useMemo(
     () => ({
-      assistants: config.apiKeys && apiKeys ? apiKeys.map((k) => k.provider) : [],
+      assistants: (config.apiKeys && answering) || [],
       agents: myAgents,
       people: rt.online.filter((name) => name !== author && !isAssistantName(name)),
       me: author,
       waiting: rt.turnsWaiting,
       stop: (threadId: string) => void sendRequest({ type: "mention.stop", threadId })?.catch(() => {}),
     }),
-    [config.apiKeys, apiKeys, myAgents, rt.online, rt.turnsWaiting, author, sendRequest],
+    [config.apiKeys, answering, myAgents, rt.online, rt.turnsWaiting, author, sendRequest],
   );
   // Its conversation is the canvas's, not something on it: changes to it go straight to the server, outside undo.
   const { request } = rt;
@@ -1403,7 +1405,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editShape(selectedShape.id);
     } else if (key === "Enter" && selectedVideo && !target.closest?.("button, a")) {
       setVideoDialog({ place: null });
-    } else if (key === "Enter" && selectedModel && !target.closest?.("button, a")) {
+    } else if (key === "Enter" && selectedModel && selectedModel.assetId !== PENDING_ASSET && !target.closest?.("button, a")) {
       editModel(selectedModel.id);
     } else if (key === "Enter" && selectedChecklist && !target.closest?.("button, a, input")) {
       editChecklist(selectedChecklist.id);
@@ -1507,13 +1509,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     key: selectedWidget.key,
                     label: widgetLabel(selectedWidget),
                   }
-                : selectedModel
+                : selectedModel && selectedModel.assetId !== PENDING_ASSET // nothing to copy until it's made
                   ? {
                       kind: "model",
                       x: selectedModel.x,
                       y: selectedModel.y,
                       size: selectedModel.w,
                       assetId: selectedModel.assetId,
+                      name: selectedModel.name,
                       part: selectedModel.part,
                       piece: selectedModel.piece,
                       color: selectedModel.color,
@@ -1536,8 +1539,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pasteItem = (item: CopiedItem) => {
     chooseTool("select");
     if (item.kind === "model") {
-      const { x, y, size, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = item;
-      createModel({ x, y, w: size, h: size, assetId, part, piece, color, finish, materials, wireframe, explode, shape, orientation })?.then(
+      const { x, y, size, assetId, name, part, piece, color, finish, materials, wireframe, explode, shape, orientation } = item;
+      createModel({ x, y, w: size, h: size, assetId, name, part, piece, color, finish, materials, wireframe, explode, shape, orientation })?.then(
         (model) => selectModel(model.id),
         () => {},
       );
@@ -2216,7 +2219,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </div>
                     </div>
                   )}
-                  {selectedModel && editingModel && !notesReadOnly && !playback && (
+                  {selectedModel && selectedModel.assetId !== PENDING_ASSET && editingModel && !notesReadOnly && !playback && (
                     // At the top left of the canvas, beside the tools and below the tool options when those are at the top, clear of the comments; at the bottom on phones.
                     <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                       <ModelEditor

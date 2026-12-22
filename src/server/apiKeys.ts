@@ -1,7 +1,18 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { textFileFor, type TextFile } from "./persistence.js";
-import { AI_PROVIDER_INFO, API_KEY_MAX, type AiProvider, type ApiKeyInfo, customModels, isAiProvider, isModelId } from "../shared/ai.js";
+import {
+  AI_PROVIDER_INFO,
+  API_KEY_MAX,
+  type AiProvider,
+  type ApiKeyInfo,
+  KEY_PROVIDER_INFO,
+  type KeyProvider,
+  customModels,
+  isAiProvider,
+  isKeyProvider,
+  isModelId,
+} from "../shared/ai.js";
 import { modelFor } from "./aiProviders.js";
 
 /**
@@ -23,7 +34,7 @@ const ADDS_PER_HOUR = 10;
 
 interface StoredKey {
   accountId: string;
-  provider: AiProvider;
+  provider: KeyProvider;
   hint: string;
   /** AES-256-GCM: the nonce, the tag and the encrypted key, base64. */
   iv: string;
@@ -42,7 +53,7 @@ const isStored = (k: unknown): k is StoredKey => {
   return (
     typeof s === "object" &&
     s !== null &&
-    isAiProvider(s.provider) &&
+    isKeyProvider(s.provider) &&
     [s.accountId, s.hint, s.iv, s.tag, s.data, s.addedAt, s.checkedAt].every((v) => typeof v === "string") &&
     (s.model === undefined || isModelId(s.model))
   );
@@ -53,17 +64,17 @@ const info = ({ provider, hint, addedAt, checkedAt, model }: StoredKey): ApiKeyI
   hint,
   addedAt,
   checkedAt,
-  model: modelFor(provider, model),
+  model: isAiProvider(provider) ? modelFor(provider, model) : null,
 });
 /** Binds a ciphertext to its account and provider: one can't be moved to another account. */
-const aadOf = (accountId: string, provider: AiProvider) => Buffer.from(`${accountId}\n${provider}`, "utf8");
+const aadOf = (accountId: string, provider: KeyProvider) => Buffer.from(`${accountId}\n${provider}`, "utf8");
 
 /**
  * A key as typed, cleaned: surrounding spaces gone; refused if it's empty, too long, or has spaces
  * or other characters no key has.
  */
-export function cleanApiKey(provider: AiProvider, value: unknown): string {
-  const name = AI_PROVIDER_INFO[provider].company;
+export function cleanApiKey(provider: KeyProvider, value: unknown): string {
+  const name = KEY_PROVIDER_INFO[provider].company;
   if (typeof value !== "string" || !value.trim()) throw new ApiKeyError(`Paste your ${name} API key.`);
   const key = value.trim();
   if (key.length > API_KEY_MAX) throw new ApiKeyError(`That's longer than any ${name} API key.`);
@@ -97,7 +108,7 @@ export class ApiKeyStore {
     this.cipherKey = Buffer.from(hkdfSync("sha256", secret, "canvas-comments", "api-keys v1", 32));
   }
 
-  private static id = (accountId: string, provider: AiProvider) => `${accountId}\n${provider}`;
+  private static id = (accountId: string, provider: KeyProvider) => `${accountId}\n${provider}`;
 
   async load(): Promise<void> {
     try {
@@ -114,12 +125,12 @@ export class ApiKeyStore {
     return [...this.keys.values()].filter((k) => k.accountId === accountId).map(info);
   }
 
-  has(accountId: string, provider: AiProvider): boolean {
+  has(accountId: string, provider: KeyProvider): boolean {
     return this.keys.has(ApiKeyStore.id(accountId, provider));
   }
 
   /** Adds or replaces an account's key for a provider (checked with the provider first, by the caller). */
-  set(accountId: string, provider: AiProvider, key: string, now = new Date()): ApiKeyInfo {
+  set(accountId: string, provider: KeyProvider, key: string, now = new Date()): ApiKeyInfo {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.cipherKey, iv);
     cipher.setAAD(aadOf(accountId, provider));
@@ -143,7 +154,7 @@ export class ApiKeyStore {
   }
 
   /** An account's key for a provider, decrypted to use it; null if it has none, or it can't be read (another KEYS_SECRET). */
-  get(accountId: string, provider: AiProvider): string | null {
+  get(accountId: string, provider: KeyProvider): string | null {
     const stored = this.keys.get(ApiKeyStore.id(accountId, provider));
     if (!stored) return null;
     try {
@@ -172,7 +183,7 @@ export class ApiKeyStore {
   }
 
   /** Notes that the provider accepted the key just now. Saved at most hourly. */
-  checked(accountId: string, provider: AiProvider, now = new Date()): void {
+  checked(accountId: string, provider: KeyProvider, now = new Date()): void {
     const stored = this.keys.get(ApiKeyStore.id(accountId, provider));
     if (!stored) return;
     const save = now.getTime() - Date.parse(stored.checkedAt) >= 60 * 60 * 1000;
@@ -181,7 +192,7 @@ export class ApiKeyStore {
   }
 
   /** Removes an account's key for a provider. False if it had none. */
-  remove(accountId: string, provider: AiProvider): boolean {
+  remove(accountId: string, provider: KeyProvider): boolean {
     const removed = this.keys.delete(ApiKeyStore.id(accountId, provider));
     if (removed) this.save();
     return removed;
@@ -204,8 +215,8 @@ export interface ApiKeyRouteDeps {
   accountId: string | null;
   /** The site's own address, to refuse requests made from other sites; null if unknown. */
   origin: string | null;
-  /** Asks the provider whether the key works: null if it does, or what's wrong (aiProviders.ts's checkKey). */
-  check: (provider: AiProvider, key: string) => Promise<string | null>;
+  /** Asks the provider whether the key works: null if it does, or what's wrong (aiProviders.ts's checkKey, or modelMaker.ts's checkMakerKey). */
+  check: (provider: KeyProvider, key: string) => Promise<string | null>;
   /** Times each account added a key in the last hour; shared between requests. */
   recentAdds: Map<string, number[]>;
   now?: number;
@@ -251,7 +262,7 @@ export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, u
     return (json(res, 405, { error: "Method not allowed" }), true);
   }
   const provider = decodeURIComponent(parts[2]!);
-  if (!isAiProvider(provider)) return (json(res, 404, { error: "No such provider." }), true);
+  if (!isKeyProvider(provider)) return (json(res, 404, { error: "No such provider." }), true);
 
   if (req.method === "PUT") {
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
@@ -271,6 +282,7 @@ export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, u
     }
   }
   if (req.method === "PATCH") {
+    if (!isAiProvider(provider)) return (json(res, 404, { error: "There's no model to choose for this service." }), true);
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
     try {
       const body = (await readJson(req)) as { model?: unknown } | null;

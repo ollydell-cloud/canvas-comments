@@ -26,6 +26,26 @@ export const AI_PROVIDER_INFO: Record<AiProvider, AiProviderInfo> = {
   openrouter: { company: "OpenRouter", assistant: "OpenRouter", keysUrl: "https://openrouter.ai/settings/keys", placeholder: "sk-or-…" },
 };
 
+/**
+ * Services that make new 3D models from words, with a person's own key: the AI assistant's
+ * `create_3d_model` tool asks one (src/server/modelMaker.ts). They answer no questions, so they're
+ * keys only: never an assistant, a mention or a choice of model.
+ */
+export const MODEL_MAKERS = ["tripo"] as const;
+export type ModelMaker = (typeof MODEL_MAKERS)[number];
+
+/** Everything a person can keep a key for, in the order of the **API keys** dialog. */
+export const KEY_PROVIDERS = [...AI_PROVIDERS, ...MODEL_MAKERS] as const;
+export type KeyProvider = (typeof KEY_PROVIDERS)[number];
+
+export const isKeyProvider = (value: unknown): value is KeyProvider => typeof value === "string" && (KEY_PROVIDERS as readonly string[]).includes(value);
+
+/** What the dialog and errors say about each: `assistant` is what it's for. */
+export const KEY_PROVIDER_INFO: Record<KeyProvider, AiProviderInfo> = {
+  ...AI_PROVIDER_INFO,
+  tripo: { company: "Tripo", assistant: "New 3D models", keysUrl: "https://platform.tripo3d.ai/", placeholder: "tsk_…" },
+};
+
 /** One model a person can choose for a provider. `price`: US dollars per million tokens in and out, as the provider listed them (December 2026). */
 export interface AiModel {
   id: string;
@@ -91,12 +111,12 @@ export const API_KEY_MAX = 300;
 
 /** What the browser is told about one of its keys: never the key, only its last four characters. */
 export interface ApiKeyInfo {
-  provider: AiProvider;
+  provider: KeyProvider;
   /** The key's last four characters, to tell keys apart. */
   hint: string;
   addedAt: string;
   /** When the provider last accepted it (on adding, and on each answer). */
   checkedAt: string;
-  /** The model it answers with: the person's choice, or the provider's default. */
-  model: string;
+  /** The model it answers with: the person's choice, or the provider's default; null for a service that makes 3D models. */
+  model: string | null;
 }

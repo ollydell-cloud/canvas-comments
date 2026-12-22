@@ -13,6 +13,7 @@ The **AI assistant** is a panel beside your canvas where you ask Claude, ChatGPT
 - "Turn the checklist into a plan for next week."
 - "Add a sticky note for each open question, in a row under the checklist."
 - "Draw a flowchart of the sign-up steps."
+- "Create a 3D model of an elephant-shaped teapot."
 
 Everyone on the canvas sees the conversation: who asked each question, and the answers. It answers with **your own API key** for the AI service, so you pay the service for what you ask, not Canvas Comments.
 
@@ -30,6 +31,8 @@ In **API keys**, there's a row for each service: **Anthropic** (Claude), **OpenA
 - **Your key stays private.** It's kept encrypted, and it's never shown again, not even to you: you see only its last four characters. To change it, select **Replace**; to stop using it, select **Remove**, then **Really remove?**.
 - **Use a personal key**, ideally with a spending limit set at the service. Don't use a key shared with your team, or one used for anything in production.
 - **What's sent:** each question sends the canvas's comments (with who wrote them), sticky notes, checklists, diagrams, and the names of its videos, pictures and widgets to the service (not the pictures themselves). When it uses its tools, it's sent more of the same, such as where items are. Don't ask about a canvas holding anything you wouldn't send to that service.
+
+There's also a row for **Tripo**, a service that makes 3D models. You only need it to [have new 3D models made](#have-a-3d-model-made); it doesn't answer questions.
 
 ### Choose a model
 
@@ -68,6 +71,20 @@ The assistant can also make changes when you ask it to: add, change, move and de
 - **To take back its last step,** click **Claude (for *your name*)** among the people on the canvas and select **Undo its last change** (see [Use it from an AI assistant](ai-assistants.md)).
 
 On a locked canvas, it can only change things if the canvas is yours.
+
+## Have a 3D model made
+
+Ask for any object, and the assistant has a new 3D model of it made: "Create an elephant-shaped teapot", or "@Claude make a red vintage scooter" in a comment. If the [model library](3d-models.md#the-model-library) already has just what you asked for, it adds that instead.
+
+You need two keys under **API keys**: one for the assistant you ask, and one for **Tripo**, which makes the model. Tripo charges credits for each model (about 40, or $0.40, in December 2026), and asks for none if it fails. It gets only the description the assistant writes for it, not the canvas.
+
+1. Ask for the model. The more you say about its shape, materials and colours, the closer it gets.
+2. A dashed box with the model's name appears on the canvas, for everyone, with how far along it is. It takes a few minutes. You can close the page: it carries on without you.
+3. The finished model takes the box's place. See [Have a new model made](3d-models.md#have-a-new-model-made) for what you can change.
+
+If it can't be made, the box says why, such as "Your Tripo account is out of credits". Delete the box and ask again.
+
+You can have 3 models being made at once, and 20 in a day. Changing your mind while one is being made doesn't get the credits back: delete the box, or use **Undo its last change**.
 
 ## Ask in a comment
 

@@ -282,6 +282,15 @@ There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and mod
 - **Orientation:** `orientation` is three angles in whole degrees, set as the mesh's `rotation` (three.js `Euler`, order `"XYZ"`). It's a field of its own, not part of the shape, so turning a model never rebuilds its geometry. `orientation.ts` (tested) has the editor's maths: `wrapDegrees()` keeps an angle in −180..179, `dragged()` turns a drag on the pad into new angles (sideways turns about y, up and down about x), and `axesOf()` gives where each axis points, the columns of Rx·Ry·Rz, for the pad's picture.
 - **Thumbnails:** each model's 2D canvas keeps its picture, so its snapshot is just `toDataURL()`.
 
+### Models made to order
+
+Models an AI service made ([AI assistant, Making 3D models](ai-assistant.md#making-3d-models)) go through the same `ModelView`, reshaping and exploding, with these differences:
+
+- **Loading:** `modelUrl()` gives their file at `/api/models/`. `madeToOrder()` in `modelScene.ts` puts each mesh where its nodes say, turns the whole to face the front (Tripo's face +x), fits it to its frame, and joins the meshes into one geometry with texture coordinates (`uv`), which every copy of a geometry keeps.
+- **Materials:** the file's own, cloned for each model so they share textures, and drawn at half brightness (`MADE_TO_ORDER_SHADE`), since the canvas's bright lights would wash a texture out.
+- **Reshaping:** a texture's cuts double vertices, and recomputed normals would show each cut as a crease, so `joinSeams()` (`reshape.ts`, tested) averages the normals of vertices that were one.
+- **Until it's ready:** `BeingMade` in `Models.tsx` shows its name and progress, or why it failed. It isn't `[data-loading]`, so thumbnails don't wait for it.
+
 ### Editing
 
 - **Adding:** the **3D model** tool (`O`) adds the model shown in the tool options (`ContextToolbar`; `modelAssetId` in `Board`, chosen in `ModelBrowser`) where the canvas is clicked, or where the tool is dropped; `O` again adds one in the centre.
