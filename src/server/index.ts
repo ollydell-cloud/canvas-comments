@@ -29,7 +29,8 @@ import {
   isWallpaperFile,
   agentNameFor,
 } from "../shared/protocol.js";
-import { handlesMentioned, mentionReplyName, mentionedProvider } from "../shared/mentions.js";
+import { handlesMentioned, mentionReplyName, mentionedProviders } from "../shared/mentions.js";
+import { HANDOVERS_MAX, MentionTurns, THREADS_PER_PERSON, type Turn } from "./mentionTurns.js";
 import { MentionInbox, type QueuedMention } from "./mentionInbox.js";
 import { clientVersion } from "./version.js";
 import { parseRange } from "./range.js";
@@ -170,7 +171,7 @@ import {
 } from "./assistants.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
 import { AiError, answer, checkKey } from "./aiProviders.js";
-import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
+import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
@@ -862,7 +863,7 @@ function agentTyping(m: QueuedMention, on: boolean): void {
   else if (!here.delete(key)) return;
   if (here.size) robotTyping.set(m.canvasId, here);
   else robotTyping.delete(m.canvasId);
-  broadcast({ type: "typing", typing: typingState(m.canvasId) }, m.canvasId);
+  broadcastTyping(m.canvasId);
 }
 
 function onlineByCanvas(): Map<string, string[]> {
@@ -2113,43 +2114,50 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
   if (current.deletedAt === null) broadcast({ type: "assistant.upsert", assistant: publicAssistant(current) }, canvasId);
 }
 
-/**
- * Threads where a mentioned assistant is working: thread id → whose. Memory only: a restart drops
- * the answer, as it does a panel assistant's.
- */
-const mentionsRunning = new Map<string, { author: string; stop: AbortController }>();
-/** At most this many mentions run at once for one person, whatever threads they're in. */
-const MENTIONS_PER_PERSON = 2;
+/** Whose turn it is in threads where assistants were mentioned (mentionTurns.ts): one works, the others wait. */
+const mentionTurns = new MentionTurns(answerMention, broadcastTyping);
 
 /**
- * A comment that mentions @Claude, @ChatGPT, @Gemini or @OpenRouter (shared/mentions.ts) asks that assistant to act
- * on its thread, with the writer's own key, as the writer (answerMention()), reopening the thread if
- * it was resolved. When it can't, only the writer is told why, with an error that answers no request,
- * and the thread is left as it was; the comment stays posted either way.
+ * A comment that mentions @Claude, @ChatGPT, @Gemini or @OpenRouter (shared/mentions.ts) asks those assistants to
+ * act on its thread, one after another in the order they're named, with the writer's own keys, as the
+ * writer (answerMention()), reopening the thread if it was resolved. For those that can't, only the
+ * writer is told why, with an error that answers no request; if none can, the thread is left as it
+ * was. The comment stays posted either way.
  */
 async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment, author: string): Promise<void> {
-  const provider = mentionedProvider(comment.body);
-  if (!provider) return;
-  const { company, assistant: name } = AI_PROVIDER_INFO[provider];
+  const mentioned = mentionedProviders(comment.body);
+  if (!mentioned.length) return;
   const tell = (why: string) => send(ws, { type: "error", message: `${why} Your comment was posted.` });
+  const { company, assistant: name } = AI_PROVIDER_INFO[mentioned[0]!];
   if (!apiKeys) return tell(`This server can't use API keys, so ${name} can't answer here.`);
   const account = signedIn.get(ws);
   if (!account) return tell(`Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`);
-  const key = apiKeys.get(account.id, provider);
-  if (!key) return tell(`Add your ${company} API key under API keys on the dashboard to ask ${name}.`);
-  if (mentionsRunning.has(thread.id)) return tell(`An assistant is already working in this thread. Mention ${name} again once it has replied.`);
-  if ([...mentionsRunning.values()].filter((m) => m.author === author).length >= MENTIONS_PER_PERSON) {
-    return tell(`Your assistants are already working in ${MENTIONS_PER_PERSON} threads. Mention ${name} again once one has replied.`);
+  const keyless = mentioned.filter((p) => !apiKeys.get(account.id, p));
+  const asked = mentioned.filter((p) => !keyless.includes(p));
+  if (keyless.length) {
+    tell(
+      keyless.map((p) => `Add your ${AI_PROVIDER_INFO[p].company} API key under API keys on the dashboard to ask ${AI_PROVIDER_INFO[p].assistant}.`).join(" "),
+    );
   }
-  const stop = new AbortController();
-  mentionsRunning.set(thread.id, { author, stop }); // before anything waits, so a second mention can't start too
-  try {
-    await reopenForMention(ws, thread, author);
-  } catch (err) {
-    mentionsRunning.delete(thread.id);
-    throw err;
-  }
-  void answerMention(thread.id, comment.id, provider, account.id, key, author, stop.signal).finally(() => mentionsRunning.delete(thread.id));
+  if (!asked.length) return;
+  const refusal = mentionTurns.refusal(thread.id, author, asked.length);
+  const names = asked.map((p) => AI_PROVIDER_INFO[p].assistant).join(" and ");
+  if (refusal === "threads")
+    return tell(`Your assistants are already working in ${THREADS_PER_PERSON} threads. Mention ${names} again once they're done in one.`);
+  if (refusal === "waiting") return tell(`Too many assistants are waiting for their turn in this thread. Mention ${names} again once some have replied.`);
+  await reopenForMention(ws, thread, author);
+  mentionTurns.add(
+    asked.map((provider) => ({
+      canvasId: thread.canvasId,
+      threadId: thread.id,
+      author,
+      accountId: account.id,
+      provider,
+      commentId: comment.id,
+      askedId: comment.id,
+      handovers: 0,
+    })),
+  );
 }
 
 /** The item a thread is pinned to, for get_mentions: as the item tools show it, its kind and id for others, or null. */
@@ -2207,21 +2215,21 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
 }
 
 /**
- * Answers a mention: shows the assistant typing in the thread, runs the provider with the MCP tools as
- * the writer (like answerQuestion()), then replies to the mentioning comment as "Claude (for Ada)".
+ * Takes an assistant's turn in a thread: shows it typing there, runs the provider with the MCP tools as
+ * the person it acts for (like answerQuestion()), then replies to the person's comment as
+ * "Claude (for Ada)". If its reply mentions another assistant the person has a key for, that one gets
+ * a turn after it (MentionTurns.handOver()). Nothing happens if the thread, the comment or the key has
+ * gone while it waited.
  */
-async function answerMention(
-  threadId: string,
-  commentId: string,
-  provider: AiProvider,
-  accountId: string,
-  key: string,
-  author: string,
-  stopped: AbortSignal,
-): Promise<void> {
+async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
+  const { threadId, commentId, provider, accountId, author } = turn;
   const name = mentionReplyName(provider, author);
   const start = store.get(threadId);
-  if (!start) return;
+  const said = (id: string) => start?.comments.find((c) => c.id === id && !c.deleted);
+  const comment = said(turn.askedId);
+  const mentionedIn = said(commentId);
+  const key = apiKeys?.get(accountId, provider);
+  if (!start || !comment || !mentionedIn || !key) return;
   const canvasId = start.canvasId;
   const typingNow = (on: boolean) => {
     const here = robotTyping.get(canvasId) ?? new Map<string, string>();
@@ -2229,14 +2237,14 @@ async function answerMention(
     else here.delete(name);
     if (here.size) robotTyping.set(canvasId, here);
     else robotTyping.delete(canvasId);
-    broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
+    broadcastTyping(canvasId);
   };
   typingNow(true);
   let text: string;
+  let next: AiProvider | undefined;
   try {
     const canvas = canvases.get(canvasId);
-    const comment = start.comments.find((c) => c.id === commentId);
-    if (!canvas || !comment) throw new AiError("The comment is no longer there.");
+    if (!canvas) throw new AiError("The canvas no longer exists.");
     const content = {
       canvas,
       threads: store.list(canvasId),
@@ -2256,10 +2264,17 @@ async function answerMention(
       (id) => store.get(id)?.canvasId === canvasId,
     ).map((tool) => ({ ...tool, run: (args: unknown) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : tool.run(args)) }));
     const stoppable: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
-    const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content);
+    const others = turn.handovers < HANDOVERS_MAX ? AI_PROVIDERS.filter((p) => p !== provider && apiKeys?.get(accountId, p)) : [];
+    const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content, {
+      me: AI_PROVIDER_INFO[provider].assistant,
+      asked: mentionedProviders(comment.body).map((p) => AI_PROVIDER_INFO[p].assistant),
+      canHandTo: others.map((p) => AI_PROVIDER_INFO[p].assistant),
+      ...(turn.handovers > 0 ? { handover: mentionedIn } : {}),
+    });
     const got = await actingAs.run(name, () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)));
     apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
+    next = mentionedProviders(got.text).find((p) => others.includes(p)); // at most one, so turns can't multiply
   } catch (err) {
     if (!(err instanceof AiError) && !stopped.aborted) console.error("Answering a mention failed:", err instanceof Error ? err.name : "unknown");
     text = err instanceof AiError ? err.message : "Something went wrong getting an answer. Try again.";
@@ -2270,7 +2285,8 @@ async function answerMention(
   try {
     const thread = store.get(threadId);
     if (!thread) return; // deleted meanwhile
-    const parent = thread.comments.find((c) => c.id === commentId && !c.deleted);
+    // Under the person's comment, also after a handover, so a chain of them doesn't step ever further in.
+    const parent = thread.comments.find((c) => c.id === turn.askedId && !c.deleted);
     const body = text.length > LIMITS.bodyMax ? `${text.slice(0, LIMITS.bodyMax - 1)}…` : text;
     addComment(thread, name, cleanBody(body), parent?.id ?? null);
     await store.save(thread);
@@ -2278,6 +2294,7 @@ async function answerMention(
     broadcastCanvases();
     const reply = thread.comments.at(-1)!;
     await record(canvasId, "comment.added", name, { ...about(thread), to: excerpt(reply.body) }, reply.createdAt);
+    if (next && !stopped.aborted) mentionTurns.handOver(turn, next, reply.id);
   } catch (err) {
     if (!(err instanceof UserError)) console.error("Posting a mention's reply failed:", err instanceof Error ? err.name : "unknown");
   }
@@ -2615,7 +2632,7 @@ const robots = new Robots({
       else if (!here.delete(author)) return;
       if (here.size) robotTyping.set(canvasId, here);
       else robotTyping.delete(canvasId);
-      broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
+      broadcastTyping(canvasId);
     },
     reply: (canvasId, author, threadId, body) => void robotReply(canvasId, author, threadId, body),
   },
@@ -2678,6 +2695,16 @@ function typingState(canvasId: string): Typing {
   return state;
 }
 
+/** Who's writing on a canvas, and which assistants wait for their turn (mentionTurns), as clients are sent it. */
+function typingMessage(canvasId: string): ServerMessage {
+  const waiting = mentionTurns.waiting(canvasId);
+  return { type: "typing", typing: typingState(canvasId), ...(Object.keys(waiting).length ? { waiting } : {}) };
+}
+
+function broadcastTyping(canvasId: string): void {
+  broadcast(typingMessage(canvasId), canvasId);
+}
+
 /**
  * Records that `ws` is typing in `threadId`, or has stopped (null). Broadcasts only when
  * something changed; a repeat just extends the expiry, so a lost connection can't leave
@@ -2694,7 +2721,7 @@ function setTyping(ws: WebSocket, threadId: string | null): void {
   const current = typing.get(ws);
   if (current) clearTimeout(current.timer);
   const canvasId = rooms.get(ws);
-  const announce = () => canvasId && broadcast({ type: "typing", typing: typingState(canvasId) }, canvasId);
+  const announce = () => canvasId && broadcastTyping(canvasId);
   if (threadId === null) {
     if (typing.delete(ws)) announce();
     return;
@@ -2772,7 +2799,7 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
         assistants: assistants.live(canvas.id),
         shapes: shapes.live(canvas.id),
       });
-      send(ws, { type: "typing", typing: typingState(canvas.id) });
+      send(ws, typingMessage(canvas.id));
       const here = [...rooms].filter(([, room]) => room === canvas.id).map(([client]) => client);
       send(ws, {
         type: "cursors",
@@ -3460,9 +3487,8 @@ async function handle(ws: WebSocket, msg: ClientMessage): Promise<void> {
     }
     case "mention.stop": {
       const thread = requireThread(ws, msg.threadId);
-      const running = mentionsRunning.get(thread.id);
-      if (running && running.author !== author) throw new UserError(`Only ${running.author} can stop their assistant here.`);
-      running?.stop.abort();
+      const whose = mentionTurns.stop(thread.id, author);
+      if (whose !== null) throw new UserError(`Only ${whose} can stop their assistant here.`);
       const requestId = cleanRequestId(msg.requestId);
       if (requestId) send(ws, { type: "ok", requestId });
       return;

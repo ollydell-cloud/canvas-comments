@@ -1699,8 +1699,9 @@ export type ClientMessage =
   /** Empties an assistant's conversation. Not undoable. Answered with assistant.upsert. */
   | { type: "assistant.clear"; assistantId: string; requestId?: string }
   /**
-   * Stops the assistant answering the sender's mention in a thread ("Claude (for Ada)"): the answer
-   * still coming is dropped; changes already made stay, and can be undone. Only whoever mentioned it.
+   * Stops the assistants answering the sender's mentions in a thread ("Claude (for Ada)"): the answer
+   * still coming is dropped, and so are the sender's assistants waiting for their turn there; changes
+   * already made stay, and can be undone. Only whoever mentioned them.
    * Answered with ok, whether or not one was still working.
    */
   | { type: "mention.stop"; threadId: string; requestId?: string }
@@ -1858,7 +1859,8 @@ export type ServerMessage =
    * without a build), and its release. Sent again to everyone once the release becomes known.
    */
   | { type: "version"; version: string; release: Release }
-  | { type: "typing"; typing: Typing }
+  /** Who's writing in each thread; `waiting`: the assistants whose turn comes next there, next first ("ChatGPT (for Ada)"), if any. */
+  | { type: "typing"; typing: Typing; waiting?: Typing }
   /** Everyone else's cursors on the canvas, to a client after its hello. */
   | { type: "cursors"; cursors: RemoteCursor[] }
   /** One cursor moved, or left (`at` null), to everyone else on the canvas. */

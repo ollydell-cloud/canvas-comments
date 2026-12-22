@@ -79,9 +79,10 @@ You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT*
 - **Its reply** comes from **Claude (for *your name*)**, or ChatGPT, Gemini or OpenRouter, under your comment, and says what it changed. You can delete it; nobody can edit it.
 - **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
 - **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
-- **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
-- **One at a time per thread:** while it's working in a thread, another mention there has to wait.
-- Mentions of the three names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Only the first one in a comment counts, and editing a comment doesn't ask again.
+- **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply, and any other assistants of yours waiting in that thread are dropped too. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
+- **Ask several at once:** they take turns, in the order you name them, and each reads the replies before its own. For example, "@Claude suggest a title, @ChatGPT check the spelling". While one works, the thread shows who comes after it: **Next: ChatGPT**. A mention in a thread where an assistant is already working waits its turn too. Your assistants can work in two threads at once.
+- **They can pass work on:** ask for it, as in "@Claude draft this, then ask Gemini what's missing", and the first one mentions the other in its reply, which then takes a turn with your key for it. This can happen at most three times in a row.
+- Mentions of the three names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Editing a comment doesn't ask again.
 
 Names starting with ✨, and names like **Claude (for Ada)**, are kept for assistants, so nobody can choose one as their username.
 

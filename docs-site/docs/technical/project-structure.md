@@ -29,7 +29,7 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
-│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter): mentionedProvider() for the server, mentionParts() for highlighting
+│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter): mentionedProviders() for the server, mentionParts() for highlighting
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
@@ -131,6 +131,8 @@ sidebar_label: Project structure
 │   │   ├── rateLimit.test.ts  Tests for the rate limits
 │   │   ├── avatars.ts         AvatarStore: username → avatar colour, saved to avatars.json
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
+│   │   ├── mentionTurns.ts    MentionTurns: whose turn it is in each thread where assistants were mentioned, handovers and stopping (memory only)
+│   │   ├── mentionTurns.test.ts Tests for the order, limits, handovers and stopping
 │   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
 │   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens

@@ -2151,8 +2151,8 @@ components:
       name: mention.stop
       title: mention.stop
       summary: >-
-        Stop the assistant answering your mention of @Claude, @ChatGPT, @Gemini or @OpenRouter in a thread: the
-        answer still coming is dropped, and changes it already made stay. Answered with ok.
+        Stop your assistants answering a mention of @Claude, @ChatGPT, @Gemini or @OpenRouter in a thread: the
+        answer still coming and any waiting for their turn are dropped, and changes already made stay. Answered with ok.
       payload:
         type: object
         additionalProperties: false
@@ -2788,6 +2788,10 @@ components:
             type: object
             description: Thread id → names of the people writing in it.
             additionalProperties: { type: array, items: { $ref: "#/components/schemas/Author" } }
+          waiting:
+            type: object
+            description: Thread id → the assistants whose turn comes next in it, next first, such as "ChatGPT (for Ada)". Left out when none wait.
+            additionalProperties: { type: array, items: { type: string } }
     cursors:
       name: cursors
       title: cursors
