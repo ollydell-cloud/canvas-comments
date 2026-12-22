@@ -200,7 +200,7 @@ export interface ModelLook {
  * finish on one made of parts (furniture), whose parts have materials instead.
  */
 export function refuseLook(assetId: string, look: ModelLook | undefined): void {
-  if (isUploaded(assetId) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
+  if (isUploaded(assetId) && hasOwnLook(assetId) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
     throw new UserError("This model is a file someone uploaded: it keeps its own colours and materials, which can't be changed.");
   if ((assetId === PENDING_ASSET || isGenerated(assetId)) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
     throw new UserError("This model was made with its own colours and materials, which can't be changed: make another with create_3d_model instead.");

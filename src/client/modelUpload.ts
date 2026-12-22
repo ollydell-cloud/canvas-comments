@@ -1,4 +1,5 @@
 import { LIMITS } from "../shared/protocol.js";
+import { uploadedAssetId } from "../shared/modelLibrary.js";
 import type { ModelFormat } from "./canvas/modelConvert.js";
 
 const FORMAT = /\.(glb|gltf|stl|obj)$/i;
@@ -14,13 +15,13 @@ const SOURCE_BYTES_MAX = 6 * LIMITS.modelBytesMax;
 
 const tooBig = () => new Error(`That 3D model is too big: 3D models can be at most ${LIMITS.modelBytesMax / 1024 / 1024} MB.`);
 
-/** Makes a 3D model file ready for the canvas (modelConvert.ts) and uploads it; resolves with the name the server keeps it under. */
+/** Makes a 3D model file ready for the canvas (modelConvert.ts) and uploads it; resolves with the `assetId` for model.create. */
 export async function uploadModel(file: File): Promise<string> {
   const format = FORMAT.exec(file.name)?.[1]?.toLowerCase() as ModelFormat | undefined;
   if (!format) throw new Error("Use a .glb, .gltf, .stl or .obj file.");
   if (file.size > (format === "glb" ? LIMITS.modelBytesMax : SOURCE_BYTES_MAX)) throw tooBig();
   const { toGlb } = await import("./canvas/modelConvert.js");
-  const glb = await toGlb(await file.arrayBuffer(), format);
+  const { glb, plain } = await toGlb(await file.arrayBuffer(), format);
   if (glb.length > LIMITS.modelBytesMax) throw tooBig();
   let res: Response;
   try {
@@ -30,7 +31,7 @@ export async function uploadModel(file: File): Promise<string> {
   }
   const body = (await res.json().catch(() => ({}))) as { file?: string; error?: string };
   if (!res.ok || typeof body.file !== "string") throw new Error(body.error ?? "The 3D model couldn't be uploaded. Try again.");
-  return body.file;
+  return uploadedAssetId(body.file, plain);
 }
 
 /** An uploaded model's name from its file's: without the extension. */

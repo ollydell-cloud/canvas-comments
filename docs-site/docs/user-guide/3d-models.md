@@ -47,12 +47,12 @@ To put your file in the place of a model that's already there, select that model
 |---|---|
 | **.glb** | The best choice: colours, textures and shape in one file. Most 3D apps can save one. |
 | **.gltf** | Works if everything is inside the one file. If it came with a **.bin** file or pictures beside it, save it as **.glb** instead. |
-| **.stl** | For 3D printing. It has no colours, so it shows in grey. |
-| **.obj** | Shows in grey too, unless the colours are saved in the shape itself: its **.mtl** file and textures aren't read. |
+| **.stl** | For 3D printing. It has no colours, so it starts in grey, and you choose its **Colour** and **Finish** in the editor. |
+| **.obj** | You choose its **Colour** and **Finish** too, unless the colours are saved in the shape itself. Its **.mtl** file and textures aren't read. |
 
 A file can be at most **25 MB** and have at most 500,000 triangles, and counts towards the **100 MB** of new files each person can add a day. Compressed files work too: shapes compressed with Draco or Meshopt, and KTX2 textures.
 
-An uploaded model works like the others: move it, resize it, turn it, stretch it, explode it, copy it, comment on it. It keeps its own colours and materials, so its editor has no **Colour** or **Finish**; it has a link to download the file instead. If it was animated, it stands still. Anyone who can open the canvas can see the model and download its file.
+An uploaded model works like the others: move it, resize it, turn it, stretch it, explode it, copy it, comment on it. One with its own colours keeps them, so its editor has no **Colour** or **Finish**. The editor also has a link to download the file. If it was animated, it stands still. Anyone who can open the canvas can see the model and download its file.
 
 ## Have a new model made
 

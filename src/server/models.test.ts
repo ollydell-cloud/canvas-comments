@@ -9,6 +9,8 @@ import {
   keptFile,
   modelUrl,
   uploadedAssetId,
+  hasOwnLook,
+  isUploaded,
 } from "../shared/modelLibrary.js";
 import { LIMITS, MODEL_DEFAULT_SIZE } from "../shared/protocol.js";
 import {
@@ -366,6 +368,20 @@ describe("uploaded models", () => {
     expect(modelSubject(m)).toBe("Bracket v2");
     updateModel(m, cleanModelFields({ assetId: generatedAssetId(FILE), name: "Elephant teapot" }), "Bo");
     expect(modelSubject(m)).toBe("Elephant teapot");
+  });
+
+  it("take a colour and finish when their file has none, and keep their file's when it does", () => {
+    const plain = uploadedAssetId(FILE, true);
+    expect(plain).not.toBe(uploaded);
+    expect(keptFile(plain)).toBe(FILE);
+    expect(modelUrl(plain)).toBe(modelUrl(uploaded));
+    expect(cleanAssetId(plain)).toBe(plain);
+    expect([hasOwnLook(plain), hasOwnLook(uploaded)]).toEqual([false, true]);
+    expect([isUploaded(plain), isUploaded(uploaded)]).toEqual([true, true]);
+    const m = createModel("c1", "Ann", cleanModelFields({ x: 0, y: 0, assetId: plain, name: "Bracket" }));
+    expect(updateModel(m, cleanModelFields({ color: "#ff0000", finish: "metal" }), "Bo")).toEqual(["look"]);
+    expect(m).toMatchObject({ color: "#ff0000", finish: "metal" });
+    expect(modelSubject(m)).toBe("Bracket");
   });
 
   it("are called an uploaded model without a name", () => {
