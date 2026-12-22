@@ -204,6 +204,7 @@ channels:
       cursorsMove: { $ref: "#/components/messages/cursorsMove" }
       itemsFlash: { $ref: "#/components/messages/itemsFlash" }
       claims: { $ref: "#/components/messages/claims" }
+      agentUndoable: { $ref: "#/components/messages/agentUndoable" }
       ok: { $ref: "#/components/messages/ok" }
       error: { $ref: "#/components/messages/error" }
 
@@ -1054,6 +1055,11 @@ operations:
     title: Which items AI assistants are working on
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/claims" }]
+  sendAgentUndoable:
+    action: send
+    title: Which assistants' replies can be undone
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/agentUndoable" }]
   sendOk:
     action: send
     title: A request changed nothing with its own answer
@@ -2238,7 +2244,8 @@ components:
       title: agent.undo
       summary: >-
         Undoes the last change on this canvas (one tool call, within 30 minutes, once) by your AI assistant with this name, or
-        without it by whichever of yours changed something last. What others changed since stays.
+        without it by whichever of yours changed something last. Or, with commentId, everything your assistant changed for
+        that reply in a thread. What others changed since stays.
       payload:
         type: object
         additionalProperties: false
@@ -2246,6 +2253,7 @@ components:
         properties:
           type: { const: agent.undo }
           name: { type: string, description: 'The assistant, as it is shown, such as "Claude (for Ada)". Only your own.' }
+          commentId: { $ref: "#/components/schemas/Id" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     personGet:
       name: person.get
@@ -2870,6 +2878,18 @@ components:
               properties:
                 itemId: { $ref: "#/components/schemas/Id" }
                 by: { $ref: "#/components/schemas/Author" }
+    agentUndoable:
+      name: agent.undoable
+      title: agent.undoable
+      summary: >-
+        The AI assistants' replies in threads whose changes can be undone now (agent.undo with commentId), all of them each
+        time, when that changes, and after hello if there are any. Each only by the person the reply is for.
+      payload:
+        type: object
+        required: [type, commentIds]
+        properties:
+          type: { const: agent.undoable }
+          commentIds: { type: array, items: { $ref: "#/components/schemas/Id" } }
     ok:
       name: ok
       title: ok

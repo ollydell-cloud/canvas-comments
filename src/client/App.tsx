@@ -934,8 +934,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       me: author,
       waiting: rt.turnsWaiting,
       stop: (threadId: string) => void sendRequest({ type: "mention.stop", threadId })?.catch(() => {}),
+      undoable: rt.undoable,
+      undoAnswer: rt.undoAnswer,
     }),
-    [config.apiKeys, answering, myAgents, rt.online, rt.turnsWaiting, author, sendRequest],
+    [config.apiKeys, answering, myAgents, rt.online, rt.turnsWaiting, rt.undoable, rt.undoAnswer, author, sendRequest],
   );
   // Its conversation is the canvas's, not something on it: changes to it go straight to the server, outside undo.
   const { request } = rt;

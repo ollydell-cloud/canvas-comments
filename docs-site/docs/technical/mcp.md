@@ -105,7 +105,9 @@ Every item change an assistant makes keeps a copy of each item before and after 
 
 `undone` counts the items put back, and `skipped` those left wholly or partly as they are, so an item can be in both. These are the same functions the tools use, so the undo is saved, broadcast and recorded in History like any change, as the assistant's owner.
 
-Two ways in: the assistant itself (`undo_last_change`), or its owner in the app, with **Undo its last change** in that assistant's panel (`agent.undo` with its `name`, see [Realtime protocol](realtime-protocol.md#ai-assistants)). Comments, replies and resolving aren't part of a change to undo.
+**A whole answer:** a built-in assistant's reply to a mention can also be undone at once, all the changes it made for it (`AnswerChanges` in `agents.ts`, by the reply's comment id, the same 30 minutes; `undoAnswer()` in `index.ts`). They're collected while it answers (`changes` in `actingAs`), and joined into one per item with `netSteps()`: an item it added and then styled is just taken away, unless someone has worked on it since. Changes to one item with someone else's in between are undone one by one, so theirs stays. A change undone here is no longer that assistant's last one, and the other way round. If nothing could be undone because it was all changed again since, the reply can be tried again later.
+
+Three ways in: the assistant itself (`undo_last_change`), or its owner in the app, with **Undo its last change** in that assistant's panel (`agent.undo` with its `name`, see [Realtime protocol](realtime-protocol.md#ai-assistants)), or **Undo changes** on a reply (`agent.undo` with its `commentId`). Comments, replies and resolving aren't part of a change to undo.
 
 ### Claims
 

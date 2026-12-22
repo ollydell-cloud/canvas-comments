@@ -169,8 +169,83 @@ export class LastBatches<S> {
     return batch.steps;
   }
 
+  /** Forgets a change that was undone some other way: with the whole answer it was part of. */
+  drop(steps: S[]): void {
+    this.batches = this.batches.filter((b) => b.steps !== steps);
+  }
+
   /** Forgets a canvas's changes (it was deleted). */
   forget(canvasId: string): void {
     this.batches = this.batches.filter((b) => b.canvasId !== canvasId);
+  }
+}
+
+interface Answer<S> {
+  canvasId: string;
+  owner: string;
+  at: number;
+  /** Each of its changes (one tool call), oldest first. */
+  changes: S[][];
+}
+
+/**
+ * Everything each assistant's reply in a comment thread changed on its canvas, for UNDO_TTL_MS, so the person
+ * it answered can undo the whole answer from the reply. The same changes as in LastBatches, which holds
+ * each assistant's latest: undoing one there takes it from here too, and the other way round. Memory only.
+ */
+export class AnswerChanges<S> {
+  /** By the reply's comment id. */
+  private readonly answers = new Map<string, Answer<S>>();
+
+  /** `changed` is called when which replies on a canvas can be undone changed. */
+  constructor(
+    private readonly changed: (canvasId: string) => void = () => {},
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Keeps what a reply changed; nothing if it changed nothing. */
+  keep(commentId: string, canvasId: string, owner: string, changes: S[][]): void {
+    if (changes.length === 0) return;
+    this.answers.set(commentId, { canvasId, owner, at: this.now(), changes });
+    this.changed(canvasId);
+  }
+
+  /** What one of `owner`'s assistants' replies changed, without removing it; null if there's nothing (left) to undo. */
+  get(canvasId: string, owner: string, commentId: string): S[][] | null {
+    const answer = this.answers.get(commentId);
+    return answer && answer.canvasId === canvasId && answer.owner === owner && this.fresh(answer) ? answer.changes : null;
+  }
+
+  /** The replies on a canvas that can be undone, by comment id. */
+  on(canvasId: string): string[] {
+    return [...this.answers].filter(([, a]) => a.canvasId === canvasId && this.fresh(a)).map(([id]) => id);
+  }
+
+  /** Forgets a change that was undone; a reply with none left can't be undone any more. */
+  drop(steps: S[]): void {
+    for (const [id, answer] of this.answers) {
+      if (!answer.changes.includes(steps)) continue;
+      answer.changes = answer.changes.filter((c) => c !== steps);
+      if (answer.changes.length === 0) this.remove(id, answer);
+    }
+  }
+
+  /** Drops those that are too old. */
+  sweep(): void {
+    for (const [id, answer] of this.answers) if (!this.fresh(answer)) this.remove(id, answer);
+  }
+
+  /** Forgets a canvas's replies (it was deleted). */
+  forget(canvasId: string): void {
+    for (const [id, answer] of this.answers) if (answer.canvasId === canvasId) this.answers.delete(id);
+  }
+
+  private fresh(answer: Answer<S>): boolean {
+    return this.now() - answer.at < UNDO_TTL_MS;
+  }
+
+  private remove(id: string, answer: Answer<S>): void {
+    this.answers.delete(id);
+    this.changed(answer.canvasId);
   }
 }

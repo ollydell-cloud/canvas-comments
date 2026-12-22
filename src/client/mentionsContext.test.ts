@@ -8,6 +8,8 @@ const m = {
   me: "Ann",
   waiting: {},
   stop: () => {},
+  undoable: new Set<string>(),
+  undoAnswer: () => null,
 };
 
 describe("mentionAt", () => {

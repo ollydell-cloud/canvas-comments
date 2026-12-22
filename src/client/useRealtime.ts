@@ -92,6 +92,10 @@ export interface Realtime {
   turnsWaiting: Typing;
   /** Items AI assistants are working on, for their outlines. */
   claims: readonly ItemClaim[];
+  /** The assistants' replies whose changes can still be undone, by comment id. */
+  undoable: ReadonlySet<string>;
+  /** Undoes everything my assistant changed for its reply (`agent.undo`); null if not connected. */
+  undoAnswer: (commentId: string) => Promise<AgentUndone> | null;
   /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
   removedBy: Readonly<Record<string, string>>;
   /** Everyone else's cursors on this canvas. Changes don't re-render the board: subscribe to the store. */
@@ -229,6 +233,8 @@ function abandon(waiting: Waiting, message: string) {
 
 const socketUrl = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * One WebSocket per signed-in user and page, reconnecting with backoff. `canvasId` is the canvas
  * to show, or null for the index (the list of canvases). Fixed for the hook's life: key the
@@ -285,6 +291,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
   const [typing, setTyping] = useState<Typing>({});
+  const [undoable, setUndoable] = useState<ReadonlySet<string>>(NONE);
   const [claims, setClaims] = useState<readonly ItemClaim[]>([]);
   const [turnsWaiting, setTurnsWaiting] = useState<Typing>({});
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
@@ -359,6 +366,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
       }
       setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
       setTurnsWaiting((prev) => (Object.keys(prev).length ? {} : prev));
+      setUndoable(NONE); // as for claims
       setClaims((prev) => (prev.length ? [] : prev)); // sent again after hello, if there are any
       cursors.clear();
       later();
@@ -676,6 +684,9 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
           case "cursors.move":
             cursors.moveAll(msg.cursors);
             break;
+          case "agent.undoable":
+            setUndoable(new Set(msg.commentIds));
+            break;
           case "claims":
             setClaims(msg.claims);
             break;
@@ -819,6 +830,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const moveThread = useCallback((threadId: string, anchor: Anchor) => request<Thread>({ type: "thread.move", threadId, anchor }), [request]);
   const getHistory = useCallback(() => request<History>({ type: "history.get" }), [request]);
   const getPerson = useCallback((name: string) => request<Person>({ type: "person.get", name }), [request]);
+  const undoAnswer = useCallback((commentId: string) => request<AgentUndone>({ type: "agent.undo", commentId }), [request]);
   const undoAgent = useCallback((name: string) => request<AgentUndone>({ type: "agent.undo", name }), [request]);
   const anyRequest = useCallback((msg: WithoutId<Request>) => request<Answer>(msg), [request]);
   const now = useCallback((): Now => latest.current, []);
@@ -869,6 +881,8 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     typing,
     turnsWaiting,
     claims,
+    undoable,
+    undoAnswer,
     removedBy,
     cursors,
     moveCursor,

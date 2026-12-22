@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { unchangedSince, undoFields } from "./agentUndo.js";
+import { netSteps, unchangedSince, undoFields } from "./agentUndo.js";
 
 const shape = { x: 0, y: 0, w: 200, h: 100, z: 1, text: "Sign up", style: { shapeType: "rect", fill: "#eee", textColor: "#999" } };
 const styled = (style: object, over: object = {}) => ({ ...shape, ...over, style: { ...shape.style, ...style } });
@@ -56,5 +56,43 @@ describe("unchangedSince", () => {
     const item = { id: "a", text: "Hi", updatedAt: "1", updatedBy: "Ada" };
     expect(unchangedSince(item, { ...item, updatedAt: "2", updatedBy: "Bo" })).toBe(true);
     expect(unchangedSince(item, { ...item, text: "Hello" })).toBe(false);
+  });
+});
+
+describe("netSteps", () => {
+  const at = (text: string, over: object = {}) => ({ item: { id: "a", text, deletedAt: null as string | null, updatedBy: "Ada", ...over } });
+
+  it("joins an answer's changes to one item, and keeps other items apart", () => {
+    const other = { before: null, after: at("b", { id: "b" }) };
+    const steps = [{ before: at("1"), after: at("2") }, other, { before: at("2", { updatedBy: "x" }), after: at("3") }];
+    expect(netSteps(steps)).toEqual([{ before: at("1"), after: at("3") }, other]);
+  });
+
+  it("takes an item added and then edited as added", () => {
+    expect(
+      netSteps([
+        { before: null, after: at("") },
+        { before: at(""), after: at("Buy") },
+      ]),
+    ).toEqual([{ before: null, after: at("Buy") }]);
+  });
+
+  it("doesn't join across someone else's change", () => {
+    const steps = [
+      { before: at("1"), after: at("2") },
+      { before: at("Bo's"), after: at("3") },
+    ];
+    expect(netSteps(steps)).toEqual(steps);
+  });
+
+  it("leaves out what was added and deleted again", () => {
+    const gone = at("", { deletedAt: "now" });
+    expect(
+      netSteps([
+        { before: null, after: at("") },
+        { before: at(""), after: gone },
+      ]),
+    ).toEqual([]);
+    expect(netSteps([{ before: at("1"), after: at("1", { deletedAt: "now" }) }])).toHaveLength(1);
   });
 });

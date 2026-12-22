@@ -18,6 +18,10 @@ export interface Mentionables {
   waiting: Typing;
   /** Stops my assistants in a thread, working or waiting (`mention.stop`). */
   stop: (threadId: string) => void;
+  /** My and others' assistants' replies whose changes can still be undone, by comment id. */
+  undoable: ReadonlySet<string>;
+  /** Undoes everything my assistant changed for its reply; null when not connected. */
+  undoAnswer: (commentId: string) => Promise<{ undone: number; skipped: number }> | null;
 }
 
 export const MentionsContext = createContext<Mentionables | null>(null);
