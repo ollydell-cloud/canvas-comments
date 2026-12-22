@@ -160,7 +160,7 @@ const dialog = (page) => page.locator("dialog[open]");
   // A canvas opens with Select: choose Comment, then click.
   await page.getByRole("button", { name: "Comment (C)" }).click();
   await page.mouse.click(vase.x + 70, vase.y + 60);
-  const box = page.getByPlaceholder("Add a comment…");
+  const box = page.getByPlaceholder(/^Add a comment/);
   await box.waitFor();
   await box.pressSequentially("Could the bowl's glaze work on this one too?", { delay: 10 });
   await wait(400);
