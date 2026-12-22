@@ -343,12 +343,12 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
       role="toolbar"
       aria-label="Canvas tools"
       aria-orientation="vertical"
-      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 snug:gap-0 short:grid short:grid-cols-3 short:rounded-3xl"
+      className="flex flex-col items-center gap-1 rounded-full border border-line bg-card p-1 shadow-lg compact:gap-0.5 snug:gap-0 small-phone:grid small-phone:grid-cols-2 small-phone:rounded-3xl short:grid short:grid-cols-3 short:rounded-3xl"
     >
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in three columns on short screens).
+            // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in two columns on small phones, three on short screens).
             className={`${BUTTON} compact:size-8 snug:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}

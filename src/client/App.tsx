@@ -2206,7 +2206,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     // controls so a long bar (a shape's) doesn't cover them; at the top on narrow canvases, clear of the tools at the left.
                     // Hidden while moving a thread, whose bar is there.
                     <div
-                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
+                      className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] small-phone:pl-[6.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
                         showAssistant ? "@min-[57rem]:pr-[25.5rem]" : ""
                       }`}
                     >
