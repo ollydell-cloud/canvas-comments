@@ -44,6 +44,9 @@ export function Composer({
   // The list after "@": where the @ is, what's offered, and which is highlighted. Only on a canvas page.
   const mentionables = useMentionables();
   const [picking, setPicking] = useState<{ start: number; options: MentionOption[]; active: number } | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  /** Whether the focus is going to the box or its list: then the list stays open. */
+  const inPicker = (to: Element | null) => !!to && (to === textarea.current || !!list.current?.contains(to));
   const lookForMention = (text: string, caret: number) => {
     const at = mentionables ? mentionAt(text, caret) : null;
     const options = at && mentionables ? mentionOptions(mentionables, at.query) : [];
@@ -105,9 +108,15 @@ export function Composer({
         // Above the box, so it isn't cut off at the bottom of a panel or under a phone's keyboard.
         <ul
           id={listId}
+          ref={list}
           role="listbox"
           aria-label="Mention"
           className="absolute bottom-full left-0 z-20 mb-1 max-h-60 w-64 max-w-full overflow-y-auto rounded-lg border border-line bg-card py-1 text-sm shadow-lg"
+          onBlur={(e) => {
+            if (inPicker(e.relatedTarget)) return;
+            onTyping?.(false);
+            setPicking(null);
+          }}
         >
           {picking.options.map((option, i) => (
             <li
@@ -115,9 +124,13 @@ export function Composer({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === picking.active}
-              className={`flex cursor-pointer flex-col px-3 py-1.5 ${i === picking.active ? "bg-accent/10" : ""}`}
-              // Keep the focus in the box, so choosing doesn't close the list first.
+              // Focusable, so if a press does take the focus, the box's onBlur can tell it went to the list.
+              tabIndex={-1}
+              className={`flex cursor-pointer flex-col px-3 py-1.5 outline-none ${i === picking.active ? "bg-accent/10" : ""}`}
+              // Keep the focus in the box, so choosing doesn't close the list first. Both events: on a phone,
+              // cancelling pointerdown doesn't always stop the mousedown that moves the focus after a tap.
               onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
               onPointerEnter={() => setPicking((p) => (p ? { ...p, active: i } : p))}
               onClick={() => choose(option)}
             >
@@ -149,7 +162,8 @@ export function Composer({
           lookForMention(e.target.value, e.target.selectionStart);
         }}
         onSelect={(e) => picking && lookForMention(e.currentTarget.value, e.currentTarget.selectionStart)}
-        onBlur={() => {
+        onBlur={(e) => {
+          if (inPicker(e.relatedTarget)) return; // a name is being chosen
           onTyping?.(false);
           setPicking(null);
         }}
