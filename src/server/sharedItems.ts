@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts); what's the same for every kind is here.
- * Pictures, videos and diagrams so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts); what's the same for every kind is here.
+ * Pictures, videos, diagrams and notes so far; the other kinds still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram";
+export type SharedKind = "image" | "video" | "diagram" | "note";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -20,8 +20,6 @@ export interface StoredItem {
   canvasId: string;
   x: number;
   y: number;
-  w: number;
-  h: number;
   updatedAt: string;
   deletedAt: string | null;
   deletedBy: string | null;
@@ -50,8 +48,8 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   fromAssistant(item: S, changes: AssistantChanges): ItemUpdate;
   /** The item as clients see it. */
   toPublic(item: S): object;
-  /** What the history calls it. */
-  subject(item: S): string;
+  /** What the history calls it, in a line of this type if one is given; undefined to leave it out. */
+  subject(item: S, type?: HistoryType): string | undefined;
   /** The history's line for each change; null for one that isn't recorded. */
   readonly history: Readonly<Record<C, HistoryType | null>>;
   /** The history's line that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
@@ -173,7 +171,7 @@ export class SharedItems<S extends StoredItem, To> {
   }
 
   private record(item: S, type: HistoryType, author: string, at?: string): Promise<void> {
-    return this.outlet.record(item.canvasId, type, author, { [this.idField]: item.id, subject: this.rules.subject(item) }, at);
+    return this.outlet.record(item.canvasId, type, author, { [this.idField]: item.id, subject: this.rules.subject(item, type) }, at);
   }
 }
 
