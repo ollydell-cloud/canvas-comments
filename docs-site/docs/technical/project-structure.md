@@ -55,7 +55,7 @@ sidebar_label: Project structure
 │   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
 │   │   ├── savingOnce.test.ts  Tests for writing each file once when many items change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
-│   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change
+│   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change, and VIDEO_RULES for sharedItems.ts
 │   │   ├── assistants.ts      AI assistant rules: provider, sizes, questions, the conversation; the canvas as text for a provider (canvasText()), the instructions, conversationFor(), and mentionConversation() for a mention in a comment
 │   │   ├── assistantTools.ts  The canvas assistant's tools: the MCP endpoint's own, tied to its canvas, and the summary of what it changed
 │   │   ├── assistantTools.test.ts Tests for the assistant's tools
@@ -63,12 +63,15 @@ sidebar_label: Project structure
 │   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI, Gemini and OpenRouter with a person's key and model: answer(), checkKey(), modelFor() (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
 │   │   ├── videos.test.ts     Tests for the video rules
-│   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change
+│   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change, and IMAGE_RULES for sharedItems.ts
 │   │   ├── images.test.ts     Tests for the picture rules
 │   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text, frame, path), its defaults, fields, create, change
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures and videos, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
+│   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones

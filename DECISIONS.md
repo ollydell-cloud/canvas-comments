@@ -1701,7 +1701,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** someone fills canvases with it, or 500 is too few.
 
-### 152. A freeform shape is a shape whose points are stretched to its box
+### 152. Pictures and videos are changed in one place, by people and assistants alike, as a trial for every kind
+
+**Decision:** Changing, deleting and bringing back a picture or video is done by one class, `SharedItems` in `sharedItems.ts`, for people's messages and assistants' tools. What's particular to a kind (its checks, name, most per canvas, history lines, and whether an assistant's resize keeps its shape) is one object beside its rules, `IMAGE_RULES` and `VIDEO_RULES`. Before that, tests of the running server (`server.test.ts`) were written for all nine kinds, and passed on the code as it was.
+
+**Why:**
+- **The same rules were written twice for each kind:** once in `handle()` and again in `applyItemChanges()`, `softDelete()` and `bringBack()`. Nothing but care kept them the same.
+- **Pictures and videos first:** their code was nearly identical, so differences between them are the real ones.
+- **Tests of the whole server:** `index.ts` had none, and moving code without them would rely on trying everything by hand.
+
+**Cost:**
+- **Two ways at once** until the other kinds move: `index.ts` still has a copy each for those.
+- **Less exact types:** messages are put together from the kind's name (`image.upsert`), so TypeScript doesn't check their shape. The tests do.
+- **Only the server's changes:** adding an item was in one place already (decision 151), and the app still has code for each kind in `App.tsx`, `undo.ts` and `useUndo.ts`.
+- **The tests take about seven seconds,** more than any others, as they start a real server.
+
+**Revisit when:** the next kind moves. Notes and shapes fold several edits into one history line, widgets start and stop feeds, and strokes carry no comments, so `ItemRules` will need a place for those. If it gets more tangled than the copies, stop.
+
+### 153. A freeform shape is a shape whose points are stretched to its box
 
 **Decision:** A new `type` on `Shape`, `path`, with `points` and `closed`: a filled shape such as an island, or a line through many points such as a route. The points are kept from their own corner and drawn stretched to the shape's `w` × `h`. Assistants give points on the canvas, and the box is worked out from them. Up to 1,000 points. This is the first part of items 1 and 2 of "Found by using it" in the Canvas Comment project's `spec-design-primitives.md`; a pen tool for people comes next.
 

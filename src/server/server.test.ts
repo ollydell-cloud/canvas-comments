@@ -1,0 +1,452 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
+import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage } from "../shared/protocol.js";
+import { type Person, TestServer } from "./testkit.js";
+
+/**
+ * The whole server, over its real connections: `index.ts` in a process of its own, people on `/ws`
+ * and an assistant on `/mcp`. What each kind's fields may be is tested beside its rules; this is what
+ * every kind of item has in common, whoever changes it: who's told, comments going along, history,
+ * locks, undo and saving. A new item kind needs an entry in KINDS.
+ */
+
+type Kind = AddedItem["kind"];
+interface Example {
+  /** What adds one. */
+  create: NewItemMessage;
+  /** Its size, changed, for the kinds that have one. */
+  size?: { w: number; h: number };
+  /** What the history calls it. */
+  subject?: string;
+}
+
+const at = { x: 1000, y: 2000 };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+const KINDS: Record<Kind, Example> = {
+  note: { create: { type: "note.create", ...at, color: "yellow", text: "Buy milk" }, subject: "Buy milk" },
+  checklist: { create: { type: "checklist.create", ...at, title: "Trip", tasks: [{ text: "Pack" }] }, subject: "Trip" },
+  diagram: { create: { type: "diagram.create", ...at, source: "flowchart LR\n  A --> B" }, size: { w: 600, h: 400 } },
+  shape: { create: { type: "shape.create", shapeType: "rect", ...at, w: 200, h: 120, text: "Box" }, size: { w: 300, h: 200 } },
+  image: { create: { type: "image.create", ...at, w: 300, h: 200, file: "", name: "Beach.png" }, size: { w: 600, h: 400 }, subject: "Beach.png" },
+  video: {
+    create: { type: "video.create", ...at, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+    size: { w: 640, h: 400 },
+    subject: "YouTube video",
+  },
+  widget: { create: { type: "widget.create", ...at, feedId: "sim.riders", view: "kpi" }, size: { w: 500, h: 400 } },
+  model: { create: { type: "model.create", ...at, assetId: "cube" }, size: { w: 400, h: 400 } },
+  stroke: { create: { type: "stroke.create", points: [1000, 2000, 1100, 2050, 1200, 2000], color: "yellow", width: 12 } },
+};
+const names = Object.keys(KINDS) as Kind[];
+/** The names items go by in the messages people read. */
+const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
+  image: ["picture", "pictures", LIMITS.imagesMax],
+  video: ["video", "videos", LIMITS.videosMax],
+};
+
+let server: TestServer;
+let tokens: Record<string, string>;
+/** Signed-in people whose assistants may edit: one for each test that has one, since the rate limit is per person. */
+const EDITORS = Array.from({ length: 40 }, (_, i) => `Ada${i + 1}`);
+let editor = 0;
+const assistantThatEdits = () => server.assistant(tokens[EDITORS[editor++]!]!);
+
+beforeAll(async () => {
+  server = await TestServer.start();
+  tokens = await server.tokens({ ...Object.fromEntries(EDITORS.map((name) => [name, "edit" as const])), Cleo: "comment" });
+  const upload = await fetch(`${server.url}/api/images`, { method: "POST", body: PNG, headers: { origin: server.url } });
+  expect(upload.status).toBe(200);
+  (KINDS.image.create as { file: string }).file = ((await upload.json()) as { file: string }).file;
+}, 60_000);
+afterAll(() => server?.stop());
+
+interface Placed {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  w?: number;
+  h?: number;
+}
+
+/** A message about one item, by its kind: `{ type: "note.update", noteId, … }`. */
+const about = (kind: Kind, action: "update" | "delete" | "restore", id: string, fields: object = {}) =>
+  ({ type: `${kind}.${action}`, [`${kind}Id`]: id, ...fields }) as unknown as ClientMessage;
+const itemIn = (kind: Kind, msg: ServerMessage) => (msg as unknown as Record<Kind, Placed>)[kind];
+
+async function add(person: Person, kind: Kind): Promise<Placed> {
+  const answer = await person.ask(KINDS[kind].create as ClientMessage);
+  expect(answer.type, JSON.stringify(answer)).toBe(`${kind}.upsert`);
+  return itemIn(kind, answer);
+}
+
+async function pin(person: Person, itemId: string, place: { x: number; y: number }): Promise<string> {
+  const answer = await person.ask({ type: "thread.create", body: "Here", anchor: { x: place.x + 10, y: place.y + 10, objectId: itemId, zoom: 1 } });
+  if (answer.type !== "thread.upsert") throw new Error(JSON.stringify(answer));
+  return answer.thread.id;
+}
+
+const errorOf = (msg: ServerMessage) => (msg.type === "error" ? msg.message : `no error, but ${msg.type}`);
+
+/** What a canvas holds, as someone opening it now is told. */
+async function opened(canvasId: string, kind: Kind): Promise<Placed[]> {
+  const person = await server.person("Visitor", canvasId);
+  const snapshot = (await person.sees("snapshot")) as unknown as Record<string, Placed[]>;
+  person.leave();
+  return snapshot[`${kind}s`]!;
+}
+
+describe.each(names)("a person's %s", (kind) => {
+  it("is added, moved, deleted and brought back for everyone on the canvas, and recorded", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const history = (type: string) => eve.sees("history.add", ({ entry }) => entry.type === type);
+
+    const item = await add(bo, kind);
+    // Everyone else is told the same, without the sender's request id.
+    const added = await eve.sees(`${kind}.upsert`);
+    expect(itemIn(kind, added)).toEqual(item);
+    expect(added).not.toHaveProperty("requestId");
+    expect((await history(`${kind}.added`)).entry).toMatchObject({ by: "Bo", [`${kind}Id`]: item.id });
+
+    const from = eve.mark();
+    const to = { x: item.x + 100, y: item.y + 50 };
+    const moved = await bo.ask(about(kind, "update", item.id, to));
+    expect(itemIn(kind, moved)).toMatchObject(to);
+    expect(itemIn(kind, await eve.sees(`${kind}.upsert`, undefined, from))).toEqual(itemIn(kind, moved));
+    expect((await history(`${kind}.moved`)).entry).toMatchObject({ by: "Bo", [`${kind}Id`]: item.id });
+
+    const { size } = KINDS[kind];
+    if (size) {
+      expect(itemIn(kind, await bo.ask(about(kind, "update", item.id, size)))).toMatchObject(size);
+      // Diagrams keep one line in the history for a move or a new size.
+      if (kind !== "diagram") expect((await history(`${kind}.resized`)).entry.by).toBe("Bo");
+    }
+
+    expect(await bo.ask(about(kind, "delete", item.id))).toMatchObject({ type: `${kind}.remove`, [`${kind}Id`]: item.id, by: "Bo" });
+    expect(await eve.sees(`${kind}.remove`)).not.toHaveProperty("requestId");
+    const { subject } = KINDS[kind];
+    expect((await history(`${kind}.deleted`)).entry).toMatchObject({ by: "Bo", ...(subject && { subject }) });
+    expect(await opened(canvasId, kind)).toEqual([]);
+
+    const back = await bo.ask(about(kind, "restore", item.id));
+    expect(itemIn(kind, back)).toMatchObject({ id: item.id, ...to });
+    expect(itemIn(kind, back)).not.toHaveProperty("deletedAt");
+    expect((await history(`${kind}.restored`)).entry.by).toBe("Bo");
+    expect((await opened(canvasId, kind)).map((i) => i.id)).toEqual([item.id]);
+
+    // The sender is told of each change once: by its answer.
+    await bo.settled();
+    const own = bo.messages.filter((m) => m.type.startsWith(`${kind}.`));
+    expect(own.map((m) => "requestId" in m)).toEqual(own.map(() => true));
+  });
+
+  it("answers only the sender when nothing changes, and records nothing", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const item = await add(bo, kind);
+    await eve.sees("history.add", ({ entry }) => entry.type === `${kind}.added`);
+    const from = eve.mark();
+    expect(await bo.ask(about(kind, "update", item.id, { x: item.x, y: item.y }))).toMatchObject({ type: `${kind}.upsert` });
+    expect(await bo.ask(about(kind, "restore", item.id))).toMatchObject({ type: `${kind}.upsert` });
+    await eve.settled();
+    expect(eve.messages.slice(from).map((m) => m.type)).toEqual(["ok"]);
+  });
+
+  it("changes layer without a line in the history", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const item = await add(bo, kind);
+    await bo.sees("history.add", ({ entry }) => entry.type === `${kind}.added`);
+    const from = bo.mark();
+    expect(itemIn(kind, await bo.ask(about(kind, "update", item.id, { z: item.z + 5 }))).z).toBe(item.z + 5);
+    await bo.settled();
+    expect(bo.messages.slice(from).filter((m) => m.type === "history.add")).toEqual([]);
+  });
+
+  it("can't be changed once it's deleted, locked, or on a canvas someone else locked", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [olga, bo] = [await server.person("Olga", canvasId), await server.person("Bo", canvasId)];
+    const item = await add(bo, kind);
+    const to = { x: item.x + 100, y: item.y };
+
+    await bo.ask({ type: "items.flags", items: [{ id: item.id, locked: true }] });
+    for (const msg of [about(kind, "update", item.id, to), about(kind, "delete", item.id)]) expect((await bo.ask(msg)).type).toBe("error");
+    await bo.ask({ type: "items.flags", items: [{ id: item.id, locked: false }] });
+
+    await olga.ask({ type: "canvas.lock", canvasId, locked: true });
+    for (const msg of [about(kind, "update", item.id, to), about(kind, "delete", item.id), about(kind, "restore", item.id)])
+      expect((await bo.ask(msg)).type).toBe("error");
+    expect((await opened(canvasId, kind))[0]).toEqual(item); // none of them did anything
+    expect((await olga.ask(about(kind, "delete", item.id))).type).toBe(`${kind}.remove`); // its owner still can
+    await olga.ask({ type: "canvas.lock", canvasId, locked: false });
+
+    const gone = [errorOf(await bo.ask(about(kind, "update", item.id, to))), errorOf(await bo.ask(about(kind, "delete", item.id)))];
+    expect(gone[0]).toMatch(/no longer exists/);
+    expect(gone[1]).toBe(gone[0]);
+    if (PLAIN[kind]) expect(gone[0]).toBe(`That ${PLAIN[kind][0]} no longer exists.`);
+    expect(errorOf(await bo.ask(about(kind, "restore", "nothing")))).toMatch(/deleted too long ago to bring back/);
+  });
+});
+
+describe.each(names.filter((k) => k !== "stroke"))("a comment pinned to a %s", (kind) => {
+  it("goes along when it's moved, by a person or an assistant", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const item = await add(bo, kind);
+    const threadId = await pin(bo, item.id, item);
+    await bo.ask(about(kind, "update", item.id, { x: item.x + 100, y: item.y + 50 }));
+    const { threads } = await eve.sees("threads.upsert");
+    expect(threads.map((t) => [t.id, t.anchor.x, t.anchor.y])).toEqual([[threadId, item.x + 110, item.y + 60]]);
+
+    const from = eve.mark();
+    const assistant = await assistantThatEdits();
+    await assistant.call("move_items", { canvasId, moves: [{ itemId: item.id, x: item.x, y: item.y }] });
+    await assistant.leave();
+    const again = await eve.sees("threads.upsert", undefined, from);
+    expect(again.threads.map((t) => [t.anchor.x, t.anchor.y])).toEqual([[item.x + 10, item.y + 10]]);
+  });
+});
+
+describe.each(names)("an assistant's change to a %s", (kind) => {
+  /** What others are told of a change to an item, whoever made it: without the times, ids and names that differ. */
+  const told = (person: Person, from: number, id: string) =>
+    person.messages
+      .slice(from)
+      .filter((m) => m.type.startsWith(`${kind}.`) || m.type === "history.add")
+      .map((m) =>
+        JSON.parse(
+          JSON.stringify(m, (key, value: unknown) =>
+            /^(z|at|createdAt|updatedAt|requestId)$/.test(key) || (key === "id" && value !== id)
+              ? undefined
+              : value === id
+                ? "the item"
+                : EDITORS.includes(value as string) || value === "Bo"
+                  ? "someone"
+                  : value,
+          ),
+        ),
+      );
+
+  it("tells everyone and records the same as a person's", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const assistant = await assistantThatEdits();
+    const [byPerson, byAssistant] = [await add(bo, kind), await add(bo, kind)];
+    await bo.settled();
+    await eve.settled();
+    const { size } = KINDS[kind];
+    const to = { x: byPerson.x + 100, y: byPerson.y + 50 };
+
+    let from = eve.mark();
+    await bo.ask(about(kind, "update", byPerson.id, { ...to, ...size }));
+    await bo.ask(about(kind, "delete", byPerson.id));
+    await bo.ask(about(kind, "restore", byPerson.id));
+    await eve.sees("history.add", ({ entry }) => entry.type === `${kind}.restored`, from);
+    const person = told(eve, from, byPerson.id);
+
+    from = eve.mark();
+    await assistant.call("move_items", { canvasId, moves: [{ itemId: byAssistant.id, ...to, ...size }] });
+    await assistant.call("delete_items", { canvasId, itemIds: [byAssistant.id] });
+    await assistant.call("restore_items", { canvasId, itemIds: [byAssistant.id] });
+    await eve.sees("history.add", ({ entry }) => entry.type === `${kind}.restored`, from);
+    expect(told(eve, from, byAssistant.id)).toEqual(person);
+    expect(person.length).toBeGreaterThanOrEqual(6); // three changes, each with its line in the history
+    await assistant.leave();
+  });
+
+  it("is refused for a locked item, and undone with undo_last_change", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const assistant = await assistantThatEdits();
+    const item = await add(bo, kind);
+    const move = { canvasId, moves: [{ itemId: item.id, x: item.x + 100, y: item.y }] };
+
+    await bo.ask({ type: "items.flags", items: [{ id: item.id, locked: true }] });
+    await expect(assistant.call("move_items", move)).rejects.toThrow(/locked/);
+    await expect(assistant.call("delete_items", { canvasId, itemIds: [item.id] })).rejects.toThrow(/locked/);
+    await bo.ask({ type: "items.flags", items: [{ id: item.id, locked: false }] });
+
+    await assistant.call("move_items", move);
+    expect(await assistant.call("undo_last_change", { canvasId })).toMatchObject({ undone: 1, skipped: 0 });
+    expect((await opened(canvasId, kind))[0]).toMatchObject({ x: item.x, y: item.y });
+    await assistant.call("delete_items", { canvasId, itemIds: [item.id] });
+    expect(await opened(canvasId, kind)).toEqual([]);
+    expect(await assistant.call("undo_last_change", { canvasId })).toMatchObject({ undone: 1, skipped: 0 });
+    expect((await opened(canvasId, kind)).map((i) => i.id)).toEqual([item.id]);
+    await assistant.leave();
+  });
+});
+
+describe("pictures and videos", () => {
+  it.each(["image", "video"] as const)("a canvas with as many of the kind %s as it can hold takes no more, added or brought back", async (kind) => {
+    const [, many, max] = PLAIN[kind]!;
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const first = await add(bo, kind);
+    await bo.ask(about(kind, "delete", first.id));
+    const { create } = KINDS[kind];
+    expect((await bo.ask({ type: "items.create", items: Array.from({ length: max }, () => create) })).type).toBe("items.added");
+    const full = `A canvas can hold at most ${max} ${many}.`;
+    expect(errorOf(await bo.ask(create as ClientMessage))).toBe(full);
+    expect(errorOf(await bo.ask(about(kind, "restore", first.id)))).toBe(full);
+    const assistant = await assistantThatEdits();
+    await expect(assistant.call("restore_items", { canvasId, itemIds: [first.id] })).rejects.toThrow(full);
+    await assistant.leave();
+  });
+
+  it("an assistant giving only a width keeps a picture's shape, and a video's height", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const [image, video] = [await add(bo, "image"), await add(bo, "video")];
+    const assistant = await assistantThatEdits();
+    await assistant.call("update_item", { canvasId, itemId: image.id, w: 600 });
+    await assistant.call("update_item", { canvasId, itemId: video.id, w: 600 });
+    await assistant.leave();
+    expect((await opened(canvasId, "image"))[0]).toMatchObject({ w: 600, h: 400 });
+    expect((await opened(canvasId, "video"))[0]).toMatchObject({ w: 600, h: video.h });
+  });
+
+  it("a video's link can be changed by a person, and is recorded; a picture's file can't", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const [image, video] = [await add(bo, "image"), await add(bo, "video")];
+    const url = "https://vimeo.com/76979871";
+    expect(itemIn("video", await bo.ask(about("video", "update", video.id, { url })))).toMatchObject({ url });
+    expect((await bo.sees("history.add", ({ entry }) => entry.type === "video.changed")).entry.subject).toBe("Vimeo video");
+    const same = await bo.ask(about("image", "update", image.id, { file: `${"0".repeat(64)}.png`, name: "Other.png" }));
+    expect(itemIn("image", same)).toEqual(image);
+  });
+});
+
+describe("freeform shapes", () => {
+  const island = [100, 230, 120, 200, 140, 230];
+  it("are placed by an assistant by their points, stretched by a person, and undone exactly", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    await assistant.call("add_items", {
+      canvasId,
+      items: [
+        { kind: "shape", points: island, closed: true, text: "Island" },
+        { kind: "shape", points: [0, 0, 50, 0] },
+      ],
+    });
+    const [shape] = (await bo.sees("items.added")).items;
+    const made = { type: "path", x: 100, y: 200, w: 40, h: 30, points: [0, 30, 20, 0, 40, 30], closed: true, text: "Island" };
+    expect(shape!.item).toMatchObject(made);
+    const itemId = shape!.item.id;
+
+    expect(itemIn("shape", await bo.ask(about("shape", "update", itemId, { w: 77.7, h: 13 })))).toMatchObject({ w: 77.7, h: 13, points: made.points });
+    expect(itemIn("shape", await bo.ask(about("shape", "update", itemId, { w: 40, h: 30 })))).toMatchObject(made);
+
+    const from = bo.mark();
+    await assistant.call("update_item", { canvasId, itemId, points: [0, 0, 10, 0, 10, 10], closed: false });
+    expect(itemIn("shape", await bo.sees("shape.upsert", undefined, from))).toMatchObject({ x: 0, y: 0, w: 10, h: 10, closed: false });
+    const undone = bo.mark();
+    await assistant.call("undo_last_change", { canvasId });
+    expect(itemIn("shape", await bo.sees("shape.upsert", undefined, undone))).toMatchObject(made);
+  });
+
+  it("stay freeform, and aren't added in part", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const items = [
+      { kind: "shape", points: island },
+      { kind: "shape", points: island, style: { shapeType: "rect" } },
+    ];
+    await expect(assistant.call("add_items", { canvasId, items })).rejects.toThrow("Item 2 of 2: Only a path has points.");
+    expect(await opened(canvasId, "shape")).toEqual([]);
+    const rect = await add(bo, "shape");
+    expect(errorOf(await bo.ask(about("shape", "update", rect.id, { shapeType: "path" })))).toMatch(/can't become a path/);
+  });
+});
+
+describe("the server", () => {
+  it("moves, deletes and brings back a selection of every kind at once", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const answer = await bo.ask({ type: "items.create", items: names.map((k) => KINDS[k].create) });
+    if (answer.type !== "items.added") throw new Error(JSON.stringify(answer));
+    expect(answer.items.map((i) => i.kind)).toEqual(names);
+    const itemIds = answer.items.map((i) => i.item.id);
+
+    expect((await bo.ask({ type: "items.update", items: answer.items.map(({ item }) => ({ id: item.id, x: item.x + 7, y: item.y })) })).type).toBe("ok");
+    for (const { kind, item } of answer.items) expect(itemIn(kind, await eve.sees(`${kind}.upsert`)).x).toBe(item.x + 7);
+    expect((await bo.ask({ type: "items.delete", itemIds })).type).toBe("ok");
+    for (const kind of names) await eve.sees(`${kind}.remove`);
+    const from = eve.mark();
+    expect((await bo.ask({ type: "items.restore", itemIds })).type).toBe("ok");
+    for (const kind of names) await eve.sees(`${kind}.upsert`, undefined, from);
+  });
+
+  it("keeps changes to its own canvas, and refuses items of another", async () => {
+    const [one, other] = [await server.canvas("Olga"), await server.canvas("Olga")];
+    const [bo, eve] = [await server.person("Bo", one), await server.person("Eve", other)];
+    const from = eve.mark();
+    const image = await add(bo, "image");
+    expect(errorOf(await eve.ask(about("image", "delete", image.id)))).toBe("That picture no longer exists.");
+    expect(eve.messages.slice(from).filter((m) => m.type.startsWith("image."))).toEqual([]);
+  });
+
+  it("offers an assistant only what its token allows", async () => {
+    const [reader, commenter, editor] = [await server.assistant(), await server.assistant(tokens.Cleo), await assistantThatEdits()];
+    const [reads, comments, edits] = [await reader.tools(), await commenter.tools(), await editor.tools()];
+    expect(reads).not.toContain("add_comment");
+    expect(comments).toContain("add_comment");
+    expect(comments).not.toContain("move_items");
+    expect(edits).toContain("move_items");
+    await expect(server.assistant("ccp_wrong")).rejects.toThrow();
+    await Promise.all([reader.leave(), commenter.leave(), editor.leave()]);
+  });
+
+  it("won't let anyone type a signed-in person's name", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    bo.send({ type: "hello", author: EDITORS[0]!, canvasId });
+    expect((await bo.sees("error")).message).toMatch(/signed-in account/);
+  });
+
+  it("answers what isn't a message it knows with an error, and carries on", async () => {
+    const bo = await server.person("Bo", await server.canvas("Olga"));
+    expect(errorOf(await bo.ask({ type: "nonsense" } as unknown as ClientMessage))).toBe("Unknown message type: nonsense");
+    expect((await add(bo, "note")).id).toBeTruthy();
+  });
+
+  // Last: it restarts the server the others use.
+  it("closes a connection that sends a message too big or not valid text, and carries on for everyone else", async () => {
+    const bo = await server.person("Bo", await server.canvas("Olga"));
+    const closedAfter = (send: (ws: WebSocket) => void) =>
+      new Promise<number>((resolve, reject) => {
+        const ws = new WebSocket(`${server.url.replace("http", "ws")}/ws`, { headers: { "x-forwarded-for": "10.9.0.1" } });
+        ws.once("open", () => send(ws));
+        ws.once("close", resolve);
+        ws.once("error", reject);
+      });
+    expect(await closedAfter((ws) => ws.send("x".repeat(LIMITS.messageBytesMax + 1)))).toBe(1009);
+    expect(await closedAfter((ws) => ws.send(Buffer.from([0xc3, 0x28]), { binary: false }))).toBe(1007);
+    expect((await add(bo, "note")).id).toBeTruthy();
+  });
+
+  it("has everything after a restart: items, deleted ones, comments, locks and history", async () => {
+    const canvasId = await server.canvas("Olga");
+    let bo = await server.person("Bo", canvasId);
+    const items = new Map<Kind, Placed>();
+    for (const kind of names) items.set(kind, await add(bo, kind));
+    const deleted = await add(bo, "image");
+    await bo.ask(about("image", "delete", deleted.id));
+    const threadId = await pin(bo, items.get("video")!.id, at);
+    await bo.ask({ type: "items.flags", items: [{ id: items.get("video")!.id, locked: true }] });
+    await bo.settled();
+
+    await server.restart();
+    bo = await server.person("Bo", canvasId);
+    const snapshot = await bo.sees("snapshot");
+    for (const kind of names) expect((snapshot as unknown as Record<string, Placed[]>)[`${kind}s`]).toEqual([items.get(kind)]);
+    expect(snapshot.threads.map((t) => t.id)).toEqual([threadId]);
+    expect(snapshot.canvas.lockedItems).toEqual([items.get("video")!.id]);
+    expect((await bo.ask(about("image", "restore", deleted.id))).type).toBe("image.upsert");
+    const history = await bo.ask({ type: "history.get" });
+    expect(JSON.stringify(history)).toContain("image.deleted");
+  }, 60_000);
+});

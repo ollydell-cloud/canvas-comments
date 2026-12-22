@@ -90,7 +90,7 @@ import {
   ShapeStore,
   WidgetStore,
 } from "./store.js";
-import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
+import { cleanImageFields, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
 import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setFlags } from "./flags.js";
 import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, makeEach, updateMessage } from "./items.js";
 import {
@@ -169,7 +169,8 @@ import {
   updateNote,
 } from "./notes.js";
 import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
-import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, updateVideo, type VideoChange, videoSubject } from "./videos.js";
+import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, VIDEO_RULES } from "./videos.js";
+import { type ItemOutlet, type SharedKind, SharedItems } from "./sharedItems.js";
 import {
   type AssistantChange,
   addMessage,
@@ -1644,11 +1645,43 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   checklist: { count: (c) => checklists.count(c), max: LIMITS.checklistsMax, name: "checklists" },
   diagram: { count: (c) => diagrams.count(c), max: LIMITS.diagramsMax, name: "diagrams" },
   shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
-  image: { count: (c) => images.count(c), max: LIMITS.imagesMax, name: "pictures" },
-  video: { count: (c) => videos.count(c), max: LIMITS.videosMax, name: "videos" },
+  image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
+  video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
   widget: { count: (c) => widgets.count(c), max: LIMITS.widgetsMax, name: "widgets" },
   model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
   stroke: { count: (c) => strokes.count(c), max: LIMITS.strokesMax, name: "highlighter strokes" },
+};
+
+/** Whose request a change answers. */
+interface Asker {
+  ws: WebSocket;
+  requestId?: string;
+}
+
+/** Comments pinned to an item that moved by (dx, dy) go with it. */
+async function movePinned(canvasId: string, itemId: string, dx: number, dy: number): Promise<void> {
+  const moved = moveNoteThreads(store.list(canvasId), itemId, dx, dy);
+  await Promise.all(moved.map((t) => store.save(t)));
+  if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, canvasId);
+}
+
+/** How the shared path's changes reach people: the sender's copy carries the request id. */
+const ITEM_OUTLET: ItemOutlet<Asker> = {
+  publish(canvasId, msg, to) {
+    broadcast(msg, canvasId, to?.requestId ? to.ws : undefined);
+    this.answer(msg, to);
+  },
+  answer(msg, to) {
+    if (to?.requestId) send(to.ws, { ...msg, requestId: to.requestId } as ServerMessage);
+  },
+  movePinned,
+  record,
+};
+
+/** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
+const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo, Asker>> = {
+  image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
+  video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
 };
 
 /** An item as the MCP tools answer with it: as clients see it. */
@@ -1922,11 +1955,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
   const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
   refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look });
   /** Comments pinned to the item go with it, as when it's dragged. */
-  const moveThreads = async (id: string, from: Point, to: Point) => {
-    const moved = moveNoteThreads(store.list(canvasId), id, to.x - from.x, to.y - from.y);
-    await Promise.all(moved.map((t) => store.save(t)));
-    if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, canvasId);
-  };
+  const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
   switch (found.kind) {
     case "note": {
       const note = found.item;
@@ -1997,27 +2026,10 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       return true;
     }
     // Pictures, videos, widgets and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
-    case "image": {
-      const image = found.item;
-      const from = { x: image.x, y: image.y };
-      const done = updateImage(image, cleanImageFields({ x, y, z, ...pairedSize(image, w, h, true) }), author);
-      if (done.length === 0) return false;
-      await images.put(image);
-      broadcast({ type: "image.upsert", image: publicImage(image) }, canvasId);
-      if (done.includes("position")) await moveThreads(image.id, from, image);
-      for (const c of done) await recordImageChange(image, c, author);
-      return true;
-    }
+    case "image":
     case "video": {
-      const video = found.item;
-      const from = { x: video.x, y: video.y };
-      const done = updateVideo(video, cleanVideoFields({ x, y, z, ...pairedSize(video, w, h, false) }), author);
-      if (done.length === 0) return false;
-      await videos.put(video);
-      broadcast({ type: "video.upsert", video: publicVideo(video) }, canvasId);
-      if (done.includes("position")) await moveThreads(video.id, from, video);
-      for (const c of done) await recordVideoChange(video, c, author);
-      return true;
+      const kind = SHARED[found.kind];
+      return kind.update(found.item, { x, y, z, ...pairedSize(found.item, w, h, kind.rules.keepsShape) }, author);
     }
     case "widget": {
       const widget = found.item;
@@ -2060,6 +2072,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
 
 /** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
 async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
+  if (f.kind === "image" || f.kind === "video") return SHARED[f.kind].remove(f.item, author);
   const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   const at = new Date().toISOString();
   f.item.deletedAt = at;
@@ -2085,16 +2098,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
       await record(canvasId, "shape.deleted", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) }, at);
       break;
-    case "image":
-      await images.put(f.item);
-      broadcast({ type: "image.remove", imageId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "image.deleted", author, { imageId: f.item.id, subject: f.item.name }, at);
-      break;
-    case "video":
-      await videos.put(f.item);
-      broadcast({ type: "video.remove", videoId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "video.deleted", author, { videoId: f.item.id, subject: videoSubject(f.item) }, at);
-      break;
     case "widget": {
       await widgets.put(f.item);
       broadcast({ type: "widget.remove", widgetId: f.item.id, by: author }, canvasId);
@@ -2117,6 +2120,7 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
 
 /** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
 async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
+  if (f.kind === "image" || f.kind === "video") return SHARED[f.kind].bringBack(f.item, author);
   const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   f.item.deletedAt = null;
   f.item.deletedBy = null;
@@ -2140,16 +2144,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await shapes.put(f.item);
       broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
       await record(canvasId, "shape.restored", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) });
-      break;
-    case "image":
-      await images.put(f.item);
-      broadcast({ type: "image.upsert", image: publicImage(f.item) }, canvasId);
-      await record(canvasId, "image.restored", author, { imageId: f.item.id, subject: f.item.name });
-      break;
-    case "video":
-      await videos.put(f.item);
-      broadcast({ type: "video.upsert", video: publicVideo(f.item) }, canvasId);
-      await record(canvasId, "video.restored", author, { videoId: f.item.id, subject: videoSubject(f.item) });
       break;
     case "widget": {
       await widgets.put(f.item);
@@ -2587,36 +2581,6 @@ async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange
   await record(diagram.canvasId, change === "source" ? "diagram.edited" : "diagram.moved", author, fields, diagram.updatedAt);
 }
 
-/** Sends a video change to the canvas's clients; the sender's copy carries the request id. */
-function publishVideo(ws: WebSocket, msg: Extract<ServerMessage, { type: "video.upsert" | "video.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A video on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
-function requireVideo(ws: WebSocket, videoId: unknown) {
-  const canvas = currentCanvas(ws);
-  const video = typeof videoId === "string" ? videos.find(canvas.id, videoId) : undefined;
-  if (!video || video.deletedAt !== null) throw new UserError("That video no longer exists.");
-  return video;
-}
-
-/** Sends a picture change to the canvas's clients; the sender's copy carries the request id. */
-function publishImage(ws: WebSocket, msg: Extract<ServerMessage, { type: "image.upsert" | "image.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A picture on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
-function requireImage(ws: WebSocket, imageId: unknown) {
-  const canvas = currentCanvas(ws);
-  const image = typeof imageId === "string" ? images.find(canvas.id, imageId) : undefined;
-  if (!image || image.deletedAt !== null) throw new UserError("That picture no longer exists.");
-  return image;
-}
-
 /** Sends a shape change to the canvas's clients; the sender's copy carries the request id. */
 function publishShape(ws: WebSocket, msg: Extract<ServerMessage, { type: "shape.upsert" | "shape.remove" }>, requestId?: string): void {
   const canvasId = rooms.get(ws)!;
@@ -2663,9 +2627,8 @@ function itemSubject(f: McpItem): string | undefined {
     case "shape":
       return excerpt(shapeSubject(f.item));
     case "image":
-      return f.item.name;
     case "video":
-      return videoSubject(f.item);
+      return SHARED[f.kind].rules.subject(f.item);
     case "widget":
       return excerpt(widgetSubject(f.item));
     case "model":
@@ -2725,19 +2688,6 @@ async function recordShapeChange(shape: StoredShape, change: ShapeChange, author
       return;
   }
   await record(shape.canvasId, type, author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.updatedAt);
-}
-
-/** Records a change to a picture. A new layer order isn't recorded, as for notes and videos. */
-async function recordImageChange(image: StoredImage, change: ImageChange, author: string): Promise<void> {
-  if (change === "order") return;
-  await record(image.canvasId, change === "position" ? "image.moved" : "image.resized", author, { imageId: image.id, subject: image.name }, image.updatedAt);
-}
-
-/** Records a change to a video. A new layer order isn't recorded, as for notes and diagrams. */
-async function recordVideoChange(video: StoredVideo, change: VideoChange, author: string): Promise<void> {
-  if (change === "order") return;
-  const type = change === "url" ? "video.changed" : change === "position" ? "video.moved" : "video.resized";
-  await record(video.canvasId, type, author, { videoId: video.id, subject: videoSubject(video) }, video.updatedAt);
 }
 
 /** Sends an AI assistant change to the canvas's clients; the sender's copy carries the request id. */
@@ -3918,100 +3868,14 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
       return;
     }
-    case "video.update": {
-      const video = requireVideo(ws, msg.videoId);
-      const fields = cleanVideoFields(msg);
-      const from = { x: video.x, y: video.y };
-      const changes = updateVideo(video, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "video.upsert", video: publicVideo(video), requestId });
-        return;
-      }
-      await videos.put(video);
-      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
-      if (changes.includes("position")) {
-        // Comments pinned to the video go with it.
-        const moved = moveNoteThreads(store.list(video.canvasId), video.id, video.x - from.x, video.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, video.canvasId);
-      }
-      for (const change of changes) await recordVideoChange(video, change, author);
-      return;
-    }
-    case "video.delete": {
-      const video = requireVideo(ws, msg.videoId);
-      video.deletedAt = new Date().toISOString();
-      video.deletedBy = author;
-      await videos.put(video);
-      publishVideo(ws, { type: "video.remove", videoId: video.id, by: author }, cleanRequestId(msg.requestId));
-      await record(video.canvasId, "video.deleted", author, { videoId: video.id, subject: videoSubject(video) }, video.deletedAt);
-      return;
-    }
-    case "video.restore": {
-      const canvas = currentCanvas(ws);
-      const video = typeof msg.videoId === "string" ? videos.find(canvas.id, msg.videoId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (video && video.deletedAt === null) {
-        if (requestId) send(ws, { type: "video.upsert", video: publicVideo(video), requestId }); // already back
-        return;
-      }
-      if (!video || !restorable(video)) throw new UserError("That video was deleted too long ago to bring back.");
-      if (videos.count(canvas.id) >= LIMITS.videosMax) throw new UserError(`A canvas can hold at most ${LIMITS.videosMax} videos.`);
-      video.deletedAt = null;
-      video.deletedBy = null;
-      await videos.put(video);
-      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, requestId);
-      await record(canvas.id, "video.restored", author, { videoId: video.id, subject: videoSubject(video) });
-      return;
-    }
-    case "image.update": {
-      const image = requireImage(ws, msg.imageId);
-      const fields = cleanImageFields({ x: msg.x, y: msg.y, w: msg.w, h: msg.h, z: msg.z });
-      const from = { x: image.x, y: image.y };
-      const changes = updateImage(image, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "image.upsert", image: publicImage(image), requestId });
-        return;
-      }
-      await images.put(image);
-      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, requestId);
-      if (changes.includes("position")) {
-        // Comments pinned to the picture go with it.
-        const moved = moveNoteThreads(store.list(image.canvasId), image.id, image.x - from.x, image.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, image.canvasId);
-      }
-      for (const change of changes) await recordImageChange(image, change, author);
-      return;
-    }
-    case "image.delete": {
-      const image = requireImage(ws, msg.imageId);
-      image.deletedAt = new Date().toISOString();
-      image.deletedBy = author;
-      await images.put(image);
-      publishImage(ws, { type: "image.remove", imageId: image.id, by: author }, cleanRequestId(msg.requestId));
-      await record(image.canvasId, "image.deleted", author, { imageId: image.id, subject: image.name }, image.deletedAt);
-      return;
-    }
-    case "image.restore": {
-      const canvas = currentCanvas(ws);
-      const image = typeof msg.imageId === "string" ? images.find(canvas.id, msg.imageId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (image && image.deletedAt === null) {
-        if (requestId) send(ws, { type: "image.upsert", image: publicImage(image), requestId }); // already back
-        return;
-      }
-      if (!image || !restorable(image)) throw new UserError("That picture was deleted too long ago to bring back.");
-      if (images.count(canvas.id) >= LIMITS.imagesMax) throw new UserError(`A canvas can hold at most ${LIMITS.imagesMax} pictures.`);
-      image.deletedAt = null;
-      image.deletedBy = null;
-      await images.put(image);
-      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, requestId);
-      await record(canvas.id, "image.restored", author, { imageId: image.id, subject: image.name });
-      return;
-    }
+    case "image.update":
+    case "image.delete":
+    case "image.restore":
+      return SHARED.image.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
+    case "video.update":
+    case "video.delete":
+    case "video.restore":
+      return SHARED.video.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "note.create":
     case "checklist.create":
     case "diagram.create":
@@ -4623,6 +4487,9 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
 }
 
 wss.on("connection", (ws, req) => {
+  // A message that's too big or isn't valid WebSocket data: ws closes the connection by itself, and says so here. Without
+  // a listener, Node would stop the whole server, for everyone.
+  ws.on("error", (err) => console.warn("Closed a connection after a bad message:", err.message));
   const visitor = visitorAddress(req, ADDRESS_SOURCE);
   if (connectionsFrom(visitor) >= RATE_LIMITS.connections) {
     ws.close(1008, "Too many connections");
@@ -4720,7 +4587,10 @@ const heartbeat = setInterval(() => {
 }, 30_000);
 
 server.listen(PORT, () => {
-  console.log(`canvas-comments listening on :${PORT} (${store.size} threads on ${canvases.size} canvases in ${DATA_ROOT})`);
+  const address = server.address(); // PORT=0 takes any free one (testkit.ts)
+  console.log(
+    `canvas-comments listening on :${typeof address === "object" ? address?.port : PORT} (${store.size} threads on ${canvases.size} canvases in ${DATA_ROOT})`,
+  );
 });
 
 async function shutdown(signal: string): Promise<void> {

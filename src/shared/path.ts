@@ -2,7 +2,7 @@
  * Freeform shapes (type `path`): an outline through points, closed with a fill (an island) or open (a
  * route). Points are flat, x0, y0, x1, y1, …, like a highlighter stroke's, and drawn stretched to the
  * shape's box, w × h, so moving, resizing and turning one is the same as for any other shape and never
- * changes its points. Shared by the client, the server and the item tools. Pure. See DECISIONS.md (152).
+ * changes its points. Shared by the client, the server and the item tools. Pure. See DECISIONS.md (153).
  */
 import type { Shape } from "./protocol.js";
 import { boundsOfPoints, segmentDistance2 } from "./stroke.js";
