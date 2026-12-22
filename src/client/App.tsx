@@ -37,7 +37,7 @@ import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { ClaimOutlines } from "./canvas/ClaimOutlines.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
 import { type CanvasHandle, type DrawHandler, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
-import { SelectionGroup } from "./canvas/Selection.js";
+import { elementsOf, SelectionGroup } from "./canvas/Selection.js";
 import { alignBoxes, boundsOf as boxAround, distributeBoxes, encloses, groupZ, touches } from "../shared/arrange.js";
 import { boundsOf } from "./canvas/camera.js";
 import { snapPoint } from "./canvas/world.js";
@@ -55,7 +55,7 @@ import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
-import { AssistantButton, CanvasToolbar, ContextToolbar, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import { AssistantButton, CanvasToolbar, ContextToolbar, DownloadFrameButton, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
@@ -65,6 +65,7 @@ import { type ShapePreview, ShapesLayer, isFrameItem, shapeItems as shapesAsItem
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
+import { imageFileName, saveImage } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
@@ -1025,6 +1026,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     },
     [stored, shiftItems],
   );
+  /** A picture of a frame is being made. */
+  const [downloadingFrame, setDownloadingFrame] = useState(false);
+  /** Saves the selected frame, with what's in it and shown, as a picture. */
+  const downloadFrame = async () => {
+    if (selectedShape?.type !== "frame" || !canvas.current || downloadingFrame) return;
+    const { id, x, y, w, h, text, stroke } = selectedShape;
+    setDownloadingFrame(true);
+    try {
+      const picture = await canvas.current.captureFrame({ id, x, y, w, h, outlined: stroke !== null }, elementsOf([id, ...(contents.get(id) ?? [])]));
+      await saveImage(picture, imageFileName(text));
+    } catch (err) {
+      showError(`Couldn't make the picture. ${err instanceof Error ? err.message : ""}`.trim());
+    } finally {
+      setDownloadingFrame(false);
+    }
+  };
   const editShape = useCallback(
     (id: string | null) => {
       if (id && notesReadOnly) return;
@@ -2372,7 +2389,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       {/* At most as wide as the room: a long bar (a shape's options on a phone) wraps instead of covering the tools. */}
                       <div className="pointer-events-auto max-w-full">
                         {selectedLocked ? (
-                          <LockedBar disabled={!connected} onUnlock={() => changes.setFlags([{ id: selectedItemId!, locked: false }])} />
+                          <LockedBar disabled={!connected} onUnlock={() => changes.setFlags([{ id: selectedItemId!, locked: false }])}>
+                            {selectedShape?.type === "frame" && <DownloadFrameButton onDownload={() => void downloadFrame()} busy={downloadingFrame} />}
+                          </LockedBar>
                         ) : grouped ? (
                           <GroupToolbar
                             count={liveGroup.length}
@@ -2420,6 +2439,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onArrange={arrangeSelected}
                             onEditDiagram={editDiagram}
                             onDownloadDiagram={downloadDiagram}
+                            onDownloadFrame={() => void downloadFrame()}
+                            downloadingFrame={downloadingFrame}
                             disabled={!connected}
                           />
                         )}
@@ -2662,10 +2683,11 @@ const frameNote = (hidden: number, locked: number) => {
 };
 
 /** Shown for a selected item that's locked, where its options would be. */
-function LockedBar({ disabled, onUnlock }: { disabled: boolean; onUnlock: () => void }) {
+function LockedBar({ disabled, onUnlock, children }: { disabled: boolean; onUnlock: () => void; children?: React.ReactNode }) {
   return (
     <div role="toolbar" aria-label="Locked item" className="flex items-center gap-3 rounded-full border border-line bg-card py-1 pr-1 pl-4 text-sm shadow-lg">
       <span className="text-muted">Locked</span>
+      {children}
       <button
         className="h-8 cursor-pointer rounded-full bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-50"
         onClick={onUnlock}

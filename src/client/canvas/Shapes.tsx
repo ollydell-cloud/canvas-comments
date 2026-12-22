@@ -278,6 +278,7 @@ const ShapeView = memo(function ShapeView({
       ) : isFrame ? (
         <>
           <div
+            data-frame-box={shape.id}
             className="size-full"
             style={{
               backgroundColor: shown.fill ?? "var(--color-card)",
@@ -287,6 +288,7 @@ const ShapeView = memo(function ShapeView({
           />
           {/* Its name, above it: also what to drag it by when it's full. */}
           <div
+            data-frame-name
             className={`absolute bottom-full left-0 max-w-full pb-1 ${editing ? "w-full" : "truncate"} ${selected ? "text-accent" : "text-muted"}`}
             style={{ fontSize: frameNameSize(shown), fontWeight: 600, lineHeight: 1.25 }}
           >
@@ -316,7 +318,7 @@ const ShapeView = memo(function ShapeView({
           )}
         </div>
       )}
-      {selected && <div aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
+      {selected && <div data-ring aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
       {selected && !readOnly && !editing && !isLine && !isFrame && (
         // Turns the shape about its middle: above its top side, wherever that points.
         <div

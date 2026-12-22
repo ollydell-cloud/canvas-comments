@@ -287,6 +287,8 @@ sidebar_label: Project structure
 │           ├── reshape.test.ts     Tests for reshaping
 │           ├── orientation.ts      A model's orientation: wrapping angles, turning by a drag, where its axes point
 │           ├── orientation.test.ts Tests for orientation, checked against three.js
+│           ├── frameImage.ts       A frame's picture: its size, file name, and saving it (share sheet or download)
+│           ├── frameImage.test.ts  Tests for its size and name
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
 │           ├── ClaimOutlines.tsx Items AI assistants are working on, outlined with their names

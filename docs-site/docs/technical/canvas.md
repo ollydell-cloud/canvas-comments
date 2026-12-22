@@ -157,6 +157,7 @@ The component exposes `CanvasHandle` through `ref`:
 | `focus(x, y, zoom?)` | Centre a world point, at `zoom` if given. Used when opening a thread from the list, at the commenter's saved zoom |
 | `revealRect(rect)` | Pan just enough to bring a screen rectangle fully into view, within `REVEAL_MARGIN`; no movement if it's already in view. Used for the new comment box |
 | `reveal(bounds)` | Bring a world rectangle fully into view (`revealBounds()`): no movement if it's already in view, a pan if it fits at this zoom, else zoom out to fit it; never zooms in. Used for models just taken apart |
+| `captureFrame(frame, elements)` | A frame and the elements of what's in it, as a PNG `Blob`; rejects with what to tell the person. Used for **Download as image** |
 | `captureItems()` | A picture of the items, without comments, as a data URL; null on a blank canvas or if it fails. Used for thumbnails |
 
 ## Items
@@ -272,7 +273,8 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 - **Adding:** the **Frame** tool (`F`), 800 × 600 (`FRAME_DEFAULT_SIZE`), or **Frame them** with several items selected (`frameGroup()`), two grid squares larger all round.
 - **Selecting:** a Shift + drag that starts in a frame draws the rectangle there, and takes a frame only if it encloses it (`encloses()`), so what's in it can be chosen. Shift + click still adds the frame.
 - **Deleting** one with something in it asks whether to delete that too.
-- **Tests:** `frames.test.ts`, `layers.test.ts`.
+- **Download as image** (`downloadFrame()` in `App.tsx`): `captureFrame()` in `thumbnail.ts` copies the frame's element and those of `contents` with `modern-screenshot`, as thumbnails are (`copyLayer()`), cut to the frame's box. Everything else in the items layer is filtered out, and so are names (`[data-frame-name]`), the selection's ring and handles, and widgets' search boxes (`[data-control]`). The theme's hairline round a frame without an outline is made transparent in the copy. `imageScale()` in `frameImage.ts` gives 2 pixels to a world unit, or less so it stays within 4096² pixels (iPhones' limit) and 8192 a side. 3D models and widgets' canvases draw themselves at that scale for it, whatever the zoom: `registerSnapshot()`'s function takes the `scale`. `saveImage()` opens the share sheet on touch devices that can share files, else downloads.
+- **Tests:** `frames.test.ts`, `layers.test.ts`, `frameImage.test.ts`.
 
 ### Layers panel
 

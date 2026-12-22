@@ -99,6 +99,9 @@ interface ContextProps {
   onDelete: () => void;
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
+  /** Downloads the selected frame as a picture; whether one is being made. */
+  onDownloadFrame: () => void;
+  downloadingFrame: boolean;
   /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
   arrange: Record<Arrange, boolean> | null;
   onArrange: (to: Arrange) => void;
@@ -482,6 +485,8 @@ export function ContextToolbar({
   onDelete,
   onEditDiagram,
   onDownloadDiagram,
+  onDownloadFrame,
+  downloadingFrame,
   arrange,
   onArrange,
   disabled,
@@ -640,6 +645,8 @@ export function ContextToolbar({
       ) : selectedShape ? (
         <ShapeOptions
           shape={selectedShape}
+          onDownload={onDownloadFrame}
+          downloading={downloadingFrame}
           onChange={onShapeChange}
           onEdit={onEditShape}
           onEditLook={onEditShapeLook}
@@ -812,8 +819,27 @@ const SHAPE_FONT_SIZES = [12, 16, 20, 24, 32, 48, 64, 96] as const;
 const ALIGN_NEXT = { left: "center", center: "right", right: "left" } as const;
 
 /** The selected shape's options: its type, fill (or a line's colour), and its text's size, weight and alignment. */
+/** Downloads a frame and what's in it as a picture; busy while it's made. */
+export function DownloadFrameButton({ onDownload, busy }: { onDownload: () => void; busy: boolean }) {
+  return (
+    <Tooltip label="Download as image" detail="The frame and what's in it, as a PNG">
+      <button className={BUTTON} aria-label="Download as image" aria-busy={busy} disabled={busy} onClick={onDownload}>
+        {busy ? (
+          <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+        ) : (
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
+      </button>
+    </Tooltip>
+  );
+}
+
 function ShapeOptions({
   shape,
+  onDownload,
+  downloading,
   onChange,
   onEdit,
   onEditLook,
@@ -826,6 +852,9 @@ function ShapeOptions({
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
+  /** A frame's Download as image, and whether it's being made. */
+  onDownload: () => void;
+  downloading: boolean;
   disabled: boolean;
 }) {
   const isLine = shape.type === "line";
@@ -862,6 +891,7 @@ function ShapeOptions({
             </svg>
           </button>
         </Tooltip>
+        <DownloadFrameButton onDownload={onDownload} busy={downloading} />
       </>
     );
   return (
