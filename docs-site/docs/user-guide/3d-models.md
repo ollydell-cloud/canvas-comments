@@ -50,7 +50,7 @@ To put your file in the place of a model that's already there, select that model
 | **.stl** | For 3D printing. It has no colours, so it shows in grey. |
 | **.obj** | Shows in grey too, unless the colours are saved in the shape itself: its **.mtl** file and textures aren't read. |
 
-A file can be at most **25 MB** and have at most 500,000 triangles, and counts towards the **100 MB** of new files each person can add a day. Files compressed with Draco or Meshopt can't be read: save them again without compression.
+A file can be at most **25 MB** and have at most 500,000 triangles, and counts towards the **100 MB** of new files each person can add a day. Compressed files work too: shapes compressed with Draco or Meshopt, and KTX2 textures.
 
 An uploaded model works like the others: move it, resize it, turn it, stretch it, explode it, copy it, comment on it. It keeps its own colours and materials, so its editor has no **Colour** or **Finish**; it has a link to download the file instead. If it was animated, it stands still. Anyone who can open the canvas can see the model and download its file.
 

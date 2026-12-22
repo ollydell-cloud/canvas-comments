@@ -2,11 +2,12 @@
 // someone uploads. Loaded lazily, with three.js, by src/client/modelUpload.ts.
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { glbProblem, gltfProblem, wrapGltf } from "../../shared/gltf.js";
+import { LIMITS } from "../../shared/protocol.js";
+import { gltfLoader, meshesOf, tooDetailed, trianglesIn } from "./gltfLoader.js";
 
 export type ModelFormat = "glb" | "gltf" | "stl" | "obj";
 
@@ -16,9 +17,7 @@ const refusal = (problem: string) =>
   new Error(
     problem.includes("elsewhere")
       ? "This .gltf file keeps parts of the model in other files. Save it as a .glb file, which has everything in one, and add that."
-      : problem.includes("compressed")
-        ? "This file is compressed in a way the canvas can't read. Save it again without compression (Draco or Meshopt)."
-        : `That 3D model can't be shown: ${problem}.`,
+      : `That 3D model can't be shown: ${problem}.`,
   );
 
 /** What a file without colours of its own is drawn in: a matte grey, which the canvas's bright lights show lighter. */
@@ -42,28 +41,14 @@ function fromStl(data: ArrayBuffer): THREE.Object3D {
 /** An OBJ file's objects. Its colours and textures are in other files (.mtl, pictures), so it's plain, or in its vertices' own colours. */
 function fromObj(data: ArrayBuffer): THREE.Object3D {
   const model = new OBJLoader().parse(new TextDecoder().decode(data));
-  const meshes: THREE.Mesh[] = [];
-  model.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-  });
   // Meshes only (no lines or points), and one material each: the file's own only have names here.
   const group = new THREE.Group();
-  for (const mesh of meshes) {
+  for (const mesh of meshesOf(model)) {
     const geometry = mergeVertices(mesh.geometry);
     geometry.clearGroups();
     group.add(new THREE.Mesh(geometry, plain(geometry.hasAttribute("color"))));
   }
   return group;
-}
-
-/** Whether there's a triangle in it to draw. */
-function hasTriangles(scene: THREE.Object3D): boolean {
-  let found = false;
-  scene.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (mesh.isMesh && (mesh.geometry.index?.count ?? mesh.geometry.getAttribute("position")?.count ?? 0) >= 3) found = true;
-  });
-  return found;
 }
 
 /** A 3D model file's bytes as a binary glTF file the server takes (glbProblem()), opened once to be sure it can be drawn. Throws an Error in words for the person. */
@@ -83,7 +68,7 @@ export async function toGlb(data: ArrayBuffer, format: ModelFormat): Promise<Uin
   } else {
     try {
       const model = format === "stl" ? fromStl(data) : fromObj(data);
-      if (!hasTriangles(model)) throw new Error("empty");
+      if (trianglesIn(meshesOf(model)) === 0) throw new Error("empty");
       glb = new Uint8Array((await new GLTFExporter().parseAsync(model, { binary: true })) as ArrayBuffer);
     } catch {
       throw new Error(UNREADABLE);
@@ -91,12 +76,13 @@ export async function toGlb(data: ArrayBuffer, format: ModelFormat): Promise<Uin
   }
   const problem = glbProblem(glb);
   if (problem) throw refusal(problem);
-  let drawable: boolean;
+  let meshes: THREE.Mesh[];
   try {
-    drawable = hasTriangles((await new GLTFLoader().parseAsync(glb.buffer, "")).scene);
+    meshes = meshesOf((await gltfLoader().parseAsync(glb.buffer, "")).scene);
   } catch {
     throw new Error(UNREADABLE);
   }
-  if (!drawable) throw refusal("there's nothing in it");
+  if (trianglesIn(meshes) === 0) throw refusal("there's nothing in it");
+  if (tooDetailed(meshes)) throw refusal(`it has more than ${LIMITS.modelTrianglesMax.toLocaleString("en")} triangles`);
   return glb;
 }
