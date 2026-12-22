@@ -1621,12 +1621,27 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:**
 - **Its colours can't be changed,** as with those made to order. An STL is always grey.
-- **No `.mtl`, `.bin` or texture files beside the model,** and no Draco or Meshopt compression, which many downloaded models use.
+- **No `.mtl`, `.bin` or texture files beside the model,** and no Draco or Meshopt compression, which many downloaded models use (added in 148).
 - **Storage and backups:** up to 25 MB a model.
 
-**Revisit when:** people want to colour an STL, ask for compressed files (three.js has the decoders), or ask an assistant to upload one.
+**Revisit when:** people want to colour an STL, or ask an assistant to upload one.
 
-### 148. Hidden and locked items are lists on the canvas, not fields on each item
+### 148. Compressed 3D models are kept compressed, and unpacked when drawn
+
+**Decision:** Models compressed with Draco, Meshopt or KTX2 can be uploaded. The file is kept as it is, and each browser unpacks it with three.js's decoders, served with the app and fetched only when a model needs them. This replaces the limit in 147.
+
+**Why:**
+- **Many downloaded models use them,** and people can't always save a model again.
+- **Unpacking before upload would undo the point:** files would be several times bigger to store, back up and send, and writing them again can lose materials.
+- **Our own copies of the decoders:** nothing is fetched from another company's server.
+
+**Cost:**
+- **Up to 250 kB more to download** the first time a canvas shows one, and a moment to unpack.
+- **A small file can hold a huge model:** files are checked by what they claim, and their triangles counted again once opened, by everyone who draws them. The server doesn't unpack anything, so one sent past the app's own check is kept, but never drawn.
+
+**Revisit when:** models take noticeably long to show (keep an unpacked copy), or the server has another reason to read models.
+
+### 149. Hidden and locked items are lists on the canvas, not fields on each item
 
 **Decision:** The layers panel hides and locks items for everyone. The canvas keeps two lists of ids, `hiddenItems` and `lockedItems`, changed with one message, `items.flags`. The server refuses changes to locked items from people and assistants alike, in one place (`flags.ts`). A locked item can still change layer, and still moves with its frame. The Canvas Comment project's `spec-design-primitives.md` planned `hidden` and `locked` fields on every item kind.
 

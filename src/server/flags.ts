@@ -6,7 +6,7 @@ import { UserError } from "./threads.js";
 /**
  * Hidden and locked items (items.flags, the layers panel): two lists of ids on the canvas, the same for every kind of
  * item, rather than fields on each. The server refuses changes to locked items from people and assistants alike.
- * See DECISIONS.md (148).
+ * See DECISIONS.md (149).
  */
 
 /** The changes of items.flags: each with an id and `hidden`, `locked` or both. The last for an id wins. At most LIMITS.batchMax. */

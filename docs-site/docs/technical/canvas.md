@@ -319,7 +319,10 @@ Models an AI service made ([AI assistant, Making 3D models](ai-assistant.md#maki
 
 - **From files:** **Upload** in the library, or files dropped on the canvas (`isModelFile()`, by extension: browsers don't know these types), go to `addModelFiles()` in `App.tsx`: each is made ready and uploaded, one at a time, then added in a row centred on the place, or put in the selected model's place (`model.update` with `assetId` and `name`, one undo step). `uploadingModels` shows "Adding a 3D model…". The picker has no `accept` on touch screens, where these types would be greyed out.
 - **Made into a .glb** (`toGlb()` in `modelConvert.ts`, loaded with three.js only when needed, by `uploadModel()` in `src/client/modelUpload.ts`): a `.glb` is sent as it is; a `.gltf` with everything inside is wrapped (`wrapGltf()`); an `.stl` (turned from z up to y up) or `.obj` is read with three.js's loader, its shared vertices merged, and written with `GLTFExporter` in a plain grey, or its vertices' colours.
-- **Checked** with `glbProblem()` (`src/shared/gltf.ts`, tested), the same check the server makes, and opened once with `GLTFLoader`, so a file that can't be drawn is refused before it's sent.
+- **Checked** with `glbProblem()` (`src/shared/gltf.ts`, tested), the same check the server makes, and opened once with the page's loader (`gltfLoader()`), so a file that can't be drawn is refused before it's sent.
+
+- **Compressed files** are kept as they are and unpacked each time they're drawn, so they stay small to store and send. `gltfLoader()` (`gltfLoader.ts`), the page's one glTF loader, has three.js's decoders: Draco and Meshopt for shapes, KTX2 (Basis) for textures. Vite serves Draco's and KTX2's WebAssembly with the app; it's fetched only for a file that needs it.
+- **Files that unpack to too much:** `glbProblem()` refuses one that says it has more corners than 500,000 triangles need, or Meshopt data unpacking to over 160 MB. A Draco file can hold more than it says, so triangles are counted again once it's open (`tooDetailed()`), before it's uploaded and by everyone who draws it ("Couldn't load this model").
 
 ### Editing
 

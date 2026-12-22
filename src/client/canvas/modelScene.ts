@@ -2,7 +2,6 @@
 // WebGL renderer (glRenderer.ts) draws every model, each into its own 2D canvas: browsers allow only
 // about 16 WebGL contexts per page, and a canvas can hold up to LIMITS.modelsMax models. Loaded lazily, with three.js.
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import {
   type Finish,
@@ -17,6 +16,7 @@ import {
 } from "../../shared/modelLibrary.js";
 import { type Pieces, explodePositions, findFaces, findPieces } from "./explode.js";
 import { FIT_RADIUS, fitted, joinSeams, reshapePositions } from "./reshape.js";
+import { gltfLoader, meshesOf, tooDetailed } from "./gltfLoader.js";
 import { MAX_DRAW_SIDE, renderInto, sharedRenderer } from "./glRenderer.js";
 import type { PartPlace } from "./extractLayout.js";
 
@@ -198,7 +198,6 @@ function withOwnLook(scene: THREE.Object3D, meshes: THREE.Mesh[], turn: number):
 }
 
 const sources = new Map<string, Promise<Source>>();
-let loader: GLTFLoader | null = null;
 
 /** Each library model's parts, and each part's pieces, on their own, by part id or piece number: made once, from its geometry (partOf(), pieceOf()). */
 const subsets = new WeakMap<Source, Map<string, Source>>();
@@ -285,18 +284,18 @@ const shownOf = (source: Source, look: { part: string | null; piece: number | nu
 function load(assetId: string): Promise<Source> {
   let source = sources.get(assetId);
   if (!source) {
-    loader ??= new GLTFLoader();
-    source = loader.loadAsync(modelUrl(assetId)).then((gltf) => {
-      const meshes: THREE.Mesh[] = [];
-      gltf.scene.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    source = gltfLoader()
+      .loadAsync(modelUrl(assetId))
+      .then((gltf) => {
+        const meshes = meshesOf(gltf.scene);
+        if (meshes.length === 0) throw new Error(`No mesh in ${assetId}`);
+        // Checked before it was uploaded, in that person's browser: nobody else's need trust that.
+        if (tooDetailed(meshes)) throw new Error(`Too many triangles in ${assetId}`);
+        // The making service's models face +x; glTF files face +z, where the canvas looks from.
+        if (hasOwnLook(assetId)) return withOwnLook(gltf.scene, meshes, isGenerated(assetId) ? -Math.PI / 2 : 0);
+        const doubleSided = (meshes[0]!.material as THREE.Material).side === THREE.DoubleSide;
+        return { ...joined(meshes), doubleSided };
       });
-      if (meshes.length === 0) throw new Error(`No mesh in ${assetId}`);
-      // The making service's models face +x; glTF files face +z, where the canvas looks from.
-      if (hasOwnLook(assetId)) return withOwnLook(gltf.scene, meshes, isGenerated(assetId) ? -Math.PI / 2 : 0);
-      const doubleSided = (meshes[0]!.material as THREE.Material).side === THREE.DoubleSide;
-      return { ...joined(meshes), doubleSided };
-    });
     // A failed load can be tried again later.
     source.catch(() => sources.delete(assetId));
     sources.set(assetId, source);
