@@ -14,6 +14,8 @@ const CANVAS: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  hiddenItems: [],
+  lockedItems: [],
   ...DEFAULT_CANVAS_OPTIONS,
 };
 

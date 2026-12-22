@@ -14,6 +14,7 @@ import type {
   Thread,
   Video,
   Widget,
+  ItemFlagChange,
   ItemPlacementChange,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
@@ -73,6 +74,8 @@ export type Step =
   | { kind: "strokeSwap"; restore: string[]; remove: string[] }
   /** Several items of any kinds, each to a place or layer: a selection moved, aligned or layered (items.update). */
   | { kind: "items"; items: ItemPlacementChange[] }
+  /** Items hidden, shown, locked or unlocked (items.flags), each to what it was. */
+  | { kind: "flags"; canvasId: string; items: ItemFlagChange[] }
   | { kind: "itemsDelete"; itemIds: string[] }
   | { kind: "itemsRestore"; itemIds: string[] };
 
@@ -100,6 +103,17 @@ function placementsToMake(state: State, items: readonly ItemPlacementChange[]): 
     const moves = change.x !== undefined && (change.x !== item.x || change.y !== item.y);
     const layers = change.z !== undefined && change.z !== item.z;
     if (moves || layers) out.push({ id: change.id, ...(moves && { x: change.x, y: change.y }), ...(layers && { z: change.z }) });
+  }
+  return out;
+}
+
+/** Each change's flags that differ from the canvas's now. */
+function flagsToSet(canvas: Canvas, items: readonly ItemFlagChange[]): ItemFlagChange[] {
+  const out: ItemFlagChange[] = [];
+  for (const { id, hidden, locked } of items) {
+    const hides = hidden !== undefined && hidden !== canvas.hiddenItems.includes(id);
+    const locks = locked !== undefined && locked !== canvas.lockedItems.includes(id);
+    if (hides || locks) out.push({ id, ...(hides && { hidden }), ...(locks && { locked }) });
   }
   return out;
 }
@@ -407,6 +421,10 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       const items = placementsToMake(state, step.items);
       return items.length ? { type: "items.update", items } : "unchanged";
     }
+    case "flags": {
+      const items = state.canvas?.id === step.canvasId ? flagsToSet(state.canvas, step.items) : step.items;
+      return items.length ? { type: "items.flags", items } : "unchanged";
+    }
     case "itemsDelete": {
       const itemIds = step.itemIds.filter((id) => itemIn(state, id));
       return itemIds.length ? { type: "items.delete", itemIds } : "unchanged";
@@ -541,6 +559,16 @@ export function inverse(step: Step, state: State): Step | null {
       }
       return items.length ? { kind: "items", items } : null;
     }
+    case "flags": {
+      // Only what the step changes goes back.
+      if (state.canvas?.id !== step.canvasId) return null;
+      const items = flagsToSet(state.canvas, step.items).map(({ id, hidden, locked }) => ({
+        id,
+        ...(hidden !== undefined && { hidden: !hidden }),
+        ...(locked !== undefined && { locked: !locked }),
+      }));
+      return items.length ? { ...step, items } : null;
+    }
     case "itemsDelete":
       return { kind: "itemsRestore", itemIds: step.itemIds };
     case "itemsRestore":
@@ -651,6 +679,12 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const step = inverse({ kind: "items", items: msg.items }, state);
       const moves = msg.items.some((i) => i.x !== undefined);
       return step && { step, label: moves ? "move items" : "layer order" };
+    }
+    case "items.flags": {
+      const step = state.canvas && inverse({ kind: "flags", canvasId: state.canvas.id, items: msg.items }, state);
+      const first = msg.items[0];
+      const label = first?.hidden !== undefined ? (first.hidden ? "hide" : "show") : first?.locked ? "lock" : "unlock";
+      return step && { step, label };
     }
     case "items.delete": {
       const itemIds = msg.itemIds.filter((id) => itemIn(state, id));

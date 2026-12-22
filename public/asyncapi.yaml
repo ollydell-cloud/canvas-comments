@@ -144,6 +144,7 @@ channels:
       itemsUpdate: { $ref: "#/components/messages/itemsUpdate" }
       itemsDelete: { $ref: "#/components/messages/itemsDelete" }
       itemsRestore: { $ref: "#/components/messages/itemsRestore" }
+      itemsFlags: { $ref: "#/components/messages/itemsFlags" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -715,6 +716,17 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/itemsRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsAnswers }
+  receiveItemsFlags:
+    action: receive
+    title: Hide, show, lock or unlock items of any kinds
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsFlags" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/canvasUpsert"
+        - $ref: "#/channels/socket/messages/ok"
+        - $ref: "#/channels/socket/messages/error"
   receiveAssistantCreate:
     action: receive
     title: Add an AI assistant
@@ -2072,6 +2084,29 @@ components:
         properties:
           type: { const: items.restore }
           itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsFlags:
+      name: items.flags
+      title: items.flags
+      summary: Hide, show, lock or unlock items of any kinds, for everyone. Anyone, unless the canvas is locked. Answered with canvas.upsert, or ok when nothing changed.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, items]
+        properties:
+          type: { const: items.flags }
+          items:
+            type: array
+            minItems: 1
+            maxItems: 500
+            items:
+              type: object
+              required: [id]
+              anyOf: [{ required: [hidden] }, { required: [locked] }]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                hidden: { type: boolean }
+                locked: { type: boolean }
           requestId: { $ref: "#/components/schemas/RequestId" }
     assistantCreate:
       name: assistant.create
@@ -3502,6 +3537,8 @@ components:
         wallpaper: { oneOf: [{ $ref: "#/components/schemas/CanvasWallpaper" }, { $ref: "#/components/schemas/ImageFile" }, { type: "null" }], description: "A picture over the background colour: one of the app's, an uploaded file (shown from /api/images/<file>), or none." }
         grid: { $ref: "#/components/schemas/CanvasGrid" }
         snap: { type: boolean, description: Whether items moved or added snap to the 24-pixel grid. }
+        hiddenItems: { type: array, items: { $ref: "#/components/schemas/Id" }, description: Items hidden from everyone (items.flags). Not in the canvases list. }
+        lockedItems: { type: array, items: { $ref: "#/components/schemas/Id" }, description: "Items that can't be changed, moved or deleted until they're unlocked (items.flags). Not in the canvases list." }
     CanvasBackground:
       type: string
       description: The background colour; default follows the light or dark theme (CANVAS_BACKGROUNDS).
@@ -3618,6 +3655,10 @@ components:
         - stroke.deleted
         - stroke.restored
         - stroke.erased
+        - items.hidden
+        - items.shown
+        - items.locked
+        - items.unlocked
         - video.added
         - video.changed
         - video.moved
@@ -3658,7 +3699,7 @@ components:
         subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), the picture's name, or the AI assistant's name (Claude assistant), when it happened." }
         from: { type: string, description: "canvas.renamed: the old name. canvas.background, canvas.wallpaper and canvas.grid: the old one's name (None for no picture, Own picture for an uploaded one). assistant.changed: the old service (Claude)." }
         to: { type: string, description: "canvas.renamed: the new name; canvas.background, canvas.wallpaper and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
-        count: { type: integer, minimum: 1, description: "threads.resolved and threads.reopened: how many." }
+        count: { type: integer, minimum: 1, description: "threads.resolved, threads.reopened, items.hidden, items.shown, items.locked and items.unlocked: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:
       allOf:

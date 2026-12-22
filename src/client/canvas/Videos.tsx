@@ -38,16 +38,25 @@ interface LayerProps extends VideoHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: videos can't be changed (they can still be played). */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here. */
+  lockedIds: ReadonlySet<string>;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's videos, in world space, stacked with the other items by `layers`. */
-export function VideosLayer({ videos, selectedId, layers, ...rest }: LayerProps) {
+export function VideosLayer({ videos, selectedId, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {videos.map((video) => (
-        <VideoFrame key={video.id} video={video} layer={layers.get(video.id) ?? 0} selected={video.id === selectedId} {...rest} />
+        <VideoFrame
+          key={video.id}
+          video={video}
+          layer={layers.get(video.id) ?? 0}
+          selected={video.id === selectedId}
+          {...rest}
+          readOnly={rest.readOnly || lockedIds.has(video.id)}
+        />
       ))}
     </>
   );

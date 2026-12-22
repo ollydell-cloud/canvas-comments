@@ -94,6 +94,8 @@ interface LayerProps extends StrokeHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: strokes can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
   /** While the eraser rubs: what's left of each stroke it touched (world coordinates; none: all rubbed out). */
@@ -101,11 +103,20 @@ interface LayerProps extends StrokeHandlers {
 }
 
 /** The canvas's highlighter strokes, in world space, stacked with the other items by `layers`. */
-export function StrokesLayer({ strokes, selectedId, layers, erasing, ...rest }: LayerProps) {
+export function StrokesLayer({ strokes, selectedId, layers, erasing, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {strokes.map((s) => (
-        <StrokeView key={s.id} stroke={s} selected={s.id === selectedId} layer={layers.get(s.id) ?? 0} pieces={erasing?.get(s.id)} {...rest} />
+        <StrokeView
+          key={s.id}
+          stroke={s}
+          selected={s.id === selectedId}
+          layer={layers.get(s.id) ?? 0}
+          pieces={erasing?.get(s.id)}
+          {...rest}
+          readOnly={rest.readOnly || lockedIds.has(s.id)}
+          locked={lockedIds.has(s.id)}
+        />
       ))}
     </>
   );
@@ -117,11 +128,12 @@ interface ViewProps extends StrokeHandlers {
   selected: boolean;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
   /** Shown instead of its line while the eraser rubs it: the pieces left (world coordinates). */
   pieces?: number[][];
 }
 
-const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, readOnly, pieces, onSelect, onMove, onComment }: ViewProps) {
+const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, readOnly, locked, pieces, onSelect, onMove, onComment }: ViewProps) {
   const world = use(WorldContext);
   const zoom = use(SettledZoomContext);
   /** Where the stroke is shown while it's dragged, and until the server has the move. */
@@ -169,6 +181,7 @@ const StrokeView = memo(function StrokeView({ stroke, layer, selected, tool, rea
       className="pointer-events-none absolute top-0 left-0"
       style={{ width: stroke.w, height: stroke.h, transform: `translate(${x}px, ${y}px)`, zIndex: layer }}
       data-stroke={stroke.id}
+      data-locked={locked || undefined}
     >
       {selected && (
         // The box around it, just outside the line, the same on screen at any zoom (once the zoom settles).

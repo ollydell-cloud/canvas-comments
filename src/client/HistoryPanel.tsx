@@ -197,6 +197,16 @@ export function HistoryItem({
   );
 }
 
+/** Items hidden, shown, locked or unlocked: one by its words, or how many. */
+const flagged = (what: string, count: number | undefined, subject: ReactNode): ReactNode =>
+  count === 1 ? (
+    <>
+      {what} an item{subject && <>:{subject}</>}
+    </>
+  ) : (
+    `${what} ${count} items`
+  );
+
 /** What happened, after the person's name. */
 function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
   const quote = (text: string | undefined) => text && <span className="text-fg">“{text}”</span>;
@@ -268,6 +278,14 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a comment in{subject}</>;
     case "comment.restored":
       return <>brought back a comment in{subject}</>;
+    case "items.hidden":
+      return flagged("hid", entry.count, subject);
+    case "items.shown":
+      return flagged("showed", entry.count, subject);
+    case "items.locked":
+      return flagged("locked", entry.count, subject);
+    case "items.unlocked":
+      return flagged("unlocked", entry.count, subject);
     case "note.added":
       return "added a sticky note";
     case "note.edited":

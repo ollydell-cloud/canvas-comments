@@ -45,16 +45,26 @@ interface LayerProps extends ImageHandlers {
   selectedId: string | null;
   /** Locked by someone else, or not connected: pictures can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's pictures, in world space, stacked with the other items by `layers`. */
-export function ImagesLayer({ images, selectedId, layers, ...rest }: LayerProps) {
+export function ImagesLayer({ images, selectedId, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {images.map((image) => (
-        <ImageFrame key={image.id} image={image} layer={layers.get(image.id) ?? 0} selected={image.id === selectedId} {...rest} />
+        <ImageFrame
+          key={image.id}
+          image={image}
+          layer={layers.get(image.id) ?? 0}
+          selected={image.id === selectedId}
+          {...rest}
+          readOnly={rest.readOnly || lockedIds.has(image.id)}
+          locked={lockedIds.has(image.id)}
+        />
       ))}
     </>
   );
@@ -66,9 +76,10 @@ interface FrameProps extends ImageHandlers {
   selected: boolean;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
-const ImageFrame = memo(function ImageFrame({ image, layer, selected, tool, readOnly, onSelect, onMove, onResize, onComment }: FrameProps) {
+const ImageFrame = memo(function ImageFrame({ image, layer, selected, tool, readOnly, locked, onSelect, onMove, onResize, onComment }: FrameProps) {
   const world = use(WorldContext);
   /** Where and how big it's shown while dragged or resized, and until the server has the change. */
   const [dragAt, setDragAt] = useState<{ x: number; y: number } | null>(null);
@@ -141,6 +152,7 @@ const ImageFrame = memo(function ImageFrame({ image, layer, selected, tool, read
     <div
       data-no-pan
       data-image={image.id}
+      data-locked={locked || undefined}
       role="img"
       aria-label={image.name}
       tabIndex={0}

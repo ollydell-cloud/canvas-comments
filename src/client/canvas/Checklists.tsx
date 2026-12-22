@@ -55,12 +55,14 @@ interface LayerProps extends ChecklistHandlers {
   editing: { checklistId: string; session: string } | null;
   /** Locked by someone else, or not connected: checklists can't be changed. */
   readOnly: boolean;
+  /** Items locked in the layers panel: not changed here, and clicks go through them. */
+  lockedIds: ReadonlySet<string>;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
 }
 
 /** The canvas's checklists, in world space, stacked with the notes, diagrams, widgets and models by `layers`. */
-export function ChecklistsLayer({ checklists, selectedId, editing, layers, ...rest }: LayerProps) {
+export function ChecklistsLayer({ checklists, selectedId, editing, layers, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {checklists.map((c) => (
@@ -71,6 +73,8 @@ export function ChecklistsLayer({ checklists, selectedId, editing, layers, ...re
           session={editing?.checklistId === c.id ? editing.session : null}
           layer={layers.get(c.id) ?? 0}
           {...rest}
+          readOnly={rest.readOnly || lockedIds.has(c.id)}
+          locked={lockedIds.has(c.id)}
         />
       ))}
     </>
@@ -85,6 +89,7 @@ interface ViewProps extends ChecklistHandlers {
   session: string | null;
   tool: Tool;
   readOnly: boolean;
+  locked: boolean;
 }
 
 const ChecklistView = memo(function ChecklistView({
@@ -94,6 +99,7 @@ const ChecklistView = memo(function ChecklistView({
   session,
   tool,
   readOnly,
+  locked,
   onSelect,
   onEdit,
   onStopEdit,
@@ -161,6 +167,7 @@ const ChecklistView = memo(function ChecklistView({
     <div
       data-no-pan
       data-checklist={checklist.id}
+      data-locked={locked || undefined}
       role="group"
       aria-label={checklistLabel(checklist)}
       tabIndex={editing ? -1 : 0}

@@ -18,6 +18,7 @@ import {
   type ShapeType,
   type Widget,
   type WidgetView,
+  type ItemFlagChange,
   type ItemPlacementChange,
 } from "../shared/protocol.js";
 import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
@@ -85,6 +86,7 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "shape.update",
   "shape.delete",
   "items.update",
+  "items.flags",
   "items.delete",
 ]);
 
@@ -159,6 +161,8 @@ export interface Undo {
   deleteShape: (shapeId: string) => boolean;
   /** Moves or re-layers several items of any kinds at once: one undo step. */
   updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
+  /** Hides, shows, locks or unlocks items (the layers panel): one step, or one per LIMITS.batchMax. */
+  setFlags: (items: ItemFlagChange[]) => void;
   /** Deletes several items of any kinds at once: one undo step. */
   deleteItems: (itemIds: string[]) => boolean;
   /** Rubs the eraser along `path` (world coordinates, flat), `radius` either side. Resolves with what changed, or null if it touched nothing. */
@@ -387,6 +391,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
   const updateItems = useCallback((items: ItemPlacementChange[]) => change({ type: "items.update", items }), [change]);
+  const setFlags = useCallback(
+    (items: ItemFlagChange[]) => {
+      for (let i = 0; i < items.length; i += LIMITS.batchMax) change({ type: "items.flags", items: items.slice(i, i + LIMITS.batchMax) })?.catch(() => {});
+    },
+    [change],
+  );
   const deleteItems = useCallback((itemIds: string[]) => change({ type: "items.delete", itemIds }) !== null, [change]);
   const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
   const resolveThreads = useCallback(
@@ -477,6 +487,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
     updateShape,
     deleteShape,
     updateItems,
+    setFlags,
     deleteItems,
     createStroke,
     updateStroke,

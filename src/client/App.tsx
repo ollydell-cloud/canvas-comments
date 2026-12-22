@@ -65,6 +65,8 @@ import { type ShapePreview, ShapesLayer, isFrameItem, shapeItems as shapesAsItem
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
+import { LayersButton, LayersPanel } from "./LayersPanel.js";
+import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
 import { MentionsContext, useMyAgents } from "./mentionsContext.js";
@@ -94,9 +96,9 @@ import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
-import { carried, type Framed, frameContents } from "../shared/frames.js";
+import { carried, type Framed, frameContents, framesOf } from "../shared/frames.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
-import { type Arrange, arrangeOptions, arrangedZ, layerRanks } from "../shared/layers.js";
+import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
 import { CLIPBOARD_TYPE, type CopiedItem, PASTE_OFFSET, clipboardText, copyItem, itemToPaste } from "./canvas/clipboard.js";
 
 const VIEW_KEY = "canvas-comments:view";
@@ -162,10 +164,35 @@ export function App() {
   return <Board key={route.canvasId} canvasId={route.canvasId} {...user} />;
 }
 
+const NO_IDS: readonly string[] = [];
+
+/** A kind's items without the hidden ones: the same list when none is, so nothing is drawn again. */
+function useShown<T extends { id: string }>(items: T[], hidden: ReadonlySet<string>): T[] {
+  return useMemo(() => (items.some((i) => hidden.has(i.id)) ? items.filter((i) => !hidden.has(i.id)) : items), [items, hidden]);
+}
+
 function Board({ author, color, onChange, signedIn, canvasId }: { author: string; color: string; onChange: () => void; signedIn: boolean; canvasId: string }) {
-  const rt = useRealtime(author, color, canvasId);
+  const live = useRealtime(author, color, canvasId);
   // Changes go through undo, so the person's own can be undone and redone.
-  const changes = useUndo(rt, author);
+  const changes = useUndo(live, author);
+  // Hidden and locked in the layers panel, for everyone. `rt` has only the items shown; `live` has them all, for
+  // the layers panel and for what frames carry.
+  const hiddenIds = live.canvas?.hiddenItems ?? NO_IDS;
+  const hidden = useMemo(() => new Set(hiddenIds), [hiddenIds]);
+  const lockedItemIds = live.canvas?.lockedItems ?? NO_IDS;
+  const lockedIds = useMemo(() => new Set(lockedItemIds), [lockedItemIds]);
+  const rt = {
+    ...live,
+    notes: useShown(live.notes, hidden),
+    diagrams: useShown(live.diagrams, hidden),
+    widgets: useShown(live.widgets, hidden),
+    models: useShown(live.models, hidden),
+    checklists: useShown(live.checklists, hidden),
+    videos: useShown(live.videos, hidden),
+    images: useShown(live.images, hidden),
+    shapes: useShown(live.shapes, hidden),
+    strokes: useShown(live.strokes, hidden),
+  };
   const canvasName = rt.canvas?.name;
   useEffect(fixPageZoom, []);
   useEffect(() => {
@@ -174,30 +201,42 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The canvas's items: a fixed set for its template, empty on a blank canvas (or until it has loaded). */
   const items = rt.canvas ? TEMPLATE_ITEMS[rt.canvas.template] : NO_ITEMS;
   // One stack for notes, diagrams and widgets (shared/layers.ts): each one's z-index, and moving the selected one.
-  const stacked = useMemo(
-    () => [...rt.notes, ...rt.diagrams, ...rt.widgets, ...rt.models, ...rt.checklists, ...rt.videos, ...rt.images, ...rt.shapes, ...rt.strokes],
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.shapes, rt.strokes],
+  const everyStacked = useMemo(
+    () => [
+      ...live.notes,
+      ...live.diagrams,
+      ...live.widgets,
+      ...live.models,
+      ...live.checklists,
+      ...live.videos,
+      ...live.images,
+      ...live.shapes,
+      ...live.strokes,
+    ],
+    [live.notes, live.diagrams, live.widgets, live.models, live.checklists, live.videos, live.images, live.shapes, live.strokes],
   );
-  const layers = useMemo(() => layerRanks(stacked), [stacked]);
+  const stacked = useShown(everyStacked, hidden);
+  const layers = useMemo(() => layerRanks(everyStacked), [everyStacked]);
   /**
    * The sticky notes, diagrams and widgets as items: comments can be pinned to them, and the thumbnail
    * shows them. Bottom first, so the thumbnail's fingerprint changes with their layer order too.
    */
-  const noteItems = useMemo(
+  const everyItem = useMemo(
     () =>
       [
-        ...modelsAsItems(rt.models),
-        ...widgetsAsItems(rt.widgets),
-        ...videosAsItems(rt.videos),
-        ...imagesAsItems(rt.images),
-        ...shapesAsItems(rt.shapes),
-        ...diagramsAsItems(rt.diagrams),
-        ...checklistsAsItems(rt.checklists),
-        ...asItems(rt.notes),
-        ...strokesAsItems(rt.strokes),
+        ...modelsAsItems(live.models),
+        ...widgetsAsItems(live.widgets),
+        ...videosAsItems(live.videos),
+        ...imagesAsItems(live.images),
+        ...shapesAsItems(live.shapes),
+        ...diagramsAsItems(live.diagrams),
+        ...checklistsAsItems(live.checklists),
+        ...asItems(live.notes),
+        ...strokesAsItems(live.strokes),
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
-    [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.videos, rt.images, rt.shapes, rt.strokes, layers],
+    [live.notes, live.diagrams, live.widgets, live.models, live.checklists, live.videos, live.images, live.shapes, live.strokes, layers],
   );
+  const noteItems = useShown(everyItem, hidden);
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
@@ -284,6 +323,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [group, setGroup] = useState<string[]>([]);
   /** The AI assistant's panel, each person's own to open; and the API keys dialog opened from it (on its provider). */
   const [showAssistant, setShowAssistant] = useState(false);
+  /** The layers panel, each person's own to open. */
+  const [showLayers, setShowLayers] = useState(false);
+  const toggleLayers = useCallback(() => setShowLayers((v) => !v), []);
   const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
   /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
   const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
@@ -939,7 +981,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- Shapes and text ----------
   const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
-  const framed = useMemo((): Framed[] => noteItems.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i) })), [noteItems]);
+  const framed = useMemo((): Framed[] => everyItem.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i) })), [everyItem]);
   const contents = useMemo(() => frameContents(framed), [framed]);
   /** A frame being deleted that has something in it: asks what to do with that. */
   const [deletingFrame, setDeletingFrame] = useState<string | null>(null);
@@ -961,7 +1003,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     [createShape, chooseTool, place],
   );
   const changeShape = useCallback((id: string, fields: ShapeFields, merge?: string) => updateShape(id, fields, merge), [updateShape]);
-  const stored = useMemo(() => new Map(stacked.map((i) => [i.id, i])), [stacked]);
+  const stored = useMemo(() => new Map(everyStacked.map((i) => [i.id, i])), [everyStacked]);
+  /** What's deleted with a frame: not what's locked. */
+  const deletable = (frameId: string | null) => (frameId ? (contents.get(frameId) ?? []).filter((id) => !lockedIds.has(id)) : []);
   /** Moves each of these items by its own shift, and what the frames among them hold: one change, one undo step. */
   const shiftItems = useCallback(
     (shifts: ReadonlyMap<string, { dx: number; dy: number }>) => {
@@ -990,7 +1034,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     [notesReadOnly],
   );
   const removeShape = (id: string) => {
-    if (contents.get(id)?.length) return setDeletingFrame(id);
+    if (deletable(id).length) return setDeletingFrame(id);
     deleteShape(id);
     setSelectedShapeId(null);
     setEditingShapeId(null);
@@ -1103,7 +1147,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The canvas's strokes and the eraser's size, for the erase handler, which stays the same object. */
   const eraserState = useRef({ strokes: rt.strokes, size: eraserSize, deselect: () => {} });
   useEffect(() => {
-    eraserState.current = { strokes: rt.strokes, size: eraserSize, deselect: deselectAll };
+    // Not locked ones, which the server keeps whole too.
+    eraserState.current = { strokes: rt.strokes.filter((s) => !lockedIds.has(s.id)), size: eraserSize, deselect: deselectAll };
   });
   const erase = useMemo<DrawHandler>(() => {
     // Once a frame: finds the strokes near the path's new part, then cuts every stroke touched with the whole path.
@@ -1183,6 +1228,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedShape ??
     selectedStroke;
   const selectedItemId = selectedItem?.id;
+  /** The one selected item is locked: it can only be unlocked, or change layer. */
+  const selectedLocked = !!selectedItemId && lockedIds.has(selectedItemId);
   const arrangeable = useMemo(
     () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
     [selectedItemId, notesReadOnly, stacked],
@@ -1245,15 +1292,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const grouped = liveGroup.length >= 2 && !notesReadOnly;
   const groupBoxes = useMemo(() => liveGroup.map((id) => ({ ...boxes.get(id)!, id })), [liveGroup, boxes]);
   const groupBounds = useMemo(() => boxAround(groupBoxes), [groupBoxes]);
+  /** Whether an item can be one of several selected: a locked one would hold the others back. */
+  const pickable = (id: string) => kinds.has(id) && !lockedIds.has(id);
   /** What's selected now, as ids: the several, or the one. */
   const selectedIds = () => (grouped ? liveGroup : selectedItemId ? [selectedItemId] : []);
   /** Selects these items: two or more as a group, one on its own, none for nothing. */
   const selectIds = (ids: string[]) => {
-    const live = ids.filter((id) => kinds.has(id)).slice(0, LIMITS.batchMax);
-    if (live.length >= 2) {
+    const found = ids.filter(pickable).slice(0, LIMITS.batchMax);
+    if (found.length >= 2) {
       deselectEach();
-      setGroup(live);
-    } else if (live.length === 1) selectOne(kinds.get(live[0]!)!, live[0]!);
+      setGroup(found);
+    } else if (found.length === 1) selectOne(kinds.get(found[0]!)!, found[0]!);
     else deselectAll();
   };
   const selectHandler: SelectHandler | null =
@@ -1287,6 +1336,35 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       () => {},
     );
   };
+  // ---------- Layers panel ----------
+  /** The panel's items: a note by its words, which its label leaves to its text. */
+  const treeItems = useMemo((): TreeItem[] => {
+    if (!showLayers) return [];
+    return everyItem.map((i) => ({ id: i.id, kind: i.kind, label: i.kind === "note" ? i.text : i.label, ...(i.kind === "shape" && { type: i.type }) }));
+  }, [showLayers, everyItem]);
+  const frameOf = useMemo(() => (showLayers ? framesOf(framed) : new Map<string, string>()), [showLayers, framed]);
+  const pickLayer = (id: string, add: boolean) => {
+    if (add) return selectHandler?.toggle(id);
+    const kind = kinds.get(id);
+    const box = boxes.get(id);
+    if (!kind || !box) return;
+    if (toolRef.current !== "select") chooseTool("select");
+    selectOne(kind, id);
+    canvas.current?.reveal({ x: box.x, y: box.y, w: box.w, h: box.h });
+  };
+  const placeLayer = (id: string, where: "over" | "under", other: string) => {
+    const z = placedZ(everyStacked, id, where, other);
+    if (z.size) void updateItems([...z].map(([itemId, value]) => ({ id: itemId, z: value })))?.catch(() => {});
+  };
+  /** Whose look is open in an editor, where the layers panel would be. */
+  const editingLook =
+    notesReadOnly || playback || selectedLocked
+      ? null
+      : selectedModel && selectedModel.assetId !== PENDING_ASSET && editingModel
+        ? "model"
+        : selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id
+          ? "shape"
+          : null;
   const removeGroup = () => {
     deleteItems(liveGroup);
     deselectAll();
@@ -1425,7 +1503,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       e.preventDefault();
       return;
     }
+    if (key === "p") {
+      toggleLayers();
+      e.preventDefault();
+      return;
+    }
     if (readOnly) return;
+    // A locked item only takes Escape: nothing about it can change.
+    if (selectedLocked && /^(Delete|Backspace|Enter|[1-6])$/.test(key) && !(key === "Enter" && target.closest?.("button, a"))) {
+      e.preventDefault();
+      return;
+    }
     if (key === "v") {
       chooseTool("select");
     } else if (key === "n") {
@@ -1555,7 +1643,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a") return;
     if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
     if (!selectHandler) return;
-    selectIds(stacked.map((i) => i.id));
+    selectIds(stacked.map((i) => i.id)); // not the locked ones
     e.preventDefault();
   });
   useEffect(() => {
@@ -1991,6 +2079,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       wallpaper={rt.canvas?.wallpaper ?? null}
                       grid={rt.canvas?.grid}
                       snap={snap}
+                      controls={!playback && wide && <LayersButton open={showLayers} onClick={toggleLayers} />}
                       noteItems={noteItems}
                       notes={
                         <>
@@ -2001,6 +2090,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             preview={modelPreview}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectModel}
                             onMove={moveModel}
                             onResize={resizeModel}
@@ -2014,6 +2104,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedId={selectedWidgetId}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectWidget}
                             onMove={moveWidget}
                             onResize={resizeWidget}
@@ -2031,6 +2122,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             preview={shapePreview}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectShape}
                             onChange={changeShape}
                             onComment={commentOnNote}
@@ -2041,6 +2133,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedId={selectedImageId}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectImage}
                             onMove={moveImage}
                             onResize={resizeImage}
@@ -2052,6 +2145,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedId={selectedVideoId}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectVideo}
                             onMove={moveVideo}
                             onResize={resizeVideo}
@@ -2063,6 +2157,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             selectedId={selectedDiagramId}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectDiagram}
                             onEdit={editDiagram}
                             onMove={moveDiagram}
@@ -2075,6 +2170,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             editing={editingChecklist}
                             layers={layers}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectChecklist}
                             onEdit={editChecklist}
                             onStopEdit={stopEditingChecklist}
@@ -2090,6 +2186,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             layers={layers}
                             editing={editing}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectNote}
                             onEdit={editNote}
                             onStopEdit={stopEditingNote}
@@ -2104,6 +2201,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             layers={layers}
                             erasing={erasing ?? undefined}
                             readOnly={notesReadOnly}
+                            lockedIds={lockedIds}
                             onSelect={selectStroke}
                             onMove={moveStroke}
                             onComment={commentOnNote}
@@ -2269,11 +2367,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     <div
                       className={`pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center pr-4 pl-[4.5rem] small-phone:pl-[6.5rem] short:pl-[15rem] @min-[57rem]:top-auto @min-[57rem]:bottom-4 @min-[57rem]:pl-[15rem] ${
                         showAssistant ? "@min-[57rem]:pr-[25.5rem]" : ""
-                      }`}
+                      } ${showLayers ? "short:pr-[19.5rem]" : ""}`}
                     >
                       {/* At most as wide as the room: a long bar (a shape's options on a phone) wraps instead of covering the tools. */}
                       <div className="pointer-events-auto max-w-full">
-                        {grouped ? (
+                        {selectedLocked ? (
+                          <LockedBar disabled={!connected} onUnlock={() => changes.setFlags([{ id: selectedItemId!, locked: false }])} />
+                        ) : grouped ? (
                           <GroupToolbar
                             count={liveGroup.length}
                             onAlign={(to) => void shiftItems(alignBoxes(groupBoxes, to))}
@@ -2326,7 +2426,32 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       </div>
                     </div>
                   )}
-                  {selectedModel && selectedModel.assetId !== PENDING_ASSET && editingModel && !notesReadOnly && !playback && (
+                  {/* On phones, above the assistant's button. */}
+                  {!wide && !showLayers && !showAssistant && rt.canvas && !playback && (
+                    <div className="absolute right-4 bottom-28 z-10">
+                      <LayersButton round open={false} onClick={toggleLayers} />
+                    </div>
+                  )}
+                  {showLayers && !playback && rt.canvas && !editingLook && (
+                    // Beside the tools, clear of the map and zoom controls; a sheet at the bottom on phones. An item's editor takes its place.
+                    <div className="pointer-events-none absolute top-3 bottom-44 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 short:top-3! short:right-3 short:bottom-3 short:left-auto">
+                      <LayersPanel
+                        items={treeItems}
+                        frames={frameOf}
+                        contents={contents}
+                        hidden={hidden}
+                        locked={lockedIds}
+                        selected={selectedIds()}
+                        readOnly={notesReadOnly}
+                        onSelect={pickLayer}
+                        onHide={(ids, hide) => changes.setFlags(ids.filter((id) => hidden.has(id) !== hide).map((id) => ({ id, hidden: hide })))}
+                        onLock={(ids, lock) => changes.setFlags(ids.filter((id) => lockedIds.has(id) !== lock).map((id) => ({ id, locked: lock })))}
+                        onPlace={placeLayer}
+                        onClose={() => setShowLayers(false)}
+                      />
+                    </div>
+                  )}
+                  {editingLook === "model" && selectedModel && (
                     // At the top left of the canvas, beside the tools and below the tool options when those are at the top, clear of the comments; at the bottom on phones.
                     <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                       <ModelEditor
@@ -2340,7 +2465,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       />
                     </div>
                   )}
-                  {selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id && !notesReadOnly && !playback && (
+                  {editingLook === "shape" && selectedShape && (
                     // Where the model editor goes.
                     <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
                       <ShapeEditor
@@ -2353,9 +2478,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   )}
                   <ConfirmDialog
-                    open={deletingFrame !== null && !!contents.get(deletingFrame)?.length}
+                    open={deletable(deletingFrame).length > 0}
                     title={`Delete “${rt.shapes.find((s) => s.id === deletingFrame)?.text || "Frame"}”?`}
-                    confirmLabel={`Delete all ${(contents.get(deletingFrame ?? "")?.length ?? 0) + 1}`}
+                    confirmLabel={`Delete all ${deletable(deletingFrame).length + 1}`}
                     other={{
                       label: "Frame only",
                       onClick: () => {
@@ -2366,14 +2491,18 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     }}
                     onCancel={() => setDeletingFrame(null)}
                     onConfirm={() => {
-                      deleteItems([deletingFrame!, ...contents.get(deletingFrame!)!]);
+                      deleteItems([deletingFrame!, ...deletable(deletingFrame)]);
                       setDeletingFrame(null);
                       deselectAll();
                     }}
                   >
                     <p>
-                      It has {contents.get(deletingFrame ?? "")?.length === 1 ? "1 item" : `${contents.get(deletingFrame ?? "")?.length ?? 0} items`} in it. You
-                      can delete them too, or only the frame and leave them on the canvas. <b>Undo</b> brings back what you delete.
+                      It has {countItems(contents.get(deletingFrame ?? "") ?? NO_IDS)} in it
+                      {frameNote(
+                        deletable(deletingFrame).filter((id) => hidden.has(id)).length,
+                        (contents.get(deletingFrame ?? "")?.length ?? 0) - deletable(deletingFrame).length,
+                      )}
+                      . You can delete them too, or only the frame and leave them on the canvas. <b>Undo</b> brings back what you delete.
                     </p>
                   </ConfirmDialog>
                   {playback && (
@@ -2522,6 +2651,29 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         </PersonContext>
       </AccountsContext>
     </AvatarContext>
+  );
+}
+
+const countItems = (ids: readonly string[]) => (ids.length === 1 ? "1 item" : `${ids.length} items`);
+/** What else to know about a frame's items before deleting them. */
+const frameNote = (hidden: number, locked: number) => {
+  const notes = [hidden > 0 && `${hidden} hidden`, locked > 0 && `${locked} locked, which ${locked === 1 ? "stays" : "stay"}`].filter(Boolean);
+  return notes.length ? ` (${notes.join("; ")})` : "";
+};
+
+/** Shown for a selected item that's locked, where its options would be. */
+function LockedBar({ disabled, onUnlock }: { disabled: boolean; onUnlock: () => void }) {
+  return (
+    <div role="toolbar" aria-label="Locked item" className="flex items-center gap-3 rounded-full border border-line bg-card py-1 pr-1 pl-4 text-sm shadow-lg">
+      <span className="text-muted">Locked</span>
+      <button
+        className="h-8 cursor-pointer rounded-full bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-50"
+        onClick={onUnlock}
+        disabled={disabled}
+      >
+        Unlock
+      </button>
+    </div>
   );
 }
 

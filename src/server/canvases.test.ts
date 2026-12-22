@@ -29,6 +29,8 @@ const DEMO: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  hiddenItems: [],
+  lockedItems: [],
   ...DEFAULT_CANVAS_OPTIONS,
 };
 const ANCHOR = { objectId: "sticky", x: 1, y: 2, zoom: 1 };

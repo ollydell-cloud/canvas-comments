@@ -29,6 +29,8 @@ const CANVAS: Canvas = {
   locked: false,
   thumbnail: null,
   robots: 0,
+  hiddenItems: [],
+  lockedItems: [],
 };
 
 function comment(id: string, author: string, body: string, extra: Partial<Comment> = {}): Comment {
@@ -778,5 +780,36 @@ describe("pictures", () => {
       step: { kind: "options", canvasId: "c1", options: { wallpaper: null } },
       label: "background picture",
     });
+  });
+});
+
+describe("hiding and locking items", () => {
+  const canvas = { ...CANVAS, hiddenItems: ["a"], lockedItems: ["b"] };
+  it("undoes only what changed, each item to what it was", () => {
+    const entry = undoFor(
+      {
+        type: "items.flags",
+        items: [
+          { id: "a", hidden: true },
+          { id: "b", hidden: true },
+          { id: "c", hidden: true },
+        ],
+      },
+      state([], canvas),
+    );
+    expect(entry).toEqual({
+      step: {
+        kind: "flags",
+        canvasId: "c1",
+        items: [
+          { id: "b", hidden: false },
+          { id: "c", hidden: false },
+        ],
+      },
+      label: "hide",
+    });
+    const after = state([], { ...canvas, hiddenItems: ["a", "b", "c"] });
+    expect(messageFor(entry!.step, after)).toEqual({ type: "items.flags", items: (entry!.step as { items: unknown }).items });
+    expect(messageFor(entry!.step, state([], canvas))).toBe("unchanged");
   });
 });

@@ -80,6 +80,8 @@ export interface McpData {
   strokes(canvasId: string): Stroke[];
   /** Items assistants are working on now (claims.ts). */
   claims(canvasId: string): ItemClaim[];
+  /** The items hidden from everyone, and those locked, by id (flags.ts). */
+  flags(canvasId: string): { hidden: readonly string[]; locked: readonly string[] };
 }
 
 /** Where a new thread is pinned: a point, and the item it's on (a note, checklist… id from get_canvas), if any. */
@@ -374,6 +376,8 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     claims: data.claims(canvasId),
     /** The frames, each with the items in it: they move with it. */
     frames: framesView(data, canvasId, boxes),
+    /** Items people have hidden, and locked, in the layers panel. */
+    ...hiddenAndLocked(data, canvasId, boxes),
     region: region ? place(region) : null,
     threads: shown.slice(0, MAX_THREADS).map(threadView),
     threadsLeftOut: {
@@ -418,6 +422,13 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     /** Other things taking space, which the tools can't change: the canvas type's fixed items. */
     otherItems: boxes.filter((b) => b.kind === "template" && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
+}
+
+/** The ids of the canvas's items that are hidden, and that are locked: not deleted ones, which keep theirs. */
+function hiddenAndLocked(data: McpData, canvasId: string, boxes: readonly { id: string }[]) {
+  const here = new Set(boxes.map((b) => b.id));
+  const { hidden, locked } = data.flags(canvasId);
+  return { hiddenItems: hidden.filter((id) => here.has(id)), lockedItems: locked.filter((id) => here.has(id)) };
 }
 
 /** A canvas's frames, each with its name and what's directly in it, by id (an inner frame's items are listed there). */
@@ -688,7 +699,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them; claims are items another assistant (by) is working on, which you can't change until it's done. Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),

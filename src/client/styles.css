@@ -33,6 +33,12 @@
   }
 }
 
+/* Items locked in the layers panel: clicks and drags go through them to what's under, or the canvas. */
+[data-locked],
+[data-locked] * {
+  pointer-events: none !important;
+}
+
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
 @keyframes pin-preview {
   from {
