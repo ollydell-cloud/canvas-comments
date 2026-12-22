@@ -1501,7 +1501,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:**
 - **Lost on restart:** waiting turns are in memory only, like the one being answered.
 - **Slower:** three assistants take as long as three answers.
-- **Undo:** **Undo its last change** is one per person, so after several turns it takes back only the last assistant's.
+- **Undo:** **Undo its last change** is one per person, so after several turns it takes back only the last assistant's (changed by 143).
 - **Not people's own agents:** "@Cursor" picks its mentions up in its own time, outside the turns.
 
 **Revisit when:** people want assistants working side by side (then items need claiming first), or a handover to their own agent.
@@ -1540,6 +1540,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Can be renewed for ever:** an agent that keeps changing things keeps its items (at most 50) from other assistants. People can still change them, and revoking its token stops it.
 
 **Revisit when:** people want to take an item back from an assistant, or agents need to claim an area rather than items.
+
+### 143. Each assistant's last change is undone on its own, and what others changed since stays
+
+**Decision:** The last change is kept per assistant instead of per person: "Claude (for Ada)", "ChatGPT (for Ada)", and each access token. **Undo its last change** in an assistant's panel undoes that one's. Undoing puts back only the fields it changed, and only where nobody has changed them again since; the rest of the item stays as it is now. Before, an item anyone had touched since was skipped whole.
+
+**Why:**
+- **Assistants work after each other now (140):** with one change kept per person, ChatGPT's turn made Claude's impossible to undo.
+- **They work on the same item:** the usual case is a second assistant improving what the first did. With whole items compared, undoing the first would nearly always have skipped it.
+- **By field, like the app's own undo:** a person's undo also sets back only what they changed.
+
+**Cost:**
+- **Still one change each,** not a history: an answer with several steps takes back only its last.
+- **Mixed results:** a blue button with white words, with the blue undone, has white words on grey. That's what was asked, but it may not look good.
+- **Agents with a token share a name in the app,** so its panel undoes the latest of theirs, then the next.
+
+**Revisit when:** people want to undo a whole answer at once.
 
 ## Not done yet
 

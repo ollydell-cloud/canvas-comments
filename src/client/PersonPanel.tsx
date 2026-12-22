@@ -51,7 +51,7 @@ interface Props {
   /** On a canvas: that canvas. Its activity is all the panel shows, and entries can open threads. Null on the dashboard: every canvas. */
   here: { canvasId: string; added: HistoryEntry[]; threadIds: ReadonlySet<string>; onShowThread: (threadId: string) => void } | null;
   /** Undoes your own AI assistant's last change on this canvas; shown in its panel. Null if not connected. */
-  onUndoAgent?: () => Promise<AgentUndone> | null;
+  onUndoAgent?: (name: string) => Promise<AgentUndone> | null;
 }
 
 type Loaded = { state: "loading" } | { state: "failed" } | ({ state: "loaded" } & Person);
@@ -152,7 +152,9 @@ export function PersonPanel({ name, me, onClose, getPerson, here, resyncedAt, on
             ) : (
               <>
                 {/* My assistant: "✨ me's assistant" through MCP, or "Claude (for me)" from the canvas's own assistant. */}
-                {here && onUndoAgent && (name === agentNameFor(me) || mentionReplyOwner(name) === me) && <UndoAgent key={name} onUndo={onUndoAgent} />}
+                {here && onUndoAgent && (name === agentNameFor(me) || mentionReplyOwner(name) === me) && (
+                  <UndoAgent key={name} onUndo={() => onUndoAgent(name)} />
+                )}
                 <Online online={loaded.online} canvasId={canvasId ?? null} />
                 <h3 className="mt-4 text-xs font-semibold tracking-wide text-muted uppercase">
                   {here ? "Activity on this canvas" : "Activity on every canvas"}
@@ -183,14 +185,14 @@ function UndoAgent({ onUndo }: { onUndo: () => Promise<AgentUndone> | null }) {
           busy: false,
           said:
             (undone === 1 ? "Undid 1 change." : `Undid ${undone} changes.`) +
-            (skipped > 0 ? ` Left ${skipped} that ${skipped === 1 ? "was" : "were"} changed since.` : ""),
+            (skipped > 0 ? ` Kept what was changed since on ${skipped === 1 ? "1 item" : `${skipped} items`}.` : ""),
         }),
       (err: Error) => setState({ busy: false, said: err.message }),
     );
   };
   return (
     <div className="mb-4 rounded-lg border border-line p-3 text-[13px]">
-      <p className="text-muted">It works as you. You can undo its last step, within 30 minutes.</p>
+      <p className="text-muted">It works as you. You can undo its last step, within 30 minutes. What others changed since stays.</p>
       <button type="button" className={`${btnSecondary} mt-2`} disabled={state.busy} onClick={undo}>
         Undo its last change
       </button>

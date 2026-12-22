@@ -19,6 +19,16 @@ export class UserError extends Error {}
 // oxlint-disable-next-line no-control-regex
 export const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
+/** Room for what an assistant's name adds to its person's: "OpenRouter (for …)", "✨ …'s assistant". */
+const ASSISTANT_NAME_EXTRA = 20;
+
+/** A name to look someone up by: anyone shown in the app, AI assistants included, which cleanAuthor() refuses as usernames. */
+export function cleanShownName(value: unknown): string {
+  const name = typeof value === "string" ? value.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim() : "";
+  if (!name || name.length > LIMITS.authorMax + ASSISTANT_NAME_EXTRA) throw new UserError("Whose activity? Give a name.");
+  return name;
+}
+
 export function cleanAuthor(value: unknown): string {
   if (typeof value !== "string") throw new UserError("Username is required.");
   const author = value.replace(CONTROL_CHARS, "").replace(/\s+/g, " ").trim();

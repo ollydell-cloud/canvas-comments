@@ -109,6 +109,8 @@ sidebar_label: Project structure
 │   │   ├── pageMeta.ts        Link-preview tags (Open Graph) for canvas pages
 │   │   ├── pageMeta.test.ts   Tests for the link-preview tags
 │   │   ├── agents.ts          AgentPresence: AI assistants' pointers, labels and presence on a canvas while they work through /mcp
+│   │   ├── agentUndo.ts       What undoing an assistant's change puts back, keeping what others changed since
+│   │   ├── agentUndo.test.ts  Tests for it
 │   │   ├── agents.test.ts     Tests for assistants' presence, labels and leaving
 │   │   ├── layout.ts          Geometry for the MCP tools: the box around items, overlaps, and findSpace() for an empty spot
 │   │   ├── layout.test.ts     Tests for the layout geometry and findSpace()

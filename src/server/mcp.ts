@@ -1096,7 +1096,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       title: "Undo your last change",
       description:
         `Undoes the last change you made on a canvas as ${author} with add_note, add_item, update_item, move_items, arrange_items, align_items, delete_items or restore_items ` +
-        "(one call: all the items it changed), within 30 minutes, once. Items someone has changed since are left as they are. Comments and replies aren't undone: there's no tool to delete them.",
+        "(one call: all the items it changed), within 30 minutes, once. What others changed on those items since stays; other assistants' changes aren't undone. Comments and replies aren't undone: there's no tool to delete them.",
       inputSchema: { canvasId },
       annotations: { title: "Undo your last change", ...WRITES, destructiveHint: true },
     },

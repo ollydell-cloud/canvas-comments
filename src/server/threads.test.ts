@@ -5,6 +5,7 @@ import {
   addComment,
   cleanAnchor,
   cleanAuthor,
+  cleanShownName,
   cleanBody,
   cleanColor,
   cleanRequestId,
@@ -42,6 +43,18 @@ function threadWith(...replies: [author: string, parentIndex: number | null][]):
   }
   return { thread, ids: thread.comments.map((c) => c.id) };
 }
+
+describe("cleanShownName", () => {
+  it("takes people and AI assistants, however long their person's name", () => {
+    expect(cleanShownName(" Ann \u0007 Lee ")).toBe("Ann Lee");
+    const longest = "A".repeat(LIMITS.authorMax);
+    for (const name of [`OpenRouter (for ${longest})`, `✨ ${longest}'s assistant`]) expect(cleanShownName(name)).toBe(name);
+  });
+
+  it("refuses nothing, and far too much", () => {
+    for (const bad of [undefined, "", "  ", "A".repeat(LIMITS.authorMax + 21)]) expect(() => cleanShownName(bad)).toThrow("Give a name");
+  });
+});
 
 describe("cleanAuthor", () => {
   it("trims and collapses whitespace, and strips control characters", () => {

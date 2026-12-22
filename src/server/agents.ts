@@ -123,45 +123,54 @@ const KIND_LABELS: Record<string, string> = { image: "picture", model: "3D model
 /** How long an assistant's last change can be undone. */
 export const UNDO_TTL_MS = 30 * 60_000;
 
+/** One of a person's assistants, for telling their changes apart. */
+export interface Changer {
+  /** "Claude (for Ada)" for a built-in assistant, whichever answer it's in; an access token's key for an agent through MCP. */
+  id: string;
+  /** The name it's shown with: several agents with tokens share "✨ Ada's assistant". */
+  name: string;
+}
+
 /**
  * Each assistant's last change on each canvas (one MCP tool call: its items before and after), for
  * undoing it: from the app by the assistant's owner, or by the assistant itself (undo_last_change).
- * A new change replaces the last one; undoing takes it, so it's undone once. Memory only: a restart
- * forgets them, like the app's own undo.
+ * A new change replaces that assistant's last one, not another's; undoing takes it, so it's undone
+ * once. Memory only: a restart forgets them, like the app's own undo.
  */
 export class LastBatches<S> {
-  private readonly batches = new Map<string, { at: number; steps: S[] }>();
+  private batches: (Changer & { canvasId: string; owner: string; at: number; steps: S[] })[] = []; // oldest first
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  private key = (canvasId: string, owner: string) => `${canvasId}\n${owner}`;
-
-  set(canvasId: string, owner: string, steps: S[]): void {
-    this.sweep();
-    this.batches.set(this.key(canvasId, owner), { at: this.now(), steps });
+  set(canvasId: string, owner: string, by: Changer, steps: S[]): void {
+    const now = this.now();
+    this.batches = this.batches.filter((b) => now - b.at < UNDO_TTL_MS && !(b.canvasId === canvasId && b.owner === owner && b.id === by.id));
+    this.batches.push({ ...by, canvasId, owner, at: now, steps });
   }
 
-  /** Whether there's a change to undo, without taking it. */
-  has(canvasId: string, owner: string): boolean {
-    const batch = this.batches.get(this.key(canvasId, owner));
-    return !!batch && this.now() - batch.at < UNDO_TTL_MS;
-  }
-
-  /** The last change, removed so it's undone only once; null if there's none, or it's too old. */
-  take(canvasId: string, owner: string): S[] | null {
-    const key = this.key(canvasId, owner);
-    const batch = this.batches.get(key);
-    this.batches.delete(key);
-    return batch && this.now() - batch.at < UNDO_TTL_MS ? batch.steps : null;
+  /**
+   * The last change by one of `owner`'s assistants: the one with this `id`, or the latest by those with this `name`, or
+   * by any of them. Removed, so it's undone only once; null if there's none, or it's too old.
+   */
+  take(canvasId: string, owner: string, which: Partial<Changer> = {}): S[] | null {
+    const now = this.now();
+    const batch = this.batches
+      .filter(
+        (b) =>
+          b.canvasId === canvasId &&
+          b.owner === owner &&
+          now - b.at < UNDO_TTL_MS &&
+          (which.id === undefined || b.id === which.id) &&
+          (which.name === undefined || b.name === which.name),
+      )
+      .at(-1);
+    if (!batch) return null;
+    this.batches = this.batches.filter((b) => b !== batch);
+    return batch.steps;
   }
 
   /** Forgets a canvas's changes (it was deleted). */
   forget(canvasId: string): void {
-    for (const key of this.batches.keys()) if (key.startsWith(`${canvasId}\n`)) this.batches.delete(key);
-  }
-
-  private sweep(): void {
-    const now = this.now();
-    for (const [key, batch] of this.batches) if (now - batch.at >= UNDO_TTL_MS) this.batches.delete(key);
+    this.batches = this.batches.filter((b) => b.canvasId !== canvasId);
   }
 }

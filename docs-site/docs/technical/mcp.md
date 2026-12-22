@@ -66,7 +66,7 @@ Registered by `registerWriteTools()` only when the request's token is valid, so 
 | `mark_mention` | `mentionId`, `status?` (`done` or `declined`) | Clears a mention from `get_mentions`, so its agent stops showing as typing in its thread. A `reply` there through the token does it too. Gone or unknown is a tool error |
 | `claim_items` | `canvasId`, `itemIds` (1 to 50) | Claims items for several steps of work, so other assistants' tools refuse to change them ([Claims](#claims)). All or none: a tool error naming the assistant that has one. Answers `{ url, claimed, seconds }` |
 | `release_items` | `canvasId`, `itemIds?` (default: all it holds there) | Lets go of claimed items. Answers `{ url, released }` |
-| `undo_last_change` | `canvasId` | Undoes the token owner's assistant's last change on the canvas: the items one call of `add_note`, `add_item`, `update_item`, `move_items`, `arrange_items`, `delete_items` or `restore_items` changed, within 30 minutes, once (`undoBatch()`). Answers `{ url, undone, skipped }`; nothing to undo is a tool error. See [Undo](#undo) |
+| `undo_last_change` | `canvasId` | Undoes the last change made with this token on the canvas (not other assistants'): the items one call of `add_note`, `add_item`, `update_item`, `move_items`, `arrange_items`, `delete_items` or `restore_items` changed, within 30 minutes, once (`undoBatch()`). Answers `{ url, undone, skipped }`; nothing to undo is a tool error. See [Undo](#undo) |
 
 The item tools answer each item as `itemView()` shows it: its `kind`, `id`, rounded `x` and `y`, and its kind's fields (a note's `color` and `text`; a checklist's `w`, `title` and `tasks` with their ids; a diagram's `w`, `h` and `mermaid`; for the rest, `w`, `h` and what they are: a picture's `name`, a video's `url`, a widget's `feed` and `view`, a 3D model's `model`, `name` and `look`, a stroke's `color`). They find an item by its id among all the canvas's kinds (`mcpItem()` in `index.ts`), so an assistant doesn't name its kind. A shape is shown with its `type`, `w`, `h`, `text` and `style` (`shapeView()`), in `get_canvas` too, under `shapes`, and counts as taking space for `find_space`. Pictures, videos, widgets and highlighter strokes (`PLACE_KINDS`) can be moved, resized, layered, lined up, deleted, restored and undone, but not added, nor changed otherwise (a picture's file, a video's link, a widget's feed, a stroke's line): see DECISIONS.md (134, 139 and 141).
 
@@ -93,9 +93,18 @@ Taking a model apart (`model.extract`) isn't a tool: the browser works out where
 
 ### Undo
 
-Every item change an assistant makes keeps a copy of each item before and after (`snapshot()`, a `structuredClone`) as its owner's last change on that canvas, in `LastBatches` (`agents.ts`): one per owner per canvas, replaced by the next change, kept `UNDO_TTL_MS` (30 minutes), in memory only. `undoBatch()` in `index.ts` takes it and goes through its items, latest first. An item that isn't exactly as the change left it (someone has changed it since) is skipped. Otherwise an item it added or brought back is deleted (`softDelete()`), one it deleted is brought back (`bringBack()`, if it still can be and the canvas has room), and one it changed gets its old fields back through `applyItemChanges()` (`fieldsOf()`). These are the same functions the tools use, so the undo is saved, broadcast and recorded in History like any change, as whoever undid it.
+Every item change an assistant makes keeps a copy of each item before and after (`snapshot()`, a `structuredClone`) as that assistant's last change on that canvas, in `LastBatches` (`agents.ts`): one per assistant per canvas, replaced by its next change, kept `UNDO_TTL_MS` (30 minutes), in memory only. Assistants are told apart by `keepChange()` in `index.ts`: a built-in one by its name and person ("Claude (for Ada)"), in whichever answer; an agent through MCP by its token.
 
-Two ways in: the assistant itself (`undo_last_change`), or its owner in the app, with **Undo its last change** in their assistant's panel (`agent.undo`, see [Realtime protocol](realtime-protocol.md#ai-assistants)). Comments, replies and resolving aren't part of a change to undo.
+`undoBatch()` in `index.ts` takes the change and goes through its items, latest first:
+
+- **Changed:** `undoFields()` (`agentUndo.ts`) puts back only the fields the change changed, and only those nobody has changed again since. So undoing Claude's fill keeps the text colour ChatGPT chose after it. A place (`x`, `y`) and a size (`w`, `h`) each count as one field, each part of a shape's `style` or a model's `look` as its own, and a replaced 3D model goes back together with its look.
+- **Added or brought back:** deleted (`softDelete()`), unless someone has changed it since (`unchangedSince()`, whoever saved it last).
+- **Deleted:** brought back (`bringBack()`), if it still can be and the canvas has room.
+- **Deleted or brought back by someone since, or claimed by another assistant** when an assistant is undoing: left as it is.
+
+`undone` counts the items put back, and `skipped` those left wholly or partly as they are, so an item can be in both. These are the same functions the tools use, so the undo is saved, broadcast and recorded in History like any change, as the assistant's owner.
+
+Two ways in: the assistant itself (`undo_last_change`), or its owner in the app, with **Undo its last change** in that assistant's panel (`agent.undo` with its `name`, see [Realtime protocol](realtime-protocol.md#ai-assistants)). Comments, replies and resolving aren't part of a change to undo.
 
 ### Claims
 
