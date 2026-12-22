@@ -12,6 +12,7 @@ import {
   reachKm,
   sampleField,
   sampleWind,
+  sampleWindAt,
   simulatedWeather,
   standardTemperature,
   cloudField,
@@ -162,5 +163,42 @@ describe("simulatedWeather", () => {
     expect(Math.max(...surface[PRESSURE_FIELD]!)).toBeGreaterThan(1025);
     expect(Math.max(...surface[PRECIPITATION_FIELD]!)).toBeGreaterThan(2);
     expect(surface[PRECIPITATION_FIELD]!.filter((v) => v === 0).length).toBeGreaterThan(10);
+  });
+});
+
+describe("sampleWindAt", () => {
+  const p = { lat: 50, lon: 0 };
+  // Each level its own wind: a westerly of its flight level in km/h, the lowest a southerly instead.
+  const grid: WeatherGrid = {
+    ...gridBounds(50, 0, 100),
+    set: "winds",
+    side: 2,
+    time: "2026-12-18T15:00Z",
+    fields: Object.fromEntries(
+      WEATHER_LEVELS.flatMap(({ hPa, flightLevel }, i) => [
+        [windSpeedField(hPa), Array(4).fill(flightLevel)],
+        [windDirectionField(hPa), Array(4).fill(i === 0 ? 180 : 270)],
+      ]),
+    ),
+  };
+
+  it("is a level's own wind at its height, and beyond the lowest and highest", () => {
+    for (const { hPa, altitudeM } of WEATHER_LEVELS) {
+      const at = sampleWindAt(grid, altitudeM, p)!;
+      const level = sampleWind(grid, hPa, p)!;
+      expect(at.east).toBeCloseTo(level.east);
+      expect(at.north).toBeCloseTo(level.north);
+    }
+    expect(sampleWindAt(grid, 0, p)).toEqual(sampleWind(grid, 700, p));
+    expect(sampleWindAt(grid, 20_000, p)).toEqual(sampleWind(grid, 200, p));
+  });
+  it("turns from one level's to the next's in between", () => {
+    const [low, high] = [WEATHER_LEVELS[0]!, WEATHER_LEVELS[1]!];
+    const at = sampleWindAt(grid, (low.altitudeM + high.altitudeM) / 2, p)!;
+    expect(at.east).toBeCloseTo(90);
+    expect(at.north).toBeCloseTo(50);
+  });
+  it("is null outside the grid", () => {
+    expect(sampleWindAt(grid, 7_000, { lat: 60, lon: 0 })).toBeNull();
   });
 });

@@ -10,9 +10,17 @@ import { LAYERS, type LayerArea, type LayerId, layerGradient, layerInfo, layerKe
 export interface LayersChoice {
   layer: LayerId | null;
   hPa: number;
+  /** The 3D view shows winds at every height at once, not only at `hPa` (a map is flat, so it always shows one). */
+  allHeights: boolean;
 }
 
-export const NO_LAYER: LayersChoice = { layer: null, hPa: DEFAULT_LEVEL };
+export const NO_LAYER: LayersChoice = { layer: null, hPa: DEFAULT_LEVEL, allHeights: true };
+
+/** The level the 3D view draws a choice at, hPa, or null for winds at every height. */
+export const levelIn3D = (choice: LayersChoice): number | null => (choice.layer === "winds" && choice.allHeights ? null : choice.hPa);
+
+/** The flight level menu's value for every height. */
+const ALL_HEIGHTS = "all";
 
 /** The weather is asked for again this often while shown: the server keeps it for the model hour. */
 const REFRESH_MS = 20 * 60_000;
@@ -61,10 +69,11 @@ const BUTTON =
 /**
  * **Layers**, beside the view's zoom buttons: a stack of layers, and the name of the one shown. It
  * opens a menu, upwards, of **None** and the weather layers, one shown at a time; and while one at a
- * flight level is shown, a menu of the levels beside it. Opening the menu focuses the layer shown;
+ * flight level is shown, a menu of the levels beside it, with **All heights** first for winds in the
+ * 3D view (`in3D`). Opening the menu focuses the layer shown;
  * the arrow keys move through it, Escape or a press outside closes it.
  */
-export function LayersControl({ choice, onChange }: { choice: LayersChoice; onChange: (choice: LayersChoice) => void }) {
+export function LayersControl({ choice, onChange, in3D = false }: { choice: LayersChoice; onChange: (choice: LayersChoice) => void; in3D?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -113,10 +122,16 @@ export function LayersControl({ choice, onChange }: { choice: LayersChoice; onCh
         {shown?.byLevel && (
           <select
             aria-label="Flight level"
-            value={choice.hPa}
-            onChange={(e) => onChange({ ...choice, hPa: Number(e.target.value) })}
+            value={(in3D ? levelIn3D(choice) : choice.hPa) ?? ALL_HEIGHTS}
+            onChange={(e) => {
+              const { value } = e.target;
+              if (value === ALL_HEIGHTS) onChange({ ...choice, allHeights: true });
+              // Only winds in 3D can show every height: a level chosen elsewhere leaves that choice be.
+              else onChange({ ...choice, hPa: Number(value), allHeights: in3D && choice.layer === "winds" ? false : choice.allHeights });
+            }}
             className="h-7 cursor-pointer bg-card px-1 text-xs text-fg outline-none"
           >
+            {in3D && choice.layer === "winds" && <option value={ALL_HEIGHTS}>All heights</option>}
             {[...WEATHER_LEVELS].reverse().map((l) => (
               <option key={l.hPa} value={l.hPa}>
                 FL{l.flightLevel}
@@ -187,13 +202,14 @@ export function LayerKey({
   layer: LayerId;
   grid: WeatherGrid | null;
   failed: boolean;
-  hPa: number;
+  /** The level, or null for winds at every height. */
+  hPa: number | null;
   dark: boolean;
   className?: string;
 }) {
   const info = layerInfo(layer);
-  const fl = levelOf(hPa)?.flightLevel;
-  const { ticks, note } = layerKey(layer, hPa);
+  const at = hPa === null ? `, FL${WEATHER_LEVELS[0]!.flightLevel}–FL${WEATHER_LEVELS.at(-1)!.flightLevel}` : ` at FL${levelOf(hPa)?.flightLevel}`;
+  const { ticks, note } = layerKey(layer, hPa ?? 0);
   return (
     <div
       className={`pointer-events-auto w-56 rounded-md border border-line bg-card/90 px-2 py-1.5 text-xs shadow-sm ${className}`}
@@ -201,7 +217,7 @@ export function LayerKey({
       aria-live="polite"
     >
       <div className="font-medium">
-        {info.byLevel ? `${info.name} at FL${fl}` : info.name}
+        {info.byLevel ? info.name + at : info.name}
         {grid && !grid.simulated && <span className="font-normal text-muted"> · {clock(grid.time, { zone: true })}</span>}
       </div>
       {grid ? (

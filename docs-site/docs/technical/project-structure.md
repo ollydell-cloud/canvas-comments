@@ -23,7 +23,7 @@ sidebar_label: Project structure
 │   │   ├── stroke.ts          Highlighter line maths shared by client and server: simplifyStroke(), eraseStroke() (cutting a line where the eraser passed)
 │   │   ├── sun.ts             Where the sun is in the sky from a place at a time (sunPosition()), and towards it in the 3D view (sunVector())
 │   │   ├── sun.test.ts        Tests for it
-│   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, air: temperature and cloud, surface), the grid's points and bounds, sampleField(), sampleWind(), windShear(), simulatedWeather()
+│   │   ├── weather.ts         Weather for aircraft maps and the 3D view: WEATHER_LEVELS, the sets (winds, air: temperature and cloud, surface), the grid's points and bounds, sampleField(), sampleWind(), sampleWindAt() (any height), windShear(), simulatedWeather()
 │   │   ├── weather.test.ts    Tests for the weather's maths
 │   │   ├── ai.ts              AI providers shared by client and server: AI_PROVIDERS, each one's company, assistant and where to make a key; ApiKeyInfo
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
