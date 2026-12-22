@@ -21,7 +21,7 @@ import {
   type Widget,
 } from "../shared/protocol.js";
 import type { ShapeFields } from "./undo.js";
-import { SHAPE_NAMES } from "./canvas/Shapes.js";
+import { SHAPE_NAMES, shapeName } from "./canvas/Shapes.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { retypedFields } from "../shared/shapeLook.js";
 import { PENDING_ASSET, isGenerated, isUploaded, modelAsset, modelName } from "../shared/modelLibrary.js";
@@ -498,7 +498,7 @@ export function ContextToolbar({
 }: ContextProps) {
   const shown = selectedNote?.color ?? color;
   const deleteLabel = selectedShape
-    ? `Delete ${SHAPE_NAMES[selectedShape.type].toLowerCase()}`
+    ? `Delete ${shapeName(selectedShape).toLowerCase()}`
     : selectedStroke
       ? "Delete highlight"
       : selectedImage
@@ -946,7 +946,8 @@ function ShapeOptions({
   downloading: boolean;
   disabled: boolean;
 }) {
-  const isLine = shape.type === "line";
+  const isPath = shape.type === "path";
+  const isLine = shape.type === "line" || (isPath && !shape.closed);
   const isFrame = shape.type === "frame";
   const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
     <Tooltip key={c ?? "none"} label={label}>
@@ -987,38 +988,43 @@ function ShapeOptions({
     );
   return (
     <>
-      <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
-        {(["rect", "ellipse", "line", "text"] as const).map((t) => (
-          <Tooltip
-            key={t}
-            label={SHAPE_NAMES[t]}
-            detail={
-              shape.type === t ? undefined : `Replace it with ${t === "ellipse" ? "an" : "a"} ${t === "text" ? "text box" : SHAPE_NAMES[t].toLowerCase()}`
-            }
-          >
-            <button
-              aria-label={SHAPE_NAMES[t]}
-              className={BUTTON}
-              aria-pressed={shape.type === t}
-              disabled={disabled}
-              onClick={() => onChange({ shapeType: t, ...retypedFields(shape, t) })}
-            >
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                {t === "rect" ? (
-                  <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                ) : t === "ellipse" ? (
-                  <ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                ) : t === "line" ? (
-                  <path d="M5 19L19 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                ) : (
-                  <path d="M6 7V5h12v2M12 5v14M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                )}
-              </svg>
-            </button>
-          </Tooltip>
-        ))}
-      </div>
-      <span className="mx-1 h-6 w-px bg-line" />
+      {/* A freeform shape can't become another type. */}
+      {!isPath && (
+        <>
+          <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
+            {(["rect", "ellipse", "line", "text"] as const).map((t) => (
+              <Tooltip
+                key={t}
+                label={SHAPE_NAMES[t]}
+                detail={
+                  shape.type === t ? undefined : `Replace it with ${t === "ellipse" ? "an" : "a"} ${t === "text" ? "text box" : SHAPE_NAMES[t].toLowerCase()}`
+                }
+              >
+                <button
+                  aria-label={SHAPE_NAMES[t]}
+                  className={BUTTON}
+                  aria-pressed={shape.type === t}
+                  disabled={disabled}
+                  onClick={() => onChange({ shapeType: t, ...retypedFields(shape, t) })}
+                >
+                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                    {t === "rect" ? (
+                      <rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    ) : t === "ellipse" ? (
+                      <ellipse cx="12" cy="12" rx="8" ry="6" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    ) : t === "line" ? (
+                      <path d="M5 19L19 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    ) : (
+                      <path d="M6 7V5h12v2M12 5v14M9 19h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    )}
+                  </svg>
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+          <span className="mx-1 h-6 w-px bg-line" />
+        </>
+      )}
       {isLine ? (
         <div role="radiogroup" aria-label="Line colour" className="flex items-center">
           {swatch(null, shape.stroke, "Default colour", () => onChange({ stroke: null }))}
@@ -1030,7 +1036,7 @@ function ShapeOptions({
           {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c, ...(c === "#1d1d1f" && { textColor: "#ffffff" }) })))}
         </div>
       )}
-      {!isLine && (
+      {!isLine && !isPath && (
         <>
           <span className="mx-1 h-6 w-px bg-line" />
           <Tooltip label="Text size">
@@ -1094,7 +1100,10 @@ function ShapeOptions({
           </Tooltip>
         </>
       )}
-      <Tooltip label="Edit shape" detail={isLine ? "Any colour, and its thickness" : "Any colour, outline, corners, text colour and turn"}>
+      <Tooltip
+        label="Edit shape"
+        detail={isPath ? "Any colour, its thickness and turn" : isLine ? "Any colour, and its thickness" : "Any colour, outline, corners, text colour and turn"}
+      >
         <button className={BUTTON} onClick={onEditLook} aria-label="Edit shape" aria-pressed={editingLook} aria-haspopup="dialog" disabled={disabled}>
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h9M17 7h3M4 17h3M11 17h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

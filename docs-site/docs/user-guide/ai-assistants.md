@@ -43,7 +43,7 @@ With any token, it can:
 
 With a token that **Can also edit**, it can also:
 
-- **Add a checklist, a diagram, a shape or a 3D model**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, a [shape or text](shapes-and-text.md), or a [3D model](3d-models.md) from the library.
+- **Add a checklist, a diagram, a shape or a 3D model**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, a [shape or text](shapes-and-text.md), a [freeform shape or line](shapes-and-text.md#freeform-shapes-and-lines) such as an island or a route, or a [3D model](3d-models.md) from the library.
 - **Change a sticky note, checklist, diagram or shape**: its text, colour, title, tasks or diagram, a shape's look (including turning it), move it, or make it wider or taller. Comments pinned to it move with it.
 - **Have a new 3D model made** from a description, such as an elephant-shaped teapot, with your Tripo key and credits. See [Have a 3D model made](ai-assistant-widget.md#have-a-3d-model-made).
 - **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.

@@ -1,3 +1,4 @@
+import { drawnPoints } from "../../shared/path.js";
 import type { Camera, Rect } from "./camera.js";
 import type { CanvasItem } from "./items.js";
 
@@ -133,6 +134,28 @@ export function drawContent(
       ctx.globalAlpha = 0.6;
       ctx.stroke();
       ctx.globalAlpha = 1;
+      continue;
+    }
+    if (item.kind === "shape" && item.path) {
+      // A freeform shape: its outline, not a block.
+      const { path } = item;
+      const [mx, my] = [a.x + (item.w * layout.scale) / 2, a.y + (item.h * layout.scale) / 2];
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate((path.rotation * Math.PI) / 180);
+      ctx.beginPath();
+      const p = drawnPoints({ points: path.points, w: item.w, h: item.h });
+      for (let i = 0; i < p.length; i += 2) ctx.lineTo((p[i]! - item.w / 2) * layout.scale, (p[i + 1]! - item.h / 2) * layout.scale);
+      if (path.closed) {
+        ctx.closePath();
+        ctx.fillStyle = item.fill ?? "transparent";
+        ctx.fill();
+      }
+      ctx.strokeStyle = path.stroke ?? colors.muted;
+      ctx.lineWidth = Math.max(1, path.strokeWidth * layout.scale);
+      ctx.lineJoin = ctx.lineCap = "round";
+      if (!path.closed || (path.stroke && path.strokeWidth > 0)) ctx.stroke();
+      ctx.restore();
       continue;
     }
     const iw = Math.max(2, item.w * layout.scale);

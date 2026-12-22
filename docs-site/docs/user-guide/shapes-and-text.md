@@ -79,6 +79,18 @@ Select a frame and choose **Download as image**. You get a PNG named after the f
 - **Live data widgets** show what they show at that moment. A video shows its still picture.
 - **Very large frames** give a picture of at most about 16 million pixels.
 
+## Freeform shapes and lines
+
+An AI assistant can draw shapes and lines of any form: an island on a map, a street, a route or an icon. Ask for one, such as "draw a map of the island with its streets, and the walk in red" (see [Ask AI about a canvas](ai-assistant-widget.md) and [Use it from an AI assistant](ai-assistants.md)). You can't draw one yourself yet.
+
+Once it's there, it works like other shapes:
+
+- **Select it** by clicking the line, or anywhere inside a filled shape. Clicks beside it go to what's under it, so a route round a map isn't in the way. Comments work the same way.
+- **Move, resize and turn it** like a rectangle, and [copy it](#copy-a-shape-or-a-frame).
+- **Change its colours:** **Fill** for a closed shape, or the line's colour, in the bar. **Edit shape** has any colour, the outline, the thickness and the angle.
+
+It has no text of its own, and can't be replaced by another kind of shape. Its name, if the assistant gave it one, is in the [layers panel](layers.md).
+
 ## Undo
 
 **Undo** (**⌘ + Z** or **Ctrl + Z**) takes back adding, changing, replacing, moving, resizing, turning or deleting a shape. Everything you type in one go is one step.

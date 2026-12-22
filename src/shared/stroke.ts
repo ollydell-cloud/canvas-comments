@@ -7,7 +7,7 @@
 import { LIMITS } from "./protocol.js";
 
 /** Squared distance from point p to the segment a–b. */
-function segmentDistance2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+export function segmentDistance2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax;
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;

@@ -62,3 +62,18 @@ describe("strokes as items", () => {
     expect(itemAt([item!], 100, 100)).toBeUndefined();
   });
 });
+
+describe("itemAt a freeform shape", () => {
+  const path = { points: [0, 0, 100, 100], closed: false, stroke: null, strokeWidth: 4, rotation: 0 };
+  const under = { id: "n", kind: "note" as const, label: "", text: "", x: 0, y: 0, w: 100, h: 100 };
+  const route = { id: "r", kind: "shape" as const, label: "Route", type: "path", fill: null, x: 0, y: 0, w: 100, h: 100, path };
+  it("is on its line, not anywhere in its box", () => {
+    expect(itemAt([under, route], 52, 50)?.id).toBe("r");
+    expect(itemAt([under, route], 90, 10)?.id).toBe("n");
+  });
+  it("follows its turn", () => {
+    const turned = { ...route, path: { ...path, rotation: 90 } };
+    expect(itemAt([under, turned], 90, 10)?.id).toBe("r");
+    expect(itemAt([under, turned], 90, 90)?.id).toBe("n");
+  });
+});

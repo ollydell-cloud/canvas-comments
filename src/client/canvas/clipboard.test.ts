@@ -80,6 +80,10 @@ describe("copying and pasting several", () => {
       ],
     });
   });
+  it("copies a freeform shape with its points and size", () => {
+    const item = { type: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false, layout: null } as unknown as Shape;
+    expect(createMessageFor({ kind: "shape", item })).toMatchObject({ shapeType: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false });
+  });
   it("puts a copy with a frame beside the last one", () => {
     const token = copyItem(copy({ w: 152, h: 80 }));
     itemToPaste(token, "", 24);
