@@ -64,9 +64,9 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
     case "diagram":
       return { type: "diagram.create", x, y, w: i.w, h: i.h, source: i.source };
     case "shape": {
-      const { type, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, layout } = i;
+      const { type, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, layout, points, closed } = i;
       const look = { fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor };
-      return { type: "shape.create", shapeType: type, x, y, w, h, rotation, ...look, ...(layout && { layout }) };
+      return { type: "shape.create", shapeType: type, x, y, w, h, rotation, ...look, ...(layout && { layout }), ...(points && { points, closed }) };
     }
     case "image":
       return { type: "image.create", x, y, w: i.w, h: i.h, file: i.file, name: i.name };

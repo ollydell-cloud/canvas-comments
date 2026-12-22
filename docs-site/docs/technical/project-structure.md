@@ -33,6 +33,7 @@ sidebar_label: Project structure
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
+│   │   ├── path.ts            Freeform shapes: their points stretched to the box, the box of points, and whether a point is on one; path.test.ts beside it
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
@@ -64,7 +65,7 @@ sidebar_label: Project structure
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change
 │   │   ├── images.test.ts     Tests for the picture rules
-│   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text), its defaults, fields, create, change
+│   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text, frame, path), its defaults, fields, create, change
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them

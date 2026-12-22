@@ -1,16 +1,17 @@
 import { flushSync } from "react-dom";
-import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, use, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
-import type { CanvasItem } from "./items.js";
+import type { CanvasItem, DrawnPath } from "./items.js";
+import { drawnPoints, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
 import { elementsOf, shiftElements } from "./Selection.js";
 import { WorldContext } from "./world.js";
 
 /**
- * Shapes, text boxes and frames (rect, ellipse, line, text, frame), in world space: drawn with the DOM like the
+ * Shapes, text boxes and frames (rect, ellipse, line, text, frame, path), in world space: drawn with the DOM like the
  * other items, moved by dragging, resized by eight handles (a line by its two ends), turned by one
  * above it, and written in by double-clicking. See docs-site/docs/technical/canvas.md, Shapes.
  */
@@ -21,16 +22,36 @@ const CLICK_SLOP = 4;
 const MIN_SIZE = 8;
 
 /** What each type is called, for screen readers, History and the toolbar. */
-export const SHAPE_NAMES: Record<Shape["type"], string> = { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text", frame: "Frame" };
+export const SHAPE_NAMES: Record<Shape["type"], string> = {
+  rect: "Rectangle",
+  ellipse: "Ellipse",
+  line: "Line",
+  text: "Text",
+  frame: "Frame",
+  path: "Freeform shape",
+};
+
+/** What a shape is called: a path that isn't closed is a line. */
+export const shapeName = (s: Pick<Shape, "type" | "closed">): string => (s.type === "path" && !s.closed ? "Freeform line" : SHAPE_NAMES[s.type]);
 
 /** The box a shape covers, with positive width and height (a line's may point either way). */
 export function shapeBox(s: Pick<Shape, "x" | "y" | "w" | "h">) {
   return { x: Math.min(s.x, s.x + s.w), y: Math.min(s.y, s.y + s.h), w: Math.abs(s.w), h: Math.abs(s.h) };
 }
 
+const pathItem = ({ points, closed, stroke, strokeWidth, rotation }: Shape): DrawnPath => ({ points, closed, stroke, strokeWidth, rotation });
+
 /** Shapes as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
-  return shapes.map((s) => ({ id: s.id, kind: "shape", label: s.text || SHAPE_NAMES[s.type], type: s.type, fill: s.fill, ...shapeBox(s) }));
+  return shapes.map((s) => ({
+    id: s.id,
+    kind: "shape",
+    label: s.text || shapeName(s),
+    type: s.type,
+    fill: s.fill,
+    ...(s.type === "path" && { path: pathItem(s) }),
+    ...shapeBox(s),
+  }));
 }
 
 /** Whether an item is a frame. */
@@ -139,6 +160,7 @@ const ShapeView = memo(function ShapeView({
   const box = shapeBox(shown);
   const isLine = shape.type === "line";
   const isFrame = shape.type === "frame";
+  const isPath = shape.type === "path";
 
   /** Sends a change, showing it until the server has answered; `carried`: what was moved along with a frame. */
   const send = (fields: ShapeFields, carried: readonly HTMLElement[] = []) => {
@@ -233,7 +255,7 @@ const ShapeView = memo(function ShapeView({
       data-locked={locked || undefined}
       data-frame={isFrame || undefined}
       role="img"
-      aria-label={shape.text ? `${SHAPE_NAMES[shape.type]}: ${shape.text}` : SHAPE_NAMES[shape.type]}
+      aria-label={shape.text ? `${shapeName(shape)}: ${shape.text}` : shapeName(shape)}
       tabIndex={0}
       className={`absolute top-0 left-0 touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent ${
         readOnly ? "cursor-default" : tool === "comment" ? "cursor-crosshair" : "cursor-grab"
@@ -244,13 +266,14 @@ const ShapeView = memo(function ShapeView({
         transform: `translate(${box.x}px, ${box.y}px) rotate(${shown.rotation}deg)`,
         zIndex: layer,
         // The other tools work inside a frame as on the canvas.
-        pointerEvents: isFrame && tool !== "select" && tool !== "comment" ? "none" : undefined,
+        // A freeform shape is only where it's drawn: its box can cover half the canvas.
+        pointerEvents: isPath || (isFrame && tool !== "select" && tool !== "comment") ? "none" : undefined,
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onDoubleClick={() => !readOnly && !isLine && onEdit(shape.id)}
+      onDoubleClick={() => !readOnly && !isLine && !isPath && onEdit(shape.id)}
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(shape.id)}
     >
       {isLine ? (
@@ -275,6 +298,8 @@ const ShapeView = memo(function ShapeView({
             strokeLinecap="round"
           />
         </svg>
+      ) : isPath ? (
+        <PathDrawing shape={shown} fallback={fg} />
       ) : isFrame ? (
         <>
           <div
@@ -325,7 +350,7 @@ const ShapeView = memo(function ShapeView({
           data-handle
           data-turn
           aria-hidden="true"
-          className="absolute bottom-full left-1/2 mb-1 flex h-8 w-5 -translate-x-1/2 cursor-grab flex-col items-center active:cursor-grabbing"
+          className="pointer-events-auto absolute bottom-full left-1/2 mb-1 flex h-8 w-5 -translate-x-1/2 cursor-grab flex-col items-center active:cursor-grabbing"
           onPointerDown={(e) => onHandleDown(e, "turn")}
           onPointerMove={onHandleMove}
           onPointerUp={onHandleUp}
@@ -360,7 +385,7 @@ const ShapeView = memo(function ShapeView({
                 key={`${h.dx},${h.dy}`}
                 data-handle
                 aria-hidden="true"
-                className="absolute size-3 -translate-1/2 rounded-sm border-2 border-accent bg-card"
+                className="pointer-events-auto absolute size-3 -translate-1/2 rounded-sm border-2 border-accent bg-card"
                 style={{ left: `${(h.dx + 1) * 50}%`, top: `${(h.dy + 1) * 50}%`, cursor: handleCursor(h, shown.rotation) }}
                 onPointerDown={(e) => onHandleDown(e, h)}
                 onPointerMove={onHandleMove}
@@ -371,6 +396,28 @@ const ShapeView = memo(function ShapeView({
     </div>
   );
 });
+
+/** A freeform shape or line: its outline, with a wide, invisible one under it so a thin line is easy to grab. */
+function PathDrawing({ shape, fallback }: { shape: Pick<Shape, "points" | "closed" | "w" | "h" | "fill" | "stroke" | "strokeWidth">; fallback: string }) {
+  const { points, closed, w, h, fill, stroke, strokeWidth } = shape;
+  const d = useMemo(() => pathData(drawnPoints({ points, w, h }), closed), [points, w, h, closed]);
+  const outline = stroke ?? (closed ? "none" : fallback);
+  const filled = closed && fill !== null;
+  return (
+    <svg className="pointer-events-none absolute inset-0 overflow-visible" width={Math.max(w, 1)} height={Math.max(h, 1)} aria-hidden="true">
+      <path
+        d={d}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={Math.max(16, strokeWidth)}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        style={{ pointerEvents: filled ? "all" : "stroke" }}
+      />
+      <path d={d} fill={filled ? fill : "none"} stroke={outline} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 /**
  * Writing in a shape: a text box over its text. Saved as it's typed (about once a second, one undo

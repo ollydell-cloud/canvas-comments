@@ -178,7 +178,7 @@ A picture is an image file someone uploaded, shown on a canvas. The file is stor
 interface Shape {
   id: string;              // UUID
   canvasId: string;
-  type: "rect" | "ellipse" | "line" | "text" | "frame"; // SHAPE_TYPES; "text" is a text box with no box drawn, "frame" a named box that holds what's inside it
+  type: "rect" | "ellipse" | "line" | "text" | "frame" | "path"; // SHAPE_TYPES; "text" is a text box with no box drawn, "frame" a named box that holds what's inside it, "path" a freeform shape or line through points
   x: number;               // top left corner, in world coordinates
   y: number;
   w: number;               // a box's size, 1–20,000 (LIMITS.shapeSizeMax); a line goes from (x, y) to (x + w, y + h), so its w and h may be 0 or negative
@@ -194,6 +194,8 @@ interface Shape {
   align: "left" | "center" | "right";
   textColor: string | null; // "#rrggbb", or null for the theme's text colour
   layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000
+  points: number[] | null; // a path's: x0, y0, x1, y1, …, the leftmost at x 0 and the topmost at y 0, rounded to 0.01; 2 to 1,000 points (LIMITS.shapePointsMax); null for other types
+  closed: boolean;         // a path's: back to its first point, so it can have a fill; false for other types
   z: number;               // layer order, shared with the other items (see Sticky note)
   createdBy: string;
   createdAt: string;
@@ -208,6 +210,7 @@ Shapes and text boxes are one item kind with a `type`, so a new kind of shape is
 - **Defaults** by type (`SHAPE_DEFAULTS`): a light blue rectangle with a blue outline and rounded corners; a light green ellipse; a 3-unit line in the text colour; a text box reading "Text"; a frame in the theme's card colour. `shape.create` needs a type, a place and a size; every other field is optional.
 - **Fields** (`cleanShapeFields()`): only those given; `x` with `y`; sizes by the type it will be (`cleanShapeSize()`: a line's may be negative); rotation turned into 0–359; colours lower-cased; text cleaned of control characters, keeping new lines.
 - **Frames** can't be turned, or change to or from another type; `text` is the name. What's in one isn't stored: it's worked out from where things are (`src/shared/frames.ts`; [Canvas, Frames](canvas.md#frames)). A `shape.update` moves only the frame itself: clients send what's in it along, in one `items.update`.
+- **Paths** (freeform shapes, `src/shared/path.ts`): `cleanShapePoints()` keeps the points from their corner (`fromCorner()`), and they're drawn stretched to `w` × `h`, so moving, resizing and turning one never changes them. A closed one starts with a rectangle's fill and outline, an open one looks like a line (`pathLook()`). `text` is its name, not drawn. Its size is kept to a tenth, not a whole unit. It can't change to or from another type. Shapes saved before paths get `points: null` and `closed: false` when loaded (`ShapeStore`).
 - **Changes:** `updateShape()` says what changed: `edited` (its type, look or text), `position`, `size` or `order`. Turning a line into a box makes its size positive, keeping the area it covered. Comments pinned to a shape move with it.
 - **History:** `shape.added`, `shape.edited` (typing saves as it goes, so edits by one person within two minutes are one entry, like a note's), `shape.moved`, `shape.resized`, `shape.deleted` and `shape.restored`, with `shapeId` and the text's first words or the type's name as `subject` (`shapeSubject()`).
 - **Deleting** keeps the shape for a day for `shape.restore`, like notes.
@@ -560,7 +563,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Highlighter strokes | 2,000 a canvas (`strokesMax`); 1,000 points each (`strokePointsMax`), within ±1,000,000, rounded to 0.01; thickness 0.01–4,000 (`strokeWidthMin`, `strokeWidthMax`); moves as notes |
 | AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
-| Shapes | 1,000 a canvas (`shapesMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
+| Shapes | 1,000 a canvas (`shapesMax`); a path 2–1,000 points (`shapePointsMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
 | Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 24–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
 | Background picture | `null`, an id in `CANVAS_WALLPAPERS`, or an uploaded file (`IMAGE_FILE`) |
 | 3D models | 100 a canvas (`modelsMax`); an uploaded file up to 25 MB (`modelBytesMax`) and 500,000 triangles (`modelTrianglesMax`), counted in the same 100 MB a day as pictures; size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |

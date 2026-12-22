@@ -1610,7 +1610,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         selectedStroke)
     ) {
       removeSelected();
-    } else if (key === "Enter" && selectedShape && selectedShape.type !== "line" && !target.closest?.("button, a, select")) {
+    } else if (key === "Enter" && selectedShape && selectedShape.type !== "line" && selectedShape.type !== "path" && !target.closest?.("button, a, select")) {
       editShape(selectedShape.id);
     } else if (key === "Enter" && selectedVideo && !target.closest?.("button, a")) {
       setVideoDialog({ place: null });

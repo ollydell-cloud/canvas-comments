@@ -501,6 +501,8 @@ describe("itemView", () => {
       align: "center",
       textColor: null,
       layout: null,
+      points: null,
+      closed: false,
       z: 4,
       createdBy: "Ada",
       createdAt: "2026-02-01T00:00:00.000Z",
@@ -901,6 +903,21 @@ describe("handleMcp over HTTP", () => {
     const big = Array.from({ length: 500 }, (_, i) => ({ kind: "shape", x: i, y: 0, text: "A longer text, for a request over 64 KB".repeat(4) }));
     expect(result(await client.callTool({ name: "add_items", arguments: { canvasId: "a", items: big } })).items).toHaveLength(500);
     expect(fake.calls.length).toBe(before + 1);
+    await client.close();
+  });
+
+  it("places a freeform shape by its points", async () => {
+    const client = await connect(TOKEN);
+    const points = [100, 230, 120, 200, 140, 230];
+    const call = (name: string, args: object) => client.callTool({ name, arguments: { canvasId: "a", ...args } });
+    await call("add_item", { kind: "shape", points, closed: true, text: "Island", style: { fill: "#dcfce7" } });
+    expect(fake.calls.at(-1)).toMatchObject(["addItem", "Ada", "a", { kind: "shape", x: 100, y: 200, points, closed: true, text: "Island" }]);
+    await call("update_item", { itemId: "s1", points });
+    expect(fake.calls.at(-1)).toEqual(["updateItem", "Ada", "a", "s1", { x: 100, y: 200, w: 40, h: 30, points }]);
+    await call("update_item", { itemId: "s1", points, x: 5, y: 6 });
+    expect(fake.calls.at(-1)).toEqual(["updateItem", "Ada", "a", "s1", { x: 5, y: 6, w: 40, h: 30, points }]);
+    expect(result(await call("add_item", { kind: "shape", points, style: { fill: "#dcfce7" } })).error).toMatch(/set closed to true/);
+    expect(result(await call("add_item", { kind: "note", points })).error).toMatch(/A note has no points/);
     await client.close();
   });
 

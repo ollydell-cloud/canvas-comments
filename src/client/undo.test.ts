@@ -688,6 +688,8 @@ describe("shapes", () => {
     strokeWidth: 2,
     radius: 8,
     layout: null,
+    points: null,
+    closed: false,
     text: "Plan",
     fontSize: 20,
     fontWeight: 400,
@@ -701,6 +703,14 @@ describe("shapes", () => {
     ...extra,
   });
   const on = (s: Shape | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], s ? [s] : []);
+
+  it("compares a freeform shape's points by their values", () => {
+    const now = shape({ type: "path", points: [0, 0, 5, 5], closed: false });
+    const undo = undoFor({ type: "shape.update", shapeId: "s1", points: [0, 0, 9, 9] }, on(now))!;
+    expect(undo.step).toEqual({ kind: "shape", shapeId: "s1", fields: { points: [0, 0, 5, 5] } });
+    expect(messageFor(undo.step, on({ ...now, points: [0, 0, 5, 5] }))).toBe("unchanged");
+    expect(messageFor(undo.step, on({ ...now, points: [0, 0, 9, 9] }))).toEqual({ type: "shape.update", shapeId: "s1", points: [0, 0, 5, 5] });
+  });
 
   it("undoes a change by setting back the fields it changed, its type as shapeType", () => {
     expect(undoFor({ type: "shape.update", shapeId: "s1", x: 50, y: 60 }, on(shape()))).toEqual({
