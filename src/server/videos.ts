@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LIMITS, VIDEO_DEFAULT_SIZE, type Video } from "../shared/protocol.js";
 import { parseVideoLink, videoName } from "../shared/video.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemRules } from "./sharedItems.js";
 import { UserError } from "./threads.js";
 
 /** A video as saved: deleted ones are kept for LIMITS.trashTtlMs, for video.restore (undo). */
@@ -117,3 +118,16 @@ export function videoSubject(video: { url: string }): string {
   const source = parseVideoLink(video.url);
   return source ? videoName(source) : "Video";
 }
+
+/** What's particular to videos when one is changed, deleted or brought back (sharedItems.ts). */
+export const VIDEO_RULES: ItemRules<StoredVideo, VideoChange> = {
+  kind: "video",
+  name: "video",
+  plural: "videos",
+  max: LIMITS.videosMax,
+  keepsShape: false,
+  update: (video, fields, author) => updateVideo(video, cleanVideoFields(fields), author),
+  toPublic: publicVideo,
+  subject: videoSubject,
+  history: { url: "video.changed", position: "video.moved", size: "video.resized", order: null },
+};

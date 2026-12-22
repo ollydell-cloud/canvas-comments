@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type CanvasImage, IMAGE_FILE, type ImageFileType, LIMITS } from "../shared/protocol.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemRules } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A picture as saved: deleted ones are kept for LIMITS.trashTtlMs, for image.restore (undo). */
@@ -127,3 +128,17 @@ export function updateImage(image: StoredImage, fields: ImageFields, author: str
 export function publicImage({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...image }: StoredImage): CanvasImage {
   return image;
 }
+
+/** What's particular to pictures when one is changed, deleted or brought back (sharedItems.ts). */
+export const IMAGE_RULES: ItemRules<StoredImage, ImageChange> = {
+  kind: "image",
+  name: "picture",
+  plural: "pictures",
+  max: LIMITS.imagesMax,
+  keepsShape: true,
+  // Its file and name don't change: they're left out, not refused.
+  update: (image, { x, y, w, h, z }, author) => updateImage(image, cleanImageFields({ x, y, w, h, z }), author),
+  toPublic: publicImage,
+  subject: (image) => image.name,
+  history: { position: "image.moved", size: "image.resized", order: null },
+};
