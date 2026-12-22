@@ -534,6 +534,15 @@ export class ModelView {
     if (this.fit()) this.draw();
   }
 
+  /** What it shows, as a PNG, drawn at least `side` device pixels large (its frame's side). */
+  picture(side: number): string {
+    const shown = this.frame;
+    this.resize(Math.max(shown, side));
+    const url = this.canvas.toDataURL("image/png");
+    this.resize(shown);
+    return url;
+  }
+
   /**
    * Sizes the canvas to the frame, or, exploded, to `grow` times it, centred on it and spilling out,
    * so the pieces stay the size they were together. The frame itself (selecting, resizing) stays as

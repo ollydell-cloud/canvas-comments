@@ -52,9 +52,19 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
+- **Download as image** (the arrow in the bar): saves the frame and what's in it as a picture, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
 
 Frames always lie under everything else, so nothing in one is ever hidden behind it. A frame can hold smaller frames. To select what's in a frame, hold **Shift** and drag inside it. The [Layers](layers.md) panel lists each frame with what's in it, and can hide or lock it all.
+
+### Download a frame as an image
+
+Select a frame and choose **Download as image**. You get a PNG named after the frame, twice its size so it's sharp. On a phone or tablet, the share sheet opens, so you can save it with your photos or send it on.
+
+- **What's in it:** the frame and the items in it, cut off at the frame's edge. Hidden items, comments, and things that only lie over the frame are left out, and so is the frame's name.
+- **Its colours** are the ones you see: a frame without a fill of its own is white in the light theme and dark in the dark one.
+- **Live data widgets** show what they show at that moment. A video shows its still picture.
+- **Very large frames** give a picture of at most about 16 million pixels.
 
 ## Undo
 

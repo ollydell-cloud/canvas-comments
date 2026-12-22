@@ -15,7 +15,7 @@ import {
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, revealBounds, zoomAt } from "./camera.js";
 import { type CanvasItem, ItemsLayer } from "./items.js";
 import { subscribeTheme } from "../theme.js";
-import { captureItems } from "./thumbnail.js";
+import { captureFrame, captureItems } from "./thumbnail.js";
 import { SettledZoomContext, type World, WorldContext, snapPoint, snapSize } from "./world.js";
 import { CANVAS_BACKGROUNDS, type CanvasBackground, type CanvasGrid, type CanvasWallpaperChoice, GRID_SIZE } from "../../shared/protocol.js";
 import { useWallpaperDark, wallpaperUrl } from "./wallpaper.js";
@@ -163,6 +163,8 @@ export interface CanvasHandle {
   reveal(bounds: Rect): void;
   /** A picture of the items, without comments, as a data URL (see thumbnail.ts). Null on a blank canvas, or if it fails. */
   captureItems(): Promise<string | null>;
+  /** A frame, with the elements of what's in it, as a PNG (captureFrame()). */
+  captureFrame(frame: Parameters<typeof captureFrame>[1], elements: readonly HTMLElement[]): Promise<Blob>;
   /** The world point in the centre of the view, and the zoom. */
   centre(): { x: number; y: number; zoom: number };
   /** The world point under a client point, and the zoom; null outside the view. */
@@ -608,6 +610,10 @@ export function InfiniteCanvas({
       },
       async captureItems() {
         return itemsRef.current ? captureItems(itemsRef.current, items) : null;
+      },
+      async captureFrame(frame, elements) {
+        if (!itemsRef.current) throw new Error("The canvas isn't ready yet.");
+        return captureFrame(itemsRef.current, frame, elements);
       },
       pointAt(clientX, clientY) {
         const v = viewRect.current;

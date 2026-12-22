@@ -23,8 +23,8 @@ export default function LibraryModel({ assetId, part, piece, color, finish, mate
     const created = new ModelView(canvas);
     created.onReady = (error) => setState(error ? "failed" : "ready");
     setView(created);
-    // For thumbnails: a 2D canvas keeps its picture, so it can be read at any time.
-    const unregister = registerSnapshot(canvas, () => canvas.toDataURL("image/png"));
+    // For thumbnails and frames' pictures: a 2D canvas keeps its picture, so it can be read at any time. Its parent is the model's frame.
+    const unregister = registerSnapshot(canvas, (scale) => created.picture(scale ? canvas.parentElement!.clientWidth * scale : 0));
     return () => {
       unregister();
       created.dispose();

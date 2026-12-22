@@ -733,13 +733,13 @@ function useDrawing(
 ) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const theme = useTheme();
-  /** `width` and `height` from the effect that scheduled it; `_cause` names the other things that call for a redraw. */
-  const paint = useEffectEvent((width: number, height: number, _cause: unknown) => {
+  /** `width` and `height` from the effect that scheduled it; `_cause` names the other things that call for a redraw; `least`: pixels to a world unit, for a picture. */
+  const paint = useEffectEvent((width: number, height: number, _cause: unknown, least = 0) => {
     const el = canvas.current;
     const feed = feeds.get(feedId);
     const ctx = el?.getContext("2d");
     if (!el || !ctx) return;
-    const scale = resolution();
+    const scale = Math.max(resolution(), least);
     if (el.width !== Math.round(width * scale) || el.height !== Math.round(height * scale)) {
       el.width = Math.round(width * scale);
       el.height = Math.round(height * scale);
@@ -777,9 +777,11 @@ function useDrawing(
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    return registerSnapshot(el, () => {
-      paint(w, h, null);
-      return el.toDataURL();
+    return registerSnapshot(el, (scale) => {
+      paint(w, h, null, scale);
+      const url = el.toDataURL();
+      if (scale) paint(w, h, null); // back to the screen's size
+      return url;
     });
   }, [w, h]);
   return canvas;
@@ -1559,7 +1561,7 @@ function SearchBox({
 }) {
   const words = feedInfo(widget.feedId)?.words ?? GEO_WORDS;
   return (
-    <div className={`relative h-6 flex-1 sm:max-w-72 ${short ? "min-w-20" : "min-w-24"}`}>
+    <div data-control className={`relative h-6 flex-1 sm:max-w-72 ${short ? "min-w-20" : "min-w-24"}`}>
       <input
         type="search"
         aria-label={`Search ${widgetLabel(widget)}`}
