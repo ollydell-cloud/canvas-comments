@@ -3238,7 +3238,7 @@ components:
       description: An uploaded image file, named by its SHA-256 and type, as POST /api/images answered. Served at /api/images/<file>.
     ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
     ImageSize: { type: number, minimum: 24, maximum: 8000, description: World units, rounded. }
-    ShapeType: { enum: [rect, ellipse, line, text] }
+    ShapeType: { enum: [rect, ellipse, line, text, frame] }
     ShapeColor:
       oneOf: [{ type: string, pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }]
       description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).

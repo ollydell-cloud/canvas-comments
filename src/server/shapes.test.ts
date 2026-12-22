@@ -79,3 +79,21 @@ describe("shapeSubject", () => {
     expect(shapeSubject({ type: "ellipse", text: "" })).toBe("Ellipse");
   });
 });
+
+describe("frames", () => {
+  const place = { x: 0, y: 0, w: 800, h: 600 };
+  const frame = () => createShape("c", "Ann", "frame", { ...place, text: "Hero" }, NOW);
+
+  it("are named boxes with the theme's fill", () => {
+    expect(frame()).toMatchObject({ type: "frame", fill: null, text: "Hero", rotation: 0 });
+    expect(shapeSubject(frame())).toBe("Hero");
+    expect(shapeSubject({ type: "frame", text: "" })).toBe("Frame");
+  });
+
+  it("can't be turned, become another shape, or be made of one", () => {
+    expect(() => cleanShapeFields({ rotation: 30 }, "frame")).toThrow("can't be turned");
+    expect(cleanShapeFields({ rotation: 0 }, "frame")).toEqual({ rotation: 0 });
+    expect(() => updateShape(frame(), { type: "rect" }, "Ann", NOW)).toThrow("can't become another shape");
+    expect(() => updateShape(createShape("c", "Ann", "rect", place, NOW), { type: "frame" }, "Ann", NOW)).toThrow("can't become a frame");
+  });
+});

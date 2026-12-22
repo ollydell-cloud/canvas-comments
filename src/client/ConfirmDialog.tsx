@@ -11,6 +11,8 @@ interface Props {
   onCancel: () => void;
   /** The confirm button in red, for actions that can't be undone (default). */
   danger?: boolean;
+  /** Another way to do it, beside the confirm button. */
+  other?: { label: string; onClick: () => void };
 }
 
 /**
@@ -18,7 +20,7 @@ interface Props {
  * dims the page, and closes it with Escape. Cancel has focus first, so Enter doesn't
  * delete by accident.
  */
-export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel, danger = true }: Props) {
+export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, onCancel, danger = true, other }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const bodyId = useId();
@@ -54,10 +56,15 @@ export function ConfirmDialog({ open, title, children, confirmLabel, onConfirm, 
           <div id={bodyId} className="mt-2 flex flex-col gap-3 text-sm text-muted">
             {children}
           </div>
-          <div className="mt-5 flex justify-end gap-2">
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
             <button type="button" className={btnSecondary} onClick={onCancel} autoFocus>
               Cancel
             </button>
+            {other && (
+              <button type="button" className={btnSecondary} onClick={other.onClick}>
+                {other.label}
+              </button>
+            )}
             <button type="button" className={danger ? btnDanger : btn} onClick={onConfirm}>
               {confirmLabel}
             </button>

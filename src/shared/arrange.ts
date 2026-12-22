@@ -1,4 +1,4 @@
-import { byLayer, type Layered } from "./layers.js";
+import { byLayer, isFrame, type Layered } from "./layers.js";
 
 /**
  * Lining up and spacing out several items (a selection, or an AI assistant's align_items): pure
@@ -86,13 +86,18 @@ export function distributeBoxes(boxes: readonly Box[], axis: Distribute): Map<st
   return moves;
 }
 
+/** Whether `outer` holds all of `inner`: how a selection rectangle takes a frame, so it can choose what's in one. */
+export function encloses(outer: { x: number; y: number; w: number; h: number }, inner: { x: number; y: number; w: number; h: number }): boolean {
+  return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;
+}
+
 /**
  * The `z` that brings each of `ids` in front of everything else, or sends them behind it,
  * keeping their order among themselves. Ids not in `items` are left out.
  */
 export function groupZ(items: readonly Layered[], ids: readonly string[], to: "front" | "back"): Map<string, number> {
   const chosen = new Set(ids);
-  const stack = [...items].sort(byLayer);
+  const stack = items.filter((item) => !isFrame(item)).sort(byLayer); // a frame's layer isn't chosen
   const moving = stack.filter((item) => chosen.has(item.id));
   const others = stack.filter((item) => !chosen.has(item.id));
   const z = new Map<string, number>();

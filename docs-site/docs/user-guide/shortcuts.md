@@ -32,6 +32,7 @@ These work when you're not typing in a comment box.
 | **A** | Open or close the [AI assistant](ai-assistant-widget.md) |
 | **S** | Choose the **Shape** tool; press again to add a [shape](shapes-and-text.md) in the centre of the view |
 | **T** | Choose the **Text** tool; press again to add [text](shapes-and-text.md) in the centre of the view |
+| **F** | Choose the **Frame** tool; press again to add a [frame](shapes-and-text.md#frames) in the centre of the view |
 | **H** | Choose the **Highlighter** tool: press and drag to [draw](highlighter.md) |
 | **E** | Choose the **Eraser** tool: press and drag over a highlighter line to [rub out part of it](highlighter.md#rub-out-part-of-a-line) |
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a note, diagram, widget, 3D model, checklist, video or picture you copied, a step down and to the right of it. With a picture copied from elsewhere, such as a screenshot, add the [picture](pictures.md) in the centre of the view; with a video's link, add the [video](videos.md) in the centre of the view; with Mermaid text, add it as a [diagram](diagrams.md) |

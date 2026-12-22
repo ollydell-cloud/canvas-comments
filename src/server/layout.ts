@@ -45,14 +45,45 @@ export const FIND_SPACE_MAX_BOXES = 2000;
  * right of everything is always free, so there's always an answer.
  */
 export function findSpace(boxes: readonly Box[], w: number, h: number, target: { x: number; y: number }, gap = GRID_SIZE): { x: number; y: number } {
+  return nearestFree(boxes, w, h, target, gap, null)!;
+}
+
+/** As findSpace(), but only inside `frame`, at least `gap` from its sides; null when it has no room. */
+export function findSpaceIn(
+  frame: Box,
+  boxes: readonly Box[],
+  w: number,
+  h: number,
+  target: { x: number; y: number },
+  gap = GRID_SIZE,
+): { x: number; y: number } | null {
+  return nearestFree(
+    boxes.filter((b) => overlaps(b, frame)),
+    w,
+    h,
+    target,
+    gap,
+    { x: frame.x + gap, y: frame.y + gap, w: frame.w - 2 * gap, h: frame.h - 2 * gap },
+  );
+}
+
+function nearestFree(
+  boxes: readonly Box[],
+  w: number,
+  h: number,
+  target: { x: number; y: number },
+  gap: number,
+  within: Box | null,
+): { x: number; y: number } | null {
   const down = (v: number) => Math.floor(v / GRID_SIZE) * GRID_SIZE;
   const up = (v: number) => Math.ceil(v / GRID_SIZE) * GRID_SIZE;
   const taken = boxes.map((b) => ({ x: b.x - gap, y: b.y - gap, w: b.w + 2 * gap, h: b.h + 2 * gap }));
   const all = boundsOf(taken);
   const beyond = all ? { x: up(all.x + all.w), y: down(target.y) } : { x: down(target.x), y: down(target.y) };
-  if (taken.length > FIND_SPACE_MAX_BOXES) return beyond;
+  if (taken.length > FIND_SPACE_MAX_BOXES) return within ? null : beyond;
 
   const spots: { x: number; y: number }[] = [target];
+  if (within) spots.push({ x: within.x, y: within.y }, { x: target.x, y: within.y }, { x: within.x, y: target.y });
   for (const b of taken) {
     const right = b.x + b.w;
     const below = b.y + b.h;
@@ -79,5 +110,7 @@ export function findSpace(boxes: readonly Box[], w: number, h: number, target: {
   const distance = (s: { x: number; y: number }) => (s.x - target.x) ** 2 + (s.y - target.y) ** 2;
   onGrid.sort((a, b) => distance(a) - distance(b));
   const free = (s: { x: number; y: number }) => !taken.some((b) => overlaps(b, { x: s.x, y: s.y, w, h }));
-  return onGrid.find(free) ?? beyond;
+  const fits = (s: { x: number; y: number }) =>
+    !within || (s.x >= within.x && s.y >= within.y && s.x + w <= within.x + within.w && s.y + h <= within.y + within.h);
+  return onGrid.find((s) => fits(s) && free(s)) ?? (within ? null : beyond);
 }

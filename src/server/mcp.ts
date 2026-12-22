@@ -47,7 +47,8 @@ import {
 } from "../shared/modelLibrary.js";
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
-import { type Box, boundsOf, findSpace, overlaps } from "./layout.js";
+import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
+import { framesOf } from "../shared/frames.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
 
@@ -327,7 +328,7 @@ export function threadView(t: Thread) {
 }
 
 /** Every box taking space on a canvas, with its id and kind: its items and its canvas type's fixed items ("template"). */
-export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSummary["template"]): (Box & { id: string; kind: string })[] {
+export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSummary["template"]): (Box & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   return [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
@@ -337,7 +338,7 @@ export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSum
     ...data.images(canvasId).map((i) => box("image", i)),
     ...data.widgets(canvasId).map((w) => box("widget", w)),
     ...data.models(canvasId).map((m) => box("model", m)),
-    ...data.shapes(canvasId).map((s) => box("shape", { id: s.id, ...shapeBox(s) })),
+    ...data.shapes(canvasId).map((s) => ({ ...box("shape", { id: s.id, ...shapeBox(s) }), ...(s.type === "frame" && { frame: true as const }) })),
     ...data.strokes(canvasId).map((s) => box("stroke", s)),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
@@ -367,6 +368,8 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     bounds: bounds && place(bounds),
     /** Items an assistant is working on, which others can't change until it's done. */
     claims: data.claims(canvasId),
+    /** The frames, each with the items in it: they move with it. */
+    frames: framesView(data, canvasId, boxes),
     region: region ? place(region) : null,
     threads: shown.slice(0, MAX_THREADS).map(threadView),
     threadsLeftOut: {
@@ -413,6 +416,14 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
   };
 }
 
+/** A canvas's frames, each with its name and what's directly in it, by id (an inner frame's items are listed there). */
+function framesView(data: McpData, canvasId: string, boxes: ReturnType<typeof canvasBoxes>) {
+  const frames = data.shapes(canvasId).filter((s) => s.type === "frame");
+  if (frames.length === 0) return [];
+  const owner = framesOf(boxes.filter((b) => b.kind !== "template").map((b) => ({ ...b, frame: b.frame === true })));
+  return frames.map((f) => ({ id: f.id, name: f.text || "Frame", items: [...owner].filter(([, frame]) => frame === f.id).map(([id]) => id) }));
+}
+
 /** The gap find_space leaves around items by default: one grid square. */
 export const FIND_SPACE_GAP = GRID_SIZE;
 
@@ -421,10 +432,23 @@ export const FIND_SPACE_GAP = GRID_SIZE;
  * right of an item, or at a point), or else to the middle of what's there. Null if there's no such canvas.
  * Throws UserError for an unknown item.
  */
-export function spaceOn(data: McpData, canvasId: string, w: number, h: number, near: string | { x: number; y: number } | undefined, gap = FIND_SPACE_GAP) {
+export function spaceOn(
+  data: McpData,
+  canvasId: string,
+  w: number,
+  h: number,
+  near: string | { x: number; y: number } | undefined,
+  gap = FIND_SPACE_GAP,
+  frame?: string,
+) {
   const canvas = data.canvases().find((c) => c.id === canvasId);
   if (!canvas) return null;
   const boxes = canvasBoxes(data, canvasId, canvas.template);
+  const asFramed = boxes.filter((b) => b.kind !== "template").map((b) => ({ ...b, frame: b.frame === true }));
+  if (frame !== undefined && !asFramed.some((b) => b.frame && b.id === frame))
+    throw new UserError("There's no frame with that id on this canvas. Use get_canvas to see them.");
+  // Inside a frame: the one asked for, or the one the item it goes next to is in.
+  const inside = frame ?? (typeof near === "string" ? framesOf(asFramed).get(near) : undefined);
   let target: { x: number; y: number };
   if (typeof near === "string") {
     const item = boxes.find((b) => b.id === near);
@@ -432,9 +456,26 @@ export function spaceOn(data: McpData, canvasId: string, w: number, h: number, n
     target = { x: item.x + item.w + gap, y: item.y };
   } else if (near) {
     target = near;
+  } else if (frame !== undefined) {
+    const f = boxes.find((b) => b.id === frame)!;
+    target = { x: f.x + gap, y: f.y + gap };
   } else {
     const all = boundsOf(boxes);
     target = all ? { x: all.x + all.w / 2 - w / 2, y: all.y + all.h / 2 - h / 2 } : { x: 0, y: 0 };
+  }
+  if (inside !== undefined) {
+    const f = boxes.find((b) => b.id === inside)!;
+    const holding = f.w * f.h; // the frames round this one aren't in the way, and neither is it
+    const spot = findSpaceIn(
+      f,
+      boxes.filter((b) => !(b.frame && b.w * b.h >= holding)),
+      w,
+      h,
+      target,
+      gap,
+    );
+    if (spot) return { ...spot, w: round(w), h: round(h), frame: inside };
+    if (frame !== undefined) throw new UserError("There's no room for that in the frame. Make it bigger with update_item (w and h), or the item smaller.");
   }
   return { ...findSpace(boxes, w, h, target, gap), w: round(w), h: round(h) };
 }
@@ -643,7 +684,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; claims are items another assistant (by) is working on, which you can't change until it's done. Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them; claims are items another assistant (by) is working on, which you can't change until it's done. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -675,17 +716,18 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         w: z.number().finite().min(1).max(10_000).describe("The new item's width."),
         h: z.number().finite().min(1).max(10_000).describe("The new item's height."),
         near: z.string().max(100).optional().describe("An item's id from get_canvas, to put it next to that item."),
+        frame: z.string().max(100).optional().describe("A frame's id, for a spot inside it. An item given as near keeps to its own frame when there's room."),
         nearX: coordinate.optional().describe("A point to put it near, across (with nearY)."),
         nearY: coordinate.optional().describe("A point to put it near, down (with nearX)."),
         gap: z.number().finite().min(0).max(1000).optional().describe(`Space to leave around other items. Default ${GRID_SIZE}.`),
       },
       annotations: { title: "Find an empty spot", ...READ_ONLY },
     },
-    async ({ canvasId, w, h, near, nearX, nearY, gap }) => {
+    async ({ canvasId, w, h, near, nearX, nearY, gap, frame }) => {
       if ((nearX === undefined) !== (nearY === undefined)) return failed("Give nearX and nearY together.");
       if (near !== undefined && nearX !== undefined) return failed("Give near or nearX and nearY, not both.");
       try {
-        const spot = spaceOn(data, canvasId, w, h, near ?? (nearX !== undefined && nearY !== undefined ? { x: nearX, y: nearY } : undefined), gap);
+        const spot = spaceOn(data, canvasId, w, h, near ?? (nearX !== undefined && nearY !== undefined ? { x: nearX, y: nearY } : undefined), gap, frame);
         if (!spot) return failed(`No canvas with id "${canvasId}". Use list_canvases to see them.`);
         return json(spot);
       } catch (err) {
@@ -828,7 +870,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   const length = z.number().finite().min(-20_000).max(20_000);
   const style = z
     .object({
-      shapeType: z.enum(SHAPE_TYPES).optional().describe("rect, ellipse, line or text (a text box with no box drawn). Default rect."),
+      shapeType: z
+        .enum(SHAPE_TYPES)
+        .optional()
+        .describe(
+          "rect, ellipse, line, text (a text box with no box drawn) or frame: a named box that holds the items placed inside it, drawn under them. Moving a frame moves what's in it; its text is its name. Default rect.",
+        ),
       rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
       fill: z.string().max(7).nullable().optional().describe("A box's fill, like #dbeafe, or null for none."),
       stroke: z

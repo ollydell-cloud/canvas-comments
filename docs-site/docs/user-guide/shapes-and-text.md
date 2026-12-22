@@ -1,9 +1,9 @@
 ---
-title: Shapes and text
-sidebar_label: Shapes and text
+title: Shapes, text and frames
+sidebar_label: Shapes, text and frames
 ---
 
-# Shapes and text
+# Shapes, text and frames
 
 You can draw rectangles, ellipses and lines on a canvas, and add text anywhere, to lay out a page, a flow or a sketch. Anyone who can comment on a canvas can add, change, move and delete them, and everyone sees each change as it happens.
 
@@ -42,6 +42,19 @@ To write in a shape, double-click it. Your text is saved as you type. Press **Es
 - **Resize:** select it, then drag one of the eight handles around it: the corners change both sides, the middles one side. Hold **Shift** while dragging a corner to keep its shape.
 - **Turn:** drag the round handle above it. Hold **Shift** to turn in steps of 15°.
 - **Lines:** drag the handle at either end.
+
+## Frames
+
+A frame is a named box that holds what's inside it, such as a page, a screen or a section. Move the frame, and everything in it moves along, with its comments.
+
+- **Add one:** select **Frame** in the toolbar, or press **F**, then click where it goes. Or select several items and choose **Frame them** in the bar to add a frame round them.
+- **Put something in:** drag it into the frame, or add it there with any tool. It's in the frame when its middle is inside and it's no bigger than the frame. Drag it out to take it out.
+- **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
+- **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
+- **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
+- **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**).
+
+Frames always lie under everything else, so nothing in one is ever hidden behind it. A frame can hold smaller frames. To select what's in a frame, hold **Shift** and drag inside it.
 
 ## Undo
 

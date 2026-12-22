@@ -59,3 +59,18 @@ describe("layers", () => {
     expect(order(items).slice(2)).toEqual(["c", "d"]);
   });
 });
+
+describe("frames", () => {
+  const frame = (id: string, z: number, size: number) => ({ ...item(id, z), type: "frame", w: size, h: size });
+  const all = [...stack, frame("small", 9, 10), frame("large", 99, 50)];
+
+  it("lie under everything else, larger ones first, whatever their z", () => {
+    expect(order(all)).toEqual(["large", "small", "a", "b", "c", "d"]);
+  });
+
+  it("have no layer to choose, and aren't in the way of others", () => {
+    expect(arrangedZ(all, "large", "front")).toBeNull();
+    expect(arrangedZ(all, "a", "backward")).toBeNull();
+    expect(moved(all, "a", "front")).toEqual(["large", "small", "b", "c", "d", "a"]);
+  });
+});

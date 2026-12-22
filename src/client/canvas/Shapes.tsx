@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
@@ -5,10 +6,11 @@ import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem } from "./items.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
+import { elementsOf, shiftElements } from "./Selection.js";
 import { WorldContext } from "./world.js";
 
 /**
- * Shapes and text boxes (rect, ellipse, line, text), in world space: drawn with the DOM like the
+ * Shapes, text boxes and frames (rect, ellipse, line, text, frame), in world space: drawn with the DOM like the
  * other items, moved by dragging, resized by eight handles (a line by its two ends), turned by one
  * above it, and written in by double-clicking. See docs-site/docs/technical/canvas.md, Shapes.
  */
@@ -19,7 +21,7 @@ const CLICK_SLOP = 4;
 const MIN_SIZE = 8;
 
 /** What each type is called, for screen readers, History and the toolbar. */
-export const SHAPE_NAMES: Record<Shape["type"], string> = { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text" };
+export const SHAPE_NAMES: Record<Shape["type"], string> = { rect: "Rectangle", ellipse: "Ellipse", line: "Line", text: "Text", frame: "Frame" };
 
 /** The box a shape covers, with positive width and height (a line's may point either way). */
 export function shapeBox(s: Pick<Shape, "x" | "y" | "w" | "h">) {
@@ -31,6 +33,9 @@ export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
   return shapes.map((s) => ({ id: s.id, kind: "shape", label: s.text || SHAPE_NAMES[s.type], type: s.type, fill: s.fill, ...shapeBox(s) }));
 }
 
+/** Whether an item is a frame. */
+export const isFrameItem = (item: CanvasItem): boolean => item.kind === "shape" && item.type === "frame";
+
 /** A change shown before it's sent, while its slider is dragged in the shape editor (ShapeEditor.tsx). */
 export type ShapePreview = { id: string } & Omit<ShapeFields, "shapeType">;
 
@@ -41,6 +46,10 @@ export interface ShapeHandlers {
   /** A click on a shape with the comment tool: comment on it there. */
   onComment: (at: { x: number; y: number; zoom: number }) => void;
 }
+
+const EMPTY: readonly string[] = [];
+/** A frame's name grows with it, so a wide one can still be read zoomed out. */
+const frameNameSize = (s: Pick<Shape, "w" | "fontSize">) => Math.max(s.fontSize, Math.round(s.w / 50));
 
 interface LayerProps extends ShapeHandlers {
   shapes: readonly Shape[];
@@ -54,9 +63,15 @@ interface LayerProps extends ShapeHandlers {
   preview: ShapePreview | null;
   /** Each item's place in the stack (layerRanks()), its z-index. */
   layers: ReadonlyMap<string, number>;
+  /** What each frame holds, which moves with it (frameContents()). */
+  contents: ReadonlyMap<string, readonly string[]>;
+  /** Moves a frame, and what it holds with it. */
+  onMoveFrame: MoveFrame;
 }
 
-export function ShapesLayer({ shapes, selectedId, editingId, layers, preview, ...rest }: LayerProps) {
+type MoveFrame = (id: string, x: number, y: number) => Promise<unknown> | null;
+
+export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, onMoveFrame, preview, ...rest }: LayerProps) {
   return (
     <>
       {shapes.map((shape) => (
@@ -67,6 +82,8 @@ export function ShapesLayer({ shapes, selectedId, editingId, layers, preview, ..
           selected={shape.id === selectedId}
           preview={preview?.id === shape.id ? preview : null}
           editing={shape.id === editingId}
+          holds={contents.get(shape.id) ?? EMPTY}
+          onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
           {...rest}
         />
       ))}
@@ -79,6 +96,9 @@ interface ViewProps extends ShapeHandlers {
   layer: number;
   selected: boolean;
   editing: boolean;
+  /** A frame's contents, by id. */
+  holds: readonly string[];
+  onMoveFrame?: MoveFrame;
   preview: ShapePreview | null;
   onEdit: (id: string | null) => void;
   tool: Tool;
@@ -90,36 +110,61 @@ type Pending = Pick<Shape, "x" | "y" | "w" | "h"> | Pick<Shape, "rotation">;
 /** What a handle is: a box's side or corner, a line's end, or the one that turns a box. */
 type Grip = Handle | "start" | "end" | "turn";
 
-const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, preview, onEdit, tool, readOnly, onSelect, onChange, onComment }: ViewProps) {
+const ShapeView = memo(function ShapeView({
+  shape,
+  layer,
+  selected,
+  editing,
+  holds,
+  onMoveFrame,
+  preview,
+  onEdit,
+  tool,
+  readOnly,
+  onSelect,
+  onChange,
+  onComment,
+}: ViewProps) {
   const world = use(WorldContext);
   const [pending, setPending] = useState<Pending | null>(null);
-  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; moved: Box | null } | null>(null);
+  const press = useRef<{ start: { x: number; y: number }; grab: { x: number; y: number }; moved: Box | null; carried: HTMLElement[] } | null>(null);
   const dragCursor = useDragCursor();
   const shown = { ...shape, ...preview, ...pending };
   const box = shapeBox(shown);
   const isLine = shape.type === "line";
+  const isFrame = shape.type === "frame";
 
-  const send = (fields: ShapeFields) => {
-    const sent = onChange(shape.id, fields);
-    if (!sent) return setPending(null);
-    void sent.finally(() => setPending(null));
+  /** Sends a change, showing it until the server has answered; `carried`: what was moved along with a frame. */
+  const send = (fields: ShapeFields, carried: readonly HTMLElement[] = []) => {
+    const settle = () => {
+      if (carried.length === 0) return setPending(null);
+      flushSync(() => setPending(null)); // their new places are drawn first, so nothing jumps back
+      shiftElements(carried, null);
+    };
+    const sent = fields.x !== undefined && fields.w === undefined && onMoveFrame ? onMoveFrame(shape.id, fields.x, fields.y!) : onChange(shape.id, fields);
+    if (!sent) return settle();
+    void sent.then(settle, settle);
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || editing || (e.target as Element).closest("[data-handle]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
-    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - shape.x, y: grab.y - shape.y }, moved: null };
+    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - shape.x, y: grab.y - shape.y }, moved: null, carried: [] };
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
     if (!p || readOnly || tool === "comment") return;
     if (!p.moved && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
-    if (!p.moved) dragCursor("grabbing");
+    if (!p.moved) {
+      dragCursor("grabbing");
+      p.carried = elementsOf(holds);
+    }
     const at = world.toWorld(e.clientX, e.clientY);
     const to = world.place(at.x - p.grab.x, at.y - p.grab.y);
     p.moved = { x: to.x, y: to.y, w: shape.w, h: shape.h };
     setPending(p.moved);
+    shiftElements(p.carried, { dx: to.x - shape.x, dy: to.y - shape.y });
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
@@ -127,7 +172,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, pre
     if (!p) return;
     dragCursor(null);
     if (p.moved) {
-      send({ x: p.moved.x, y: p.moved.y });
+      send({ x: p.moved.x, y: p.moved.y }, p.carried);
       onSelect(shape.id);
       return;
     }
@@ -179,6 +224,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, pre
     <div
       data-no-pan
       data-shape={shape.id}
+      data-frame={isFrame || undefined}
       role="img"
       aria-label={shape.text ? `${SHAPE_NAMES[shape.type]}: ${shape.text}` : SHAPE_NAMES[shape.type]}
       tabIndex={0}
@@ -190,6 +236,8 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, pre
         height: Math.max(box.h, 1),
         transform: `translate(${box.x}px, ${box.y}px) rotate(${shown.rotation}deg)`,
         zIndex: layer,
+        // The other tools work inside a frame as on the canvas.
+        pointerEvents: isFrame && tool !== "select" && tool !== "comment" ? "none" : undefined,
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -220,6 +268,28 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, pre
             strokeLinecap="round"
           />
         </svg>
+      ) : isFrame ? (
+        <>
+          <div
+            className="size-full"
+            style={{
+              backgroundColor: shown.fill ?? "var(--color-card)",
+              border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? "var(--color-line)"}`,
+              borderRadius: shown.radius,
+            }}
+          />
+          {/* Its name, above it: also what to drag it by when it's full. */}
+          <div
+            className={`absolute bottom-full left-0 max-w-full pb-1 ${editing ? "w-full" : "truncate"} ${selected ? "text-accent" : "text-muted"}`}
+            style={{ fontSize: frameNameSize(shown), fontWeight: 600, lineHeight: 1.25 }}
+          >
+            {editing ? (
+              <ShapeText shape={shape} style={{ height: "1.25em", overflow: "hidden", whiteSpace: "nowrap" }} onDone={() => onEdit(null)} onChange={onChange} />
+            ) : (
+              <span className="select-none">{shape.text || SHAPE_NAMES.frame}</span>
+            )}
+          </div>
+        </>
       ) : (
         <div
           className="flex size-full items-center overflow-hidden whitespace-pre-wrap break-words"
@@ -240,7 +310,7 @@ const ShapeView = memo(function ShapeView({ shape, layer, selected, editing, pre
         </div>
       )}
       {selected && <div aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
-      {selected && !readOnly && !editing && !isLine && (
+      {selected && !readOnly && !editing && !isLine && !isFrame && (
         // Turns the shape about its middle: above its top side, wherever that points.
         <div
           data-handle
@@ -304,6 +374,7 @@ function ShapeText({ shape, style, onDone, onChange }: { shape: Shape; style: Re
   const [session] = useState(() => `shape-text:${shape.id}:${crypto.randomUUID()}`);
   const saved = useRef(shape.text);
   const save = (value: string) => {
+    if (shape.type === "frame") value = value.replace(/\s+/g, " ").trim(); // a name is one line
     if (value === saved.current) return;
     saved.current = value;
     void onChange(shape.id, { text: value }, session)?.catch(() => {});
@@ -323,7 +394,7 @@ function ShapeText({ shape, style, onDone, onChange }: { shape: Shape; style: Re
     <textarea
       ref={box}
       data-no-pan
-      aria-label={`${SHAPE_NAMES[shape.type]} text`}
+      aria-label={shape.type === "frame" ? "Frame name" : `${SHAPE_NAMES[shape.type]} text`}
       className="size-full resize-none bg-transparent outline-none"
       style={style}
       value={text}
@@ -332,7 +403,8 @@ function ShapeText({ shape, style, onDone, onChange }: { shape: Shape; style: Re
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Escape") {
+        if (e.key === "Escape" || (e.key === "Enter" && shape.type === "frame")) {
+          e.preventDefault();
           save(text);
           onDone();
         }

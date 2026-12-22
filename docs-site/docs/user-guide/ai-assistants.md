@@ -92,7 +92,7 @@ You need to be signed in with Google or GitHub.
 2. Under **New access token**, type what it's for, such as "Claude Code on my laptop".
 3. Choose what it can do:
    - **Comment only**: add comments and replies, resolve threads, and add sticky notes.
-   - **Can also edit**: also add, change, move and delete notes, checklists, diagrams, shapes and 3D models, move, resize, layer and delete anything else on the canvas, and undo its last change.
+   - **Can also edit**: also add, change, move and delete notes, checklists, diagrams, shapes, frames and 3D models, move, resize, layer and delete anything else on the canvas, and undo its last change.
 4. If you'd like to ask it from comments, give it a handle under **Mention as**: one word, such as **Cursor** (see [Ask it from a comment](#ask-it-from-a-comment)).
 5. Select **Create token**.
 6. Select **Copy token**, and give it to your assistant (see below). **You won't see it again**: if you lose it, make a new one.
