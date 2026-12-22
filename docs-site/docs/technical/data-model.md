@@ -545,7 +545,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Avatar colour | `#rrggbb` (`AVATAR_COLOR_PATTERN`), stored in lower case |
 | `requestId` on any change | 1–64 characters (`requestIdMax`). Not stored; an invalid one is left out, not refused |
 | `threadIds` in `threads.resolve` | 1–500 strings (`batchMax`), duplicates removed (`cleanThreadIds`) |
-| WebSocket message | 64 KB |
+| WebSocket message | 1 MB (`messageBytesMax`), room for 500 items in `items.create` |
 | Threads, on all canvases | 2000 (`threadsMax`) |
 | Canvases | 100 (`canvasesMax`) |
 | Canvas name | 1–60 characters after cleaning (`canvasNameMax`); whitespace collapsed |
@@ -627,7 +627,7 @@ interface HistoryEntry {
                        // model.edited (library model, colour, finish, materials or wireframe), model.reshaped (shape or explosion), model.turned, model.moved,
                        // model.resized, model.deleted, model.restored, model.extracted, checklist.added, checklist.edited (title or tasks),
                        // checklist.ticked, checklist.unticked, checklist.moved, checklist.deleted, checklist.restored,
-                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased, items.hidden, items.shown, items.locked, items.unlocked (count),
+                       // stroke.added, stroke.recoloured, stroke.moved, stroke.deleted, stroke.restored, stroke.erased, items.added (several at once: count), items.hidden, items.shown, items.locked, items.unlocked (count),
                        // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored,
                        // image.added, image.moved, image.resized, image.deleted, image.restored,
                        // shape.added, shape.edited (type, look or text), shape.moved, shape.resized, shape.deleted, shape.restored,

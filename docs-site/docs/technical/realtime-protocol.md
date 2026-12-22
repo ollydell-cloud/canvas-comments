@@ -89,6 +89,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `shape.update` | `shapeId`, and any of `shapeType`, `x` with `y`, `w`, `h`, `rotation`, `fill`, `stroke`, `strokeWidth`, `radius`, `text`, `fontSize`, `fontWeight`, `align`, `textColor`, `z`, `requestId?` | Changes a shape, its type too. Anyone. Comments pinned to it move with it. Answered with `shape.upsert`, also when nothing changed |
 | `shape.delete` | `shapeId`, `requestId?` | Deletes a shape; the server keeps it for a day. Answered with `shape.remove` |
 | `shape.restore` | `shapeId`, `requestId?` | Brings back a shape deleted in the last 24 hours (undo). Answered with `shape.upsert` |
+| `items.create` | `items` (each a `*.create` message of a note, checklist, diagram, shape, picture, video, widget, 3D model or highlighter stroke, without `requestId`), `requestId?` | Adds several items of any kinds at once (a pasted selection), the first lowest, by each kind's own rules (`makeItem()` and `addMade()` in `index.ts`). All or none: if one is refused, or there isn't room for them all, nothing is added, and the `error` says which. 1 to 500 (`LIMITS.batchMax`). One line in the history, `items.added`. Not rate limited. Answered with `items.added` |
 | `items.update` | `items` (each `{ id, x?, y?, z? }`: `x` with `y`, `z`, or both), `requestId?` | Moves or re-layers several items of any kinds at once: a selection dragged, aligned, or brought to the front. Each is done as its kind's own `*.update` (`updateMessage()` in `items.ts`), with its rules, pinned comments and history, and broadcast as its upsert; items gone or on another canvas are skipped. 1 to 500 (`LIMITS.batchMax`), the last change for an id winning. Answered with `ok` after the upserts; an error if none could be changed |
 | `items.delete` | `itemIds`, `requestId?` | Deletes several items of any kinds, each as its kind's own `*.delete` (kept for a day). Ones already gone are skipped. 1 to 500. Answered with `ok` |
 | `items.restore` | `itemIds`, `requestId?` | Brings back several deleted items (undo), each as its kind's own `*.restore`. Ones already back are skipped. 1 to 500. Answered with `ok` |
@@ -138,6 +139,7 @@ The server sends updates only after it has applied and saved a change. The clien
 | `video.remove` | `videoId`, `by`, `requestId?` | To everyone on the canvas, after a video is deleted |
 | `image.upsert` | `image`, `requestId?` | To everyone on the canvas, after a picture is added, moved, resized, restacked or brought back; the sender's copy carries its `requestId` |
 | `image.remove` | `imageId`, `by`, `requestId?` | To everyone on the canvas, after a picture is deleted |
+| `items.added` | `items` (each `{ kind, item }`), `requestId?` | To everyone on the canvas, after several items are added at once (`items.create`, or an assistant's `add_items`), in the order given, in one message so clients update once; the sender's copy carries its `requestId`. What a layout then moves follows as upserts |
 | `shape.upsert` | `shape`, `requestId?` | To everyone on the canvas, after a shape is added, changed or brought back; the sender's copy carries its `requestId` |
 | `shape.remove` | `shapeId`, `by`, `requestId?` | To everyone on the canvas, after a shape is deleted |
 | `assistant.upsert` | `assistant`, `requestId?` | To everyone on the canvas, after an AI assistant is added, changed, moved, resized, brought back, cleared, asked a question, or answered; the sender's copy carries its `requestId` |
@@ -182,7 +184,7 @@ The ids aren't stored.
 - **Rate limit:** it counts as one action, however many threads it holds, so **Resolve all** works with hundreds of open threads.
 - **All at once:** `resolveThreads()` in `src/server/threads.ts` changes every thread in memory before anything is saved or sent, so no other message lands between them, and they share one time. The files are then written in parallel, and one `threads.upsert` goes out.
 - **Skipping, not failing:** a thread that was deleted or resolved in the meantime is left out, and the rest still go through. The reply lists only the threads that changed.
-- **Size:** at most `LIMITS.batchMax` (500) ids, which keeps the message well under the 64 KB limit. The client splits larger sets.
+- **Size:** at most `LIMITS.batchMax` (500) ids, which keeps the message small. The client splits larger sets.
 
 ## Live data feeds
 
@@ -281,7 +283,8 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `thread.create` | Bursts of 5, then 5 a minute | `error`: "You're adding comments to new spots too quickly. Try again in N s." |
 | `canvas.create`, `canvas.copy` | Bursts of 3, then 3 a minute, together | `error`: "You're creating canvases too quickly. Try again in N s." |
 | `hello` and every other change (`comment.*` including `comment.restore`, `thread.resolve`, `thread.move`, `threads.resolve`, `history.get`, `person.get`, `feed.watch`, `canvas.rename`, `canvas.options`, `canvas.lock`, `canvas.delete`, `canvas.thumbnail`, `assistant.ask`) | Bursts of 30, then 30 a minute. A `threads.resolve` counts once, however many threads it holds | `error`: "You're doing that too quickly. Try again in N s." |
-| `note.*`, `diagram.*`, `widget.*`, `model.*`, `models.swap`, `checklist.*`, `stroke.*`, `strokes.swap`, `video.*`, `image.*`, `shape.*`, `items.*` (one for the whole selection), `assistant.*` except `assistant.ask` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
+| `note.*`, `diagram.*`, `widget.*`, `model.*`, `models.swap`, `checklist.*`, `stroke.*`, `strokes.swap`, `video.*`, `image.*`, `shape.*`, `items.*` except `items.create` (one for the whole selection), `assistant.*` except `assistant.ask` | Bursts of 60, then 120 a minute, together: typing in a note or diagram saves about once a second | `error`: "You're doing that too quickly. Try again in N s." |
+| `items.create` | Not limited: held back by its size (500 items) and each kind's most per canvas, such as 1,000 shapes (DECISIONS.md, 151) | |
 | `typing` | Not limited | Clients already send it at most every 2 s, and it expires by itself |
 | `cursor` | Bursts of 120, then 3600 a minute (60 a second): one tab sends at most 20 a second | Dropped silently, without an `error`: a missed position is replaced by the next |
 | `ping` | Bursts of 10, then 10 a minute: a tab sends one every 25 s, and more when it wakes | `error`, which still proves the connection works; the client doesn't show it |
@@ -293,6 +296,7 @@ The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visi
 | `POST /api/images`, `POST /api/models`, by size | `UPLOAD_QUOTA_MB` (100) of new files a day per person (`UploadQuota` in `uploadQuota.ts`): a signed-in account, or else the visitor's address; a file the server already has costs nothing | 429 with `Retry-After` (until enough of the day's uploads are a day old) and `{ "error": "You've added 100 MB of files in the last day, the most one person can. Try again in 3 hours." }` |
 | `/mcp` (any method) | Bursts of 60, then 60 a minute (`mcp`): an assistant lists the tools, then calls a few in a row | 429 with `Retry-After` and `{ "error": "Too many requests. Try again in a moment." }` |
 | MCP write tools (`add_comment`, `reply`, `resolve_thread`, `add_note`) | The same buckets as the WebSocket messages they match (`threads`, `actions`, `actions`, `notes`), kept per account (`mcp:<name>`) rather than per address, on top of `mcp` | A tool error: "Too many changes. Try again in N s." |
+| `add_items` | Not limited, apart from `mcp`; `undo_last_change` counts once, however many items it puts back | |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
 

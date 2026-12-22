@@ -1,3 +1,4 @@
+import { boundsOf } from "../shared/arrange.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -30,6 +31,8 @@ import {
   feedInfo,
   isWallpaperFile,
   agentNameFor,
+  type NewItemMessage,
+  type Note,
 } from "../shared/protocol.js";
 import { handlesMentioned, mentionReplyName, mentionedProviders } from "../shared/mentions.js";
 import { HANDOVERS_MAX, MentionTurns, THREADS_PER_PERSON, type Turn } from "./mentionTurns.js";
@@ -77,6 +80,7 @@ import {
   DiagramStore,
   ModelStore,
   NoteStore,
+  savingOnce,
   StrokeStore,
   ThreadStore,
   TrashStore,
@@ -87,7 +91,7 @@ import {
 } from "./store.js";
 import { cleanImageFields, createImage, type ImageChange, imageFileType, publicImage, type StoredImage, updateImage } from "./images.js";
 import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setFlags } from "./flags.js";
-import { cleanItemIds, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, updateMessage } from "./items.js";
+import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, makeEach, updateMessage } from "./items.js";
 import {
   cleanShapeFields,
   cleanShapeType,
@@ -192,6 +196,7 @@ import {
   handleMcp,
   type ItemChanges,
   type Into,
+  type NewItem,
   type ItemMove,
   itemView,
   type McpData,
@@ -769,7 +774,7 @@ const server = http.createServer(async (req, res) => {
  * compression context, so repeated messages such as pointer updates shrink further.
  * `maxPayload` limits messages after decompression too.
  */
-const wss = new WebSocketServer({ server, path: "/ws", maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
+const wss = new WebSocketServer({ server, path: "/ws", maxPayload: LIMITS.messageBytesMax, perMessageDeflate: { threshold: 1024 } });
 
 // Rate limits, per visitor (IP address). On Railway (RAILWAY_PROJECT_ID is always set there) the
 // address comes from X-Real-IP. Elsewhere set TRUST_PROXY=1 only behind a proxy that adds X-Forwarded-For.
@@ -849,6 +854,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "shape.update": "notes",
   "shape.delete": "notes",
   "shape.restore": "notes",
+  // items.create isn't counted: its size and each kind's most per canvas hold it back (DECISIONS.md, 151).
   "items.update": "notes", // one for the whole selection, as threads.resolve is one action
   "items.delete": "notes",
   "items.restore": "notes",
@@ -1095,13 +1101,20 @@ function agentActed(canvasId: string, owner: string, at: Point, status: string, 
   if (arrived) broadcastPresence(canvasId);
 }
 
-/** Shows an assistant's change to one item (agentActed()): its pointer to the item's middle, and the item outlined. */
-function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing", f: McpItem): void {
+/** The most items outlined one by one when an assistant changes them; more get one outline round them all. */
+const FLASH_MAX = 50;
+
+/** Shows an assistant's change to items (agentActed()): its pointer to the middle of the first, and each outlined. */
+function agentShowed(canvasId: string, owner: string, verb: "adding" | "editing", changed: readonly McpItem[]): void {
   const run = layoutRun.getStore();
-  // Once the layouts have put it in its place (withLayouts()).
-  if (run && !run.laying) return void run.shown.push(() => agentShowed(canvasId, owner, verb, f));
-  const box = boxOf(f);
-  agentActed(canvasId, owner, middleOf(box), agentStatus(verb, [f.kind]), [box]);
+  // Once the layouts have put them in their places (withLayouts()).
+  if (run && !run.laying) return void run.shown.push(() => agentShowed(canvasId, owner, verb, changed));
+  const boxes = changed.map(boxOf);
+  const status = agentStatus(
+    verb,
+    changed.map((f) => f.kind),
+  );
+  agentActed(canvasId, owner, middleOf(boxes[0]!), status, boxes.length > FLASH_MAX ? [boundsOf(boxes)!] : boxes);
 }
 
 /** The middle of a box, where an assistant's pointer goes for a change to it. */
@@ -1235,96 +1248,43 @@ const WRITES: McpWrites = {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
-    if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
-    const note = createNote(canvas.id, author, cleanNoteCoordinate(x), cleanNoteCoordinate(y), cleanNoteColor(color), cleanNoteText(text));
-    note.z = topZ(canvas.id);
-    await notes.put(note);
-    broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
-    await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
-    agentAdded(canvas.id, author, { kind: "note", item: note });
-    return publicNote(note);
+    const made = await makeItem(canvas.id, author, { type: "note.create", x, y, color, text });
+    await addMade(canvas.id, author, [made]);
+    agentAdded(canvas.id, author, [made]);
+    return mcpPublic(made).item as Note;
   },
   async addItem(author, canvasId, item, into) {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
-    if (into) {
-      // Near where the layout will put it, for the assistant's pointer; the layout does the rest.
-      const { x, y, w, h, layout } = layoutFrame(canvas.id, into);
-      item = { ...item, ...(layout!.direction === "row" ? { x: x + w, y: y + layout!.padding } : { x: x + layout!.padding, y: y + h }) };
-    }
-    switch (item.kind) {
-      case "note": {
-        if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
-        const text = item.text === undefined ? "" : cleanNoteText(item.text);
-        const note = createNote(canvas.id, author, cleanNoteCoordinate(item.x), cleanNoteCoordinate(item.y), cleanNoteColor(item.color ?? "yellow"), text);
-        note.z = topZ(canvas.id);
-        await notes.put(note);
-        broadcast({ type: "note.upsert", note: publicNote(note) }, canvas.id);
-        await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
-        agentAdded(canvas.id, author, { kind: "note", item: note });
-        return { kind: "note", item: publicNote(note) };
+    const place = into && placeIn(layoutFrame(canvas.id, into));
+    const made = await makeItem(canvas.id, author, await createMessage({ ...item, ...place }));
+    await addMade(canvas.id, author, [made]);
+    agentAdded(canvas.id, author, [made]);
+    return mcpPublic(made);
+  },
+  async addItems(author, canvasId, entries) {
+    // Not counted against the limit on changes: its size and each kind's most per canvas hold it back (DECISIONS.md, 151).
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const refs = new Map<string, McpItem>();
+    const joins = new Map<string, Join>();
+    const made = await makeEach(entries, async ({ item, into, ref }) => {
+      if (ref !== undefined && refs.has(ref)) throw new UserError(`Another item has the ref ${ref} already.`);
+      let frame: StoredShape | undefined;
+      if (into) {
+        const named = into.frame === undefined ? undefined : refs.get(into.frame);
+        if (named && (named.kind !== "shape" || !named.item.layout)) throw new UserError(`${into.frame} isn't a frame with a layout.`);
+        frame = named?.kind === "shape" ? named.item : layoutFrame(canvas.id, into);
       }
-      case "checklist": {
-        if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
-        const place = { x: cleanNoteCoordinate(item.x), y: cleanNoteCoordinate(item.y), w: item.w === undefined ? undefined : cleanChecklistWidth(item.w) };
-        const title = item.title === undefined ? DEFAULT_CHECKLIST_TITLE : cleanChecklistTitle(item.title);
-        const checklist = createChecklist(canvas.id, author, place, title, item.tasks === undefined ? [] : cleanNewTasks(item.tasks));
-        checklist.z = topZ(canvas.id);
-        await checklists.put(checklist);
-        broadcast({ type: "checklist.upsert", checklist: publicChecklist(checklist) }, canvas.id);
-        await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
-        agentAdded(canvas.id, author, { kind: "checklist", item: checklist });
-        return { kind: "checklist", item: publicChecklist(checklist) };
-      }
-      case "diagram": {
-        if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
-        const diagram = createDiagram(canvas.id, author, cleanDiagramFields({ source: item.mermaid, x: item.x, y: item.y, w: item.w, h: item.h }));
-        diagram.z = topZ(canvas.id);
-        await diagrams.put(diagram);
-        broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvas.id);
-        await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
-        agentAdded(canvas.id, author, { kind: "diagram", item: diagram });
-        return { kind: "diagram", item: publicDiagram(diagram) };
-      }
-      case "shape": {
-        if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
-        const type = cleanShapeType(item.style?.shapeType ?? "rect");
-        const fallback = type === "text" ? { w: 240, h: 48 } : type === "line" ? { w: 200, h: 0 } : type === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
-        const fields = cleanShapeFields(
-          { ...item.style, shapeType: type, x: item.x, y: item.y, w: item.w ?? fallback.w, h: item.h ?? fallback.h, text: item.text, layout: item.layout },
-          type,
-        );
-        const shape = createShape(canvas.id, author, type, fields);
-        shape.z = topZ(canvas.id);
-        await shapes.put(shape);
-        broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvas.id);
-        await record(canvas.id, "shape.added", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.createdAt);
-        agentAdded(canvas.id, author, { kind: "shape", item: shape });
-        return { kind: "shape", item: publicShape(shape) };
-      }
-      case "model": {
-        if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-        refuseLook(await cleanMcpModel(item.model), item.look);
-        const model = createModel(
-          canvas.id,
-          author,
-          cleanModelFields({
-            assetId: item.model,
-            x: item.x,
-            y: item.y,
-            ...pairedSize({ w: MODEL_DEFAULT_SIZE, h: MODEL_DEFAULT_SIZE }, item.w, item.h, true),
-            ...wholeLook(item.look, { shape: DEFAULT_SHAPE, orientation: DEFAULT_ORIENTATION }),
-          }),
-        );
-        model.z = topZ(canvas.id);
-        await models.put(model);
-        broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
-        await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
-        agentAdded(canvas.id, author, { kind: "model", item: model });
-        return { kind: "model", item: publicModel(model) };
-      }
-    }
+      const f = await makeItem(canvas.id, author, await createMessage({ ...item, ...(frame && placeIn(frame)) }));
+      if (frame) joins.set(f.item.id, { frame: frame.id, index: into!.index });
+      if (ref !== undefined) refs.set(ref, f);
+      return f;
+    });
+    await addMade(canvas.id, author, made);
+    agentAdded(canvas.id, author, made);
+    return { items: made.map(mcpPublic), joins };
   },
   async createModel(author, canvasId, wanted) {
     limitWrite(author, "notes");
@@ -1361,7 +1321,7 @@ const WRITES: McpWrites = {
       await models.put(model);
       broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
       await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
-      agentAdded(canvas.id, author, { kind: "model", item: model });
+      agentAdded(canvas.id, author, [{ kind: "model", item: model }]);
       const shown = publicModel(model);
       void modelJobs.follow(canvas.id, model.id);
       return { kind: "model", item: shown };
@@ -1395,7 +1355,7 @@ const WRITES: McpWrites = {
     } finally {
       if (steps.length > 0) keepChange(canvas.id, author, steps);
     }
-    if (steps.length > 0) agentShowed(canvas.id, author, "editing", found);
+    if (steps.length > 0) agentShowed(canvas.id, author, "editing", [found]);
     return mcpPublic(found);
   },
   async moveItems(author, canvasId, moves) {
@@ -1476,6 +1436,7 @@ const WRITES: McpWrites = {
   async undoLast(author, canvasId) {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
+    limitWrite(author, "notes"); // one action, however many items, as a person's undo is
     const acting = actingAs.getStore();
     const result = await undoBatch(author, canvas.id, { id: acting?.name ?? acting?.key });
     if (result.boxes.length > 0)
@@ -1587,6 +1548,15 @@ const MCP_WRITES: McpWrites = {
         (added) => joining(into, added.item.id, canvasId) ?? NO_JOINS,
       ),
     ),
+  addItems: async (author, canvasId, entries) => {
+    const { items } = await withLayouts(
+      author,
+      canvasId,
+      () => WRITES.addItems(author, canvasId, entries),
+      (added) => added.joins,
+    );
+    return { items: items.map(asLaid), joins: NO_JOINS };
+  },
   createModel: async (author, canvasId, wanted) => asLaid(await withLayouts(author, canvasId, () => WRITES.createModel(author, canvasId, wanted))),
   updateItem: async (author, canvasId, itemId, changes, into) =>
     asLaid(
@@ -1714,6 +1684,140 @@ function liveItem(canvasId: string, itemId: string): McpItem {
   const found = mcpItem(canvasId, itemId);
   if (!found || found.item.deletedAt !== null) throw new UserError(`There's no item with the id ${itemId} on this canvas. Use get_canvas to see them.`);
   return found;
+}
+
+/** Where an item put in a laid out frame starts: near its end, for the assistant's pointer. The layout does the rest. */
+const placeIn = ({ x, y, w, h, layout }: StoredShape): Point =>
+  layout!.direction === "row" ? { x: x + w, y: y + layout!.padding } : { x: x + layout!.padding, y: y + h };
+
+/** The message that would add an assistant's new item from the app, with the defaults the item tools give what's left out. */
+async function createMessage(item: NewItem): Promise<NewItemMessage> {
+  const { x, y } = item;
+  switch (item.kind) {
+    case "note":
+      return { type: "note.create", x, y, color: item.color ?? "yellow", text: item.text };
+    case "checklist":
+      return { type: "checklist.create", x, y, w: item.w, title: item.title, tasks: item.tasks };
+    case "diagram":
+      return { type: "diagram.create", x, y, w: item.w, h: item.h, source: item.mermaid };
+    case "shape": {
+      const { style, text, layout } = item;
+      const shapeType = cleanShapeType(style?.shapeType ?? "rect");
+      const size =
+        shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
+      // Its look and layout are checked when it's made (cleanShapeFields()).
+      return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout } as NewItemMessage;
+    }
+    case "model": {
+      refuseLook(await cleanMcpModel(item.model), item.look);
+      return {
+        type: "model.create",
+        assetId: item.model,
+        x,
+        y,
+        ...pairedSize({ w: MODEL_DEFAULT_SIZE, h: MODEL_DEFAULT_SIZE }, item.w, item.h, true),
+        ...wholeLook(item.look, { shape: DEFAULT_SHAPE, orientation: DEFAULT_ORIENTATION }),
+      };
+    }
+  }
+}
+
+/** A new item from its kind's create message, by its kind's rules: made, but not on the canvas yet (addMade()). */
+async function makeItem(canvasId: string, author: string, msg: NewItemMessage): Promise<McpItem> {
+  switch (msg.type) {
+    case "note.create": {
+      const text = msg.text === undefined ? "" : cleanNoteText(msg.text);
+      const note = createNote(canvasId, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color), text);
+      return { kind: "note", item: note };
+    }
+    case "checklist.create": {
+      const place = { x: cleanNoteCoordinate(msg.x), y: cleanNoteCoordinate(msg.y), w: msg.w === undefined ? undefined : cleanChecklistWidth(msg.w) };
+      const title = msg.title === undefined ? DEFAULT_CHECKLIST_TITLE : cleanChecklistTitle(msg.title);
+      return { kind: "checklist", item: createChecklist(canvasId, author, place, title, msg.tasks === undefined ? [] : cleanNewTasks(msg.tasks)) };
+    }
+    case "diagram.create":
+      return { kind: "diagram", item: createDiagram(canvasId, author, cleanDiagramFields(msg)) };
+    case "shape.create": {
+      const type = cleanShapeType(msg.shapeType);
+      return { kind: "shape", item: createShape(canvasId, author, type, cleanShapeFields(msg as unknown as Record<string, unknown>, type)) };
+    }
+    case "image.create": {
+      const image = createImage(canvasId, author, cleanImageFields(msg));
+      if (!(await uploads.has(image.file))) throw new UserError("That picture's upload is missing. Add it again.");
+      return { kind: "image", item: image };
+    }
+    case "video.create":
+      return { kind: "video", item: createVideo(canvasId, author, cleanVideoFields(msg)) };
+    case "widget.create":
+      return { kind: "widget", item: createWidget(canvasId, author, cleanWidgetFields(msg)) };
+    case "model.create": {
+      const fields = cleanModelFields(msg);
+      await requireModelFile(fields.assetId);
+      return { kind: "model", item: createModel(canvasId, author, fields) };
+    }
+    case "stroke.create":
+      return { kind: "stroke", item: createStroke(canvasId, author, cleanStrokePoints(msg.points), cleanStrokeColor(msg.color), cleanStrokeWidth(msg.width)) };
+  }
+}
+
+/** Saves items of one kind on a canvas, in one write. */
+function saveItems(canvasId: string, kind: McpItem["kind"], made: readonly McpItem[]): Promise<void> {
+  const items = <K extends McpItem["kind"]>(k: K) => made.flatMap((f) => (f.kind === k ? [f.item as Extract<McpItem, { kind: K }>["item"]] : []));
+  switch (kind) {
+    case "note":
+      return notes.putAll(canvasId, items(kind));
+    case "checklist":
+      return checklists.putAll(canvasId, items(kind));
+    case "diagram":
+      return diagrams.putAll(canvasId, items(kind));
+    case "shape":
+      return shapes.putAll(canvasId, items(kind));
+    case "image":
+      return images.putAll(canvasId, items(kind));
+    case "video":
+      return videos.putAll(canvasId, items(kind));
+    case "widget":
+      return widgets.putAll(canvasId, items(kind));
+    case "model":
+      return models.putAll(canvasId, items(kind));
+    case "stroke":
+      return strokes.putAll(canvasId, items(kind));
+  }
+}
+
+/**
+ * Puts new items (makeItem()) on a canvas, on top of the others in the order given, if there's room for them all: saved, sent to
+ * everyone on it (`to`: whose request it answers, and whether that was items.create) and recorded. One is its kind's upsert; several are one
+ * message, items.added, and one line in the history.
+ */
+async function addMade(canvasId: string, author: string, made: readonly McpItem[], to?: { ws: WebSocket; requestId?: string; batch?: boolean }): Promise<void> {
+  requireCanvas(canvasId); // making them may have waited
+  const kinds = [...new Set(made.map((f) => f.kind))];
+  for (const kind of kinds) {
+    const { count, max, name } = ROOM[kind];
+    const [here, adding] = [count(canvasId), made.filter((f) => f.kind === kind).length];
+    if (here + adding <= max) continue;
+    const room = made.length > 1 ? ` Nothing was added: there's room for ${Math.max(0, max - here)} more, not ${adding}.` : "";
+    throw new UserError(`A canvas can hold at most ${max} ${name}.${room}`);
+  }
+  const feedsBefore = kinds.includes("widget") ? feedsOn(canvasId) : null;
+  const top = topZ(canvasId);
+  made.forEach((f, i) => (f.item.z = top + i));
+  // All at once: each is in memory before anything waits, so nobody else can take their room.
+  await Promise.all(kinds.map((kind) => saveItems(canvasId, kind, made)));
+  const added = made.map(mcpPublic);
+  const [first] = added;
+  const msg = (
+    added.length === 1 && !to?.batch ? { type: `${first!.kind}.upsert`, [first!.kind]: first!.item } : { type: "items.added", items: added }
+  ) as ServerMessage;
+  broadcast(msg, canvasId, to?.requestId ? to.ws : undefined);
+  if (to?.requestId) send(to.ws, { ...msg, requestId: to.requestId } as ServerMessage);
+  if (feedsBefore) widgetsChanged(canvasId, feedsBefore);
+  if (made.length > 1) return record(canvasId, "items.added", author, { count: made.length }, made[0]!.item.createdAt);
+  const f = made[0]!;
+  if (f.kind === "stroke") return recordStrokeChange(f.item, "added", author); // lines drawn in a row are one entry
+  const subject = f.kind === "note" ? undefined : itemSubject(f);
+  await record(canvasId, `${f.kind}.added`, author, { [`${f.kind}Id`]: f.item.id, ...(subject !== undefined && { subject }) }, f.item.createdAt);
 }
 
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
@@ -2167,11 +2271,16 @@ function forgetChange(steps: BatchStep[]): void {
   if (acting?.changes) acting.changes.splice(0, Infinity, ...acting.changes.filter((c) => c !== steps));
 }
 
-/** An item an assistant just added: shown on the canvas, and its adding kept as its last change. */
-function agentAdded(canvasId: string, owner: string, f: McpItem): void {
-  keepChange(canvasId, owner, [{ before: null, after: snapshot(f) }]);
-  claimToChange(canvasId, owner, [f.item.id]); // new, so nobody else has it
-  agentShowed(canvasId, owner, "adding", f);
+/** Items an assistant just added: shown on the canvas, and their adding kept as its last change. */
+function agentAdded(canvasId: string, owner: string, made: readonly McpItem[]): void {
+  keepChange(
+    canvasId,
+    owner,
+    made.map((f) => ({ before: null, after: snapshot(f) })),
+  );
+  // New, so nobody else has them. More than an assistant can hold aren't claimed.
+  claimToChange(canvasId, owner, made.length <= CLAIMS_MAX ? made.map((f) => f.item.id) : []);
+  agentShowed(canvasId, owner, "adding", made);
 }
 
 /** The fields to put an item back as it was, for applyItemChanges(). */
@@ -2251,7 +2360,7 @@ interface Undone {
 
 /** Undoes these steps, latest first. */
 const undoSteps = (owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> =>
-  withLayouts(owner, canvasId, () => putBack(owner, canvasId, steps), undefined, true);
+  savingOnce(() => withLayouts(owner, canvasId, () => putBack(owner, canvasId, steps), undefined, true));
 
 async function putBack(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
   const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
@@ -2282,7 +2391,6 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
       skipped.add(itemId);
       continue;
     }
-    if (key) limitWrite(owner, "notes"); // a person's undo is one action, however many items
     if (wasLive && leftLive) {
       // It was changed: what it changed goes back, except what's been changed again since.
       const { fields, kept } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
@@ -3646,17 +3754,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       }
       return;
     }
-    case "note.create": {
-      const canvas = currentCanvas(ws);
-      if (notes.count(canvas.id) >= LIMITS.notesMax) throw new UserError(`A canvas can hold at most ${LIMITS.notesMax} notes.`);
-      const text = msg.text === undefined ? "" : cleanNoteText(msg.text);
-      const note = createNote(canvas.id, author, cleanNoteCoordinate(msg.x), cleanNoteCoordinate(msg.y), cleanNoteColor(msg.color), text);
-      note.z = topZ(canvas.id);
-      await notes.put(note);
-      publishNote(ws, { type: "note.upsert", note: publicNote(note) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "note.added", author, { noteId: note.id }, note.createdAt);
-      return;
-    }
     case "note.update": {
       const note = requireNote(ws, msg.noteId);
       const fields = cleanNoteFields(msg);
@@ -3702,18 +3799,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await notes.put(note);
       publishNote(ws, { type: "note.upsert", note: publicNote(note) }, requestId);
       await record(canvas.id, "note.restored", author, { noteId: note.id, subject: noteSubject(note) });
-      return;
-    }
-    case "checklist.create": {
-      const canvas = currentCanvas(ws);
-      if (checklists.count(canvas.id) >= LIMITS.checklistsMax) throw new UserError(`A canvas can hold at most ${LIMITS.checklistsMax} checklists.`);
-      const place = { x: cleanNoteCoordinate(msg.x), y: cleanNoteCoordinate(msg.y), w: msg.w === undefined ? undefined : cleanChecklistWidth(msg.w) };
-      const title = msg.title === undefined ? DEFAULT_CHECKLIST_TITLE : cleanChecklistTitle(msg.title);
-      const checklist = createChecklist(canvas.id, author, place, title, msg.tasks === undefined ? [] : cleanNewTasks(msg.tasks));
-      checklist.z = topZ(canvas.id);
-      await checklists.put(checklist);
-      publishChecklist(ws, { type: "checklist.upsert", checklist: publicChecklist(checklist) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "checklist.added", author, { checklistId: checklist.id, subject: checklistSubject(checklist) }, checklist.createdAt);
       return;
     }
     case "checklist.update": {
@@ -3782,16 +3867,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await record(canvas.id, "checklist.restored", author, { checklistId: checklist.id, subject: checklistSubject(checklist) });
       return;
     }
-    case "stroke.create": {
-      const canvas = currentCanvas(ws);
-      if (strokes.count(canvas.id) >= LIMITS.strokesMax) throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
-      const stroke = createStroke(canvas.id, author, cleanStrokePoints(msg.points), cleanStrokeColor(msg.color), cleanStrokeWidth(msg.width));
-      stroke.z = topZ(canvas.id);
-      await strokes.put(stroke);
-      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, cleanRequestId(msg.requestId));
-      await recordStrokeChange(stroke, "added", author);
-      return;
-    }
     case "stroke.update": {
       const stroke = requireStroke(ws, msg.strokeId);
       const fields = cleanStrokeFields(msg);
@@ -3830,16 +3905,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await strokes.put(stroke);
       publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
       await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
-      return;
-    }
-    case "video.create": {
-      const canvas = currentCanvas(ws);
-      if (videos.count(canvas.id) >= LIMITS.videosMax) throw new UserError(`A canvas can hold at most ${LIMITS.videosMax} videos.`);
-      const video = createVideo(canvas.id, author, cleanVideoFields(msg));
-      video.z = topZ(canvas.id);
-      await videos.put(video);
-      publishVideo(ws, { type: "video.upsert", video: publicVideo(video) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "video.added", author, { videoId: video.id, subject: videoSubject(video) }, video.createdAt);
       return;
     }
     case "video.update": {
@@ -3889,17 +3954,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await record(canvas.id, "video.restored", author, { videoId: video.id, subject: videoSubject(video) });
       return;
     }
-    case "image.create": {
-      const canvas = currentCanvas(ws);
-      if (images.count(canvas.id) >= LIMITS.imagesMax) throw new UserError(`A canvas can hold at most ${LIMITS.imagesMax} pictures.`);
-      const image = createImage(canvas.id, author, cleanImageFields(msg));
-      if (!(await uploads.has(image.file))) throw new UserError("That picture's upload is missing. Add it again.");
-      image.z = topZ(canvas.id);
-      await images.put(image);
-      publishImage(ws, { type: "image.upsert", image: publicImage(image) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "image.added", author, { imageId: image.id, subject: image.name }, image.createdAt);
-      return;
-    }
     case "image.update": {
       const image = requireImage(ws, msg.imageId);
       const fields = cleanImageFields({ x: msg.x, y: msg.y, w: msg.w, h: msg.h, z: msg.z });
@@ -3947,15 +4001,23 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await record(canvas.id, "image.restored", author, { imageId: image.id, subject: image.name });
       return;
     }
-    case "shape.create": {
+    case "note.create":
+    case "checklist.create":
+    case "diagram.create":
+    case "shape.create":
+    case "image.create":
+    case "video.create":
+    case "widget.create":
+    case "model.create":
+    case "stroke.create": {
       const canvas = currentCanvas(ws);
-      if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
-      const type = cleanShapeType(msg.shapeType);
-      const shape = createShape(canvas.id, author, type, cleanShapeFields(msg as unknown as Record<string, unknown>, type));
-      shape.z = topZ(canvas.id);
-      await shapes.put(shape);
-      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "shape.added", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.createdAt);
+      await addMade(canvas.id, author, [await makeItem(canvas.id, author, msg)], { ws, requestId: cleanRequestId(msg.requestId) });
+      return;
+    }
+    case "items.create": {
+      const canvas = currentCanvas(ws);
+      const made = await makeEach(cleanNewItems(msg.items), (item) => makeItem(canvas.id, author, item));
+      await addMade(canvas.id, author, made, { ws, requestId: cleanRequestId(msg.requestId), batch: true });
       return;
     }
     case "shape.update": {
@@ -4231,16 +4293,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       else await recordStrokeChange(away[0]!, "erased", author, at);
       return;
     }
-    case "diagram.create": {
-      const canvas = currentCanvas(ws);
-      if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
-      const diagram = createDiagram(canvas.id, author, cleanDiagramFields(msg));
-      diagram.z = topZ(canvas.id);
-      await diagrams.put(diagram);
-      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "diagram.added", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.createdAt);
-      return;
-    }
     case "diagram.update": {
       const diagram = requireDiagram(ws, msg.diagramId);
       const fields = cleanDiagramFields(msg);
@@ -4286,18 +4338,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await diagrams.put(diagram);
       publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, requestId);
       await record(canvas.id, "diagram.restored", author, { diagramId: diagram.id, subject: diagramSubject(diagram) });
-      return;
-    }
-    case "widget.create": {
-      const canvas = currentCanvas(ws);
-      if (widgets.count(canvas.id) >= LIMITS.widgetsMax) throw new UserError(`A canvas can hold at most ${LIMITS.widgetsMax} widgets.`);
-      const widget = createWidget(canvas.id, author, cleanWidgetFields(msg));
-      const before = feedsOn(canvas.id);
-      widget.z = topZ(canvas.id);
-      await widgets.put(widget);
-      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, cleanRequestId(msg.requestId));
-      widgetsChanged(canvas.id, before);
-      await record(canvas.id, "widget.added", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.createdAt);
       return;
     }
     case "widget.update": {
@@ -4351,18 +4391,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, requestId);
       widgetsChanged(canvas.id, before);
       await record(canvas.id, "widget.restored", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) });
-      return;
-    }
-    case "model.create": {
-      const canvas = currentCanvas(ws);
-      if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-      const fields = cleanModelFields(msg);
-      await requireModelFile(fields.assetId);
-      const model = createModel(canvas.id, author, fields);
-      model.z = topZ(canvas.id);
-      await models.put(model);
-      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
       return;
     }
     case "model.update": {
@@ -4619,8 +4647,9 @@ wss.on("connection", (ws, req) => {
     const answers = answered.get(ws) ?? answered.set(ws, new Set()).get(ws)!;
     try {
       const [canvasId, author] = [rooms.get(ws), authors.get(ws)];
-      if (canvasId && author && CHANGES_ITEMS.test(msg.type)) await withLayouts(author, canvasId, () => handle(ws, msg));
-      else await handle(ws, msg);
+      const change = () => (canvasId && author && CHANGES_ITEMS.test(msg.type) ? withLayouts(author, canvasId, () => handle(ws, msg)) : handle(ws, msg));
+      // Several items at once are one write.
+      await (msg.type.startsWith("items.") ? savingOnce(change) : change());
       if (requestId && !answers.has(requestId)) send(ws, { type: "ok", requestId });
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);

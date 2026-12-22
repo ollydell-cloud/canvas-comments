@@ -25,7 +25,7 @@ info:
        checks every change, saves it, and only then broadcasts the result. Clients never apply
        a change ahead of the server.
 
-    Every message is one JSON object (text frame) with a `type` field. Frames are at most 64 KB.
+    Every message is one JSON object (text frame) with a `type` field. Frames are at most 1 MB.
 
     ## Requests and answers
 
@@ -141,6 +141,7 @@ channels:
       shapeUpdate: { $ref: "#/components/messages/shapeUpdate" }
       shapeDelete: { $ref: "#/components/messages/shapeDelete" }
       shapeRestore: { $ref: "#/components/messages/shapeRestore" }
+      itemsCreate: { $ref: "#/components/messages/itemsCreate" }
       itemsUpdate: { $ref: "#/components/messages/itemsUpdate" }
       itemsDelete: { $ref: "#/components/messages/itemsDelete" }
       itemsRestore: { $ref: "#/components/messages/itemsRestore" }
@@ -187,6 +188,7 @@ channels:
       videoRemove: { $ref: "#/components/messages/videoRemove" }
       imageUpsert: { $ref: "#/components/messages/imageUpsert" }
       imageRemove: { $ref: "#/components/messages/imageRemove" }
+      itemsAdded: { $ref: "#/components/messages/itemsAdded" }
       shapeUpsert: { $ref: "#/components/messages/shapeUpsert" }
       shapeRemove: { $ref: "#/components/messages/shapeRemove" }
       assistantUpsert: { $ref: "#/components/messages/assistantUpsert" }
@@ -695,6 +697,16 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/shapeRestore" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveItemsCreate:
+    action: receive
+    title: Add several items of any kinds at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsCreate" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/itemsAdded"
+        - $ref: "#/channels/socket/messages/error"
   receiveItemsUpdate:
     action: receive
     title: Move or re-layer several items of any kinds at once
@@ -979,6 +991,11 @@ operations:
     title: A picture was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/imageRemove" }]
+  sendItemsAdded:
+    action: send
+    title: Several items were added at once
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/itemsAdded" }]
   sendShapeUpsert:
     action: send
     title: A shape was added or changed
@@ -1228,7 +1245,7 @@ components:
           anchor: { $ref: "#/components/schemas/Anchor" }
           requestId: { $ref: "#/components/schemas/RequestId" }
       examples:
-        - payload: { type: thread.create, body: Can we try the glaze a shade warmer?, anchor: { objectId: bowl, x: 300, y: -195, zoom: 1 }, requestId: r2 }
+        - payload: { type: thread.create, body: "Can we try the glaze a shade warmer?", anchor: { objectId: bowl, x: 300, y: -195, zoom: 1 }, requestId: r2 }
     commentAdd:
       name: comment.add
       title: comment.add
@@ -1972,6 +1989,7 @@ components:
           h: { $ref: "#/components/schemas/ShapeLength" }
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
+          layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
@@ -2036,6 +2054,35 @@ components:
         properties:
           type: { const: shape.restore }
           shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsCreate:
+      name: items.create
+      title: items.create
+      summary: >-
+        Add several items of any kinds at once (a pasted selection), each as its kind's own create message
+        without a requestId, the first lowest. All or none: if one is refused, nothing is added. Not counted
+        against the rate limit. Answered with items.added.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, items]
+        properties:
+          type: { const: items.create }
+          items:
+            type: array
+            minItems: 1
+            maxItems: 500
+            items:
+              oneOf:
+                - $ref: "#/components/messages/noteCreate/payload"
+                - $ref: "#/components/messages/checklistCreate/payload"
+                - $ref: "#/components/messages/diagramCreate/payload"
+                - $ref: "#/components/messages/shapeCreate/payload"
+                - $ref: "#/components/messages/imageCreate/payload"
+                - $ref: "#/components/messages/videoCreate/payload"
+                - $ref: "#/components/messages/widgetCreate/payload"
+                - $ref: "#/components/messages/modelCreate/payload"
+                - $ref: "#/components/messages/strokeCreate/payload"
           requestId: { $ref: "#/components/schemas/RequestId" }
     itemsUpdate:
       name: items.update
@@ -2675,6 +2722,51 @@ components:
           type: { const: image.remove }
           imageId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    itemsAdded:
+      name: items.added
+      title: items.added
+      summary: >-
+        Several items were added at once (items.create, or an assistant's add_items), in the order given.
+        The sender's copy carries its requestId.
+      payload:
+        type: object
+        required: [type, items]
+        properties:
+          type: { const: items.added }
+          items:
+            type: array
+            minItems: 1
+            maxItems: 500
+            items:
+              oneOf:
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [note] }, item: { $ref: "#/components/schemas/Note" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [checklist] }, item: { $ref: "#/components/schemas/Checklist" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [diagram] }, item: { $ref: "#/components/schemas/Diagram" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [shape] }, item: { $ref: "#/components/schemas/Shape" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [image] }, item: { $ref: "#/components/schemas/CanvasImage" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [video] }, item: { $ref: "#/components/schemas/Video" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [widget] }, item: { $ref: "#/components/schemas/Widget" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [model] }, item: { $ref: "#/components/schemas/CanvasModel" } }
+                - type: object
+                  required: [kind, item]
+                  properties: { kind: { enum: [stroke] }, item: { $ref: "#/components/schemas/Stroke" } }
           requestId: { $ref: "#/components/schemas/RequestId" }
     shapeUpsert:
       name: shape.upsert
@@ -3696,6 +3788,7 @@ components:
         - stroke.deleted
         - stroke.restored
         - stroke.erased
+        - items.added
         - items.hidden
         - items.shown
         - items.locked
@@ -3740,7 +3833,7 @@ components:
         subject: { type: string, maxLength: 80, description: "The thread's or note's first words, the diagram's title, the widget's feed and view, the 3D model's library name, the checklist's title, the video's site (YouTube video), the picture's name, or the AI assistant's name (Claude assistant), when it happened." }
         from: { type: string, description: "canvas.renamed: the old name. canvas.background, canvas.wallpaper and canvas.grid: the old one's name (None for no picture, Own picture for an uploaded one). assistant.changed: the old service (Claude)." }
         to: { type: string, description: "canvas.renamed: the new name; canvas.background, canvas.wallpaper and canvas.grid: the new one's name; canvas.snap: on or off; comment.added and comment.edited: the comment's first words; checklist.ticked and checklist.unticked: the task; assistant.changed: the new service; assistant.asked: the question's first words." }
-        count: { type: integer, minimum: 1, description: "threads.resolved, threads.reopened, items.hidden, items.shown, items.locked and items.unlocked: how many." }
+        count: { type: integer, minimum: 1, description: "threads.resolved, threads.reopened, items.added, items.hidden, items.shown, items.locked and items.unlocked: how many." }
         recorded: { type: boolean, description: False for entries rebuilt from threads, for the time before changes were recorded. }
     PersonEntry:
       allOf:
