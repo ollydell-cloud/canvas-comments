@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage } from "../shared/protocol.js";
 import { type Person, TestServer } from "./testkit.js";
 
@@ -371,6 +372,20 @@ describe("the server", () => {
   });
 
   // Last: it restarts the server the others use.
+  it("closes a connection that sends a message too big or not valid text, and carries on for everyone else", async () => {
+    const bo = await server.person("Bo", await server.canvas("Olga"));
+    const closedAfter = (send: (ws: WebSocket) => void) =>
+      new Promise<number>((resolve, reject) => {
+        const ws = new WebSocket(`${server.url.replace("http", "ws")}/ws`, { headers: { "x-forwarded-for": "10.9.0.1" } });
+        ws.once("open", () => send(ws));
+        ws.once("close", resolve);
+        ws.once("error", reject);
+      });
+    expect(await closedAfter((ws) => ws.send("x".repeat(LIMITS.messageBytesMax + 1)))).toBe(1009);
+    expect(await closedAfter((ws) => ws.send(Buffer.from([0xc3, 0x28]), { binary: false }))).toBe(1007);
+    expect((await add(bo, "note")).id).toBeTruthy();
+  });
+
   it("has everything after a restart: items, deleted ones, comments, locks and history", async () => {
     const canvasId = await server.canvas("Olga");
     let bo = await server.person("Bo", canvasId);
