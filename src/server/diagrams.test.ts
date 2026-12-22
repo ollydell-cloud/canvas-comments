@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DIAGRAM_DEFAULT_SIZE, LIMITS } from "../shared/protocol.js";
-import { cleanDiagramFields, cleanDiagramSize, cleanDiagramSource, createDiagram, diagramTitle, publicDiagram, updateDiagram } from "./diagrams.js";
+import { cleanDiagramFields, cleanDiagramSize, cleanDiagramSource, createDiagram, publicDiagram, updateDiagram } from "./diagrams.js";
+import { diagramTitle } from "../shared/diagramTitle.js";
 
 describe("cleanDiagramSource", () => {
   it("keeps new lines and tabs, drops control characters, a byte order mark and Windows line ends", () => {

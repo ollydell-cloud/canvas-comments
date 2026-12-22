@@ -26,7 +26,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const KINDS: Record<Kind, Example> = {
   note: { create: { type: "note.create", ...at, color: "yellow", text: "Buy milk" }, subject: "Buy milk" },
   checklist: { create: { type: "checklist.create", ...at, title: "Trip", tasks: [{ text: "Pack" }] }, subject: "Trip" },
-  diagram: { create: { type: "diagram.create", ...at, source: "flowchart LR\n  A --> B" }, size: { w: 600, h: 400 } },
+  diagram: { create: { type: "diagram.create", ...at, source: "flowchart LR\n  A --> B" }, size: { w: 600, h: 400 }, subject: "flowchart LR" },
   shape: { create: { type: "shape.create", shapeType: "rect", ...at, w: 200, h: 120, text: "Box" }, size: { w: 300, h: 200 } },
   image: { create: { type: "image.create", ...at, w: 300, h: 200, file: "", name: "Beach.png" }, size: { w: 600, h: 400 }, subject: "Beach.png" },
   video: {
@@ -43,6 +43,7 @@ const names = Object.keys(KINDS) as Kind[];
 const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   image: ["picture", "pictures", LIMITS.imagesMax],
   video: ["video", "videos", LIMITS.videosMax],
+  diagram: ["diagram", "diagrams", LIMITS.diagramsMax],
 };
 
 let server: TestServer;
@@ -279,8 +280,8 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
   });
 });
 
-describe("pictures and videos", () => {
-  it.each(["image", "video"] as const)("a canvas with as many of the kind %s as it can hold takes no more, added or brought back", async (kind) => {
+describe("pictures, videos and diagrams", () => {
+  it.each(["image", "video", "diagram"] as const)("a canvas with as many of the kind %s as it can hold takes no more, added or brought back", async (kind) => {
     const [, many, max] = PLAIN[kind]!;
     const canvasId = await server.canvas("Olga");
     const bo = await server.person("Bo", canvasId);
@@ -317,6 +318,56 @@ describe("pictures and videos", () => {
     expect((await bo.sees("history.add", ({ entry }) => entry.type === "video.changed")).entry.subject).toBe("Vimeo video");
     const same = await bo.ask(about("image", "update", image.id, { file: `${"0".repeat(64)}.png`, name: "Other.png" }));
     expect(itemIn("image", same)).toEqual(image);
+  });
+});
+
+describe("a diagram's source", () => {
+  const source = (n: number) => `flowchart LR\n  A --> B${n}`;
+  const lines = (person: Person, from: number) =>
+    person.messages.slice(from).flatMap((m) => (m.type === "history.add" ? [`${m.entry.type} by ${m.entry.by}`] : []));
+
+  it("typed by one person in a while is one line in the history, until something else happens", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const [item, other] = [await add(bo, "diagram"), await add(bo, "diagram")];
+    await bo.settled();
+    const from = bo.mark();
+    const edit = (person: Person, n: number, id = item.id) => person.ask(about("diagram", "update", id, { source: source(n) }));
+    // Each is recorded before the next: the server answers a change before its line is written.
+    const step = async (change: Promise<ServerMessage>) => {
+      expect((await change).type).toBe("diagram.upsert");
+      await bo.settled();
+    };
+    await step(edit(bo, 1));
+    await step(edit(bo, 2));
+    expect(lines(bo, from)).toEqual(["diagram.edited by Bo"]);
+    await step(edit(eve, 3)); // someone else
+    await step(edit(eve, 4));
+    await step(edit(eve, 1, other.id)); // another diagram
+    await step(bo.ask(about("diagram", "update", item.id, { x: 5, y: 5 })));
+    await step(edit(eve, 5));
+    expect(lines(bo, from)).toEqual(["diagram.edited by Bo", "diagram.edited by Eve", "diagram.edited by Eve", "diagram.moved by Bo", "diagram.edited by Eve"]);
+    // A new size alone isn't recorded: it follows the drawing.
+    await step(bo.ask(about("diagram", "update", item.id, { w: 700, h: 500 })));
+    expect(lines(bo, from)).toHaveLength(5);
+  });
+
+  it("can be written by an assistant, folded and undone the same way", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const assistant = await assistantThatEdits();
+    const item = await add(bo, "diagram");
+    await bo.settled();
+    const from = bo.mark();
+    for (const n of [1, 2]) await assistant.call("update_item", { canvasId, itemId: item.id, mermaid: source(n) });
+    await bo.sees("diagram.upsert", ({ diagram }) => diagram.source === source(2));
+    await bo.settled();
+    expect(lines(bo, from)).toHaveLength(1);
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, w: 700 })).rejects.toThrow("Size a diagram with both w and h.");
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow("A diagram has no text.");
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await opened(canvasId, "diagram"))[0]).toMatchObject({ source: source(1) });
+    await assistant.leave();
   });
 });
 

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { DIAGRAM_DEFAULT_SIZE, type Diagram, LIMITS } from "../shared/protocol.js";
+import { diagramTitle } from "../shared/diagramTitle.js";
+import { excerpt } from "./history.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemRules } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A diagram as saved: deleted ones are kept for LIMITS.trashTtlMs, for diagram.restore (undo). */
@@ -110,4 +113,16 @@ export function publicDiagram({ deletedAt: _deletedAt, deletedBy: _deletedBy, ..
   return diagram;
 }
 
-export { diagramTitle } from "../shared/diagramTitle.js";
+/** What's particular to diagrams when one is changed, deleted or brought back (sharedItems.ts). */
+export const DIAGRAM_RULES: ItemRules<StoredDiagram, DiagramChange> = {
+  kind: "diagram",
+  name: "diagram",
+  plural: "diagrams",
+  max: LIMITS.diagramsMax,
+  update: (diagram, fields, author) => updateDiagram(diagram, cleanDiagramFields(fields), author),
+  fromAssistant: (_diagram, { x, y, w, h, z, mermaid }) => ({ source: mermaid, x, y, w, h, z }),
+  toPublic: publicDiagram,
+  subject: (diagram) => excerpt(diagramTitle(diagram.source)),
+  history: { source: "diagram.edited", position: "diagram.moved", size: null, order: null },
+  folds: "diagram.edited", // the editor saves the source about once a second
+};

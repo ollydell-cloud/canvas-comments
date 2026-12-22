@@ -1,17 +1,18 @@
 import type { HistoryEntry, HistoryType, ServerMessage } from "../shared/protocol.js";
+import type { ItemChanges } from "./mcp.js";
 import { restorable } from "./notes.js";
 import { UserError } from "./threads.js";
 
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts); what's the same for every kind is here.
- * Pictures and videos so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts); what's the same for every kind is here.
+ * Pictures, videos and diagrams so far; the other kinds still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video";
+export type SharedKind = "image" | "video" | "diagram";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -29,6 +30,12 @@ export interface StoredItem {
 /** The fields of an update as they were sent, not checked yet. */
 export type ItemUpdate = Readonly<Record<string, unknown>>;
 
+/** An assistant's change to an item; `z` comes from arranging and undoing. */
+export type AssistantChanges = ItemChanges & { z?: number };
+
+/** How long after a line in the history the same person's edits to the same item are still part of it. */
+export const EDIT_WINDOW_MS = 2 * 60_000;
+
 /** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments). */
 export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly kind: SharedKind;
@@ -37,16 +44,18 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly plural: string;
   /** The most a canvas can hold. */
   readonly max: number;
-  /** Whether an assistant that gives only a width or a height keeps its shape; otherwise the other stays as it is. */
-  readonly keepsShape: boolean;
   /** Checks the fields that can change, applies them, and says what changed. Other fields are left out or refused. */
   update(item: S, fields: ItemUpdate, author: string): C[];
+  /** An assistant's change, in its tools' fields, as an update's (`mermaid` is a diagram's `source`). Only fields the kind has get here (refuseFields()). */
+  fromAssistant(item: S, changes: AssistantChanges): ItemUpdate;
   /** The item as clients see it. */
   toPublic(item: S): object;
   /** What the history calls it. */
   subject(item: S): string;
   /** The history's line for each change; null for one that isn't recorded. */
   readonly history: Readonly<Record<C, HistoryType | null>>;
+  /** The history's line that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
+  readonly folds?: HistoryType;
 }
 
 /** Where the items are kept: a CanvasItemStore (store.ts). */
@@ -65,6 +74,8 @@ export interface ItemOutlet<To> {
   /** Moves the comments pinned to an item with it. */
   movePinned(canvasId: string, itemId: string, dx: number, dy: number): Promise<void>;
   record(canvasId: string, type: HistoryType, by: string, fields: Partial<HistoryEntry>, at?: string): Promise<void>;
+  /** The canvas's latest line in the history. */
+  lastRecorded(canvasId: string): Promise<HistoryEntry | undefined>;
 }
 
 /** The items of one kind on every canvas, to change by its rules. The caller checks who may: locks, claims and rate limits. */
@@ -95,9 +106,14 @@ export class SharedItems<S extends StoredItem, To> {
     if (changes.includes("position")) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
     for (const change of changes) {
       const type = this.rules.history[change];
-      if (type) await this.record(item, type, author, item.updatedAt);
+      if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt);
     }
     return true;
+  }
+
+  /** Applies an assistant's change, given in its tools' fields. */
+  change(item: S, changes: AssistantChanges, author: string): Promise<boolean> {
+    return this.update(item, this.rules.fromAssistant(item, changes), author);
   }
 
   /** Deletes an item: it's kept for a while (LIMITS.trashTtlMs), so it can be brought back. */
@@ -149,7 +165,26 @@ export class SharedItems<S extends StoredItem, To> {
     return { type: `${this.rules.kind}.upsert`, [this.rules.kind]: this.rules.toPublic(item) } as unknown as ServerMessage;
   }
 
+  /** Whether a change belongs to the history's last line: the same edit, by the same person, a moment ago. */
+  private async folded(item: S, type: HistoryType, author: string): Promise<boolean> {
+    if (type !== this.rules.folds) return false;
+    const last = await this.outlet.lastRecorded(item.canvasId);
+    return last?.type === type && last[this.idField] === item.id && last.by === author && Date.parse(item.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS;
+  }
+
   private record(item: S, type: HistoryType, author: string, at?: string): Promise<void> {
     return this.outlet.record(item.canvasId, type, author, { [this.idField]: item.id, subject: this.rules.subject(item) }, at);
   }
+}
+
+/**
+ * A new width and height for an item sized with both together (pictures, videos, widgets, 3D models,
+ * assistants), from the w and/or h an assistant gave: a picture given one keeps its shape, another
+ * keeps the size not given. Empty if neither was given.
+ */
+export function pairedSize(item: { w: number; h: number }, w: number | undefined, h: number | undefined, keepShape: boolean): { w?: number; h?: number } {
+  if (w === undefined && h === undefined) return {};
+  if (w !== undefined && h !== undefined) return { w, h };
+  if (!keepShape) return { w: w ?? item.w, h: h ?? item.h };
+  return w !== undefined ? { w, h: (w * item.h) / item.w } : { w: (h! * item.w) / item.h, h };
 }

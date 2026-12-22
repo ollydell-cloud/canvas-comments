@@ -1359,18 +1359,6 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   return tools;
 }
 
-/**
- * A new width and height for an item sized with both together (pictures, videos, widgets, 3D models,
- * assistants), from the w and/or h an assistant gave: a picture given one keeps its shape, another
- * keeps the size not given. Empty if neither was given.
- */
-export function pairedSize(item: { w: number; h: number }, w: number | undefined, h: number | undefined, keepShape: boolean): { w?: number; h?: number } {
-  if (w === undefined && h === undefined) return {};
-  if (w !== undefined && h !== undefined) return { w, h };
-  if (!keepShape) return { w: w ?? item.w, h: h ?? item.h };
-  return w !== undefined ? { w, h: (w * item.h) / item.w } : { w: (h! * item.w) / item.h, h };
-}
-
 /** add_item's arguments as the item for its kind: fields of other kinds are refused, so a mistake isn't silently ignored. */
 export function newItem(args: {
   kind: AddKind;

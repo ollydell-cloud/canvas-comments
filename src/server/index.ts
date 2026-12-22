@@ -168,9 +168,9 @@ import {
   restorable,
   updateNote,
 } from "./notes.js";
-import { cleanDiagramFields, createDiagram, type DiagramChange, diagramTitle, publicDiagram, type StoredDiagram, updateDiagram } from "./diagrams.js";
+import { cleanDiagramFields, createDiagram, DIAGRAM_RULES, publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, VIDEO_RULES } from "./videos.js";
-import { type ItemOutlet, type SharedKind, SharedItems } from "./sharedItems.js";
+import { EDIT_WINDOW_MS, type ItemOutlet, pairedSize, type SharedKind, SharedItems } from "./sharedItems.js";
 import {
   type AssistantChange,
   addMessage,
@@ -204,7 +204,6 @@ import {
   itemView,
   type McpData,
   type McpWrites,
-  pairedSize,
   refuseLook,
   wholeLook,
   type PinAt,
@@ -1643,7 +1642,7 @@ function withContents(canvasId: string, moves: readonly ItemMove[]): ItemMove[] 
 const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: number; name: string }> = {
   note: { count: (c) => notes.count(c), max: LIMITS.notesMax, name: "notes" },
   checklist: { count: (c) => checklists.count(c), max: LIMITS.checklistsMax, name: "checklists" },
-  diagram: { count: (c) => diagrams.count(c), max: LIMITS.diagramsMax, name: "diagrams" },
+  diagram: { count: (c) => diagrams.count(c), max: DIAGRAM_RULES.max, name: DIAGRAM_RULES.plural },
   shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
   image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
   video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
@@ -1676,13 +1675,16 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
   },
   movePinned,
   record,
+  lastRecorded: async (canvasId) => (await history.read(canvasId)).at(-1),
 };
 
 /** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
-const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo, Asker>> = {
+const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram, Asker>> = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
+  diagram: new SharedItems(DIAGRAM_RULES, diagrams, ITEM_OUTLET),
 };
+const isShared = (f: McpItem): f is Extract<McpItem, { kind: SharedKind }> => f.kind in SHARED;
 
 /** An item as the MCP tools answer with it: as clients see it. */
 function mcpPublic(f: McpItem): ChangedItem {
@@ -1954,6 +1956,7 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
   const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
   refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look });
+  if (isShared(found)) return SHARED[found.kind].change(found.item, changes, author);
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
   switch (found.kind) {
@@ -1996,17 +1999,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       }
       return true;
     }
-    case "diagram": {
-      const diagram = found.item;
-      const from = { x: diagram.x, y: diagram.y };
-      const done = updateDiagram(diagram, cleanDiagramFields({ source: mermaid, x, y, w, h, z }), author);
-      if (done.length === 0) return false;
-      await diagrams.put(diagram);
-      broadcast({ type: "diagram.upsert", diagram: publicDiagram(diagram) }, canvasId);
-      if (done.includes("position")) await moveThreads(diagram.id, from, diagram);
-      for (const c of done) await recordDiagramChange(diagram, c, author);
-      return true;
-    }
     case "shape": {
       const shape = found.item;
       const from = { x: shape.x, y: shape.y };
@@ -2025,12 +2017,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
-    // Pictures, videos, widgets and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
-    case "image":
-    case "video": {
-      const kind = SHARED[found.kind];
-      return kind.update(found.item, { x, y, z, ...pairedSize(found.item, w, h, kind.rules.keepsShape) }, author);
-    }
+    // Widgets and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
     case "widget": {
       const widget = found.item;
       const from = { x: widget.x, y: widget.y };
@@ -2072,7 +2059,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
 
 /** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
 async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
-  if (f.kind === "image" || f.kind === "video") return SHARED[f.kind].remove(f.item, author);
+  if (isShared(f)) return SHARED[f.kind].remove(f.item, author);
   const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   const at = new Date().toISOString();
   f.item.deletedAt = at;
@@ -2087,11 +2074,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       await checklists.put(f.item);
       broadcast({ type: "checklist.remove", checklistId: f.item.id, by: author }, canvasId);
       await record(canvasId, "checklist.deleted", author, { checklistId: f.item.id, subject: checklistSubject(f.item) }, at);
-      break;
-    case "diagram":
-      await diagrams.put(f.item);
-      broadcast({ type: "diagram.remove", diagramId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "diagram.deleted", author, { diagramId: f.item.id, subject: diagramSubject(f.item) }, at);
       break;
     case "shape":
       await shapes.put(f.item);
@@ -2120,7 +2102,7 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
 
 /** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
 async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
-  if (f.kind === "image" || f.kind === "video") return SHARED[f.kind].bringBack(f.item, author);
+  if (isShared(f)) return SHARED[f.kind].bringBack(f.item, author);
   const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   f.item.deletedAt = null;
   f.item.deletedBy = null;
@@ -2134,11 +2116,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await checklists.put(f.item);
       broadcast({ type: "checklist.upsert", checklist: publicChecklist(f.item) }, canvasId);
       await record(canvasId, "checklist.restored", author, { checklistId: f.item.id, subject: checklistSubject(f.item) });
-      break;
-    case "diagram":
-      await diagrams.put(f.item);
-      broadcast({ type: "diagram.upsert", diagram: publicDiagram(f.item) }, canvasId);
-      await record(canvasId, "diagram.restored", author, { diagramId: f.item.id, subject: diagramSubject(f.item) });
       break;
     case "shape":
       await shapes.put(f.item);
@@ -2520,65 +2497,20 @@ const noteSubject = (note: { text: string }) => excerpt(note.text);
 
 /**
  * Records a change to a note. Typing saves the text every second or so, so text changes by the
- * same person to the same note within NOTE_EDIT_WINDOW_MS of the last entry are one entry.
+ * same person to the same note within EDIT_WINDOW_MS of the last entry are one entry.
  */
-const NOTE_EDIT_WINDOW_MS = 2 * 60_000;
 async function recordNoteChange(note: StoredNote, change: NoteChange, author: string): Promise<void> {
   if (change === "order") return; // bringing forward or sending back isn't recorded, like a diagram's size
   // Typing is saved as it goes, so an edit's text would be half written: edits name no text.
   const fields = change === "text" ? { noteId: note.id } : { noteId: note.id, subject: noteSubject(note) };
   if (change === "text") {
     const last = (await history.read(note.canvasId)).at(-1);
-    if (
-      last?.type === "note.edited" &&
-      last.noteId === note.id &&
-      last.by === author &&
-      Date.parse(note.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
-    ) {
+    if (last?.type === "note.edited" && last.noteId === note.id && last.by === author && Date.parse(note.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS) {
       return;
     }
   }
   const type = change === "text" ? "note.edited" : change === "color" ? "note.recoloured" : "note.moved";
   await record(note.canvasId, type, author, fields, note.updatedAt);
-}
-
-/** Sends a diagram change to the canvas's clients; the sender's copy carries the request id. */
-function publishDiagram(ws: WebSocket, msg: Extract<ServerMessage, { type: "diagram.upsert" | "diagram.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A diagram on the connection's canvas, not deleted. */
-function requireDiagram(ws: WebSocket, diagramId: unknown) {
-  const canvas = currentCanvas(ws);
-  const diagram = typeof diagramId === "string" ? diagrams.find(canvas.id, diagramId) : undefined;
-  if (!diagram || diagram.deletedAt !== null) throw new UserError("That diagram no longer exists.");
-  return diagram;
-}
-
-/** A diagram's title or first line, for History. */
-const diagramSubject = (diagram: { source: string }) => excerpt(diagramTitle(diagram.source));
-
-/**
- * Records a change to a diagram, like recordNoteChange: source edits by the same person within
- * NOTE_EDIT_WINDOW_MS of the last entry are one entry. A new size isn't recorded: it follows the drawing.
- */
-async function recordDiagramChange(diagram: StoredDiagram, change: DiagramChange, author: string): Promise<void> {
-  if (change === "size" || change === "order") return;
-  const fields = { diagramId: diagram.id, subject: diagramSubject(diagram) };
-  if (change === "source") {
-    const last = (await history.read(diagram.canvasId)).at(-1);
-    if (
-      last?.type === "diagram.edited" &&
-      last.diagramId === diagram.id &&
-      last.by === author &&
-      Date.parse(diagram.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
-    ) {
-      return;
-    }
-  }
-  await record(diagram.canvasId, change === "source" ? "diagram.edited" : "diagram.moved", author, fields, diagram.updatedAt);
 }
 
 /** Sends a shape change to the canvas's clients; the sender's copy carries the request id. */
@@ -2622,12 +2554,11 @@ function itemSubject(f: McpItem): string | undefined {
       return noteSubject(f.item);
     case "checklist":
       return checklistSubject(f.item);
-    case "diagram":
-      return diagramSubject(f.item);
     case "shape":
       return excerpt(shapeSubject(f.item));
     case "image":
     case "video":
+    case "diagram":
       return SHARED[f.kind].rules.subject(f.item);
     case "widget":
       return excerpt(widgetSubject(f.item));
@@ -2670,7 +2601,7 @@ function requireShape(ws: WebSocket, shapeId: unknown) {
 
 /**
  * Records a change to a shape, like recordNoteChange: edits (text typed as it's saved, colours) by
- * the same person to the same shape within NOTE_EDIT_WINDOW_MS of the last entry are one entry.
+ * the same person to the same shape within EDIT_WINDOW_MS of the last entry are one entry.
  * A new layer order isn't recorded.
  */
 async function recordShapeChange(shape: StoredShape, change: ShapeChange, author: string): Promise<void> {
@@ -2683,7 +2614,7 @@ async function recordShapeChange(shape: StoredShape, change: ShapeChange, author
       last.type === "shape.edited" &&
       last.shapeId === shape.id &&
       last.by === author &&
-      Date.parse(shape.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+      Date.parse(shape.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS
     )
       return;
   }
@@ -3006,7 +2937,7 @@ function requireModel(ws: WebSocket, modelId: unknown) {
 
 /**
  * Records a change to a model. A new layer order isn't recorded, as for notes. New looks or
- * reshapings by the same person to the same model within NOTE_EDIT_WINDOW_MS of the last such
+ * reshapings by the same person to the same model within EDIT_WINDOW_MS of the last such
  * entry are one entry: trying colours, shapes or orientations is one change.
  */
 async function recordModelChange(model: StoredModel, change: ModelChange, author: string): Promise<void> {
@@ -3023,8 +2954,7 @@ async function recordModelChange(model: StoredModel, change: ModelChange, author
             : "model.resized";
   if (type === "model.edited" || type === "model.reshaped" || type === "model.turned") {
     const last = (await history.read(model.canvasId)).at(-1);
-    if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS)
-      return;
+    if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS) return;
   }
   await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
 }
@@ -3049,7 +2979,7 @@ const checklistSubject = (checklist: { title: string }) => excerpt(checklist.tit
 
 /**
  * Records a change to a checklist, like recordNoteChange: edits by the same person to the same
- * checklist within NOTE_EDIT_WINDOW_MS of the last entry are one entry. A new width or layer order isn't recorded.
+ * checklist within EDIT_WINDOW_MS of the last entry are one entry. A new width or layer order isn't recorded.
  */
 async function recordChecklistChange(checklist: StoredChecklist, change: ChecklistChange, author: string): Promise<void> {
   if (change === "width" || change === "order") return;
@@ -3060,7 +2990,7 @@ async function recordChecklistChange(checklist: StoredChecklist, change: Checkli
       last?.type === "checklist.edited" &&
       last.checklistId === checklist.id &&
       last.by === author &&
-      Date.parse(checklist.updatedAt) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+      Date.parse(checklist.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS
     ) {
       return;
     }
@@ -3084,7 +3014,7 @@ function requireStroke(ws: WebSocket, strokeId: unknown) {
 }
 
 /**
- * Records a stroke being drawn or changed. Strokes the same person draws within NOTE_EDIT_WINDOW_MS
+ * Records a stroke being drawn or changed. Strokes the same person draws within EDIT_WINDOW_MS
  * of the last entry are one entry, as are recolourings and moves of the same stroke; a new layer order isn't recorded.
  */
 async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "added" | "erased", author: string, when?: string): Promise<void> {
@@ -3096,7 +3026,7 @@ async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "
     last?.type === type &&
     last.by === author &&
     (type === "stroke.added" || type === "stroke.erased" || last.strokeId === stroke.id) &&
-    Date.parse(at) - Date.parse(last.at) < NOTE_EDIT_WINDOW_MS
+    Date.parse(at) - Date.parse(last.at) < EDIT_WINDOW_MS
   ) {
     return;
   }
@@ -4168,53 +4098,10 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       else await recordStrokeChange(away[0]!, "erased", author, at);
       return;
     }
-    case "diagram.update": {
-      const diagram = requireDiagram(ws, msg.diagramId);
-      const fields = cleanDiagramFields(msg);
-      const from = { x: diagram.x, y: diagram.y };
-      const changes = updateDiagram(diagram, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram), requestId });
-        return;
-      }
-      await diagrams.put(diagram);
-      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, requestId);
-      if (changes.includes("position")) {
-        // Comments pinned to the diagram go with it.
-        const moved = moveNoteThreads(store.list(diagram.canvasId), diagram.id, diagram.x - from.x, diagram.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, diagram.canvasId);
-      }
-      for (const change of changes) await recordDiagramChange(diagram, change, author);
-      return;
-    }
-    case "diagram.delete": {
-      const diagram = requireDiagram(ws, msg.diagramId);
-      diagram.deletedAt = new Date().toISOString();
-      diagram.deletedBy = author;
-      await diagrams.put(diagram);
-      publishDiagram(ws, { type: "diagram.remove", diagramId: diagram.id, by: author }, cleanRequestId(msg.requestId));
-      await record(diagram.canvasId, "diagram.deleted", author, { diagramId: diagram.id, subject: diagramSubject(diagram) }, diagram.deletedAt);
-      return;
-    }
-    case "diagram.restore": {
-      const canvas = currentCanvas(ws);
-      const diagram = typeof msg.diagramId === "string" ? diagrams.find(canvas.id, msg.diagramId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (diagram && diagram.deletedAt === null) {
-        if (requestId) send(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram), requestId }); // already back
-        return;
-      }
-      if (!diagram || !restorable(diagram)) throw new UserError("That diagram was deleted too long ago to bring back.");
-      if (diagrams.count(canvas.id) >= LIMITS.diagramsMax) throw new UserError(`A canvas can hold at most ${LIMITS.diagramsMax} diagrams.`);
-      diagram.deletedAt = null;
-      diagram.deletedBy = null;
-      await diagrams.put(diagram);
-      publishDiagram(ws, { type: "diagram.upsert", diagram: publicDiagram(diagram) }, requestId);
-      await record(canvas.id, "diagram.restored", author, { diagramId: diagram.id, subject: diagramSubject(diagram) });
-      return;
-    }
+    case "diagram.update":
+    case "diagram.delete":
+    case "diagram.restore":
+      return SHARED.diagram.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "widget.update": {
       const widget = requireWidget(ws, msg.widgetId);
       const fields = cleanWidgetFields(msg);
