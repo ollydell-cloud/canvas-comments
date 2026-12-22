@@ -109,7 +109,7 @@ Aircraft maps, an airport's and a flight's, mark the airports the app can show a
 
 ### Weather on an aircraft map
 
-Aircraft maps around an airport, around your location or simulated can show the weather over the area the widget watches. Select the layers button next to the zoom buttons at the bottom left (on a phone, above them), then choose a layer:
+Aircraft maps around an airport, around your location or simulated can show the weather over the area the widget watches. Select the layers button next to the zoom buttons at the bottom left (on a phone, above them), then choose a layer (where the list doesn't fit, such as on a phone held sideways, scroll it for the rest):
 
 - **Winds**: the wind at one height. The map turns blue, darker where the wind is stronger (lighter in the dark theme), and thin streaks blow across it the way the wind blows, faster where it's stronger.
 - **Turbulence**: where bumpy air is likely at one height, in orange, darker where it's likely to be worse (lighter in the dark theme), from **Light** to **Moderate** and **Severe**. Smooth air isn't drawn. It's an estimate, worked out from how sharply the wind changes between heights (wind shear), which causes most turbulence in clear air. It doesn't include turbulence from storms, mountains or other aircraft, and it isn't based on pilots' reports.

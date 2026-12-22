@@ -1,9 +1,10 @@
 // The weather layers' controls, key and data, shared by an aircraft feed's map (MapWeather.tsx) and
 // its 3D view (Flights3D.tsx). What's drawn, and how, is in weatherLayer.ts. See DECISIONS.md, 113 and 114.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DEFAULT_LEVEL, WEATHER_LEVELS, type WeatherGrid, type WeatherSet, levelOf, reachKm } from "../../shared/weather.js";
 import { clock } from "../time.js";
 import { Tooltip } from "../Tooltip.js";
+import { useWheelScroll } from "./wheelScroll.js";
 import { LAYERS, type LayerArea, type LayerId, layerGradient, layerInfo, layerKey } from "./weatherLayer.js";
 
 /** The layer shown, if any, and the flight level for those at one (hPa): kept by the widget's frame, so the map and 3D view share it. */
@@ -63,6 +64,26 @@ export function useWeather(feedId: string, set: WeatherSet | null, area: LayerAr
   return known && known.query === query ? { grid: known.grid, failed: known.failed } : { grid: null, failed: false };
 }
 
+/** The menu's gap above its button (mb-2) and the least it keeps from the top of what's around it, px; and the shortest it gets. */
+const MENU_GAP = 8;
+const MENU_MARGIN = 8;
+const MENU_MIN_HEIGHT = 96;
+
+/** What's round `el` that cuts off what overflows it, such as the widget's body: a menu can't be seen past these. */
+function clippers(el: HTMLElement): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (let up = el.parentElement; up; up = up.parentElement) if (getComputedStyle(up).overflowY !== "visible") found.push(up);
+  return found;
+}
+
+/** How tall a menu opening upwards from `el` can be, in its own pixels (a canvas may have zoomed it), before the window or one of `within` would hide its top. */
+function roomAbove(el: HTMLElement, within: readonly HTMLElement[]): number {
+  const box = el.getBoundingClientRect();
+  const top = Math.max(0, ...within.map((c) => c.getBoundingClientRect().top));
+  const zoom = box.height / el.offsetHeight || 1;
+  return Math.max(MENU_MIN_HEIGHT, (box.top - top) / zoom - MENU_GAP - MENU_MARGIN);
+}
+
 const BUTTON =
   "flex h-7 min-w-7 cursor-pointer items-center justify-center gap-1 px-1.5 text-xs text-muted hover:bg-accent/10 hover:text-fg disabled:cursor-default";
 
@@ -71,18 +92,39 @@ const BUTTON =
  * opens a menu, upwards, of **None** and the weather layers, one shown at a time; and while one at a
  * flight level is shown, a menu of the levels beside it, with **All heights** first in the
  * 3D view (`in3D`). Opening the menu focuses the layer shown;
- * the arrow keys move through it, Escape or a press outside closes it.
+ * the arrow keys move through it, and it scrolls where there's no room for all of it (roomAbove());
+ * Escape or a press outside closes it.
  */
 export function LayersControl({ choice, onChange, in3D = false }: { choice: LayersChoice; onChange: (choice: LayersChoice) => void; in3D?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const shown = choice.layer && layerInfo(choice.layer);
 
+  useWheelScroll(menu, open);
+  // Before it's seen: as tall as there's room for, with the layer shown in view.
+  useLayoutEffect(() => {
+    const el = menu.current;
+    const from = root.current;
+    if (!open || !el || !from) return;
+    const within = clippers(from);
+    const fit = () => {
+      el.style.maxHeight = `${roomAbove(from, within)}px`;
+      const item = el.querySelector<HTMLButtonElement>("[role=menuitemradio][aria-checked=true]");
+      if (item) el.scrollTop = item.offsetTop - (el.clientHeight - item.offsetHeight) / 2;
+    };
+    fit();
+    // Again when the widget or the window changes size, as when a phone is turned.
+    const sizes = new ResizeObserver(fit);
+    for (const c of within) sizes.observe(c);
+    return () => sizes.disconnect();
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
-    root.current?.querySelector<HTMLButtonElement>("[role=menuitemradio][aria-checked=true]")?.focus();
+    root.current?.querySelector<HTMLButtonElement>("[role=menuitemradio][aria-checked=true]")?.focus({ preventScroll: true });
     const outside = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -142,10 +184,11 @@ export function LayersControl({ choice, onChange, in3D = false }: { choice: Laye
       </div>
       {open && (
         <div
+          ref={menu}
           id={menuId}
           role="menu"
           aria-label="Layers"
-          className="absolute bottom-full left-0 z-20 mb-2 w-64 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg"
+          className="absolute bottom-full left-0 z-20 mb-2 w-64 touch-pan-y overflow-y-auto overscroll-contain rounded-md border border-line bg-card py-1 text-[13px] shadow-lg"
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();

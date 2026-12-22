@@ -809,7 +809,7 @@ function ZoomControls({
   const how = alone ? "Or scroll, pinch or double-click the map" : "Then drag the map to move around it";
   return (
     <div
-      className={`absolute left-2 z-10 flex gap-2 motion-safe:transition-[bottom] motion-safe:duration-200 ${stacked ? "flex-col-reverse items-start" : "items-end"}`}
+      className={`absolute left-2 z-10 flex gap-2 has-[[role=menu]]:z-20 motion-safe:transition-[bottom] motion-safe:duration-200 ${stacked ? "flex-col-reverse items-start" : "items-end"}`}
       style={{ bottom }}
     >
       <div role="group" aria-label="Zoom" className="flex divide-x divide-line overflow-hidden rounded-md border border-line bg-card shadow-sm">
