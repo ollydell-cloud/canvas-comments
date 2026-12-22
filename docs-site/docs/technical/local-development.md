@@ -213,7 +213,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `3001` | HTTP port. Railway sets it. |
+| `PORT` | `3001` | HTTP port. Railway sets it. `0` takes any free one, which the server prints. |
 | `DATA_DIR` | `RAILWAY_VOLUME_MOUNT_PATH`, then `data` | Folder for `threads/*.json`, `canvases/*.json`, `thumbnails/`, `history/*.jsonl`, `trash/*.json`, `checklists/*.json`, `images/*.json`, `uploads/`, `assistants/*.json`, `avatars.json`, `accounts.json`, `tokens.json` and `secrets/api-keys.json` |
 | `RAILWAY_VOLUME_MOUNT_PATH` | Set by Railway when a volume is attached | Used when `DATA_DIR` is not set |
 | `CLIENT_DIR` | `dist/client` | Built client files |
@@ -254,6 +254,7 @@ Tests sit next to the code they test, as `*.test.ts` (and `*.test.mjs` for `scri
 | File | Covers |
 |---|---|
 | `src/server/threads.test.ts` | The comment rules: validation and limits, replies, editing, likes, resolving, and every deletion case |
+| `src/server/server.test.ts` | The whole server: see [Server tests](#server-tests) |
 | `src/server/rateLimit.test.ts` | Token buckets, per-visitor limits, and which `X-Forwarded-For` entry is trusted |
 | `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
 | `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
@@ -261,6 +262,18 @@ Tests sit next to the code they test, as `*.test.ts` (and `*.test.mjs` for `scri
 | `src/client/timeline.test.ts` | Where resolve and reopen events go among a thread's comments |
 
 When you change a rule in `threads.ts`, change or add its test in the same commit. The build leaves test files out (`tsconfig.server.json` excludes them, and `testkit.ts` files, which hold helpers shared by several test files: importing one test file from another would run its tests twice); `tsconfig.test.json` type-checks the server tests, and `tsconfig.json` the client ones.
+
+### Server tests
+
+`src/server/server.test.ts` starts `src/server/index.ts` in a process of its own, on a free port (`PORT=0`) with an empty data folder and none of your `.env` settings. People connect to `/ws` and an assistant to `/mcp`, as in production. It needs no network, and takes about seven seconds.
+
+For every kind of item it checks what they have in common: who's told of a change and who gets the answer, comments going along, the history, locked items and canvases, undoing an assistant's change, and that an assistant's change tells everyone the same as a person's. It also restarts the server and checks that everything is still there.
+
+- **A new item kind** needs an entry in `KINDS`.
+- **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, and `sees()`, which waits for a message, and `server.assistant(token)` with `call()`.
+- **Rate limits** are real: each person has an address of their own, and each test with an assistant a signed-in owner of its own.
+
+### UI
 
 UI behaviour has no automated tests. Driving Chrome with Playwright works well for repeatable checks; keep such scripts outside the repository.
 

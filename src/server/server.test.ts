@@ -134,6 +134,11 @@ describe.each(names)("a person's %s", (kind) => {
     expect(itemIn(kind, back)).not.toHaveProperty("deletedAt");
     expect((await history(`${kind}.restored`)).entry.by).toBe("Bo");
     expect((await opened(canvasId, kind)).map((i) => i.id)).toEqual([item.id]);
+
+    // The sender is told of each change once: by its answer.
+    await bo.settled();
+    const own = bo.messages.filter((m) => m.type.startsWith(`${kind}.`));
+    expect(own.map((m) => "requestId" in m)).toEqual(own.map(() => true));
   });
 
   it("answers only the sender when nothing changes, and records nothing", async () => {
