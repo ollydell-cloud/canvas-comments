@@ -339,7 +339,7 @@ export default function Flights3D({ widget, feeds, w, h, origin, commenting = fa
     };
   }, [worldLon, dark, mapKey]);
 
-  // The weather layer over the area, while one is shown (useWeather()), laid in the scene at the level chosen, or winds at every height.
+  // The weather layer over the area, while one is shown (useWeather()), laid in the scene at the level chosen, or at every height.
   const layer = layers.layer;
   const level = levelIn3D(layers);
   const weather = useWeather(widget.feedId, layer && layerInfo(layer).set, layer ? shownArea : null);

@@ -97,11 +97,87 @@ export const CLOUD_MIN = 10;
 /** The gap between isobars, hPa. */
 export const ISOBAR_STEP = 4;
 
+/**
+ * How a layer's haze through every height builds up in the 3D view (hazeColor()): `alpha`, how opaque
+ * the air is at the strong end of its colours, looking through `depth` of the haze's slabs of it (fewer
+ * for what lies in thin layers), and `from`, how strong it must be to show at all, so what's calm,
+ * clear or usual stays see-through.
+ */
+export const HAZE: Partial<Record<LayerId, { alpha: number; from: number; depth: number }>> = {
+  winds: { alpha: 0.9, from: 0.2, depth: 9 },
+  turbulence: { alpha: 0.75, from: -0.3, depth: 3 },
+  temperature: { alpha: 0.85, from: 0.12, depth: 7 },
+  clouds: { alpha: 0.7, from: -0.05, depth: 4 },
+};
+
+/**
+ * What shows the heights in a layer's haze, as the streaks do in the winds': marks scattered through the
+ * air (scatterMotes()), at most `count`, `px` CSS pixels across and `alpha` opaque, `soft` ones fading
+ * from their middle. Clouds are puffs; turbulence and temperature specks.
+ */
+export const MOTES: Partial<Record<LayerId, { count: number; px: number; alpha: number; soft: boolean }>> = {
+  turbulence: { count: 1800, px: 3.5, alpha: 0.85, soft: false },
+  temperature: { count: 2600, px: 3.5, alpha: 0.8, soft: false },
+  clouds: { count: 1500, px: 26, alpha: 0.32, soft: true },
+};
+
+/** Tries at placing each mote: where a layer is mostly clear, fewer than `count` are found. */
+const MOTE_TRIES = 6;
+
+/** Marks in a layer's air: where each is (km from the centre, and metres up) and its colour (0 to 255) and opacity. */
+export interface Mote {
+  x: number;
+  z: number;
+  altitude: number;
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+/**
+ * A layer's motes over an area, at every height between the levels, more of them where it's stronger
+ * and none where it's clear. The same each time for the same weather, so a refresh doesn't shuffle them.
+ */
+export function scatterMotes(grid: WeatherGrid, layer: LayerId, area: LayerArea, dark: boolean): Mote[] {
+  const look = MOTES[layer];
+  if (!look) return [];
+  const [low, high] = [WEATHER_LEVELS[0]!.altitudeM, WEATHER_LEVELS.at(-1)!.altitudeM];
+  const motes: Mote[] = [];
+  // A small generator of its own (mulberry32), from a fixed seed.
+  let seed = 1;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let n = 0; n < look.count * MOTE_TRIES && motes.length < look.count; n++) {
+    const angle = random() * Math.PI * 2;
+    const d = Math.sqrt(random()) * area.radiusKm;
+    const altitude = low + random() * (high - low);
+    const chance = random();
+    const [x, z] = [Math.cos(angle) * d, Math.sin(angle) * d];
+    const value = layerValueAt(grid, layer, altitude, groundLatLon(area, x, z));
+    if (value === null) continue;
+    const { a, ...color } = hazeColor(layer, value, altitude, dark);
+    if (chance >= a) continue;
+    motes.push({ x, z, altitude, ...color, a: look.alpha * layerEdge(d, area.radiusKm) });
+  }
+  return motes;
+}
+
 /** How opaque the colours are: faint for calm, dry or usual, so the map shows through, strongest at the ends. */
 const ALPHA = { faint: 0.08, strong: 0.5, wetMin: 0.3, cloudMin: 0.2, cloudMax: 0.6, bumpyMin: 0.15, bumpyMax: 0.55 };
 
-/** Where a value falls on its layer's colours, 0 to 1, or null when nothing is drawn (dry). */
-export function layerShare(layer: LayerId, value: number, hPa: number): number | null {
+/** A level's height, metres. */
+const heightOf = (hPa: number) => levelOf(hPa)?.altitudeM ?? 0;
+
+/** Where a value at a level falls on its layer's colours, 0 to 1, or null when nothing is drawn (dry). */
+export const layerShare = (layer: LayerId, value: number, hPa: number): number | null => layerShareAt(layer, value, heightOf(hPa));
+
+/** The same at any height, `altitudeM`: only a temperature's colour depends on it, by what's usual there. */
+export function layerShareAt(layer: LayerId, value: number, altitudeM: number): number | null {
   switch (layer) {
     case "winds":
       return Math.min(1, Math.max(0, value / WIND_TOP_KMH));
@@ -113,7 +189,7 @@ export function layerShare(layer: LayerId, value: number, hPa: number): number |
       // A log scale: a drizzle and a downpour are both worth seeing.
       return value < PRECIPITATION_MIN ? null : Math.min(1, Math.log(value / PRECIPITATION_MIN) / Math.log(PRECIPITATION_TOP / PRECIPITATION_MIN));
     case "temperature": {
-      const usual = standardTemperature(levelOf(hPa)?.altitudeM ?? 0);
+      const usual = standardTemperature(altitudeM);
       return Math.min(1, Math.max(0, 0.5 + (value - usual) / (2 * TEMPERATURE_SPREAD)));
     }
     case "pressure":
@@ -133,13 +209,7 @@ const rgbOf = (stops: readonly string[]) => {
 export function layerColor(layer: LayerId, value: number, hPa: number, dark: boolean): { r: number; g: number; b: number; a: number } | null {
   const share = layerShare(layer, value, hPa);
   if (share === null) return null;
-  const ramp = rgbOf(rampOf(layer)[dark ? "dark" : "light"]);
-  const at = share * (ramp.length - 1);
-  const k = Math.min(ramp.length - 2, Math.floor(at));
-  const t = at - k;
-  const [a, b] = [ramp[k]!, ramp[k + 1]!];
-  // Sequential layers grow stronger along their scale; diverging ones away from the middle.
-  const strength = layer === "temperature" || layer === "pressure" ? Math.abs(share - 0.5) * 2 : share;
+  const strength = strengthOf(layer, share);
   const alpha =
     layer === "precipitation"
       ? ALPHA.wetMin + (ALPHA.strong - ALPHA.wetMin) * strength
@@ -148,14 +218,39 @@ export function layerColor(layer: LayerId, value: number, hPa: number, dark: boo
         : layer === "turbulence"
           ? ALPHA.bumpyMin + (ALPHA.bumpyMax - ALPHA.bumpyMin) * strength
           : ALPHA.faint + (ALPHA.strong - ALPHA.faint) * strength;
-  return { r: a[0] + (b[0] - a[0]) * t, g: a[1] + (b[1] - a[1]) * t, b: a[2] + (b[2] - a[2]) * t, a: alpha };
+  return { ...shareColor(layer, share, dark), a: alpha };
+}
+
+/** How strong a share of a layer's colours is: sequential layers grow stronger along their scale, diverging ones away from the middle. */
+const strengthOf = (layer: LayerId, share: number) => (layer === "temperature" || layer === "pressure" ? Math.abs(share - 0.5) * 2 : share);
+
+/**
+ * A value's colour in its layer's haze at a height, and how opaque HAZE's `depth` of slabs of it
+ * would be together. Clear air has the scale's first colour, at
+ * no opacity, so the haze fades out in its own colour.
+ */
+export function hazeColor(layer: LayerId, value: number, altitudeM: number, dark: boolean): { r: number; g: number; b: number; a: number } {
+  const haze = HAZE[layer];
+  const share = layerShareAt(layer, value, altitudeM);
+  const a = share === null || !haze ? 0 : haze.alpha * Math.max(0, (strengthOf(layer, share) - haze.from) / (1 - haze.from));
+  return { ...shareColor(layer, share ?? 0, dark), a };
+}
+
+/** The colour at a share of a layer's scale. */
+function shareColor(layer: LayerId, share: number, dark: boolean): { r: number; g: number; b: number } {
+  const ramp = rgbOf(rampOf(layer)[dark ? "dark" : "light"]);
+  const at = share * (ramp.length - 1);
+  const k = Math.min(ramp.length - 2, Math.floor(at));
+  const t = at - k;
+  const [a, b] = [ramp[k]!, ramp[k + 1]!];
+  return { r: a[0] + (b[0] - a[0]) * t, g: a[1] + (b[1] - a[1]) * t, b: a[2] + (b[2] - a[2]) * t };
 }
 
 /** A layer's colours as a CSS gradient, left to right, for its key. */
 export const layerGradient = (layer: LayerId, dark: boolean): string => `linear-gradient(to right, ${rampOf(layer)[dark ? "dark" : "light"].join(", ")})`;
 
-/** A layer's key: what its colours stand for, as labels placed along the gradient (`at`, 0 to 1), and a line about it. */
-export function layerKey(layer: LayerId, hPa: number): { ticks: { at: number; label: string }[]; note: string | null } {
+/** A layer's key: what its colours stand for, as labels placed along the gradient (`at`, 0 to 1), and a line about it. `hPa` null is every height at once. */
+export function layerKey(layer: LayerId, hPa: number | null): { ticks: { at: number; label: string }[]; note: string | null } {
   const signed = (v: number) => `${v < 0 ? "−" : ""}${Math.abs(Math.round(v))}`;
   switch (layer) {
     case "winds":
@@ -168,7 +263,17 @@ export function layerKey(layer: LayerId, hPa: number): { ticks: { at: number; la
         note: null,
       };
     case "temperature": {
-      const usual = standardTemperature(levelOf(hPa)?.altitudeM ?? 0);
+      // What's usual differs at every height, so together they're told apart by how far from it they are.
+      if (hPa === null)
+        return {
+          ticks: [
+            { at: 0, label: `−${TEMPERATURE_SPREAD}` },
+            { at: 0.5, label: "Usual" },
+            { at: 1, label: `+${TEMPERATURE_SPREAD} °C` },
+          ],
+          note: "Against what's usual at each height",
+        };
+      const usual = standardTemperature(heightOf(hPa));
       return {
         ticks: [
           { at: 0, label: signed(usual - TEMPERATURE_SPREAD) },
@@ -179,7 +284,7 @@ export function layerKey(layer: LayerId, hPa: number): { ticks: { at: number; la
       };
     }
     case "turbulence": {
-      const at = (v: number) => layerShare("turbulence", v, hPa)!;
+      const at = (v: number) => layerShareAt("turbulence", v, 0)!;
       return {
         ticks: [
           { at: at(TURBULENCE.light), label: "Light" },
@@ -239,6 +344,25 @@ export function layerValue(grid: WeatherGrid, layer: LayerId, hPa: number, p: { 
     case "pressure":
       return sampleField(grid, PRESSURE_FIELD, p);
   }
+}
+
+/**
+ * A layer's value at `p` at any height between the levels: the wind's as sampleWindAt() has it, the
+ * others' between the values at the levels above and below. Null outside the grid.
+ */
+export function layerValueAt(grid: WeatherGrid, layer: LayerId, altitudeM: number, p: { lat: number; lon: number }): number | null {
+  if (layer === "winds") {
+    const wind = sampleWindAt(grid, altitudeM, p);
+    return wind && Math.hypot(wind.east, wind.north);
+  }
+  const found = WEATHER_LEVELS.findIndex((l) => l.altitudeM >= altitudeM);
+  const above = found < 0 ? WEATHER_LEVELS.length - 1 : found;
+  const [low, high] = [WEATHER_LEVELS[Math.max(0, above - 1)]!, WEATHER_LEVELS[above]!];
+  const a = layerValue(grid, layer, low.hPa, p);
+  const b = layerValue(grid, layer, high.hPa, p);
+  if (a === null || b === null) return null;
+  const t = low === high ? 0 : Math.min(1, (altitudeM - low.altitudeM) / (high.altitudeM - low.altitudeM));
+  return a + (b - a) * t;
 }
 
 /** The layer fades out between these shares of the area's radius, so a wide scene's slab doesn't reach past the horizon. */

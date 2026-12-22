@@ -9,9 +9,13 @@ import { AIRPORTS } from "../../shared/airports.js";
 import { LIMITS, type RouteAirport } from "../../shared/protocol.js";
 import { routeKm } from "../../shared/geo.js";
 import type { TrailPoint } from "../../shared/feeds.js";
-import { WEATHER_LEVELS, type WeatherGrid, levelOf, sampleWindAt } from "../../shared/weather.js";
+import { WEATHER_LEVELS, type WeatherGrid, levelOf } from "../../shared/weather.js";
 import {
   EDGE,
+  HAZE,
+  MOTES,
+  hazeColor,
+  scatterMotes,
   ISOBAR_STEP,
   type LayerId,
   STREAK_TAIL,
@@ -22,11 +26,13 @@ import {
   layerInfo,
   layerShare,
   layerValue,
+  layerValueAt,
 } from "./weatherLayer.js";
 import { MAX_DRAW_SIDE, renderInto } from "./glRenderer.js";
 import { SkyDome } from "./skyDome.js";
 import {
   CAMERA_FOV,
+  HOME_ORBIT,
   LONG_TRAIL_POINTS,
   type Orbit,
   type SceneArea,
@@ -123,12 +129,17 @@ const VOLUME_ALPHA = { calm: 0.35, fast: 1 };
  */
 const DART = { min: 1, max: 2, per: 600, tail: 1.6 };
 /**
- * The haze behind them: this many see-through slabs from the lowest level to the highest, close enough
- * to read as one body of air, each with this many squares a side, and how opaque they are together
- * where the wind is at its fastest all the way up. Air slower than `from` (a share of the winds' scale)
- * has none. More slabs would each be too faint for the canvas's 8 bits a colour to add up.
+ * The haze of a layer at every height: this many see-through slabs from the lowest level to the
+ * highest, close enough to read as one body of air, each with this many squares a side. Each
+ * is as opaque as hazeColor() and its layer's HAZE.depth say. More would each be too faint for the canvas's 8 bits a colour
+ * to add up.
  */
-const HAZE = { slabs: 9, mesh: 40, alpha: 0.9, from: 0.2 };
+const HAZE_SLABS = 9;
+const HAZE_MESH = 40;
+/** A view at least this wide, CSS pixels, draws a layer's motes at their full size. */
+const MOTE_FULL_WIDTH = 900;
+/** How many times bigger a puff gets, at most, as the camera nears. */
+const PUFF_GROWTH = 5;
 /** How far apart the levels' names must be on the altitude scale, px. */
 const LEVEL_LABEL_ROOM = 13;
 /** Isobars' opacity on the ground. */
@@ -216,6 +227,9 @@ export class FlightScene {
   private groundMap: { texture: THREE.CanvasTexture; frame: GroundPicture } | null = null;
   /** The whole world's map, where it is, and its sea's colour (seaColor()), laid beyond it to the horizon. */
   private worldMap: { texture: THREE.CanvasTexture; frame: GroundPicture; sea: string | null } | null = null;
+  /** A soft mote's picture, and a crisp one's, once needed. */
+  private puff: THREE.Texture | null = null;
+  private speck: THREE.Texture | null = null;
   private readonly scratch = new THREE.Object3D();
   private readonly color = new THREE.Color();
   /** The sky, the sun and its light, as they are now over the centre. */
@@ -223,7 +237,7 @@ export class FlightScene {
   /** What the sky shows below the horizon, where no ground is drawn: the open sea's colour, else the ground's. */
   private readonly beyond = new THREE.Color();
   /**
-   * The weather layer, while shown: its grid, which layer and level (null: winds at every height), the
+   * The weather layer, while shown: its grid, which layer and level (null: every height), the
    * slab (at the level, or on the ground; at every height, the haze), and its lines: the streaks blowing over winds, or pressure's isobars.
    */
   private weather: {
@@ -231,7 +245,7 @@ export class FlightScene {
     layer: LayerId;
     hPa: number | null;
     slab: THREE.Mesh;
-    lines: THREE.LineSegments | THREE.Mesh | null;
+    lines: THREE.LineSegments | THREE.Mesh | THREE.Points | null;
     streaks: WindStreaks | null;
     drawnAt: number | null;
   } | null = null;
@@ -289,9 +303,10 @@ export class FlightScene {
    * the level's height, or on the ground, coloured by the layer's value there (layerColor()) and
    * fading out across the scene's circle (layerEdge()); over winds, streaks blowing with the wind
    * (WindStreaks), each living a few seconds, still with reduced motion; over pressure, its isobars.
-   * Winds with `hPa` null are every height at once: a haze through all the air between the levels
-   * (hazeGeometry()), thick where the wind is strong and clear where it's calm, so the ground shows
-   * through, and streaks at every height in it, each coloured by the wind's speed.
+   * A layer at a level with `hPa` null is every height at once: a haze through all the air between the
+   * levels (hazeGeometry()), thick where the value is strong and clear where it's calm, clear or usual,
+   * so the ground shows through; and in it, at every height, streaks for winds, each coloured by its
+   * speed, and still marks for the others (motes()).
    */
   setWeather(grid: WeatherGrid | null, layer: LayerId | null, hPa: number | null): void {
     const { area, colors } = this;
@@ -307,12 +322,20 @@ export class FlightScene {
     }
     if (!grid || !layer || !area || !colors || grid.set !== layerInfo(layer).set) return;
     if (hPa === null) {
-      if (layer !== "winds") return;
-      const streaks = new WindStreaks(grid, null, area);
-      const haze = new THREE.Mesh(this.hazeGeometry(grid, area, colors.dark), weatherMaterial());
+      if (!layerInfo(layer).byLevel) return;
+      const streaks = layer === "winds" ? new WindStreaks(grid, null, area) : null;
+      const haze = new THREE.Mesh(this.hazeGeometry(grid, layer, area, colors.dark), weatherMaterial());
       haze.renderOrder = 1;
       this.scene.add(haze);
-      this.weather = { grid, layer, hPa, slab: haze, lines: this.addLines(streakDarts(streaks.count)), streaks, drawnAt: null };
+      this.weather = {
+        grid,
+        layer,
+        hPa,
+        slab: haze,
+        lines: this.addLines(streaks ? streakDarts(streaks.count) : this.motes(grid, layer, area, colors.dark)),
+        streaks,
+        drawnAt: null,
+      };
       this.blow(0);
       return;
     }
@@ -365,7 +388,7 @@ export class FlightScene {
   }
 
   /** Puts a layer's lines in the scene, over its slab. */
-  private addLines<T extends THREE.LineSegments | THREE.Mesh>(lines: T): T {
+  private addLines<T extends THREE.LineSegments | THREE.Mesh | THREE.Points>(lines: T): T {
     lines.frustumCulled = false;
     lines.renderOrder = 2;
     this.scene.add(lines);
@@ -373,16 +396,17 @@ export class FlightScene {
   }
 
   /**
-   * The winds between the levels as one body: HAZE.slabs slabs, lowest first (the camera is above them,
-   * so each is drawn over the ones under it), coloured by the wind's speed at their height and place,
-   * and faded out at the circle's edge like any layer.
+   * A layer between the levels as one body of air: HAZE_SLABS slabs, lowest first (the camera is above them,
+   * so each is drawn over the ones under it), coloured by the layer's value at their height and place
+   * (hazeColor()), and faded out at the circle's edge like any layer.
    */
-  private hazeGeometry(grid: WeatherGrid, area: SceneArea, dark: boolean): THREE.BufferGeometry {
+  private hazeGeometry(grid: WeatherGrid, layer: LayerId, area: SceneArea, dark: boolean): THREE.BufferGeometry {
     const reach = area.radiusKm * EDGE.out;
+    const depth = HAZE[layer]?.depth ?? HAZE_SLABS;
     const [low, high] = [WEATHER_LEVELS[0]!.altitudeM, WEATHER_LEVELS.at(-1)!.altitudeM];
-    const slabs = Array.from({ length: HAZE.slabs }, (_, n) => {
-      const altitude = low + ((high - low) * n) / (HAZE.slabs - 1);
-      const slab = new THREE.PlaneGeometry(reach * 2, reach * 2, HAZE.mesh, HAZE.mesh)
+    const slabs = Array.from({ length: HAZE_SLABS }, (_, n) => {
+      const altitude = low + ((high - low) * n) / (HAZE_SLABS - 1);
+      const slab = new THREE.PlaneGeometry(reach * 2, reach * 2, HAZE_MESH, HAZE_MESH)
         .rotateX(-Math.PI / 2)
         .translate(0, sceneHeight(altitude, area.exaggeration), 0);
       const positions = slab.getAttribute("position");
@@ -391,13 +415,11 @@ export class FlightScene {
         const x = positions.getX(i);
         const z = positions.getZ(i);
         const edge = layerEdge(Math.hypot(x, z), area.radiusKm);
-        const wind = edge > 0 ? sampleWindAt(grid, altitude, groundLatLon(area, x, z)) : null;
-        if (!wind) continue;
-        const speed = Math.hypot(wind.east, wind.north);
-        const c = layerColor("winds", speed, 0, dark)!;
-        const together = (HAZE.alpha * edge * Math.max(0, layerShare("winds", speed, 0)! - HAZE.from)) / (1 - HAZE.from);
+        const value = edge > 0 ? layerValueAt(grid, layer, altitude, groundLatLon(area, x, z)) : null;
+        if (value === null) continue;
+        const c = hazeColor(layer, value, altitude, dark);
         this.color.setRGB(c.r / 255, c.g / 255, c.b / 255, THREE.SRGBColorSpace);
-        colours.set([this.color.r, this.color.g, this.color.b, 1 - (1 - together) ** (1 / HAZE.slabs)], i * 4);
+        colours.set([this.color.r, this.color.g, this.color.b, 1 - (1 - c.a * edge) ** (1 / depth)], i * 4);
       }
       slab.setAttribute("color", new THREE.Float32BufferAttribute(colours, 4));
       // Only the triangles with some colour: the clear ones would cost as much to draw.
@@ -413,6 +435,34 @@ export class FlightScene {
     const haze = mergeGeometries(slabs)!;
     for (const slab of slabs) slab.dispose();
     return haze;
+  }
+
+  /** A layer's marks at every height (scatterMotes()), sized in draw(): they don't move, so they need no frames of their own. */
+  private motes(grid: WeatherGrid, layer: LayerId, area: SceneArea, dark: boolean): THREE.Points {
+    const motes = scatterMotes(grid, layer, area, dark);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(
+        motes.flatMap((m) => [m.x, sceneHeight(m.altitude, area.exaggeration), m.z]),
+        3,
+      ),
+    );
+    const colours = motes.flatMap((m) => {
+      const { r, g, b } = this.color.setRGB(m.r / 255, m.g / 255, m.b / 255, THREE.SRGBColorSpace);
+      return [r, g, b, m.a];
+    });
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colours, 4));
+    return new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        sizeAttenuation: false,
+        map: MOTES[layer]?.soft ? (this.puff ??= moteTexture(0)) : (this.speck ??= moteTexture(0.7)),
+      }),
+    );
   }
 
   /** Moves the streaks on by `dt` seconds with the wind where each is, and lays out their lines: brightest at the head, gone at the tail. At every height they're darts turned to face the camera, so laid out again whenever it moves, in a view of `size` px. */
@@ -816,6 +866,13 @@ export class FlightScene {
       const dt = this.blowing && this.weather.drawnAt !== null ? Math.min(0.1, (now - this.weather.drawnAt) / 1000) : 0;
       if (dt > 0 || this.weather.hPa === null) this.blow(dt, { width, height });
       this.weather.drawnAt = now;
+      // The motes' size, in the canvas's own pixels: smaller in a narrow view, as the streaks are; puffs grow as the camera nears, so a cloud stays filled in.
+      const { lines, layer } = this.weather;
+      const look = MOTES[layer];
+      if (look && lines instanceof THREE.Points) {
+        const near = look.soft ? Math.min(PUFF_GROWTH, Math.max(1, HOME_ORBIT.distance / distance)) : 1;
+        (lines.material as THREE.PointsMaterial).size = look.px * s * near * Math.min(1, Math.max(0.6, width / MOTE_FULL_WIDTH));
+      }
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     renderInto(ctx, this.scene, camera, w, h);
@@ -902,7 +959,7 @@ export class FlightScene {
       }
     }
 
-    // Winds at every height: each level's name, from the highest down, unless it would run into
+    // A layer at every height: each level's name, from the highest down, unless it would run into
     // the last. None where the scale's own labels are on that side.
     if (shownLayer && levelShown === null && !scaleInside) {
       let last = -Infinity;
@@ -947,6 +1004,8 @@ export class FlightScene {
   dispose(): void {
     this.setWeather(null, null, 0);
     this.sky.dispose();
+    this.puff?.dispose();
+    this.speck?.dispose();
     this.groundMap?.texture.dispose();
     this.worldMap?.texture.dispose();
     if (this.route) disposeGroup(this.route.lines);
@@ -962,6 +1021,28 @@ export class FlightScene {
 
 /** What a weather layer's slab, haze and darts are drawn with: their vertices' colours, over what's under them. */
 const weatherMaterial = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+
+/** A round white mote on nothing, solid out to `solid` of its radius, then fading to its edge: its colour is each point's own. */
+function moteTexture(solid: number): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const fade = ctx.createRadialGradient(32, 32, 32 * solid, 32, 32, 32);
+    // Eased at both ends, so a puff has no visible rim.
+    for (const [at, a] of [
+      [0, 1],
+      [0.25, 0.84],
+      [0.5, 0.5],
+      [0.75, 0.16],
+      [1, 0],
+    ] as const)
+      fade.addColorStop(at, `rgba(255, 255, 255, ${a})`);
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
 
 /** Room for `count` streaks at every height, a triangle each, laid out by FlightScene.layDarts(). */
 function streakDarts(count: number): THREE.Mesh {
