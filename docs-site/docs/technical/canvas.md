@@ -296,14 +296,20 @@ There are two kinds: the templates' fixed models (`Model3D.tsx`, below), and mod
 - **Orientation:** `orientation` is three angles in whole degrees, set as the mesh's `rotation` (three.js `Euler`, order `"XYZ"`). It's a field of its own, not part of the shape, so turning a model never rebuilds its geometry. `orientation.ts` (tested) has the editor's maths: `wrapDegrees()` keeps an angle in −180..179, `dragged()` turns a drag on the pad into new angles (sideways turns about y, up and down about x), and `axesOf()` gives where each axis points, the columns of Rx·Ry·Rz, for the pad's picture.
 - **Thumbnails:** each model's 2D canvas keeps its picture, so its snapshot is just `toDataURL()`.
 
-### Models made to order
+### Models made to order or uploaded
 
-Models an AI service made ([AI assistant, Making 3D models](ai-assistant.md#making-3d-models)) go through the same `ModelView`, reshaping and exploding, with these differences:
+Models an AI service made ([AI assistant, Making 3D models](ai-assistant.md#making-3d-models)) and ones people upload (below) go through the same `ModelView`, reshaping and exploding, with these differences:
 
-- **Loading:** `modelUrl()` gives their file at `/api/models/`. `madeToOrder()` in `modelScene.ts` puts each mesh where its nodes say, turns the whole to face the front (Tripo's face +x), fits it to its frame, and joins the meshes into one geometry with texture coordinates (`uv`), which every copy of a geometry keeps.
+- **Loading:** `modelUrl()` gives their file at `/api/models/`. `withOwnLook()` in `modelScene.ts` puts each mesh where its nodes say (a mirrored one with its triangles the other way round, a skinned one in its resting pose, `posed()`), turns the whole to face the front (Tripo's face +x; an uploaded one is left as it is, since glTF's front is +z), fits it to its frame, and joins the meshes into one geometry with texture coordinates (`uv`) and any vertex colours (`color`), which every copy of a geometry keeps.
 - **Materials:** the file's own, cloned for each model so they share textures, and drawn at half brightness (`MADE_TO_ORDER_SHADE`), since the canvas's bright lights would wash a texture out.
 - **Reshaping:** a texture's cuts double vertices, and recomputed normals would show each cut as a crease, so `joinSeams()` (`reshape.ts`, tested) averages the normals of vertices that were one.
 - **Until it's ready:** `BeingMade` in `Models.tsx` shows its name and progress, or why it failed. It isn't `[data-loading]`, so thumbnails don't wait for it.
+
+### Uploading models
+
+- **From files:** **Upload** in the library, or files dropped on the canvas (`isModelFile()`, by extension: browsers don't know these types), go to `addModelFiles()` in `App.tsx`: each is made ready and uploaded, one at a time, then added in a row centred on the place, or put in the selected model's place (`model.update` with `assetId` and `name`, one undo step). `uploadingModels` shows "Adding a 3D model…". The picker has no `accept` on touch screens, where these types would be greyed out.
+- **Made into a .glb** (`toGlb()` in `modelConvert.ts`, loaded with three.js only when needed, by `uploadModel()` in `src/client/modelUpload.ts`): a `.glb` is sent as it is; a `.gltf` with everything inside is wrapped (`wrapGltf()`); an `.stl` (turned from z up to y up) or `.obj` is read with three.js's loader, its shared vertices merged, and written with `GLTFExporter` in a plain grey, or its vertices' colours.
+- **Checked** with `glbProblem()` (`src/shared/gltf.ts`, tested), the same check the server makes, and opened once with `GLTFLoader`, so a file that can't be drawn is refused before it's sent.
 
 ### Editing
 

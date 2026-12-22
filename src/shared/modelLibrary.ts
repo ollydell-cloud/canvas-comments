@@ -247,20 +247,32 @@ const GENERATED_PREFIX = "generated-";
 export const PENDING_ASSET = "generating";
 const GENERATED_ASSET = /^generated-([0-9a-f]{64})$/;
 
+/** A model someone uploaded isn't in the library either: its `assetId` is this and its file's SHA-256, and its file is kept with the uploads too. */
+const UPLOADED_PREFIX = "uploaded-";
+const UPLOADED_ASSET = /^uploaded-([0-9a-f]{64})$/;
+
+/** Whether a model is one someone uploaded. */
+export const isUploaded = (assetId: string) => UPLOADED_ASSET.test(assetId);
+/** Whether a model is drawn in its file's own colours and materials, not ones chosen here: one made to order or uploaded. */
+export const hasOwnLook = (assetId: string) => isGenerated(assetId) || isUploaded(assetId);
 /** Whether a model is one made to order, ready to draw. */
 export const isGenerated = (assetId: string) => GENERATED_ASSET.test(assetId);
-/** A made model's file among the uploads (GLB_FILE in protocol.ts), or null for any other model. */
-export const generatedFile = (assetId: string): string | null => {
-  const hash = GENERATED_ASSET.exec(assetId)?.[1];
+/** The file among the uploads (GLB_FILE in protocol.ts) of a model made to order or uploaded, or null for a library model. */
+export const keptFile = (assetId: string): string | null => {
+  const hash = (GENERATED_ASSET.exec(assetId) ?? UPLOADED_ASSET.exec(assetId))?.[1];
   return hash ? `${hash}.glb` : null;
 };
 /** The `assetId` for a made model's file. */
 export const generatedAssetId = (file: string) => `${GENERATED_PREFIX}${file.replace(/\.glb$/, "")}`;
 
-/** A library model by its id, or what stands in for one made to order; undefined if there's no such model. */
+/** The `assetId` for an uploaded model's file. */
+export const uploadedAssetId = (file: string) => `${UPLOADED_PREFIX}${file.replace(/\.glb$/, "")}`;
+
+/** A library model by its id, or what stands in for one made to order or uploaded; undefined if there's no such model. */
 export const modelAsset = (id: string): ModelAsset | undefined =>
   MODEL_ASSETS.find((a) => a.id === id) ??
-  (id === PENDING_ASSET || isGenerated(id) ? asset(id, "Generated model", "Objects", "Made by AI from a description", "#a8a29a", "matte") : undefined);
+  (id === PENDING_ASSET || isGenerated(id) ? asset(id, "Generated model", "Objects", "Made by AI from a description", "#a8a29a", "matte") : undefined) ??
+  (isUploaded(id) ? asset(id, "Uploaded model", "Objects", "Added from someone's own file", "#a8a29a", "matte") : undefined);
 
 /** Library models matching a search: by name, category, description or tags. */
 export function searchModels(query: string, category: ModelCategory | null = null): ModelAsset[] {
@@ -277,11 +289,11 @@ export const modelPart = (assetId: string, part: string): ModelPart | undefined 
 /**
  * A model's name: its library name ("Bar stool"), or, for a part taken out of one (extracted), the
  * library name and the part's ("Bar stool seat"), and for one of a part's pieces, its number from 1
- * ("Bar stool legs, piece 2"). One made to order has the name it was given ("Elephant teapot").
+ * ("Bar stool legs, piece 2"). One made to order or uploaded has the name it was given ("Elephant teapot").
  */
 export function modelName(model: { assetId: string; part?: string | null; piece?: number | null; name?: string | null }): string {
   const asset = modelAsset(model.assetId);
-  if (model.name && (model.assetId === PENDING_ASSET || isGenerated(model.assetId))) return model.name;
+  if (model.name && (model.assetId === PENDING_ASSET || hasOwnLook(model.assetId))) return model.name;
   const part = model.part ? modelPart(model.assetId, model.part) : undefined;
   if (!asset) return "3D model";
   if (!part) return asset.name;
@@ -301,7 +313,7 @@ export const sameMaterials = (a: Readonly<Record<string, string>>, b: Readonly<R
 
 /** Where a model's glTF file is served. */
 export const modelUrl = (id: string) => {
-  const file = generatedFile(id);
+  const file = keptFile(id);
   return file ? `/api/models/${file}` : `/models/${encodeURIComponent(id)}.glb`;
 };
 

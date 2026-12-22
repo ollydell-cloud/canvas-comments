@@ -16,7 +16,8 @@ import {
   SHAPE_LIMITS,
   isDefaultOrientation,
   isDefaultShape,
-  isGenerated,
+  hasOwnLook,
+  isUploaded,
   modelAsset,
   modelMaterial,
   modelName,
@@ -184,8 +185,8 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
         <CloseButton label="Close the model editor" onClick={onClose} className="-mr-1" />
       </div>
 
-      {isGenerated(model.assetId) ? (
-        <MadeToOrder model={model} labelClass={label} />
+      {hasOwnLook(model.assetId) ? (
+        <OwnLook model={model} labelClass={label} />
       ) : parts ? (
         <PartMaterials
           parts={parts}
@@ -285,14 +286,15 @@ export function ModelEditor({ model, onPreview, onChange, onChangeModel, onExtra
   );
 }
 
-/** A model made to order by AI: what it was made from, and its file. It keeps its own colours and textures. */
-function MadeToOrder({ model, labelClass: label }: { model: CanvasModel; labelClass: string }) {
+/** A model made to order by AI (with what it was made from) or uploaded, and its file. It keeps its own colours and textures. */
+function OwnLook({ model, labelClass: label }: { model: CanvasModel; labelClass: string }) {
+  const uploaded = isUploaded(model.assetId);
   return (
     <>
-      <h3 className={`${label} mt-2`}>Made by AI</h3>
-      {model.generation && <p className="mt-1 max-h-24 overflow-y-auto text-xs break-words text-muted">{model.generation.prompt}</p>}
+      <h3 className={`${label} mt-2`}>{uploaded ? "Uploaded" : "Made by AI"}</h3>
+      {!uploaded && model.generation && <p className="mt-1 max-h-24 overflow-y-auto text-xs break-words text-muted">{model.generation.prompt}</p>}
       <p className="mt-1 text-xs text-muted">
-        It has its own colours and materials. For a different one, ask the AI assistant again.{" "}
+        It has its own colours and materials. {!uploaded && "For a different one, ask the AI assistant again. "}
         <a href={modelUrl(model.assetId)} download={`${modelName(model)}.glb`} className="underline hover:text-accent">
           Download the .glb file
         </a>

@@ -235,7 +235,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI`, `AI_MODEL_OPENROUTER` | `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `anthropic/claude-haiku-5.5` | The model each provider answers AI assistants with for people who haven't chosen one (see [AI assistant and API keys](ai-assistant.md#setup)) |
 | `TRIPO_MODEL`, `TRIPO_API_URL` | `v3.5-20261108`, `https://openapi.tripo3d.ai/v3` | Which of Tripo's models makes new 3D models, and its API's address (see [Making 3D models](ai-assistant.md#making-3d-models)) |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
-| `UPLOAD_QUOTA_MB` | `100` | Megabytes of new picture files each person (a signed-in account, or else an address) may upload in any 24 hours (`UploadQuota`) |
+| `UPLOAD_QUOTA_MB` | `100` | Megabytes of new files (pictures and 3D models) each person (a signed-in account, or else an address) may upload in any 24 hours (`UploadQuota`) |
 | `EXPORT_TOKEN` | Not set | A random string of at least 32 characters: turns on `GET /api/export` for backups, for requests that send it as a bearer token (see [Deployment](deployment.md#backups)) |
 | `SERVER_PORT` | `3001` | Development only: where Vite forwards requests |
 

@@ -127,7 +127,7 @@ export type StrokeFields = Partial<Pick<Stroke, "color" | "x" | "y" | "z">>;
 export type ModelFields = Partial<
   Pick<
     CanvasModel,
-    "assetId" | "part" | "piece" | "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z"
+    "assetId" | "name" | "part" | "piece" | "color" | "finish" | "materials" | "wireframe" | "explode" | "shape" | "orientation" | "x" | "y" | "w" | "h" | "z"
   >
 >;
 

@@ -423,6 +423,7 @@ describe("3D models", () => {
     // One made to order keeps its own colours and textures.
     const made = generatedAssetId(`${"a".repeat(64)}.glb`);
     expect(() => refuseLook(made, { color: "#ff0000" })).toThrow(/create_3d_model/);
+    expect(() => refuseLook(made.replace("generated", "uploaded"), { color: "#ff0000" })).toThrow(/uploaded/);
     expect(() => refuseLook(PENDING_ASSET, { finish: "metal" })).toThrow(/create_3d_model/);
     expect(() => refuseLook(made, { wireframe: true, orientation: { x: 0, y: 0, z: 0 } })).not.toThrow();
   });

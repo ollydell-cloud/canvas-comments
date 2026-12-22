@@ -40,7 +40,9 @@ import {
   ORIENTATION_LIMITS,
   SHAPE_LIMITS,
   PENDING_ASSET,
+  hasOwnLook,
   isGenerated,
+  isUploaded,
   modelAsset,
   modelName,
   searchModels,
@@ -196,6 +198,8 @@ export interface ModelLook {
  * finish on one made of parts (furniture), whose parts have materials instead.
  */
 export function refuseLook(assetId: string, look: ModelLook | undefined): void {
+  if (isUploaded(assetId) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
+    throw new UserError("This model is a file someone uploaded: it keeps its own colours and materials, which can't be changed.");
   if ((assetId === PENDING_ASSET || isGenerated(assetId)) && look && (look.color !== undefined || look.finish !== undefined || look.materials !== undefined))
     throw new UserError("This model was made with its own colours and materials, which can't be changed: make another with create_3d_model instead.");
   const parts = modelAsset(assetId)?.parts;
@@ -1292,14 +1296,16 @@ function modelView(m: CanvasModel) {
     h: Math.round(m.h),
     model: m.assetId,
     name: modelName(m),
-    ...(m.generation && {
-      madeFrom: m.generation.prompt,
-      status: m.generation.status,
-      ...(m.generation.status === "working" && { progress: m.generation.progress }),
-      ...(m.generation.error && { error: m.generation.error }),
-    }),
+    // Not for one another model has taken the place of since.
+    ...(m.generation &&
+      (m.assetId === PENDING_ASSET || isGenerated(m.assetId)) && {
+        madeFrom: m.generation.prompt,
+        status: m.generation.status,
+        ...(m.generation.status === "working" && { progress: m.generation.progress }),
+        ...(m.generation.error && { error: m.generation.error }),
+      }),
     look: {
-      ...(m.assetId === PENDING_ASSET || isGenerated(m.assetId)
+      ...(m.assetId === PENDING_ASSET || hasOwnLook(m.assetId)
         ? {}
         : modelAsset(m.assetId)?.parts
           ? { materials: m.materials }

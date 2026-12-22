@@ -74,7 +74,10 @@ export const LIMITS = {
   modelsMax: 100,
   modelSizeMin: 60,
   modelSizeMax: 2000,
-  /** A made-to-order 3D model's name, and what it's asked for with, in characters. */
+  /** An uploaded 3D model's file: its largest size in bytes, and the most triangles it may have. */
+  modelBytesMax: 25 * 1024 * 1024,
+  modelTrianglesMax: 500_000,
+  /** The name of a 3D model made to order or uploaded, and what one is asked for with, in characters. */
   modelNameMax: 80,
   modelPromptMax: 1000,
   /** Videos on one canvas, the length of a video's link, and a video's smallest and largest width or height, in world units. */
@@ -693,9 +696,9 @@ export interface CanvasModel {
   y: number;
   w: number;
   h: number;
-  /** Its shape in the library (modelAsset()), or one made to order: generatedAssetId() when it's ready, PENDING_ASSET before. */
+  /** Its shape in the library (modelAsset()), one someone uploaded (uploadedAssetId()), or one made to order: generatedAssetId() when it's ready, PENDING_ASSET before. */
   assetId: string;
-  /** The name of one made to order ("Elephant teapot"); null for a library model. */
+  /** The name of one made to order ("Elephant teapot") or uploaded (its file's name); null for a library model. */
   name: string | null;
   /** How a model made to order was asked for and is coming along; null for a library model, or a copy of a made one. */
   generation: ModelGeneration | null;
@@ -881,7 +884,7 @@ export type ImageFileType = (typeof IMAGE_FILE_TYPES)[number];
 
 /** An uploaded image file's name, as the server gives it: its SHA-256 and its type. Served at /api/images/<file>. */
 export const IMAGE_FILE = /^[0-9a-f]{64}\.(png|jpeg|gif|webp)$/;
-/** The name of a made-to-order 3D model's file, a binary glTF, kept with the uploaded pictures and served at /api/models/<file>. */
+/** The name of the file of a 3D model made to order or uploaded, a binary glTF, kept with the uploaded pictures and served at /api/models/<file>. */
 export const GLB_FILE = /^[0-9a-f]{64}\.glb$/;
 /** Any file kept with the uploads. */
 export const UPLOAD_FILE = /^[0-9a-f]{64}\.(png|jpeg|gif|webp|glb)$/;
@@ -1579,7 +1582,7 @@ export type ClientMessage =
       part?: string | null;
       /** Only this piece of that part (a pasted copy of an extracted piece); none or null for the whole part. */
       piece?: number | null;
-      /** A made-to-order model's name (a pasted copy of one). */
+      /** The name of one uploaded, or a pasted copy of one made to order. */
       name?: string | null;
       requestId?: string;
     }
@@ -1609,6 +1612,8 @@ export type ClientMessage =
       part?: string | null;
       /** The one piece of that part, or null for the whole part. */
       piece?: number | null;
+      /** The name of one uploaded, when it takes the model's place. */
+      name?: string | null;
       requestId?: string;
     }
   /** Deletes a model; the server keeps it for LIMITS.trashTtlMs, for model.restore. Answered with model.remove. */

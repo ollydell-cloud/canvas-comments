@@ -25,7 +25,7 @@ import { publicModel, type StoredModel, upgradeModel } from "./models.js";
 import { publicVideo, type StoredVideo } from "./videos.js";
 import { publicImage, type StoredImage } from "./images.js";
 import { publicAssistant, type StoredAssistant, upgradeAssistant } from "./assistants.js";
-import { generatedFile } from "../shared/modelLibrary.js";
+import { keptFile } from "../shared/modelLibrary.js";
 import { currentName } from "./robots.js";
 import { publicNote, restorable, type StoredNote } from "./notes.js";
 import { publicShape, type StoredShape } from "./shapes.js";
@@ -399,12 +399,12 @@ export class ModelStore extends CanvasItemStore<"models", StoredModel, CanvasMod
     super(dir, "models", publicModel, upgradeModel);
   }
 
-  /** Every made-to-order model's file, deleted models that can still be brought back included: the files UploadStore.prune() keeps. */
+  /** The file of every model made to order or uploaded, deleted models that can still be brought back included: the files UploadStore.prune() keeps. */
   files(): Set<string> {
     const used = new Set<string>();
     for (const entry of this.items.values()) {
       for (const model of entry.models) {
-        const file = generatedFile(model.assetId);
+        const file = keptFile(model.assetId);
         if (file) used.add(file);
       }
     }
