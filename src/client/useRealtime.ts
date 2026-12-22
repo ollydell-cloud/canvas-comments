@@ -87,6 +87,8 @@ export interface Realtime {
   accounts: Accounts;
   /** Who is writing in which thread, everyone included. */
   typing: Typing;
+  /** Assistants waiting for their turn in each thread, next first. */
+  turnsWaiting: Typing;
   /** Thread id → who deleted it, for threads removed while connected (`thread.remove`). */
   removedBy: Readonly<Record<string, string>>;
   /** Everyone else's cursors on this canvas. Changes don't re-render the board: subscribe to the store. */
@@ -280,6 +282,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [avatars, setAvatars] = useState<Avatars>({});
   const [accounts, setAccounts] = useState<Accounts>({});
   const [typing, setTyping] = useState<Typing>({});
+  const [turnsWaiting, setTurnsWaiting] = useState<Typing>({});
   const [removedBy, setRemovedBy] = useState<Record<string, string>>({});
   const [historyAdded, setHistoryAdded] = useState<HistoryEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -351,6 +354,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         setDisconnectedAt(lostAt);
       }
       setTyping((prev) => (Object.keys(prev).length ? {} : prev)); // out of date until reconnected
+      setTurnsWaiting((prev) => (Object.keys(prev).length ? {} : prev));
       cursors.clear();
       later();
     };
@@ -656,6 +660,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             break;
           case "typing":
             setTyping((prev) => othersTyping(prev, msg.typing, author));
+            setTurnsWaiting((prev) => othersTyping(prev, msg.waiting ?? {}, "")); // keeps the same object when nothing changed
             break;
           case "cursors":
             cursors.reset(msg.cursors);
@@ -854,6 +859,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     avatars,
     accounts,
     typing,
+    turnsWaiting,
     removedBy,
     cursors,
     moveCursor,

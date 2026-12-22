@@ -1,28 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { handlesMentioned, isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProvider } from "./mentions.js";
+import { handlesMentioned, isAssistantName, mentionParts, mentionReplyName, mentionReplyOwner, mentionedProviders } from "./mentions.js";
 
-describe("mentionedProvider", () => {
+describe("mentionedProviders", () => {
   it("finds each assistant's name, in any case", () => {
-    expect(mentionedProvider("@Claude make this blue")).toBe("anthropic");
-    expect(mentionedProvider("Can you help, @chatgpt?")).toBe("openai");
-    expect(mentionedProvider("cc @GEMINI.")).toBe("gemini");
-    expect(mentionedProvider("@openrouter tidy these up")).toBe("openrouter");
+    expect(mentionedProviders("@Claude make this blue")).toEqual(["anthropic"]);
+    expect(mentionedProviders("Can you help, @chatgpt?")).toEqual(["openai"]);
+    expect(mentionedProviders("cc @GEMINI.")).toEqual(["gemini"]);
+    expect(mentionedProviders("@openrouter tidy these up")).toEqual(["openrouter"]);
   });
 
-  it("takes the first when several are mentioned", () => {
-    expect(mentionedProvider("@Gemini or @Claude, whoever")).toBe("gemini");
+  it("finds several, each once, in order", () => {
+    expect(mentionedProviders("@Gemini draft it, @Claude check it, then @gemini again")).toEqual(["gemini", "anthropic"]);
   });
 
   it("needs the whole name, standing on its own", () => {
-    expect(mentionedProvider("@Claudette, hi")).toBeNull();
-    expect(mentionedProvider("write to me@claude.ai")).toBeNull();
-    expect(mentionedProvider("ask Claude")).toBeNull();
-    expect(mentionedProvider("@@Claude")).toBeNull();
-    expect(mentionedProvider("@Claude_bot")).toBeNull();
+    expect(mentionedProviders("@Claudette, hi")).toEqual([]);
+    expect(mentionedProviders("write to me@claude.ai")).toEqual([]);
+    expect(mentionedProviders("ask Claude")).toEqual([]);
+    expect(mentionedProviders("@@Claude")).toEqual([]);
+    expect(mentionedProviders("@Claude_bot")).toEqual([]);
   });
 
   it("finds one at the start of a line", () => {
-    expect(mentionedProvider("First line\n@Claude second")).toBe("anthropic");
+    expect(mentionedProviders("First line\n@Claude second")).toEqual(["anthropic"]);
   });
 });
 

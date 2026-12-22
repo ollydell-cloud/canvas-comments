@@ -6,6 +6,7 @@ const m = {
   agents: [{ handle: "Cursor", name: "Cursor on my laptop" }],
   people: ["Bo", "Ada Lovelace", "Cleo"],
   me: "Ann",
+  waiting: {},
   stop: () => {},
 };
 
