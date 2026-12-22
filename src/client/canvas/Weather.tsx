@@ -10,14 +10,14 @@ import { LAYERS, type LayerArea, type LayerId, layerGradient, layerInfo, layerKe
 export interface LayersChoice {
   layer: LayerId | null;
   hPa: number;
-  /** The 3D view shows winds at every height at once, not only at `hPa` (a map is flat, so it always shows one). */
+  /** The 3D view shows a layer with heights at every one at once, not only at `hPa` (a map is flat, so it always shows one). */
   allHeights: boolean;
 }
 
 export const NO_LAYER: LayersChoice = { layer: null, hPa: DEFAULT_LEVEL, allHeights: true };
 
-/** The level the 3D view draws a choice at, hPa, or null for winds at every height. */
-export const levelIn3D = (choice: LayersChoice): number | null => (choice.layer === "winds" && choice.allHeights ? null : choice.hPa);
+/** The level the 3D view draws a choice at, hPa, or null for every height at once. */
+export const levelIn3D = (choice: LayersChoice): number | null => (choice.layer && layerInfo(choice.layer).byLevel && choice.allHeights ? null : choice.hPa);
 
 /** The flight level menu's value for every height. */
 const ALL_HEIGHTS = "all";
@@ -69,7 +69,7 @@ const BUTTON =
 /**
  * **Layers**, beside the view's zoom buttons: a stack of layers, and the name of the one shown. It
  * opens a menu, upwards, of **None** and the weather layers, one shown at a time; and while one at a
- * flight level is shown, a menu of the levels beside it, with **All heights** first for winds in the
+ * flight level is shown, a menu of the levels beside it, with **All heights** first in the
  * 3D view (`in3D`). Opening the menu focuses the layer shown;
  * the arrow keys move through it, Escape or a press outside closes it.
  */
@@ -126,12 +126,12 @@ export function LayersControl({ choice, onChange, in3D = false }: { choice: Laye
             onChange={(e) => {
               const { value } = e.target;
               if (value === ALL_HEIGHTS) onChange({ ...choice, allHeights: true });
-              // Only winds in 3D can show every height: a level chosen elsewhere leaves that choice be.
-              else onChange({ ...choice, hPa: Number(value), allHeights: in3D && choice.layer === "winds" ? false : choice.allHeights });
+              // Only the 3D view can show every height: a level chosen on the map leaves that choice be.
+              else onChange({ ...choice, hPa: Number(value), allHeights: in3D ? false : choice.allHeights });
             }}
             className="h-7 cursor-pointer bg-card px-1 text-xs text-fg outline-none"
           >
-            {in3D && choice.layer === "winds" && <option value={ALL_HEIGHTS}>All heights</option>}
+            {in3D && <option value={ALL_HEIGHTS}>All heights</option>}
             {[...WEATHER_LEVELS].reverse().map((l) => (
               <option key={l.hPa} value={l.hPa}>
                 FL{l.flightLevel}
@@ -202,14 +202,14 @@ export function LayerKey({
   layer: LayerId;
   grid: WeatherGrid | null;
   failed: boolean;
-  /** The level, or null for winds at every height. */
+  /** The level, or null for every height at once. */
   hPa: number | null;
   dark: boolean;
   className?: string;
 }) {
   const info = layerInfo(layer);
   const at = hPa === null ? `, FL${WEATHER_LEVELS[0]!.flightLevel}–FL${WEATHER_LEVELS.at(-1)!.flightLevel}` : ` at FL${levelOf(hPa)?.flightLevel}`;
-  const { ticks, note } = layerKey(layer, hPa ?? 0);
+  const { ticks, note } = layerKey(layer, hPa);
   return (
     <div
       className={`pointer-events-auto w-56 rounded-md border border-line bg-card/90 px-2 py-1.5 text-xs shadow-sm ${className}`}

@@ -251,7 +251,7 @@ sidebar_label: Project structure
 │           ├── sky.ts              The sky's colours, stars and daylight for the sun's height (skyLook()); no three.js
 │           ├── sky.test.ts         Tests for it
 │           ├── Weather.tsx         The weather layers' menu (LayersControl), key (LayerKey) and data (useWeather()), for an aircraft map and 3D view
-│           ├── weatherLayer.ts     The layers (LAYERS) as both views draw them: their colours, the fading edge, isobars (contours()) and the wind's streaks (WindStreaks); no three.js
+│           ├── weatherLayer.ts     The layers (LAYERS) as both views draw them: their colours, the fading edge, isobars (contours()), the wind's streaks (WindStreaks), and every height's haze (hazeColor()) and marks (scatterMotes()); no three.js
 │           ├── weatherLayer.test.ts Tests for it
 │           ├── MapWeather.tsx      A weather layer on an aircraft map: the colour field, isobars and streaks, on a canvas between the basemap and the positions
 │           ├── flight3d.ts         The 3D view's maths: the scene's area and height scale, positions, the camera's orbit and pan (panOrbit()), long trails

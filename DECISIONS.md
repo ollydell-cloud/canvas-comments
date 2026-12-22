@@ -1453,9 +1453,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** Feeds need to scale apart from the canvas (several canvas servers sharing one feeds service already works: each opens its own link), or another app wants the feeds, when the service would need its own public API.
 
-### 138. The 3D view shows winds at every height at once
+### 138. The 3D view shows a weather layer at every height at once
 
-**Decision:** In an aircraft feed's 3D view, **Winds** opens on **All heights**: one body of air from FL100 to FL390, with streaks at every height, blown by the wind there, in a haze that thickens with the wind's speed. Any one level can still be chosen, drawn as before (decision 113). The map, being flat, always shows one level, and the other layers stay at one level. This replaces 113's "one level at a time" for winds in 3D.
+**Decision:** In an aircraft feed's 3D view, **Winds** opens on **All heights**: one body of air from FL100 to FL390, with streaks at every height, blown by the wind there, in a haze that thickens with the wind's speed. Any one level can still be chosen, drawn as before (decision 113). The map, being flat, always shows one level. This replaces 113's "one level at a time" for winds in 3D.
 
 **Why:**
 - **The heights belong together:** the question in 3D is where the jet stream is, how deep it is, and who's flying in it, which took flicking through five levels to answer.
@@ -1466,7 +1466,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Made up between levels:** FL180 to FL300 is 12,000 ft with nothing measured inside it, so a thin jet there would be missed.
 - **More to draw:** nine see-through slabs instead of one. Without a graphics card (software drawing), it runs at about two thirds of the frame rate of one level.
 
-**Revisit when:** it's slow on phones (fewer slabs, `HAZE.slabs`), or people want the same for temperature, clouds or turbulence.
+**Update:** turbulence, temperature and clouds do the same, asked for once winds had it: the same haze, with still marks in it (puffs for clouds, specks for the others) in place of the streaks, because haze alone doesn't show how high it is. Temperature is coloured against what's usual at each height, as absolute temperatures would show only that it's colder higher up. Precipitation and pressure stay on the ground: their data is for the surface only.
+
+**Revisit when:** it's slow on phones (fewer slabs, `HAZE_SLABS`, or motes, `MOTES`).
 
 ## Not done yet
 

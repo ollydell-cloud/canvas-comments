@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { WEATHER_LEVELS, type WeatherGrid, standardTemperature } from "../../shared/weather.js";
-import { EDGE, LAYERS, STREAKS, VOLUME_STREAKS, WindStreaks, contours, layerColor, layerEdge, layerKey, layerShare, layerValue } from "./weatherLayer.js";
+import { WEATHER_LEVELS, cloudField, temperatureField, type WeatherGrid, standardTemperature } from "../../shared/weather.js";
+import {
+  HAZE,
+  MOTES,
+  hazeColor,
+  layerShareAt,
+  layerValueAt,
+  scatterMotes,
+  EDGE,
+  LAYERS,
+  STREAKS,
+  VOLUME_STREAKS,
+  WindStreaks,
+  contours,
+  layerColor,
+  layerEdge,
+  layerKey,
+  layerShare,
+  layerValue,
+} from "./weatherLayer.js";
 
 /** A grid with a 100 km/h westerly everywhere, at every level. */
 const grid: WeatherGrid = {
@@ -168,5 +186,51 @@ describe("WindStreaks", () => {
     const streaks = new WindStreaks(grid, 250, area, seeded());
     expect(streaks.count).toBe(STREAKS);
     for (const altitude of streaks.altitude) expect(altitude).toBeCloseTo(10_363);
+  });
+});
+
+describe("a layer at every height", () => {
+  // Cloud only at FL180, and air 10 °C warmer than usual at every level.
+  const air: WeatherGrid = {
+    ...grid,
+    set: "air",
+    fields: Object.fromEntries(
+      WEATHER_LEVELS.flatMap(({ hPa, altitudeM }) => [
+        [temperatureField(hPa), Array(4).fill(standardTemperature(altitudeM) + 10)],
+        [cloudField(hPa), Array(4).fill(hPa === 500 ? 100 : 0)],
+      ]),
+    ),
+  };
+  const p = { lat: 50, lon: 1 };
+
+  it("reads a value between the levels, and each level's own at its height", () => {
+    const [low, high] = [WEATHER_LEVELS[0]!.altitudeM, WEATHER_LEVELS[1]!.altitudeM];
+    expect(layerValueAt(air, "clouds", low, p)).toBeCloseTo(0);
+    expect(layerValueAt(air, "clouds", high, p)).toBeCloseTo(100);
+    expect(layerValueAt(air, "clouds", (low + high) / 2, p)).toBeCloseTo(50);
+    expect(layerValueAt(air, "clouds", 20_000, p)).toBeCloseTo(0);
+    expect(layerValueAt(air, "clouds", high, { lat: 60, lon: 1 })).toBeNull();
+    expect(layerValueAt(grid, "winds", 7_000, p)).toBeCloseTo(100);
+  });
+  it("colours temperature against what's usual at each height", () => {
+    for (const { altitudeM } of WEATHER_LEVELS)
+      expect(layerShareAt("temperature", layerValueAt(air, "temperature", altitudeM, p)!, altitudeM)).toBeCloseTo(0.75);
+    expect(layerKey("temperature", null).ticks.map((t) => t.label)).toEqual(["−20", "Usual", "+20 °C"]);
+  });
+  it("has a haze only where there's something to see", () => {
+    expect(hazeColor("clouds", 5, 5_000, false).a).toBe(0);
+    expect(hazeColor("temperature", standardTemperature(5_000), 5_000, false).a).toBe(0);
+    expect(hazeColor("clouds", 100, 5_000, false).a).toBeCloseTo(HAZE.clouds!.alpha);
+  });
+  it("scatters motes only where the layer is, the same each time", () => {
+    const motes = scatterMotes(air, "clouds", area, false);
+    expect(motes.length).toBeGreaterThan(100);
+    expect(motes.length).toBeLessThanOrEqual(MOTES.clouds!.count);
+    for (const m of motes) {
+      expect(m.altitude).toBeLessThan(WEATHER_LEVELS[2]!.altitudeM);
+      expect(Math.hypot(m.x, m.z)).toBeLessThanOrEqual(area.radiusKm);
+    }
+    expect(scatterMotes(air, "clouds", area, false)).toEqual(motes);
+    expect(scatterMotes(grid, "winds", area, false)).toEqual([]);
   });
 });
