@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type CanvasImage, IMAGE_FILE, type ImageFileType, LIMITS } from "../shared/protocol.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import type { ItemRules } from "./sharedItems.js";
+import { type ItemRules, pairedSize } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A picture as saved: deleted ones are kept for LIMITS.trashTtlMs, for image.restore (undo). */
@@ -135,9 +135,10 @@ export const IMAGE_RULES: ItemRules<StoredImage, ImageChange> = {
   name: "picture",
   plural: "pictures",
   max: LIMITS.imagesMax,
-  keepsShape: true,
   // Its file and name don't change: they're left out, not refused.
   update: (image, { x, y, w, h, z }, author) => updateImage(image, cleanImageFields({ x, y, w, h, z }), author),
+  // Given only a width or a height, it keeps its shape.
+  fromAssistant: (image, { x, y, w, h, z }) => ({ x, y, z, ...pairedSize(image, w, h, true) }),
   toPublic: publicImage,
   subject: (image) => image.name,
   history: { position: "image.moved", size: "image.resized", order: null },

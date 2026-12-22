@@ -68,7 +68,8 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures and videos, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos and diagrams, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.test.ts Tests for edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
@@ -77,7 +78,7 @@ sidebar_label: Project structure
 │   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── uploadQuota.ts     UploadQuota: how many MB of new files each person may upload a day (UPLOAD_QUOTA_MB), in memory
 │   │   ├── uploadQuota.test.ts Tests for the upload quota
-│   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change
+│   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change, and DIAGRAM_RULES for sharedItems.ts
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
 │   │   ├── widgets.test.ts    Tests for the widget rules

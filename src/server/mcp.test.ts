@@ -21,7 +21,6 @@ import {
   type McpContext,
   type McpData,
   type McpWrites,
-  pairedSize,
   refuseLook,
   threadView,
   wholeLook,
@@ -446,22 +445,6 @@ describe("3D models", () => {
     const { look } = itemView({ kind: "model", item: chair }) as { look: object };
     expect(look).toMatchObject({ materials: { top: "oak", base: "brass" } });
     expect(look).not.toHaveProperty("color");
-  });
-});
-
-describe("pairedSize", () => {
-  const item = { w: 400, h: 300 };
-  it("keeps both sizes given, and gives nothing when neither is", () => {
-    expect(pairedSize(item, 200, 100, true)).toEqual({ w: 200, h: 100 });
-    expect(pairedSize(item, undefined, undefined, true)).toEqual({});
-  });
-  it("keeps a picture's shape when given one size", () => {
-    expect(pairedSize(item, 200, undefined, true)).toEqual({ w: 200, h: 150 });
-    expect(pairedSize(item, undefined, 600, true)).toEqual({ w: 800, h: 600 });
-  });
-  it("keeps the other size of anything else", () => {
-    expect(pairedSize(item, 200, undefined, false)).toEqual({ w: 200, h: 300 });
-    expect(pairedSize(item, undefined, 100, false)).toEqual({ w: 400, h: 100 });
   });
 });
 

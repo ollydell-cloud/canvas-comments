@@ -340,12 +340,12 @@ describe("a diagram's source", () => {
     await step(edit(bo, 1));
     await step(edit(bo, 2));
     expect(lines(bo, from)).toEqual(["diagram.edited by Bo"]);
-    await step(edit(bo, 1, other.id)); // another diagram
     await step(edit(eve, 3)); // someone else
     await step(edit(eve, 4));
+    await step(edit(eve, 1, other.id)); // another diagram
     await step(bo.ask(about("diagram", "update", item.id, { x: 5, y: 5 })));
     await step(edit(eve, 5));
-    expect(lines(bo, from)).toEqual(["diagram.edited by Bo", "diagram.edited by Bo", "diagram.edited by Eve", "diagram.moved by Bo", "diagram.edited by Eve"]);
+    expect(lines(bo, from)).toEqual(["diagram.edited by Bo", "diagram.edited by Eve", "diagram.edited by Eve", "diagram.moved by Bo", "diagram.edited by Eve"]);
     // A new size alone isn't recorded: it follows the drawing.
     await step(bo.ask(about("diagram", "update", item.id, { w: 700, h: 500 })));
     expect(lines(bo, from)).toHaveLength(5);

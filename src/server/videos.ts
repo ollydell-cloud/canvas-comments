@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LIMITS, VIDEO_DEFAULT_SIZE, type Video } from "../shared/protocol.js";
 import { parseVideoLink, videoName } from "../shared/video.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import type { ItemRules } from "./sharedItems.js";
+import { type ItemRules, pairedSize } from "./sharedItems.js";
 import { UserError } from "./threads.js";
 
 /** A video as saved: deleted ones are kept for LIMITS.trashTtlMs, for video.restore (undo). */
@@ -125,8 +125,9 @@ export const VIDEO_RULES: ItemRules<StoredVideo, VideoChange> = {
   name: "video",
   plural: "videos",
   max: LIMITS.videosMax,
-  keepsShape: false,
   update: (video, fields, author) => updateVideo(video, cleanVideoFields(fields), author),
+  // Given only a width or a height, the other stays as it is.
+  fromAssistant: (video, { x, y, w, h, z }) => ({ x, y, z, ...pairedSize(video, w, h, false) }),
   toPublic: publicVideo,
   subject: videoSubject,
   history: { url: "video.changed", position: "video.moved", size: "video.resized", order: null },
