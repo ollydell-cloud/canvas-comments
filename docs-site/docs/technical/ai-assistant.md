@@ -5,18 +5,18 @@ sidebar_label: AI assistant and API keys
 
 # AI assistant and API keys
 
-The **AI assistant** is a canvas item where people ask Claude, ChatGPT, Gemini or a model through OpenRouter about the canvas. Each question is answered with the asking person's own API key ("bring your own key"): the server holds no key of its own, and a person pays the provider for what they ask. How people use it is in the user guide, [Ask AI about a canvas](../user-guide/ai-assistant-widget.md). Why it works this way is in `DECISIONS.md` (119).
+The **AI assistant** is a panel over the canvas where people ask Claude, ChatGPT, Gemini or a model through OpenRouter about the canvas. Each question is answered with the asking person's own API key ("bring your own key"): the server holds no key of its own, and a person pays the provider for what they ask. How people use it is in the user guide, [Ask AI about a canvas](../user-guide/ai-assistant-widget.md). Why it works this way is in `DECISIONS.md` (119, and 141 for the panel).
 
 It has two parts:
 
 - **API keys** (`src/server/apiKeys.ts`): a signed-in person's keys, encrypted on the server, managed in the dashboard's **API keys** dialog (`src/client/ApiKeys.tsx`) through `/api/keys`.
-- **The assistant** (`src/server/assistants.ts`, `src/client/canvas/Assistants.tsx`): a canvas item with a shared conversation, answered through `src/server/aiProviders.ts`.
+- **The assistant** (`src/server/assistants.ts`, `src/client/AssistantPanel.tsx`): each canvas's shared conversation, answered through `src/server/aiProviders.ts`.
 
 ## Setup
 
 | Variable | Meaning |
 |---|---|
-| `KEYS_SECRET` | At least 32 characters. Encrypts people's keys. Without it (or shorter), there are no keys: `GET /api/config` says `apiKeys: false`, the dashboard shows no **API keys**, `/api/keys` answers 503, and an assistant says nobody can ask. Assistants can still be added, moved and read. |
+| `KEYS_SECRET` | At least 32 characters. Encrypts people's keys. Without it (or shorter), there are no keys: `GET /api/config` says `apiKeys: false`, the dashboard shows no **API keys**, `/api/keys` answers 503, and the assistant's panel says nobody can ask. Its conversation can still be read. |
 | `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI`, `AI_MODEL_OPENROUTER` | The model a provider answers with for people who haven't chosen one, to follow new models without a release. Without it, the provider's cheapest model in `AI_MODELS` (`DEFAULT_MODELS` in `aiProviders.ts`): `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `anthropic/claude-haiku-5.5`. A value that isn't a model id (`isModelId()`: letters, digits, `.`, `_`, `:`, `/`, `~`, `-`) is ignored. |
 
 Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECRET` makes every stored key unreadable** (`get()` returns null, and people are asked to add their key again). Use a different secret locally from production's. Sign-in must be set up too (`SESSION_SECRET` and a provider; see [Local development](local-development.md)), since only signed-in people have keys.
@@ -39,11 +39,23 @@ Generate a secret with `openssl rand -base64 48`. Keep it: **changing `KEYS_SECR
 | `PATCH /api/keys/<provider>` `{ model }` | Chooses the key's model, or the default with `null`: `{ info }`, 400 for a model it doesn't offer, or 404 with no key |
 | `DELETE /api/keys/<provider>` | Removes it: `{ ok: true }`, or 404 |
 
-`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`, `openrouter`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistants, refreshed after a change and when the tab comes back into view.
+`<provider>` is one of `AI_PROVIDERS` in `src/shared/ai.ts`: `anthropic`, `openai`, `gemini`, `openrouter`. The client keeps the list in `useApiKeys()` (`src/client/useApiKeys.ts`), shared by the dialog and the assistant, refreshed after a change and when the tab comes back into view.
 
 ## The assistant
 
-Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `AssistantStore` (see [Data model](data-model.md#ai-assistant)), sent in the canvas's `snapshot`, and changed with `assistant.*` messages (see [Realtime protocol](realtime-protocol.md)). Adding, moving, resizing, changing the provider, the layer order and deleting go through `useUndo()` and are undoable; asking and clearing go straight to the server with `rt.request()` and aren't.
+Stored like the other items, in `<DATA_DIR>/assistants/<canvasId>.json` by `AssistantStore` (see [Data model](data-model.md#ai-assistant)), sent in the canvas's `snapshot`, and changed with `assistant.*` messages (see [Realtime protocol](realtime-protocol.md)). Everything the app sends goes straight to the server with `rt.request()`, outside undo.
+
+### The panel
+
+`AssistantPanel` is part of the app's interface, not of the canvas: it's in `<main>` beside `InfiniteCanvas`, at the bottom right.
+
+- **Open or closed** is each person's own (`showAssistant` in `Board`): `AssistantButton` in `CanvasToolbar.tsx`, under the tools (above the **Comments** button under 768 px), or the `A` key, also on a locked canvas, where the panel is read only. It's hidden during playback. In **Pinned** view it goes below the rolled-up comments, and opening the panel or that list closes the other.
+- **The conversation** is the canvas's. The first question starts it (`assistant.create`, then `assistant.ask`), with the service chosen, or the first one the person has a key for. Two people asking first at the same moment start two.
+- **Several conversations,** from when assistants were items, are chosen from a list. `mainConversation()` picks the first shown: the oldest with something in it. The one asked in, cleared or chosen is kept (`chosenId`).
+- **A question half written** is kept while the panel is closed: the panel stays mounted and only renders nothing.
+- **Stored place and size:** `x`, `y`, `w`, `h` and `z` are still stored and sent, but nothing uses them. New ones are at 0, 0. `assistant.update` with them, `assistant.delete` and `assistant.restore` still work in the protocol, for pages loaded before the change; the app doesn't send them.
+
+### Asking and answering
 
 **Asking** (`assistant.ask` in `index.ts`):
 

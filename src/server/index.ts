@@ -1247,8 +1247,6 @@ const MCP_WRITES: McpWrites = {
       return !f || f.item.deletedAt !== null;
     });
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't items on this canvas: ${missing.join(", ")}.`);
-    const answering = (found as McpItem[]).find((f) => f.kind === "assistant" && f.item.pending !== null);
-    if (answering) throw new UserError(`Nothing was deleted: the AI assistant ${answering.item.id} is answering a question. Try again once it has answered.`);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
     const befores = (found as McpItem[]).map(snapshot);
@@ -1325,8 +1323,7 @@ type McpItem =
   | { kind: "video"; item: StoredVideo }
   | { kind: "widget"; item: StoredWidget }
   | { kind: "model"; item: StoredModel }
-  | { kind: "stroke"; item: StoredStroke }
-  | { kind: "assistant"; item: StoredAssistant };
+  | { kind: "stroke"; item: StoredStroke };
 
 /** The item of any kind with this id on the canvas, deleted or not; undefined if there's none. */
 function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
@@ -1348,8 +1345,6 @@ function mcpItem(canvasId: string, itemId: string): McpItem | undefined {
   if (model) return { kind: "model", item: model };
   const stroke = strokes.find(canvasId, itemId);
   if (stroke) return { kind: "stroke", item: stroke };
-  const assistant = assistants.find(canvasId, itemId);
-  if (assistant) return { kind: "assistant", item: assistant };
   return undefined;
 }
 
@@ -1364,7 +1359,6 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   widget: { count: (c) => widgets.count(c), max: LIMITS.widgetsMax, name: "widgets" },
   model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
   stroke: { count: (c) => strokes.count(c), max: LIMITS.strokesMax, name: "highlighter strokes" },
-  assistant: { count: (c) => assistants.count(c), max: LIMITS.assistantsMax, name: "AI assistants" },
 };
 
 /** An item as the MCP tools answer with it: as clients see it. */
@@ -1388,8 +1382,6 @@ function mcpPublic(f: McpItem): ChangedItem {
       return { kind: "model", item: publicModel(f.item) };
     case "stroke":
       return { kind: "stroke", item: publicStroke(f.item) };
-    case "assistant":
-      return { kind: "assistant", item: publicAssistant(f.item) };
   }
 }
 
@@ -1421,7 +1413,6 @@ function refuseFields(
     video: sized,
     widget: sized,
     model: ["w", "h", "model", "look"],
-    assistant: sized,
     stroke: [],
   })[found.kind];
   const given = Object.entries(fields)
@@ -1461,7 +1452,6 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
   widget: "A widget",
   model: "A 3D model",
   stroke: "A highlighter stroke",
-  assistant: "An AI assistant",
 };
 
 /**
@@ -1543,7 +1533,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
-    // Pictures, videos, widgets, assistants and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
+    // Pictures, videos, widgets and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
     case "image": {
       const image = found.item;
       const from = { x: image.x, y: image.y };
@@ -1590,17 +1580,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       broadcast({ type: "model.upsert", model: publicModel(model) }, canvasId);
       if (done.includes("position")) await moveThreads(model.id, from, model);
       for (const c of done) await recordModelChange(model, c, author);
-      return true;
-    }
-    case "assistant": {
-      const assistant = found.item;
-      const from = { x: assistant.x, y: assistant.y, provider: assistant.provider };
-      const done = updateAssistant(assistant, cleanAssistantFields({ x, y, z, ...pairedSize(assistant, w, h, false) }), author);
-      if (done.length === 0) return false;
-      await assistants.put(assistant);
-      broadcast({ type: "assistant.upsert", assistant: publicAssistant(assistant) }, canvasId);
-      if (done.includes("position")) await moveThreads(assistant.id, from, assistant);
-      for (const c of done) await recordAssistantChange(assistant, c, author, from.provider);
       return true;
     }
     case "stroke": {
@@ -1670,11 +1649,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "stroke.remove", strokeId: f.item.id, by: author }, canvasId);
       await record(canvasId, "stroke.deleted", author, { strokeId: f.item.id }, at);
       break;
-    case "assistant":
-      await assistants.put(f.item);
-      broadcast({ type: "assistant.remove", assistantId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "assistant.deleted", author, { assistantId: f.item.id, subject: assistantSubject(f.item) }, at);
-      break;
   }
 }
 
@@ -1730,11 +1704,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await strokes.put(f.item);
       broadcast({ type: "stroke.upsert", stroke: publicStroke(f.item) }, canvasId);
       await record(canvasId, "stroke.restored", author, { strokeId: f.item.id });
-      break;
-    case "assistant":
-      await assistants.put(f.item);
-      broadcast({ type: "assistant.upsert", assistant: publicAssistant(f.item) }, canvasId);
-      await record(canvasId, "assistant.restored", author, { assistantId: f.item.id, subject: assistantSubject(f.item) });
       break;
   }
 }
@@ -1844,7 +1813,6 @@ const MCP_DATA: McpData = {
   images: (id) => images.live(id),
   widgets: (id) => widgets.live(id),
   models: (id) => models.live(id),
-  assistants: (id) => assistants.live(id),
   shapes: (id) => shapes.live(id),
   strokes: (id) => strokes.live(id),
 };
@@ -2242,6 +2210,7 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
   if (!objectId) return null;
   const found = mcpItem(canvasId, objectId);
   if (found) return JSON.stringify(itemView(mcpPublic(found)));
+  if (assistants.find(canvasId, objectId)) return null; // from when assistants were items: nothing is there now
   return `one of the canvas type's fixed items (id ${objectId}), which your tools can't change`;
 }
 

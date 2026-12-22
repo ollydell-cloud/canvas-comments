@@ -1,6 +1,5 @@
 import type {
   Anchor,
-  Assistant,
   Canvas,
   CanvasImage,
   Shape,
@@ -70,9 +69,6 @@ export type Step =
   | { kind: "shape"; shapeId: string; fields: ShapeFields }
   | { kind: "shapeDelete"; shapeId: string }
   | { kind: "shapeRestore"; shapeId: string }
-  | { kind: "assistant"; assistantId: string; fields: AssistantFields }
-  | { kind: "assistantDelete"; assistantId: string }
-  | { kind: "assistantRestore"; assistantId: string }
   /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
   | { kind: "strokeSwap"; restore: string[]; remove: string[] }
   /** Several items of any kinds, each to a place or layer: a selection moved, aligned or layered (items.update). */
@@ -91,7 +87,6 @@ export function itemIn(state: State, id: string): { x: number; y: number; z: num
     state.strokes.get(id) ??
     state.videos.get(id) ??
     state.images.get(id) ??
-    state.assistants.get(id) ??
     state.shapes.get(id)
   );
 }
@@ -122,8 +117,6 @@ const shapeView = (shape: Shape): ShapeFields => ({ ...shape, shapeType: shape.t
 
 /** The parts of a picture a step can set: not its file. */
 export type ImageFields = Partial<Pick<CanvasImage, "x" | "y" | "w" | "h" | "z">>;
-/** The parts of an AI assistant a step can set: not its conversation, which can't be undone. */
-export type AssistantFields = Partial<Pick<Assistant, "provider" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a widget a step can set. */
 export type WidgetFields = Partial<Pick<Widget, "feedId" | "view" | "key" | "x" | "y" | "w" | "h" | "z">>;
 /** The parts of a checklist a step can set. `tasks` is the whole list; a task's `done` comes back only with a task that comes back. */
@@ -161,7 +154,6 @@ export interface State {
   strokes: ReadonlyMap<string, Stroke>;
   videos: ReadonlyMap<string, Video>;
   images: ReadonlyMap<string, CanvasImage>;
-  assistants: ReadonlyMap<string, Assistant>;
   shapes: ReadonlyMap<string, Shape>;
   canvas: Canvas | null;
 }
@@ -177,17 +169,16 @@ const differing = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
 const currentOf = <F extends object>(item: F, fields: Partial<F>): Partial<F> =>
   Object.fromEntries(Object.keys(fields).map((key) => [key, item[key as keyof F]])) as Partial<F>;
 /** x and y go together in note.update and diagram.update. */
-const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | ImageFields | AssistantFields | ShapeFields>(
+const withBothCoordinates = <F extends NoteFields | DiagramFields | WidgetFields | StrokeFields | VideoFields | ImageFields | ShapeFields>(
   item: { x: number; y: number },
   fields: F,
 ): F => ("x" in fields || "y" in fields ? { ...fields, x: fields.x ?? item.x, y: fields.y ?? item.y } : fields);
 /** w and h go together in diagram.update. */
-const withBothSizes = <F extends DiagramFields | WidgetFields | VideoFields | ImageFields | AssistantFields>(item: { w: number; h: number }, fields: F): F =>
+const withBothSizes = <F extends DiagramFields | WidgetFields | VideoFields | ImageFields>(item: { w: number; h: number }, fields: F): F =>
   "w" in fields || "h" in fields ? { ...fields, w: fields.w ?? item.w, h: fields.h ?? item.h } : fields;
 const diagramPairs = (diagram: Diagram, fields: DiagramFields) => withBothSizes(diagram, withBothCoordinates(diagram, fields));
 const videoPairs = (video: Video, fields: VideoFields) => withBothSizes(video, withBothCoordinates(video, fields));
 const imagePairs = (image: CanvasImage, fields: ImageFields) => withBothSizes(image, withBothCoordinates(image, fields));
-const assistantPairs = (assistant: Assistant, fields: AssistantFields) => withBothSizes(assistant, withBothCoordinates(assistant, fields));
 /** A widget's feed, view and key go together: a view must suit its feed, and a key belongs to one feed. */
 const withWholeSetup = (widget: Widget, fields: WidgetFields): WidgetFields =>
   "feedId" in fields || "view" in fields || "key" in fields
@@ -343,19 +334,6 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     case "shapeRestore":
       if (state.shapes.has(step.shapeId)) return "unchanged";
       return { type: "shape.restore", shapeId: step.shapeId };
-    case "assistant": {
-      const assistant = state.assistants.get(step.assistantId);
-      if (!assistant) return { type: "assistant.update", assistantId: step.assistantId, ...step.fields }; // gone: the server says so
-      const fields = differing(assistant, step.fields);
-      if (Object.keys(fields).length === 0) return "unchanged";
-      return { type: "assistant.update", assistantId: step.assistantId, ...assistantPairs(assistant, fields) };
-    }
-    case "assistantDelete":
-      if (!state.assistants.has(step.assistantId)) return "unchanged";
-      return { type: "assistant.delete", assistantId: step.assistantId };
-    case "assistantRestore":
-      if (state.assistants.has(step.assistantId)) return "unchanged";
-      return { type: "assistant.restore", assistantId: step.assistantId };
     case "widget": {
       const widget = state.widgets.get(step.widgetId);
       if (!widget) return { type: "widget.update", widgetId: step.widgetId, ...step.fields }; // gone: the server says so
@@ -513,14 +491,6 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "shapeRestore", shapeId: step.shapeId };
     case "shapeRestore":
       return { kind: "shapeDelete", shapeId: step.shapeId };
-    case "assistant": {
-      const assistant = state.assistants.get(step.assistantId);
-      return assistant ? { ...step, fields: currentOf(assistant, assistantPairs(assistant, step.fields)) } : null;
-    }
-    case "assistantDelete":
-      return { kind: "assistantRestore", assistantId: step.assistantId };
-    case "assistantRestore":
-      return { kind: "assistantDelete", assistantId: step.assistantId };
     case "widget": {
       const widget = state.widgets.get(step.widgetId);
       return widget ? { ...step, fields: currentOf(widget, widgetPairs(widget, step.fields)) } : null;
@@ -686,14 +656,6 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const itemIds = msg.itemIds.filter((id) => itemIn(state, id));
       return itemIds.length ? { step: { kind: "itemsRestore", itemIds }, label: "delete items" } : null;
     }
-    case "assistant.update": {
-      const { type: _type, assistantId, ...fields } = msg;
-      const step = inverse({ kind: "assistant", assistantId, fields }, state);
-      const label = "provider" in fields ? "AI service" : "x" in fields ? "move assistant" : "z" in fields ? "layer order" : "resize assistant";
-      return step && { step, label };
-    }
-    case "assistant.delete":
-      return state.assistants.has(msg.assistantId) ? { step: { kind: "assistantRestore", assistantId: msg.assistantId }, label: "delete assistant" } : null;
     case "widget.update": {
       const { type: _type, widgetId, ...fields } = msg;
       const step = inverse({ kind: "widget", widgetId, fields }, state);

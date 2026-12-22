@@ -805,7 +805,8 @@ export interface AssistantMessage {
 }
 
 /**
- * An AI assistant on a canvas: a conversation everyone on the canvas sees, about the canvas's
+ * A canvas's AI assistant, shown in a panel of the app's, not on the canvas (its x, y, w, h and z are
+ * from when it was an item, and unused): a conversation everyone on the canvas sees, about the canvas's
  * comments, notes, checklists and diagrams. Each question is answered by `provider` with the API
  * key of the signed-in person who asked it (src/server/apiKeys.ts), never the server's. One
  * question at a time: `pending` while it's being answered.

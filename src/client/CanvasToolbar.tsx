@@ -16,7 +16,6 @@ import {
   type Stroke,
   type Video,
   type CanvasImage,
-  type Assistant,
   type Shape,
   type Widget,
 } from "../shared/protocol.js";
@@ -61,7 +60,6 @@ interface ContextProps {
   selectedStroke: Stroke | null;
   selectedVideo: Video | null;
   selectedImage: CanvasImage | null;
-  selectedAssistant: Assistant | null;
   selectedShape: Shape | null;
   /** Changes the selected shape: its type, colours or text style. */
   onShapeChange: (fields: ShapeFields) => void;
@@ -107,7 +105,7 @@ interface ContextProps {
 }
 
 /** Tools that can be dragged onto the canvas. */
-export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "text" | "comment";
+export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "text" | "comment";
 const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
@@ -123,7 +121,7 @@ const TOOLS: {
     tool: "select",
     label: "Select",
     key: "V",
-    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, pictures, AI assistants, shapes and highlights. Drag the canvas to pan",
+    title: "Select and move notes, diagrams, widgets, 3D models, checklists, videos, pictures, shapes and highlights. Drag the canvas to pan",
     icon: <path d="M5 3l14 8-6 1.5L10 19z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   },
   {
@@ -220,18 +218,6 @@ const TOOLS: {
     ),
   },
   {
-    tool: "assistant",
-    label: "AI assistant",
-    key: "A",
-    title: "Ask Claude, ChatGPT, Gemini or a model through OpenRouter about this canvas, with your own API key: click where it goes",
-    icon: (
-      <>
-        <path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-        <path d="M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor" />
-      </>
-    ),
-  },
-  {
     tool: "highlighter",
     label: "Highlighter",
     key: "H",
@@ -290,7 +276,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, video, AI assistant, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -354,7 +340,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
       {TOOLS.map((t) => (
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
-            // A little smaller on phones, so the twelve tools and undo fit above the zoom controls (in three columns on short screens).
+            // A little smaller on phones, so the tools, the assistant and undo fit above the zoom controls (in three columns on short screens).
             className={`${BUTTON} compact:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
@@ -386,8 +372,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
             ghost.tool === "video" ||
             ghost.tool === "image" ||
             ghost.tool === "shape" ||
-            ghost.tool === "text" ||
-            ghost.tool === "assistant" ? (
+            ghost.tool === "text" ? (
             <div className="h-12 w-[4.5rem] -translate-x-1/2 -translate-y-1/2 rounded-md border border-line bg-card opacity-90 shadow-lg" />
           ) : ghost.tool === "note" ? (
             <div
@@ -399,6 +384,51 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Opens and closes the AI assistant's panel (AssistantPanel.tsx): under the tools, but not one of
+ * them, since it changes nothing on the canvas. Its dot pulses while a question is being answered.
+ */
+export function AssistantButton({
+  open,
+  answering,
+  onClick,
+  ref,
+}: {
+  open: boolean;
+  answering: boolean;
+  onClick: () => void;
+  ref?: React.Ref<HTMLButtonElement>;
+}) {
+  return (
+    <div className="rounded-full border border-line bg-card p-1 shadow-lg">
+      <Tooltip
+        side="right"
+        label="AI assistant"
+        keys={["A"]}
+        detail="Ask Claude, ChatGPT, Gemini or a model through OpenRouter about this canvas, with your own API key"
+      >
+        <button
+          ref={ref}
+          className={`${BUTTON} relative compact:size-8`}
+          onClick={onClick}
+          aria-pressed={open}
+          aria-expanded={open}
+          aria-controls="assistant-panel"
+          aria-label={answering ? "AI assistant (A), answering" : "AI assistant (A)"}
+        >
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            <path d="M18.5 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor" />
+          </svg>
+          {answering && !open && (
+            <span className="absolute top-0.5 right-0.5 size-2 animate-pulse rounded-full bg-accent ring-2 ring-card" aria-hidden="true" />
+          )}
+        </button>
+      </Tooltip>
     </div>
   );
 }
@@ -421,7 +451,6 @@ export function ContextToolbar({
   selectedStroke,
   selectedVideo,
   selectedImage,
-  selectedAssistant,
   selectedShape,
   onShapeChange,
   onEditShape,
@@ -455,19 +484,17 @@ export function ContextToolbar({
       ? "Delete highlight"
       : selectedImage
         ? "Delete picture"
-        : selectedAssistant
-          ? "Delete assistant"
-          : selectedVideo
-            ? "Delete video"
-            : selectedChecklist
-              ? "Delete checklist"
-              : selectedModel
-                ? "Delete model"
-                : selectedWidget
-                  ? "Delete widget"
-                  : selectedDiagram
-                    ? "Delete diagram"
-                    : "Delete note";
+        : selectedVideo
+          ? "Delete video"
+          : selectedChecklist
+            ? "Delete checklist"
+            : selectedModel
+              ? "Delete model"
+              : selectedWidget
+                ? "Delete widget"
+                : selectedDiagram
+                  ? "Delete diagram"
+                  : "Delete note";
   const anySelected = !!(
     selectedNote ||
     selectedDiagram ||
@@ -477,7 +504,6 @@ export function ContextToolbar({
     selectedStroke ||
     selectedVideo ||
     selectedImage ||
-    selectedAssistant ||
     selectedShape
   );
   const shownAsset = selectedModel?.assetId ?? modelAssetId;
@@ -504,7 +530,6 @@ export function ContextToolbar({
     !selectedChecklist &&
     !selectedVideo &&
     !selectedImage &&
-    !selectedAssistant &&
     !selectedShape &&
     !forHighlighter &&
     !forEraser
@@ -609,7 +634,7 @@ export function ContextToolbar({
           editingLook={editingShapeLook}
           disabled={disabled}
         />
-      ) : selectedAssistant ? null : selectedImage ? (
+      ) : selectedImage ? (
         <Tooltip label="Open full size" detail="The picture on its own, in a new tab">
           <a
             className={BUTTON}

@@ -7,7 +7,6 @@ import {
   NOTE_COLORS,
   GRID_SIZE,
   NOTE_SIZE,
-  type Assistant,
   type CanvasModel,
   type CanvasSummary,
   type Checklist,
@@ -70,7 +69,6 @@ export interface McpData {
   images(canvasId: string): CanvasImage[];
   widgets(canvasId: string): Widget[];
   models(canvasId: string): CanvasModel[];
-  assistants(canvasId: string): Assistant[];
   shapes(canvasId: string): Shape[];
   strokes(canvasId: string): Stroke[];
 }
@@ -139,10 +137,10 @@ export interface ItemMove {
 export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model"] as const;
 /**
  * The kinds of item the tools can move, resize, layer, line up, delete and bring back, but not add or
- * change otherwise: a picture's file, a video's link, a widget's feed, a highlighter stroke's line
- * and an AI assistant's conversation stay as people made them.
+ * change otherwise: a picture's file, a video's link, a widget's feed and a highlighter
+ * stroke's line stay as people made them.
  */
-export const PLACE_KINDS = ["image", "video", "widget", "stroke", "assistant"] as const;
+export const PLACE_KINDS = ["image", "video", "widget", "stroke"] as const;
 /** Every kind of item the item tools work on. */
 export const ITEM_KINDS = [...ADD_KINDS, ...PLACE_KINDS] as const;
 export type AddKind = (typeof ADD_KINDS)[number];
@@ -237,8 +235,7 @@ export type ChangedItem =
   | { kind: "video"; item: Video }
   | { kind: "widget"; item: Widget }
   | { kind: "model"; item: CanvasModel }
-  | { kind: "stroke"; item: Stroke }
-  | { kind: "assistant"; item: Assistant };
+  | { kind: "stroke"; item: Stroke };
 
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
@@ -312,7 +309,7 @@ export function threadView(t: Thread) {
   };
 }
 
-/** Every box taking space on a canvas, with its id and kind: its items, its AI assistants, and its canvas type's fixed items ("template"). */
+/** Every box taking space on a canvas, with its id and kind: its items and its canvas type's fixed items ("template"). */
 export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSummary["template"]): (Box & { id: string; kind: string })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   return [
@@ -323,7 +320,6 @@ export function canvasBoxes(data: McpData, canvasId: string, template: CanvasSum
     ...data.images(canvasId).map((i) => box("image", i)),
     ...data.widgets(canvasId).map((w) => box("widget", w)),
     ...data.models(canvasId).map((m) => box("model", m)),
-    ...data.assistants(canvasId).map((a) => box("assistant", a)),
     ...data.shapes(canvasId).map((s) => box("shape", { id: s.id, ...shapeBox(s) })),
     ...data.strokes(canvasId).map((s) => box("stroke", s)),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
@@ -393,10 +389,6 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
       .strokes(canvasId)
       .filter(inRegion)
       .map((s) => ({ id: s.id, ...place(s), color: s.color })),
-    assistants: data
-      .assistants(canvasId)
-      .filter(inRegion)
-      .map((a) => ({ id: a.id, ...place(a), provider: a.provider })),
     /** Other things taking space, which the tools can't change: the canvas type's fixed items. */
     otherItems: boxes.filter((b) => b.kind === "template" && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
@@ -631,7 +623,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
       description:
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
-        `3D models (their library model and look), highlighter strokes and AI assistants, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
+        `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
         `on the canvas; otherItems are things that take space but can't be changed here. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
@@ -874,7 +866,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
         "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style. " +
         "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
-        "Pictures, videos, widgets, highlighter strokes and AI assistants can't be added here, only moved, resized, layered and deleted. " +
+        "Pictures, videos, widgets and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
@@ -910,7 +902,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
         "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). " +
         "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
-        "Pictures, videos, widgets and AI assistants: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
+        "Pictures, videos and widgets: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
       inputSchema: {
         canvasId,
@@ -974,7 +966,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     {
       title: "Move or resize items",
       description:
-        `Moves several items of any kind on a canvas at once (notes, checklists, diagrams, shapes, pictures, videos, widgets, 3D models, highlighter strokes, AI assistants), ` +
+        `Moves several items of any kind on a canvas at once (notes, checklists, diagrams, shapes, pictures, videos, widgets, 3D models, highlighter strokes), ` +
         `as ${author}, in one change that undo_last_change can undo: each to a new top left corner x, y, and optionally a new width w ` +
         "(any but notes and highlighter strokes) and height h (any but notes, checklists and highlighter strokes; a picture given only w or h keeps its shape). " +
         "Comments pinned to an item move with it. If any id isn't an item on the canvas, or has a size its kind doesn't, nothing moves. " +
@@ -1217,10 +1209,6 @@ export function itemView(changed: ChangedItem) {
     case "stroke": {
       const s = changed.item;
       return { kind: "stroke" as const, id: s.id, ...at, w: Math.round(s.w), h: Math.round(s.h), color: s.color };
-    }
-    case "assistant": {
-      const a = changed.item;
-      return { kind: "assistant" as const, id: a.id, ...at, w: Math.round(a.w), h: Math.round(a.h), provider: a.provider };
     }
   }
 }

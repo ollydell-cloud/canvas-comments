@@ -21,7 +21,7 @@ These work when you're not typing in a comment box.
 | **1** | Zoom to fit everything |
 | **M** | Show or hide the map |
 | **C** | Choose the **Comment** tool, and add a comment in the centre of the view |
-| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md), [AI assistants](ai-assistant-widget.md), [shapes and text](shapes-and-text.md) and [highlighter lines](highlighter.md) |
+| **V** | Choose the **Select** tool, the one a canvas opens with, to select and move [sticky notes](sticky-notes.md), [diagrams](diagrams.md), [widgets](widgets.md), [3D models](3d-models.md), [checklists](checklists.md), [videos](videos.md), [pictures](pictures.md), [shapes and text](shapes-and-text.md) and [highlighter lines](highlighter.md) |
 | **N** | Choose the **Sticky note** tool; press again to add a note in the centre of the view |
 | **D** | Choose the **Diagram** tool; press again to add a diagram in the centre of the view |
 | **W** | Choose the **Widget** tool; press again to add a [live data widget](widgets.md) in the centre of the view |
@@ -29,7 +29,7 @@ These work when you're not typing in a comment box.
 | **L** | Choose the **Checklist** tool; press again to add a [checklist](checklists.md) in the centre of the view |
 | **Y** | Choose the **Video** tool; press again to add a [video](videos.md) in the centre of the view |
 | **I** | Choose the **Image** tool: click where a [picture](pictures.md) goes, then choose it. Press again to choose pictures for the centre of the view |
-| **A** | Choose the **AI assistant** tool; press again to add an [AI assistant](ai-assistant-widget.md) in the centre of the view |
+| **A** | Open or close the [AI assistant](ai-assistant-widget.md) |
 | **S** | Choose the **Shape** tool; press again to add a [shape](shapes-and-text.md) in the centre of the view |
 | **T** | Choose the **Text** tool; press again to add [text](shapes-and-text.md) in the centre of the view |
 | **H** | Choose the **Highlighter** tool: press and drag to [draw](highlighter.md) |
@@ -101,13 +101,12 @@ With a [shape or text](shapes-and-text.md) selected:
 | **Escape** | Stop writing, or deselect it |
 | **Delete** | Delete the selected shape |
 
-With an [AI assistant](ai-assistant-widget.md) selected:
+In the [AI assistant](ai-assistant-widget.md):
 
 | Key | Action |
 |---|---|
-| **Enter** | Go to its question box. There, **Enter** asks and **Shift + Enter** adds a new line |
-| **Delete** | Delete the selected assistant |
-| **Escape** | Deselect the assistant |
+| **Enter** | Ask the question in its box. **Shift + Enter** adds a new line |
+| **Escape** | Close the assistant |
 
 With the **Highlighter** tool chosen, or a highlighter line selected:
 

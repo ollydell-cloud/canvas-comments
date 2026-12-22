@@ -5,7 +5,7 @@ sidebar_label: Ask AI about a canvas
 
 # Ask AI about a canvas
 
-An **AI assistant** is a box on a canvas where you ask Claude, ChatGPT, Gemini or another model about what's on it. For example:
+The **AI assistant** is a panel beside your canvas where you ask Claude, ChatGPT, Gemini or another model about what's on it. It stays in place while you move around and zoom. For example:
 
 - "What did we decide about the launch date?"
 - "Which questions are still open?"
@@ -39,16 +39,17 @@ For OpenRouter, choose **Other model…** to use any model on [OpenRouter's list
 
 If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
 
-## Add an assistant
+## Open the assistant
 
-1. Select **AI assistant** in the toolbar, or press **A**.
-2. Click where it should go.
+Select **AI assistant** (the sparkle) under the toolbar, or press **A**. On a phone, it's above **Comments** at the bottom right. The panel opens at the bottom right of the canvas.
 
-You can also drag **AI assistant** from the toolbar and drop it where it should go, or press **A** twice to add one in the centre of the view.
+To close it, select **×**, press **A** again, or press **Escape** while you're in it. A question you've started writing is still there when you open it again. While the panel is closed, a dot on the button shows that a question is being answered.
+
+Opening and closing it is only for you. The conversation is the canvas's: everyone who opens the panel there sees the same one.
 
 ## Ask a question
 
-Type in **Ask Claude…** at the bottom of the assistant, then press **Enter** or select **Ask**. **Shift + Enter** adds a new line. On a phone or tablet, **Enter** adds a new line and **Ask** sends.
+Type in **Ask Claude…** at the bottom of the panel, then press **Enter** or select **Ask**. **Shift + Enter** adds a new line. On a phone or tablet, **Enter** adds a new line and **Ask** sends.
 
 Your question appears for everyone, followed by "Claude is answering" and your name. The answer arrives a few seconds later; a long one can take up to a minute. One question is answered at a time: while it's answering, nobody can ask another.
 
@@ -70,7 +71,7 @@ On a locked canvas, it can only change things if the canvas is yours.
 
 ## Ask in a comment
 
-You don't need an assistant on the canvas to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
+You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
 
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step.
@@ -87,7 +88,7 @@ Names starting with ✨, and names like **Claude (for Ada)**, are kept for assis
 
 ## Choose who answers
 
-At the top left of the assistant, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)**, **Gemini (Google)** or **OpenRouter**. Everyone sees the change, and each person asks with their own key for the chosen service.
+At the top left of the panel, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)**, **Gemini (Google)** or **OpenRouter**. Everyone sees the change, and each person asks with their own key for the chosen service.
 
 If you don't have a key for it, the assistant says so, with **Add a key**, which opens **API keys**.
 
@@ -101,12 +102,10 @@ Problems show in red in the conversation, for everyone:
 
 Under the question box, you might see why you can't ask, such as needing to sign in.
 
-## Clear, move or delete it
+## Clear the conversation
 
-- **Clear** at the top right empties the conversation for everyone. Select it twice: the second time says **Really clear?**. Clearing can't be undone.
-- **Move** an assistant by dragging its top bar or its edges, and **resize** it from the handle at its bottom right corner once it's selected.
-- **Delete** it with **Delete** in the toolbar, or by pressing **Delete** with it selected.
+**Clear** at the top right empties the conversation for everyone. Select it twice: the second time says **Really clear?**. Clearing can't be undone, and neither can asking or changing the service. [History](canvases.md#see-a-canvass-history) shows who asked what, and who cleared it.
 
-Adding, moving, resizing, changing the service and deleting can be [undone](conversations.md#undo-and-redo). Asking and clearing can't. [History](canvases.md#see-a-canvass-history) shows who added an assistant, who asked what, and who cleared it.
+## Canvases from before the panel
 
-You can [comment](adding-comments.md) on an assistant, like any other item: the comment moves with it.
+Assistants used to be boxes on the canvas, and a canvas could have several. They're no longer on the canvas, but nothing they said is lost: open the panel, and if there was more than one conversation, choose between them in the list at its top. Comments pinned to an assistant stay where they were.

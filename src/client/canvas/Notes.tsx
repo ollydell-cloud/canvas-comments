@@ -18,7 +18,7 @@ export { NOTE_COLORS };
 
 /** The tool a click on the canvas uses. */
 export type Tool =
-  "comment" | "select" | "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "assistant" | "shape" | "text" | "highlighter" | "eraser";
+  "comment" | "select" | "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "text" | "highlighter" | "eraser";
 
 /** Notes as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function noteItems(notes: readonly Note[]): CanvasItem[] {

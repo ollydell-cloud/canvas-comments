@@ -214,9 +214,9 @@ Shapes and text boxes are one item kind with a `type`, so a new kind of shape is
 interface Assistant {
   id: string;              // UUID
   canvasId: string;
-  x: number;               // top left corner of its frame, in world coordinates
+  x: number;               // its place and size from when assistants were items on the canvas: no longer used (see The panel in ai-assistant.md)
   y: number;
-  w: number;               // the frame's size, 240–2,000 (LIMITS.assistantSizeMin/Max); new ones 420 × 480 (ASSISTANT_DEFAULT_SIZE)
+  w: number;               // 240–2,000 (LIMITS.assistantSizeMin/Max); new ones 420 × 480 (ASSISTANT_DEFAULT_SIZE)
   h: number;
   provider: "anthropic" | "openai" | "gemini" | "openrouter"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
   messages: AssistantMessage[]; // the conversation, oldest first, at most 40
@@ -242,7 +242,7 @@ interface AssistantMessage {
 
 A shared conversation with an AI model about the canvas, answered with the asking person's own API key (see [AI assistant and API keys](ai-assistant.md)). Rules, in `src/server/assistants.ts` and `assistant.*` in `index.ts`:
 
-- **Anyone** who can comment can add, move, resize, change the provider of, clear or delete any assistant; on a locked canvas, only the owner.
+- **Anyone** who can comment can start a conversation, change its provider or clear it; on a locked canvas, only the owner.
 - **Asking** needs a signed-in person with a key for the assistant's provider, `KEYS_SECRET` set on the server, and no question pending. A question is 1–2,000 characters (`cleanQuestion()`).
 - **Answers** are plain text, cut at 20,000 characters (`addMessage()`); the newest 40 messages are kept. A failure is kept as a message with `error: true`, in words.
 - **Pending:** one question at a time. Clearing while it's pending drops the answer when it comes. On loading, `upgradeAssistant()` turns a question left pending by a restart into an error message.

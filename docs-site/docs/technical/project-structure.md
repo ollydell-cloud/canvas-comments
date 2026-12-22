@@ -189,6 +189,7 @@ sidebar_label: Project structure
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
 │       ├── Share.tsx          Share button: the system share sheet on touch devices, or the link and embed code (CopyField, shared)
 │       ├── AccessTokens.tsx   AI access on the dashboard: the MCP address, and making and revoking access tokens
+│       ├── AssistantPanel.tsx  the AI assistant's panel over the canvas: service menu, Clear, the conversation, the question box
 │       ├── ApiKeys.tsx        API keys on the dashboard: adding, replacing and removing a key for each AI provider; also opened from an assistant
 │       ├── useApiKeys.ts      The signed-in person's API keys (providers and hints), shared by the dialog and the assistants
 │       ├── share.test.ts      Tests for the embed code
@@ -278,8 +279,7 @@ sidebar_label: Project structure
 │           ├── shapeGeometry.test.ts Tests for the resizing and turning maths
 │           ├── Selection.tsx       Several selected items: an outline round each, the box round them all, dragging them together (SelectionGroup)
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
-│           ├── Assistants.tsx      AI assistants on the canvas: provider menu, Clear, the conversation, the question box, dragging, resizing
-│           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets, assistants)
+│           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets)
 │           ├── strokes.test.ts     Tests for simplifying and drawing lines, and strokes as items
 │           ├── Diagrams.tsx        Mermaid diagrams on the canvas: drawing, dragging, selecting
 │           ├── PointSummary.tsx    A map point's summary: speed gauge, compass, and an aircraft's airline, type, drawing and figures
