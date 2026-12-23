@@ -11,6 +11,7 @@ import {
   HIGHLIGHTER_SIZES,
   type HighlighterColor,
   LIMITS,
+  type Shape,
   NOTE_COLORS,
   type Assistant,
   NOTE_SIZE,
@@ -100,8 +101,8 @@ import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 import { flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js";
-import { boxOfPoints, fewestPoints } from "../shared/path.js";
-import { penTarget, pickedIn, type PointEdit, withoutPoint, withPoint } from "./canvas/pen.js";
+import { fewestPoints } from "../shared/path.js";
+import { curved, type Drawn, NOTHING_DRAWN, penTarget, pickedIn, type PointEdit, redrawn, withoutLast, withoutPoint, withPoint } from "./canvas/pen.js";
 import { PenPreview, type PenPreviewHandle, PointEditor } from "./canvas/Pen.js";
 import { carried, frameContents, framesOf } from "../shared/frames.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
@@ -175,6 +176,9 @@ const NO_IDS: readonly string[] = [];
 /** How near the first or last point a press with the Pen tool ends the shape, in screen pixels: more for a finger. */
 const PEN_REACH = 10;
 const PEN_REACH_TOUCH = 22;
+/** How far a press with the Pen is dragged, in screen pixels, before it curves the line: a click or tap often moves a little. */
+const PEN_SLOP = 4;
+const PEN_SLOP_TOUCH = 12;
 
 /** A kind's items without the hidden ones: the same list when none is, so nothing is drawn again. */
 function useShown<T extends { id: string }>(items: T[], hidden: ReadonlySet<string>): T[] {
@@ -288,16 +292,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     toolRef.current = next;
     setToolState(next);
   }, []);
-  /** The points of the shape being drawn with the Pen tool, flat. The ref is what the handlers read; the state draws it. */
-  const [penPoints, setPenState] = useState<readonly number[]>([]);
-  const penDrawn = useRef<readonly number[]>([]);
-  const setPenPoints = useCallback((points: readonly number[]) => {
-    penDrawn.current = points;
-    setPenState(points);
+  /** What's drawn so far with the Pen tool: its points and curves. The ref is what the handlers read; the state draws it. */
+  const [penPath, setPenState] = useState<Drawn>(NOTHING_DRAWN);
+  const penDrawn = useRef<Drawn>(NOTHING_DRAWN);
+  const setPenPath = useCallback((drawn: Drawn) => {
+    penDrawn.current = drawn;
+    setPenState(drawn);
   }, []);
-  const undoPenPoint = () => setPenPoints(penDrawn.current.slice(0, -2));
+  const undoPenPoint = () => setPenPath(withoutLast(penDrawn.current));
   /** Undo takes back the last point while drawing with the Pen tool. */
-  const undo = () => (tool === "pen" && penDrawn.current.length > 0 ? undoPenPoint() : changes.undo());
+  const undo = () => (tool === "pen" && penDrawn.current.points.length > 0 ? undoPenPoint() : changes.undo());
   const [noteColor, setNoteColor] = useState<NoteColor>("yellow");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   /** The note being written in, and its editing session: one session is one undo step. */
@@ -1086,14 +1090,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const reshaping =
     rt.shapes.find((s) => s.type === "path" && s.id === pointEdit?.id && s.id === selectedShapeId && !notesReadOnly && !lockedIds.has(s.id)) ?? null;
   const picked = pickedIn(reshaping, pointEdit);
+  /** A shape as it's shown, if a change to it is still on its way. */
+  const asShown = (shape: Shape): Shape => ({ ...shape, ...(shapePreview?.id === shape.id && shapePreview) });
   /** Takes the picked point out of the shape; the one before it is picked next. */
   const deletePoint = () => {
     if (!reshaping || picked.index === null || !picked.canGo) return;
-    // As it's shown, if a change to it is still on its way.
-    const shown = { ...reshaping, ...(shapePreview?.id === reshaping.id && shapePreview) };
-    void updateShape(reshaping.id, withoutPoint(shown, picked.index))?.catch(() => {});
+    void updateShape(reshaping.id, withoutPoint(asShown(reshaping), picked.index))?.catch(() => {});
     setPointEdit({ id: reshaping.id, index: Math.max(0, picked.index - 1) });
   };
+  /** Curves the selected freeform shape through its points or makes it straight; only the picked point while one is. */
+  const curveShape = () => selectedShape?.type === "path" && void updateShape(selectedShape.id, curved(asShown(selectedShape), picked.index))?.catch(() => {});
   const removeShape = (id: string) => {
     if (deletable(id).length) return setDeletingFrame(id);
     deleteShape(id);
@@ -1204,29 +1210,31 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Adds what's drawn as a shape, or a line if it isn't closed, and selects it if `select`. Kept if it can't be added. */
   const finishPen = useCallback(
     (closed: boolean, select: boolean) => {
-      const points = [...penDrawn.current];
-      if (points.length / 2 < fewestPoints(closed)) return;
-      const created = createShape({ shapeType: "path", ...boxOfPoints(points), points, closed });
+      const drawn = penDrawn.current;
+      if (drawn.points.length / 2 < fewestPoints(closed)) return;
+      const created = createShape({ shapeType: "path", ...redrawn({ closed, rotation: 0 }, drawn), closed });
       if (!created) return;
-      setPenPoints([]);
+      setPenPath(NOTHING_DRAWN);
       if (select) chooseTool("select");
       created.then(
         (shape) => select && setSelectedShapeId(shape.id),
-        () => penDrawn.current.length === 0 && setPenPoints(points),
+        () => penDrawn.current.points.length === 0 && setPenPath(drawn),
       );
     },
-    [createShape, chooseTool, setPenPoints],
+    [createShape, chooseTool, setPenPath],
   );
   useEffect(() => {
     leavePen.current = () => {
       finishPen(false, false);
-      if (penDrawn.current.length === 2) setPenPoints([]); // one point is nothing yet
+      if (penDrawn.current.points.length === 2) setPenPath(NOTHING_DRAWN); // one point is nothing yet
     };
-  }, [finishPen, setPenPoints]);
+  }, [finishPen, setPenPath]);
   const drawPen = useMemo<DrawHandler>(() => {
-    let press: { at: { x: number; y: number }; reach: number } | null = null;
-    const aim = (at: { x: number; y: number } | null, reach: number) => {
-      const does = at ? penTarget(penDrawn.current, at, reach) : "add";
+    type At = { x: number; y: number };
+    /** The press under way: where it is, what it does, how near counts, and how far it was dragged, to curve the line there. */
+    let press: { at: At; does: ReturnType<typeof penTarget>; slop: number; pull: At | null } | null = null;
+    const aim = (at: At | null, reach: number) => {
+      const does = at ? penTarget(penDrawn.current.points, at, reach) : "add";
       penPreview.current?.aim(at && snapPoint(at.x, at.y, snap), does);
       return does;
     };
@@ -1234,27 +1242,31 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       start(at, zoom, touch) {
         // The press doesn't move the focus by itself: Enter is for the line, not the tool's button.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        press = { at, reach: (touch ? PEN_REACH_TOUCH : PEN_REACH) / zoom };
-        aim(at, press.reach);
+        press = {
+          at: snapPoint(at.x, at.y, snap),
+          does: aim(at, (touch ? PEN_REACH_TOUCH : PEN_REACH) / zoom),
+          slop: (touch ? PEN_SLOP_TOUCH : PEN_SLOP) / zoom,
+          pull: null,
+        };
       },
       move(at) {
-        if (!press) return;
-        press.at = at;
-        aim(at, press.reach);
+        if (press?.does !== "add") return;
+        const pull = { x: at.x - press.at.x, y: at.y - press.at.y };
+        press.pull = Math.hypot(pull.x, pull.y) > press.slop ? pull : null;
+        penPreview.current?.aim(press.at, "add", press.pull);
       },
       end(cancel) {
         const p = press;
         press = null;
         if (!p) return;
-        const does = aim(p.at, p.reach);
         penPreview.current?.aim(null, "add");
         if (cancel) return;
-        if (does === "add") setPenPoints(withPoint(penDrawn.current, snapPoint(p.at.x, p.at.y, snap)));
-        else finishPen(does === "close", true);
+        if (p.does === "add") setPenPath(withPoint(penDrawn.current, p.at, p.pull));
+        else finishPen(p.does === "close", true);
       },
       hover: (at, zoom) => void aim(at, PEN_REACH / zoom),
     };
-  }, [snap, finishPen, setPenPoints, penPreview]);
+  }, [snap, finishPen, setPenPath, penPreview]);
 
   // ---------- Eraser ----------
   const { eraseStrokes } = changes;
@@ -1638,13 +1650,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     // Drawing with the pen: Enter and Escape end the line, Backspace takes back a point.
     if (
       toolRef.current === "pen" &&
-      penPoints.length > 0 &&
+      penPath.points.length > 0 &&
       /^(Enter|Escape|Backspace|Delete)$/.test(key) &&
       !(key === "Enter" && target.closest?.("button, a"))
     ) {
       if (key === "Backspace" || key === "Delete") undoPenPoint();
-      else if (penPoints.length >= 4) finishPen(false, true);
-      else if (key === "Escape") setPenPoints([]);
+      else if (penPath.points.length >= 4) finishPen(false, true);
+      else if (key === "Escape") setPenPath(NOTHING_DRAWN);
       e.preventDefault();
       return;
     }
@@ -2466,7 +2478,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onPick={pickFromGroup}
                         />
                       )}
-                      {tool === "pen" && !notesReadOnly && !playback && <PenPreview ref={penPreview} points={penPoints} />}
+                      {tool === "pen" && !notesReadOnly && !playback && <PenPreview ref={penPreview} drawn={penPath} />}
                       {reshaping && tool === "select" && !playback && (
                         <PointEditor
                           key={reshaping.id}
@@ -2527,7 +2539,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     {wide && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
                     <div className="pointer-events-auto">
                       <UndoButtons
-                        undoLabel={tool === "pen" && penPoints.length > 0 ? "last point" : changes.undoLabel}
+                        undoLabel={tool === "pen" && penPath.points.length > 0 ? "last point" : changes.undoLabel}
                         redoLabel={changes.redoLabel}
                         onUndo={undo}
                         onRedo={changes.redo}
@@ -2628,7 +2640,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             editingPoints={reshaping !== null}
                             canDeletePoint={picked.canGo}
                             onDeletePoint={deletePoint}
-                            penPoints={penPoints.length / 2}
+                            pickedPoint={picked.index}
+                            onCurveShape={curveShape}
+                            penPoints={penPath.points.length / 2}
                             onPenBack={undoPenPoint}
                             onPenFinish={(closed) => finishPen(closed, true)}
                             onEditShapeLook={() => selectedShape && setShapeLookId((was) => (was === selectedShape.id ? null : selectedShape.id))}

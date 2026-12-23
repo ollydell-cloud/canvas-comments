@@ -131,11 +131,11 @@ export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z
 export type ShapeFields = Omit<ShapeFieldsInput, "type"> & { shapeType?: ShapeType };
 /** A shape's fields as shape.update names them, to compare and copy. */
 const shapeView = (shape: Shape): ShapeFields => ({ ...shape, shapeType: shape.type });
-/** A shape's fields that differ from `fields`: a path's points are compared one by one. */
+/** A shape's fields that differ from `fields`: a path's points and curves are compared one by one, and go together. */
 const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
-  const { points, ...rest } = fields;
-  const same = points === undefined || JSON.stringify(points) === JSON.stringify(shape.points);
-  return { ...differing(shapeView(shape), rest), ...(!same && { points }) };
+  const { points, curves = null, ...rest } = fields;
+  const same = points === undefined || JSON.stringify([points, curves]) === JSON.stringify([shape.points, shape.curves]);
+  return { ...differing(shapeView(shape), rest), ...(!same && { points, curves }) };
 };
 
 /** The parts of a picture a step can set: not its file. */
@@ -682,12 +682,12 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const { type: _type, shapeId, ...fields } = msg;
       const step = inverse({ kind: "shape", shapeId, fields }, state);
       const label =
-        "points" in fields
-          ? "shape points"
-          : "closed" in fields
-            ? msg.closed
-              ? "close shape"
-              : "open shape"
+        "closed" in fields
+          ? msg.closed
+            ? "close shape"
+            : "open shape"
+          : "points" in fields
+            ? "shape points"
             : "shapeType" in fields
               ? "shape type"
               : "text" in fields

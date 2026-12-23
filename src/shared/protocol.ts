@@ -980,6 +980,11 @@ export interface Shape {
    * (shared/path.ts): resizing doesn't change them. Null for other types.
    */
   points: number[] | null;
+  /**
+   * A path's curves: each point's two handles, as steps from it, in x, in y, out x, out y (shared/path.ts), 0, 0 for
+   * none, in the same measure as `points`. Null when every side is straight, and for other types.
+   */
+  curves: number[] | null;
   /** Whether a path goes back to its first point, and so has an inside, for its fill. False for other types. */
   closed: boolean;
   /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */

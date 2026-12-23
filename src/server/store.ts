@@ -522,10 +522,11 @@ export class AssistantStore extends CanvasItemStore<"assistants", StoredAssistan
 export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
   constructor(dir: string) {
     super(dir, "shapes", publicShape, (shape) => {
-      const old = shape.layout === undefined || shape.points === undefined;
+      const old = shape.layout === undefined || shape.points === undefined || shape.curves === undefined;
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
       shape.closed ??= false;
+      shape.curves ??= null; // and before they had curves
       return old;
     });
   }
