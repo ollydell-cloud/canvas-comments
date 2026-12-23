@@ -19,6 +19,7 @@
   <a href="https://canvas-comments-production.up.railway.app/docs/">Docs</a> (<a href="docs-site/docs/index.md">on GitHub</a>) ·
   <a href="https://canvas-comments-production.up.railway.app/asyncapi">API</a> ·
   <a href="https://github.com/ollydell-cloud/canvas-comments/releases">Releases</a> ·
+  <a href="PRODUCT.md">Product</a> ·
   <a href="DECISIONS.md">Decisions</a> ·
   <a href="REVIEWERS.md">For reviewers</a>
 </p>
