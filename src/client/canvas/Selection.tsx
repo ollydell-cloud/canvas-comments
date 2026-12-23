@@ -25,7 +25,7 @@ interface Drag {
 }
 
 /**
- * Several selected items (`App.tsx`'s `group`): an outline round each, and a box round them all.
+ * Several selected items (`group` in `useSelection.ts`): an outline round each, and a box round them all.
  * Dragging the box moves them all together, as one change; their elements are moved on the page
  * while dragging, and put back once the server has the new places. A click in the box without
  * dragging selects the item under the pointer on its own.

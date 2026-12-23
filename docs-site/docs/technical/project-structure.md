@@ -195,6 +195,9 @@ sidebar_label: Project structure
 │       ├── undo.ts            Undo and redo rules: steps, their messages and reverses (pure functions)
 │       ├── undo.test.ts       Tests for the undo rules
 │       ├── useUndo.ts         A canvas page's undo and redo lists; sends changes so they can be undone
+│       ├── selection.ts       What's selected on a canvas: the rules for choosing one item or several (pure functions)
+│       ├── selection.test.ts  Tests for the selection rules
+│       ├── useSelection.ts    A canvas page's selection: the selected items themselves, and choosing others
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CanvasToolbar.tsx  The canvas's tools, down the left (CanvasToolbar), and what the tool or selection can change (ContextToolbar)
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
@@ -413,7 +416,7 @@ sidebar_label: Project structure
 ├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
-├── browser-tests/             The app in Chrome, one or two people at once: comments, items, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
+├── browser-tests/             The app in Chrome, one or two people at once: comments, items, selection, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check

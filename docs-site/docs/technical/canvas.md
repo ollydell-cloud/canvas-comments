@@ -213,7 +213,7 @@ The sets are fixed arrays, so they're stable props, and the canvas works out eac
 
 ## Several selected items
 
-One selected item uses its kind's own state in `App.tsx` (`selectedNoteId`, `selectedShapeId`…). Two or more are `group`, their ids, whatever their kinds; choosing one item on its own (`selectOne()`) clears it, and `selectIds()` turns any list into the right one.
+What's selected is one value, a `Selection` (`src/client/selection.ts`): one item, or several ids whatever their kinds, and whether the selected shape is being written in or the selected model's editor is open. So choosing one item always lets go of what was selected before, of any kind, and closes what was open on it. `useSelection()` (`useSelection.ts`) keeps it for `Board` and finds the items themselves (`selectedNote`, `selectedShape`…, and `group` for several), as they are now: one that's deleted or hidden is no longer selected. `selectOne()` chooses one, `selectIds()` turns any list into the right selection, and `setAside()` lets go of it while the canvas's thumbnail is captured, then puts it back.
 
 - **Choosing:** the canvas's `select` handler (`SelectHandler`, set only with the Select tool) gets Shift + click (`toggle`) and Shift + drag (`marquee`, adding every item whose box `touches()` the rectangle, from `shared/arrange.ts`). ⌘/Ctrl + A selects every live item. At most `LIMITS.batchMax` (500). Touch has no Shift, so phones select one at a time.
 - **Showing:** `SelectionGroup` (`src/client/canvas/Selection.tsx`), in the overlay above the items and below the pins: an outline round each item's box (`noteItems`, so a line or stroke uses its real box) and a dashed box round them all (`data-selection`, `data-no-pan`). It's only shown to its owner.
