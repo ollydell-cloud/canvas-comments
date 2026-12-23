@@ -6,10 +6,7 @@ import {
   DIAGRAM_DEFAULT_SIZE,
   FEEDS,
   HIGHLIGHTER_COLORS,
-  ERASER_SIZES,
-  HIGHLIGHTER_SIZES,
   type HighlighterColor,
-  LIMITS,
   type Shape,
   NOTE_COLORS,
   type Assistant,
@@ -36,7 +33,7 @@ import { COLOR_KEY, NAME_KEY, useAuth } from "./auth.js";
 import { CommentPins, type Draft } from "./canvas/CommentPins.js";
 import { ClaimOutlines } from "./canvas/ClaimOutlines.js";
 import { RemoteCursors } from "./canvas/RemoteCursors.js";
-import { type CanvasHandle, type DrawHandler, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
+import { type CanvasHandle, InfiniteCanvas, type SelectHandler } from "./canvas/InfiniteCanvas.js";
 import { elementsOf, SelectionGroup } from "./canvas/Selection.js";
 import { alignBoxes, distributeBoxes, encloses, groupZ, touches } from "../shared/arrange.js";
 import { boundsOf } from "./canvas/camera.js";
@@ -55,6 +52,9 @@ import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from 
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
 import { useClipboard } from "./useClipboard.js";
+import { useEraser } from "./useEraser.js";
+import { useHighlighter } from "./useHighlighter.js";
+import { usePen } from "./usePen.js";
 import { useSelection } from "./useSelection.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
@@ -78,16 +78,7 @@ import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
 import { type AiProvider, isAiProvider } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
-import {
-  absolutePoints,
-  eraserCursor,
-  simplifyStroke,
-  StrokePreview,
-  type StrokePreviewHandle,
-  StrokesLayer,
-  strokeItems as strokesAsItems,
-} from "./canvas/Strokes.js";
-import { eraseStroke } from "../shared/stroke.js";
+import { StrokePreview, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
 import { PENDING_ASSET, materialsFor } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
 import { WidgetsLayer, viewFor, widgetItems as widgetsAsItems } from "./canvas/Widgets.js";
@@ -100,9 +91,8 @@ import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
 import { canStretch, flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js";
-import { fewestPoints } from "../shared/path.js";
-import { curved, type Drawn, NOTHING_DRAWN, penTarget, pickedIn, type PointEdit, redrawn, withoutLast, withoutPoint, withPoint } from "./canvas/pen.js";
-import { PenPreview, type PenPreviewHandle, PointEditor } from "./canvas/Pen.js";
+import { curved, pickedIn, type PointEdit, withoutPoint } from "./canvas/pen.js";
+import { PenPreview, PointEditor } from "./canvas/Pen.js";
 import { carried, frameContents, framesOf } from "../shared/frames.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
@@ -169,13 +159,6 @@ export function App() {
 }
 
 const NO_IDS: readonly string[] = [];
-/** How near the first or last point a press with the Pen tool ends the shape, in screen pixels: more for a finger. */
-const PEN_REACH = 10;
-const PEN_REACH_TOUCH = 22;
-/** How far a press with the Pen is dragged, in screen pixels, before it curves the line: a click or tap often moves a little. */
-const PEN_SLOP = 4;
-const PEN_SLOP_TOUCH = 12;
-
 /** A kind's items without the hidden ones: the same list when none is, so nothing is drawn again. */
 function useShown<T extends { id: string }>(items: T[], hidden: ReadonlySet<string>): T[] {
   return useMemo(() => (items.some((i) => hidden.has(i.id)) ? items.filter((i) => !hidden.has(i.id)) : items), [items, hidden]);
@@ -327,16 +310,14 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     toolRef.current = next;
     setToolState(next);
   }, []);
-  /** What's drawn so far with the Pen tool: its points and curves. The ref is what the handlers read; the state draws it. */
-  const [penPath, setPenState] = useState<Drawn>(NOTHING_DRAWN);
-  const penDrawn = useRef<Drawn>(NOTHING_DRAWN);
-  const setPenPath = useCallback((drawn: Drawn) => {
-    penDrawn.current = drawn;
-    setPenState(drawn);
-  }, []);
-  const undoPenPoint = () => setPenPath(withoutLast(penDrawn.current));
+  const snap = rt.canvas?.snap ?? false;
+  const pen = usePen({ snap, createShape: changes.createShape, chooseTool, onAdded: selectShape });
+  const { leave } = pen;
+  useEffect(() => {
+    leavePen.current = leave;
+  }, [leave]);
   /** Undo takes back the last point while drawing with the Pen tool. */
-  const undo = () => (tool === "pen" && penDrawn.current.points.length > 0 ? undoPenPoint() : changes.undo());
+  const undo = () => (tool === "pen" && pen.points > 0 ? pen.back() : changes.undo());
   const [noteColor, setNoteColor] = useState<NoteColor>("yellow");
   /** The note being written in, and its editing session: one session is one undo step. */
   const [editing, setEditing] = useState<{ noteId: string; session: string } | null>(null);
@@ -368,11 +349,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [showLayers, setShowLayers] = useState(false);
   const toggleLayers = useCallback(() => setShowLayers((v) => !v), []);
   const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
-  /** The highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
-  const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>("yellow");
-  const [highlighterSize, setHighlighterSize] = useState(1);
-  /** The eraser's size: an index into ERASER_SIZES. */
-  const [eraserSize, setEraserSize] = useState(1);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -510,7 +486,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   }, []);
 
   /** Where a new item's top left goes: on the nearest grid point when the canvas snaps to the grid. */
-  const snap = rt.canvas?.snap ?? false;
   const place = useCallback((x: number, y: number) => (snap ? snapPoint(x, y, true) : { x: Math.round(x), y: Math.round(y) }), [snap]);
 
   /** Adds a note centred on a world point, then opens it for writing (its first text is part of the same undo step). */
@@ -1077,185 +1052,16 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     setShowAssistant(!showAssistant);
   };
 
-  // ---------- Highlighter ----------
-  const { createStroke, updateStroke, deleteStroke } = changes;
-  const strokePreview = useRef<StrokePreviewHandle>(null);
-  /** The line being drawn: its thickness in world units, its colour, and the zoom it's drawn at. */
-  const drawingAt = useRef<{ width: number; zoom: number; color: HighlighterColor } | null>(null);
-  /** The highlighter's colour and size, and deselecting, for the draw handler, which stays the same object. */
-  const pen = useRef({ color: highlighterColor, size: highlighterSize, deselect: () => {} });
-  useEffect(() => {
-    pen.current = { color: highlighterColor, size: highlighterSize, deselect: deselectAll };
-  });
-  const draw = useMemo<DrawHandler>(
-    () => ({
-      start(at, zoom) {
-        const { color, size, deselect } = pen.current;
-        const width = Math.min(LIMITS.strokeWidthMax, Math.max(LIMITS.strokeWidthMin, Math.round((HIGHLIGHTER_SIZES[size]! / zoom) * 100) / 100));
-        drawingAt.current = { width, zoom, color };
-        deselect();
-        strokePreview.current?.start(at, color, width);
-      },
-      move: (at) => strokePreview.current?.add(at),
-      end(cancel) {
-        const line = strokePreview.current?.finish();
-        const drawn = drawingAt.current;
-        drawingAt.current = null;
-        if (!line || !drawn) return;
-        if (cancel) return line.remove();
-        // Points closer than half a screen pixel to the line add nothing.
-        const sent = createStroke(simplifyStroke(line.points, 0.5 / drawn.zoom), drawn.color, drawn.width);
-        if (!sent) return line.remove();
-        // Shown until the saved stroke replaces it (or it couldn't be saved).
-        void sent.then(line.remove, line.remove);
-      },
-    }),
-    [createStroke],
-  );
+  // ---------- Highlighter strokes ----------
+  const { updateStroke, deleteStroke } = changes;
+  const highlighter = useHighlighter({ createStroke: changes.createStroke, onStart: deselectAll });
+  const eraser = useEraser({ strokes: rt.strokes, locked: lockedIds, eraseStrokes: changes.eraseStrokes, onStart: deselectAll });
   const moveStroke = useCallback((id: string, x: number, y: number) => updateStroke(id, { x, y }), [updateStroke]);
   const pickHighlighterColor = (color: HighlighterColor) => {
     if (selectedStroke) {
       if (selectedStroke.color !== color) void updateStroke(selectedStroke.id, { color });
-    } else setHighlighterColor(color);
+    } else highlighter.setColor(color);
   };
-  const pickHighlighterSize = (size: number) => setHighlighterSize(Math.min(HIGHLIGHTER_SIZES.length - 1, Math.max(0, size)));
-
-  // ---------- Pen ----------
-  const penPreview = useRef<PenPreviewHandle>(null);
-  /** Adds what's drawn as a shape, or a line if it isn't closed, and selects it if `select`. Kept if it can't be added. */
-  const finishPen = useCallback(
-    (closed: boolean, select: boolean) => {
-      const drawn = penDrawn.current;
-      if (drawn.points.length / 2 < fewestPoints(closed)) return;
-      const created = createShape({ shapeType: "path", ...redrawn({ closed, rotation: 0 }, drawn), closed });
-      if (!created) return;
-      setPenPath(NOTHING_DRAWN);
-      if (select) chooseTool("select");
-      created.then(
-        (shape) => select && selectShape(shape.id),
-        () => penDrawn.current.points.length === 0 && setPenPath(drawn),
-      );
-    },
-    [createShape, chooseTool, setPenPath, selectShape],
-  );
-  useEffect(() => {
-    leavePen.current = () => {
-      finishPen(false, false);
-      if (penDrawn.current.points.length === 2) setPenPath(NOTHING_DRAWN); // one point is nothing yet
-    };
-  }, [finishPen, setPenPath]);
-  const drawPen = useMemo<DrawHandler>(() => {
-    type At = { x: number; y: number };
-    /** The press under way: where it is, what it does, how near counts, and how far it was dragged, to curve the line there. */
-    let press: { at: At; does: ReturnType<typeof penTarget>; slop: number; pull: At | null } | null = null;
-    const aim = (at: At | null, reach: number) => {
-      const does = at ? penTarget(penDrawn.current.points, at, reach) : "add";
-      penPreview.current?.aim(at && snapPoint(at.x, at.y, snap), does);
-      return does;
-    };
-    return {
-      start(at, zoom, touch) {
-        // The press doesn't move the focus by itself: Enter is for the line, not the tool's button.
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        press = {
-          at: snapPoint(at.x, at.y, snap),
-          does: aim(at, (touch ? PEN_REACH_TOUCH : PEN_REACH) / zoom),
-          slop: (touch ? PEN_SLOP_TOUCH : PEN_SLOP) / zoom,
-          pull: null,
-        };
-      },
-      move(at) {
-        if (press?.does !== "add") return;
-        const pull = { x: at.x - press.at.x, y: at.y - press.at.y };
-        press.pull = Math.hypot(pull.x, pull.y) > press.slop ? pull : null;
-        penPreview.current?.aim(press.at, "add", press.pull);
-      },
-      end(cancel) {
-        const p = press;
-        press = null;
-        if (!p) return;
-        penPreview.current?.aim(null, "add");
-        if (cancel) return;
-        if (p.does === "add") setPenPath(withPoint(penDrawn.current, p.at, p.pull));
-        else finishPen(p.does === "close", true);
-      },
-      hover: (at, zoom) => void aim(at, PEN_REACH / zoom),
-    };
-  }, [snap, finishPen, setPenPath, penPreview]);
-
-  // ---------- Eraser ----------
-  const { eraseStrokes } = changes;
-  /** What's left of each stroke the eraser has touched, shown while it rubs and until the server answers. */
-  const [erasing, setErasing] = useState<ReadonlyMap<string, number[][]> | null>(null);
-  /** The rub under way: the eraser's path (world, flat), its radius, the zoom, and the strokes it has touched. */
-  const rub = useRef<{ path: number[]; radius: number; zoom: number; touched: Set<string>; checked: number; frame: number } | null>(null);
-  /** The canvas's strokes and the eraser's size, for the erase handler, which stays the same object. */
-  const eraserState = useRef({ strokes: rt.strokes, size: eraserSize, deselect: () => {} });
-  useEffect(() => {
-    // Not locked ones, which the server keeps whole too.
-    eraserState.current = { strokes: rt.strokes.filter((s) => !lockedIds.has(s.id)), size: eraserSize, deselect: deselectAll };
-  });
-  const erase = useMemo<DrawHandler>(() => {
-    // Once a frame: finds the strokes near the path's new part, then cuts every stroke touched with the whole path.
-    const update = () => {
-      const r = rub.current;
-      if (!r) return;
-      r.frame = 0;
-      const { path, radius } = r;
-      let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-      for (let i = Math.max(0, r.checked - 2); i < path.length; i += 2) {
-        minX = Math.min(minX, path[i]!);
-        maxX = Math.max(maxX, path[i]!);
-        minY = Math.min(minY, path[i + 1]!);
-        maxY = Math.max(maxY, path[i + 1]!);
-      }
-      r.checked = path.length;
-      const strokes = eraserState.current.strokes;
-      for (const s of strokes) {
-        const reach = radius + s.width / 2;
-        if (s.x - reach <= maxX && s.x + s.w + reach >= minX && s.y - reach <= maxY && s.y + s.h + reach >= minY) r.touched.add(s.id);
-      }
-      const next = new Map<string, number[][]>();
-      for (const s of strokes) {
-        if (!r.touched.has(s.id)) continue;
-        const pieces = eraseStroke(absolutePoints(s), s.width, path, radius);
-        if (pieces) next.set(s.id, pieces);
-      }
-      setErasing((before) => (next.size === 0 && !before?.size ? before : next));
-    };
-    return {
-      start(at, zoom) {
-        eraserState.current.deselect();
-        const radius = Math.min(LIMITS.strokeWidthMax, Math.max(LIMITS.strokeWidthMin, ERASER_SIZES[eraserState.current.size]! / 2 / zoom));
-        rub.current = { path: [at.x, at.y], radius, zoom, touched: new Set(), checked: 0, frame: requestAnimationFrame(update) };
-      },
-      move(at) {
-        const r = rub.current;
-        if (!r) return;
-        r.path.push(at.x, at.y);
-        r.frame ||= requestAnimationFrame(update);
-      },
-      end(cancel) {
-        const r = rub.current;
-        if (!r) return;
-        cancelAnimationFrame(r.frame);
-        update();
-        rub.current = null;
-        if (cancel || r.touched.size === 0) return setErasing(null);
-        const sent = eraseStrokes(simplifyStroke(r.path, 0.5 / r.zoom), Math.round(r.radius * 1000) / 1000);
-        if (!sent) return setErasing(null);
-        // Shown until the server's pieces replace the strokes (or it couldn't erase them).
-        const clear = () => setErasing(null);
-        void sent.then(clear, clear);
-      },
-    };
-  }, [eraseStrokes]);
-  // The same handler, with a pointer the eraser's size.
-  const eraser = useMemo<DrawHandler>(() => ({ ...erase, cursor: eraserCursor(ERASER_SIZES[eraserSize]!) }), [erase, eraserSize]);
-  const pickEraserSize = (size: number) => setEraserSize(Math.min(ERASER_SIZES.length - 1, Math.max(0, size)));
   const removeStroke = (id: string) => {
     deleteStroke(id);
     selectStroke(null);
@@ -1499,15 +1305,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     }
     if (readOnly) return;
     // Drawing with the pen: Enter and Escape end the line, Backspace takes back a point.
-    if (
-      toolRef.current === "pen" &&
-      penPath.points.length > 0 &&
-      /^(Enter|Escape|Backspace|Delete)$/.test(key) &&
-      !(key === "Enter" && target.closest?.("button, a"))
-    ) {
-      if (key === "Backspace" || key === "Delete") undoPenPoint();
-      else if (penPath.points.length >= 4) finishPen(false, true);
-      else if (key === "Escape") setPenPath(NOTHING_DRAWN);
+    if (toolRef.current === "pen" && pen.points > 0 && /^(Enter|Escape|Backspace|Delete)$/.test(key) && !(key === "Enter" && target.closest?.("button, a"))) {
+      if (key === "Backspace" || key === "Delete") pen.back();
+      else if (pen.points >= 2) pen.finish(false);
+      else if (key === "Escape") pen.clear();
       e.preventDefault();
       return;
     }
@@ -1570,9 +1371,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     } else if (/^[1-6]$/.test(key) && (selectedStroke || (toolRef.current === "highlighter" && !selectedNote))) {
       pickHighlighterColor(HIGHLIGHTER_COLORS[Number(key) - 1]!);
     } else if ((key === "[" || key === "]") && toolRef.current === "highlighter") {
-      pickHighlighterSize(highlighterSize + (key === "]" ? 1 : -1));
+      highlighter.setSize(highlighter.size + (key === "]" ? 1 : -1));
     } else if ((key === "[" || key === "]") && toolRef.current === "eraser") {
-      pickEraserSize(eraserSize + (key === "]" ? 1 : -1));
+      eraser.setSize(eraser.size + (key === "]" ? 1 : -1));
     } else if (/^[1-6]$/.test(key) && (toolRef.current === "note" || selectedNote)) {
       pickNoteColor(NOTE_COLORS[Number(key) - 1]!);
     } else if ((key === "Delete" || key === "Backspace") && grouped) {
@@ -2036,25 +1837,25 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             tool={tool}
                             selectedId={selectedOf("stroke")}
                             layers={layers}
-                            erasing={erasing ?? undefined}
+                            erasing={eraser.erasing ?? undefined}
                             readOnly={notesReadOnly}
                             lockedIds={lockedIds}
                             onSelect={selectStroke}
                             onMove={moveStroke}
                             onComment={commentOnNote}
                           />
-                          <StrokePreview ref={strokePreview} />
+                          <StrokePreview ref={highlighter.preview} />
                         </>
                       }
                       draw={
                         notesReadOnly || playback || moving
                           ? null
                           : tool === "highlighter"
-                            ? draw
+                            ? highlighter.handler
                             : tool === "eraser"
-                              ? eraser
+                              ? eraser.handler
                               : tool === "pen"
-                                ? drawPen
+                                ? pen.handler
                                 : null
                       }
                       select={selectHandler}
@@ -2100,7 +1901,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           onPick={selecting.pickFromGroup}
                         />
                       )}
-                      {tool === "pen" && !notesReadOnly && !playback && <PenPreview ref={penPreview} drawn={penPath} />}
+                      {tool === "pen" && !notesReadOnly && !playback && <PenPreview ref={pen.preview} drawn={pen.drawn} />}
                       {reshaping && tool === "select" && !playback && (
                         <PointEditor
                           key={reshaping.id}
@@ -2161,7 +1962,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     {wide && assistantToggle && <div className="pointer-events-auto">{assistantToggle}</div>}
                     <div className="pointer-events-auto">
                       <UndoButtons
-                        undoLabel={tool === "pen" && penPath.points.length > 0 ? "last point" : changes.undoLabel}
+                        undoLabel={tool === "pen" && pen.points > 0 ? "last point" : changes.undoLabel}
                         redoLabel={changes.redoLabel}
                         onUndo={undo}
                         onRedo={changes.redo}
@@ -2264,18 +2065,18 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onDeletePoint={deletePoint}
                             pickedPoint={picked.index}
                             onCurveShape={curveShape}
-                            penPoints={penPath.points.length / 2}
-                            onPenBack={undoPenPoint}
-                            onPenFinish={(closed) => finishPen(closed, true)}
+                            penPoints={pen.points}
+                            onPenBack={pen.back}
+                            onPenFinish={pen.finish}
                             onEditShapeLook={() => selectedShape && setShapeLookId((was) => (was === selectedShape.id ? null : selectedShape.id))}
                             editingShapeLook={selectedShape !== null && shapeLookId === selectedShape.id}
                             onChangeVideo={() => setVideoDialog({ place: null })}
-                            highlighterColor={highlighterColor}
+                            highlighterColor={highlighter.color}
                             onHighlighterColor={pickHighlighterColor}
-                            highlighterSize={highlighterSize}
-                            onHighlighterSize={pickHighlighterSize}
-                            eraserSize={eraserSize}
-                            onEraserSize={pickEraserSize}
+                            highlighterSize={highlighter.size}
+                            onHighlighterSize={highlighter.setSize}
+                            eraserSize={eraser.size}
+                            onEraserSize={eraser.setSize}
                             onEditChecklist={editChecklist}
                             modelAssetId={modelAssetId}
                             onBrowseModels={() => setBrowsing({ place: null })}
