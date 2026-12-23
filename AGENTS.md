@@ -34,6 +34,7 @@ npm run seed         # test users, threads and replies in ./data; --help for opt
 | Any data or message | `src/shared/protocol.ts` | A new stored field needs a default in `upgrade()` in `src/server/store.ts`: old files must keep loading, and there's no migration step |
 | Comments and threads | `src/server/threads.ts` (rules), `threadMessages.ts` | A new message needs its type in `TYPES` and a case in `handleThreadMessage()` |
 | Whole canvases | `src/server/canvases.ts` (rules), `canvasMessages.ts` | Anything new saved per canvas must be deleted in `deleteCanvas()` |
+| Canvases as files | `src/shared/canvasFile.ts`, `src/server/canvasFiles.ts` | A new stored field of an item goes in `FILE_FIELDS` too, and older files must keep opening (`technical/canvas-file.md`) |
 | Items on a canvas | `src/server/<kind>s.ts` (rules), `sharedItems.ts`, `itemMessages.ts` | Every kind is changed, deleted and restored by `SharedItems`, for people and assistants alike |
 | A new kind of item | The checklist in `technical/project-structure.md`, A new kind of item | |
 | Several items at once | `src/server/items.ts`, `itemMessages.ts` | A message that takes several ids, or an area, must refuse locked items itself |

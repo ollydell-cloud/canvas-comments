@@ -1,0 +1,123 @@
+import { keptFile, PENDING_ASSET } from "./modelLibrary.js";
+import { type AddedItem, type Canvas, type CanvasOptions, type CanvasTemplate, isWallpaperFile, LIMITS, type OwnSizes, type CopyParts } from "./protocol.js";
+
+/**
+ * A whole canvas as one file, <name>.canvas.json: readable JSON, laid out so that Git shows what changed. The server
+ * writes it (canvasFiles.ts), the browser takes its pictures and 3D models out to send them one by one (client/canvasFile.ts),
+ * and the server reads the rest. The format is described in docs-site/docs/technical/canvas-file.md. See DECISIONS.md (167).
+ */
+export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
+/** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
+export const CANVAS_FILE_VERSION = 1;
+export const CANVAS_FILE_ENDING = ".canvas.json";
+
+export type FileKind = AddedItem["kind"];
+/** An item in the file: its id, only for others in the file to point to, its kind, and its fields (FILE_FIELDS). */
+export type FileItem = { id: string; kind: FileKind; hidden?: true; locked?: true } & Record<string, unknown>;
+/** The file without its pictures and 3D models: what the browser sends to be opened. */
+export interface CanvasDocument {
+  format: typeof CANVAS_FILE_FORMAT;
+  version: number;
+  name: string;
+  canvas: { template: CanvasTemplate } & CanvasOptions;
+  /** From the lowest layer up. */
+  items: FileItem[];
+}
+export interface CanvasFile extends CanvasDocument {
+  /** The pictures and 3D models it uses, by their names (their contents' hash and type), as base64. */
+  files: Record<string, string>;
+}
+
+/** What's kept of each kind of item, in the order it's written. Who made it and when isn't. A new field of an item belongs here too. */
+export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
+  note: ["x", "y", "color", "text"],
+  checklist: ["x", "y", "w", "title", "tasks"],
+  diagram: ["x", "y", "w", "h", "source"],
+  shape:
+    "type x y w h rotation text fill stroke strokeWidth radius textColor fontSize fontWeight align points curves closed layout ownSizes component copyOf parts".split(
+      " ",
+    ),
+  image: ["x", "y", "w", "h", "file", "name"],
+  video: ["x", "y", "w", "h", "url"],
+  widget: ["x", "y", "w", "h", "feedId", "view", "key"],
+  model: ["assetId", "name", "part", "piece", "x", "y", "w", "h", "color", "finish", "materials", "wireframe", "explode", "shape", "orientation"],
+  stroke: ["x", "y", "color", "width", "points"],
+};
+/** Fields left out of the file when they're null or false, as that's what they are for a new item. */
+const LEFT_OUT = new Set(["points", "curves", "closed", "layout", "ownSizes", "component", "copyOf", "parts", "name", "part", "piece", "wireframe", "key"]);
+
+/** The uploaded file an item shows, or null. */
+export const fileOf = ({ kind, item }: AddedItem): string | null => (kind === "image" ? item.file : kind === "model" ? keptFile(item.assetId) : null);
+
+/** A canvas as a document, with its items' links only to what's in it, and the names of the files it needs. */
+export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { document: CanvasDocument; files: string[] } {
+  const kept = all
+    .filter((f) => !(f.kind === "model" && f.item.assetId === PENDING_ASSET)) // still being made
+    .sort((a, b) => a.item.z - b.item.z || (a.item.id < b.item.id ? -1 : 1));
+  const ids = new Set(kept.map((f) => f.item.id));
+  const components = new Set(kept.flatMap((f) => (f.kind === "shape" && f.item.component ? [f.item.id] : [])));
+  const [hidden, locked] = [new Set(canvas.hiddenItems), new Set(canvas.lockedItems)];
+  const items = kept.map((f): FileItem => {
+    const { id } = f.item;
+    const values = { ...f.item } as unknown as Record<string, unknown>;
+    if (f.kind === "checklist") values.tasks = f.item.tasks.map(({ text, done }) => ({ text, done })); // their ids are only for comments
+    if (f.kind === "shape") Object.assign(values, linksIn(f.item, ids, components));
+    const fields = FILE_FIELDS[f.kind].flatMap((key) => {
+      const value = values[key];
+      return value === undefined || (LEFT_OUT.has(key) && (value === null || value === false)) ? [] : [[key, value] as const];
+    });
+    return { id, kind: f.kind, ...(hidden.has(id) && { hidden: true }), ...(locked.has(id) && { locked: true }), ...Object.fromEntries(fields) } as FileItem;
+  });
+  const { template, background, wallpaper, grid, snap } = canvas;
+  const files = [...kept.map(fileOf), wallpaper && isWallpaperFile(wallpaper) ? wallpaper : null].filter((name) => name !== null);
+  return {
+    document: { format: CANVAS_FILE_FORMAT, version: CANVAS_FILE_VERSION, name: canvas.name, canvas: { template, background, wallpaper, grid, snap }, items },
+    files: [...new Set(files)].sort(),
+  };
+}
+
+/** A shape's links to other items, without those that aren't in the file: a copy whose component has gone is an ordinary frame there. */
+function linksIn(
+  { ownSizes, copyOf, parts }: { ownSizes: OwnSizes | null; copyOf: string | null; parts: CopyParts | null },
+  ids: ReadonlySet<string>,
+  components: ReadonlySet<string>,
+) {
+  const sorted = <T>(entries: [string, T][]) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
+  const sizes = Object.entries(ownSizes ?? {}).filter(([id]) => ids.has(id));
+  const follows = copyOf !== null && components.has(copyOf);
+  return {
+    ownSizes: sizes.length > 0 ? sorted(sizes) : null,
+    copyOf: follows ? copyOf : null,
+    parts: follows ? sorted(Object.entries(parts ?? {}).filter(([of, part]) => ids.has(of) && ids.has(part.id))) : null,
+  };
+}
+
+/** The document as text, up to where its files go: each item on a line of its own. */
+export function documentText({ format, version, name, canvas, items }: CanvasDocument): string {
+  const head = JSON.stringify({ format, version, name, canvas }, null, 2).slice(0, -2);
+  const lines = items.map((item) => `    ${JSON.stringify(item)}`).join(",\n");
+  return `${head},\n  "items": [${lines && `\n${lines}\n  `}]`;
+}
+
+/** How long some bytes are as base64. */
+export const base64Length = (bytes: number) => Math.ceil(bytes / 3) * 4;
+
+/** Why this isn't a file that can be opened, by its first fields alone; null if it may be. */
+export function canvasFileProblem(value: unknown): string | null {
+  const { format, version } = (typeof value === "object" && value !== null ? value : {}) as Partial<CanvasFile>;
+  if (format !== CANVAS_FILE_FORMAT) return "That isn't a canvas file. Choose one saved with Download as a file.";
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) return "That canvas file doesn't say which version it is.";
+  if (version > CANVAS_FILE_VERSION) return "That file was made by a newer version of this app, so it can't be opened here.";
+  return null;
+}
+
+/** A canvas's name as a file's: without characters that files can't have. */
+export function canvasFileName(name: string): string {
+  const safe = name
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[. ]+|[. ]+$/g, "")
+    .slice(0, LIMITS.canvasNameMax);
+  return `${safe || "Canvas"}${CANVAS_FILE_ENDING}`;
+}

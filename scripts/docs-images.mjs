@@ -109,6 +109,12 @@ const dialog = (page) => page.locator("dialog[open]");
   await wait(400);
   await save("share", dialog(page));
   await page.keyboard.press("Escape");
+  // The ⋯ menu, with Download as a file pointed at.
+  await page.getByRole("button", { name: /^Actions for / }).click();
+  await page.getByRole("menuitem", { name: "Download as a file" }).hover();
+  await wait(400);
+  await save("download-canvas", page, { clip: { x: 0, y: 0, width: 720, height: 450 } });
+  await page.keyboard.press("Escape");
   // Background and grid: a light colour and lines, shown on the canvas behind the dialog, then back as it was.
   const options = async () => {
     await page.getByRole("button", { name: /^Actions for / }).click();

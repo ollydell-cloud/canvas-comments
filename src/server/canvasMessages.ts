@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { relinked } from "../shared/components.js";
 import { PENDING_ASSET } from "../shared/modelLibrary.js";
 import {
+  type AddedItem,
   type Canvas,
   type ClientMessage,
+  DEFAULT_CANVAS_OPTIONS,
   type HistoryEntry,
   type HistoryType,
   isWallpaperFile,
@@ -27,6 +29,7 @@ import {
   setLocked,
   setOptions,
 } from "./canvases.js";
+import { itemsFor, type OpenedCanvas } from "./canvasFiles.js";
 import type {
   AssistantStore,
   ChecklistStore,
@@ -47,7 +50,7 @@ import { UserError } from "./threads.js";
  * the rest of the server is given to it (CanvasServer), set up in index.ts. See DECISIONS.md (156).
  */
 
-const TYPES = ["canvas.create", "canvas.copy", "canvas.rename", "canvas.options", "canvas.lock", "canvas.delete", "canvas.thumbnail"] as const;
+const TYPES = ["canvas.create", "canvas.copy", "canvas.open", "canvas.rename", "canvas.options", "canvas.lock", "canvas.delete", "canvas.thumbnail"] as const;
 
 /** The messages about whole canvases. */
 export type CanvasMessage = Extract<ClientMessage, { type: (typeof TYPES)[number] }>;
@@ -87,6 +90,10 @@ export interface CanvasServer<To> {
   };
   /** Whether an uploaded file is here. */
   hasUpload(file: string): Promise<boolean>;
+  /** A file that was sent to be opened (POST /api/canvas-files), by the id it was given: refuses if it isn't here any more. */
+  takeFile(openId: unknown): OpenedCanvas;
+  /** Saves a new canvas's items, all together, with its layouts and linked copies as they should be. Nobody is told. */
+  fill(canvasId: string, author: string, items: readonly AddedItem[]): Promise<void>;
   /** The canvas with this id: refuses if there's none. */
   requireCanvas(id: unknown): Canvas;
   /** Whether they have this canvas open. */
@@ -140,6 +147,24 @@ export async function handleCanvasMessage<To>(server: CanvasServer<To>, msg: Can
       if (canvas.hiddenItems.length || canvas.lockedItems.length) await canvases.save(canvas);
       server.publish(canvas.id, { type: "canvas.upsert", canvas }, to);
       return server.record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
+    }
+    case "canvas.open": {
+      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
+      const opened = server.takeFile(msg.openId);
+      const canvas = createCanvas(author, opened.name, opened.template, 0, { ...DEFAULT_CANVAS_OPTIONS, ...opened.options });
+      canvas.hiddenItems = opened.hidden;
+      canvas.lockedItems = opened.locked;
+      await server.addTemplateThumbnail(canvas);
+      await canvases.save(canvas);
+      try {
+        await server.items.checklists.seed(canvas.id, []); // the file has its type's starting ones, or they were deleted
+        await server.fill(canvas.id, author, itemsFor(opened, canvas.id, author, new Date(canvas.createdAt)));
+      } catch (err) {
+        await deleteCanvas(server, canvas); // all or nothing
+        throw err;
+      }
+      server.publish(canvas.id, { type: "canvas.upsert", canvas }, to);
+      return server.record(canvas.id, "canvas.opened", author, {}, canvas.createdAt);
     }
     case "canvas.rename": {
       const canvas = server.requireCanvas(msg.canvasId);

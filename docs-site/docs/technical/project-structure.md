@@ -40,6 +40,7 @@ sidebar_label: Project structure
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
+│   │   ├── canvasFile.ts      A canvas as a file: its format and version, FILE_FIELDS (what's kept of each kind), and writing it as text
 │   │   ├── components.test.ts Tests for them, with random changes and undos
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
@@ -56,6 +57,9 @@ sidebar_label: Project structure
 │   │   ├── canvases.test.ts   Tests for the canvas rules
 │   │   ├── canvasMessages.ts  What people's messages about whole canvases do, copying and deleting included; CanvasServer: what they need from index.ts
 │   │   ├── canvasMessages.test.ts Tests for them over real connections, and that deleting one leaves nothing of it in the data folder
+│   │   ├── canvasFiles.ts     Canvases as files: writing one, reading one that nobody vouches for, and keeping it until canvas.open
+│   │   ├── canvasFiles.test.ts Tests there and back with random canvases, on another server, and with every kind of bad file
+│   │   ├── fixtures/          A canvas file of each version, which must keep opening
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note, and NOTE_RULES for sharedItems.ts
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists, and CHECKLIST_RULES for sharedItems.ts
@@ -197,6 +201,8 @@ sidebar_label: Project structure
 │       ├── route.tsx          Addresses (/dashboard, / redirecting there under Vite, and /c/<id>): useRoute, navigate, Link, setBeforeLeave (work to finish before leaving a page)
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
+│       ├── CanvasFiles.tsx    Download as a file and Open a file…: the button, how far it has got, and what went wrong
+│       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
 │       ├── dashboard.test.ts  Tests for the dashboard's order
@@ -485,7 +491,7 @@ A video, a shape and a sticky note are each a kind of item. Another one needs:
 1. **Shared:** its type, messages and limits in `src/shared/protocol.ts`, and a place in the lists of kinds there (`AddedItem`, `NewItemMessage`, the `snapshot` message).
 2. **Rules:** a file in `src/server/` like `videos.ts`, with its `ItemRules` for `sharedItems.ts`.
 3. **Storage:** its store in `store.ts`, and `ITEM_KINDS` in `persistence.ts` for Postgres.
-4. **Server lists:** `ITEM_STORES`, `SHARED`, `makeItem()` and `saveItems()` in `index.ts`; `LIMITED` there for its messages; `ITEM_KINDS` in `items.ts`; `KINDS` in `itemMessages.ts`; and `copyItems()` and `deleteCanvas()` in `canvasMessages.ts`.
+4. **Server lists:** `ITEM_STORES`, `SHARED`, `makeItem()` and `saveItems()` in `index.ts`; `LIMITED` there for its messages; `ITEM_KINDS` in `items.ts`; `KINDS` in `itemMessages.ts`; and `copyItems()` and `deleteCanvas()` in `canvasMessages.ts`. Its fields in `FILE_FIELDS` in `src/shared/canvasFile.ts`, and its case in `makeFrom()` in `canvasFiles.ts` if they don't match its create message ([Canvas files](canvas-file.md#changing-the-format)).
 5. **Assistants:** `ADD_KINDS` or `PLACE_KINDS` in `mcp.ts`, and `canvasText()` in `assistants.ts`.
 6. **On the canvas:** a layer in `src/client/canvas/` like `Videos.tsx`, its case in `CanvasItem` in `items.tsx`, `KINDS` in `Selection.tsx`, and its tool in `CanvasToolbar.tsx` and `ShortcutsDialog.tsx`.
 7. **In the client:** its list in `useRealtime.ts`; its steps in `undo.ts` and `useUndo.ts`; `SelectKind` in `selection.ts` and its list in `useSelection.ts`; `createMessageFor()` in `canvas/clipboard.ts` and its list in `useClipboard.ts`; and lines in `HistoryPanel.tsx`.

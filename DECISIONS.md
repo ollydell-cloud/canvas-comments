@@ -1945,6 +1945,25 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people run into the size limit often (then make pictures smaller on the server), or something else needs to fetch links.
 
+### 167. A canvas can be saved as one file, and opened as a new canvas
+
+**Decision:** **Download as a file** gives a whole canvas as readable JSON, `<name>.canvas.json`, with its uploaded pictures and 3D models inside. **Open a file…** makes a new canvas from one. Comments aren't in it, opening never changes a canvas that exists, and anyone who can open a canvas can download it. The format is in `docs-site/docs/technical/canvas-file.md`.
+
+**Why:**
+- **No comments:** opening a file with them would put words under people's names on another canvas. **Copy this canvas** leaves them out too.
+- **Pictures inside, not links:** the file works anywhere, also when the first canvas is gone.
+- **Always a new canvas:** nothing can be overwritten, so there's nothing to undo.
+- **Our own format, not JSON Canvas** (`.canvas`, which Obsidian uses): that has no place for layouts, components, live data or 3D models. The ending differs so the two aren't mixed up.
+- **Every item goes through the rules for a new one,** as a file can be changed by hand or made to cause harm. What the app doesn't know is refused rather than dropped.
+- **The browser takes the file apart** and sends each picture by itself: that uses the checks and daily amounts uploads have, and the server never holds 100 MB. The canvas is then made over the WebSocket, as only a connection knows who someone is who typed a name.
+
+**Cost:**
+- **Base64 makes pictures a third larger,** and a file with many isn't pleasant to compare in Git.
+- **Opening gives everything new ids,** so a file saved from the new canvas differs from the first in them.
+- **A new field of an item has to be added to `FILE_FIELDS` too.** A test fails until it is.
+
+**Revisit when:** people keep canvases in Git: then opening a file into the canvas it came from, with the same ids, is worth its care with undo and with others on the canvas.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

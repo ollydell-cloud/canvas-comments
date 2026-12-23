@@ -58,9 +58,13 @@ export const RATE_LIMITS = {
   mcp: { capacity: 60, perMinute: 60 },
   /** Uploaded pictures (POST /api/images): a handful dropped at once, then a steady few. */
   uploads: { capacity: 20, perMinute: 10 },
+  /** The same for the pictures and 3D models of a canvas opened from a file (?for=canvas-file): room for all that one canvas can have. */
+  fileUploads: { capacity: 310, perMinute: 60 },
+  /** Canvases downloaded as files, and files sent to be opened: each is a lot of work. */
+  canvasFiles: { capacity: 6, perMinute: 6 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp" | "uploads";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp" | "uploads" | "fileUploads" | "canvasFiles";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

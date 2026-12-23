@@ -104,6 +104,9 @@ export const LIMITS = {
    * font size.
    */
   shapesMax: 1000,
+  /** A canvas as a file (shared/canvasFile.ts), in bytes: whole, and without its pictures and 3D models. */
+  canvasFileBytesMax: 100 * 1024 * 1024,
+  canvasDocumentBytesMax: 20 * 1024 * 1024,
   /** Items in a component, its frame included, and linked copies of one: see shared/components.ts. */
   componentItemsMax: 100,
   componentCopiesMax: 50,
@@ -1395,6 +1398,7 @@ export type Typing = Record<string, string[]>;
 export type HistoryType =
   | "canvas.created"
   | "canvas.copied"
+  | "canvas.opened"
   | "canvas.renamed"
   | "canvas.locked"
   | "canvas.unlocked"
@@ -1598,6 +1602,11 @@ export type ClientMessage =
   | { type: "canvas.create"; name: string; template: CanvasTemplate; robots?: number; requestId?: string }
   /** A copy of a canvas, owned by the sender: its type, robots, sticky notes, diagrams, widgets, models, checklists, highlighter strokes, videos and pictures, not its comments. Answered with canvas.upsert. */
   | { type: "canvas.copy"; canvasId: string; requestId?: string }
+  /**
+   * A new canvas from a file, owned by the sender. `openId` is the answer to POST /api/canvas-files, which was sent the file: it
+   * can be used once, within 5 minutes. Answered with canvas.upsert. See shared/canvasFile.ts.
+   */
+  | { type: "canvas.open"; openId: string; requestId?: string }
   | { type: "canvas.rename"; canvasId: string; name: string; requestId?: string }
   /**
    * Changes a canvas's background colour, its picture (wallpaper: null for none), grid or snapping

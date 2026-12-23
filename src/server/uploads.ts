@@ -66,6 +66,18 @@ export class UploadStore {
     }
   }
 
+  /** A file's size in bytes, or null if there's no such file. */
+  async sizeOf(name: string): Promise<number | null> {
+    if (!UPLOAD_FILE.test(name)) return null;
+    const db = database();
+    if (db) return (await db.query<{ size: number }>("SELECT octet_length(data) AS size FROM uploads WHERE name = $1", [name])).rows[0]?.size ?? null;
+    try {
+      return (await stat(this.file(name))).size;
+    } catch {
+      return null;
+    }
+  }
+
   /** A file's bytes; throws if there's no such file. */
   async read(name: string): Promise<Buffer> {
     const file = this.file(name); // refuses a bad name at once
