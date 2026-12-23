@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -93,6 +93,14 @@ export class TestServer {
     await this.run();
   }
 
+  /** The files in the data folder with this text in their name or in them, such as a canvas's id, by their path there. */
+  async filesWith(text: string): Promise<string[]> {
+    const all = await readdir(this.dir, { recursive: true, withFileTypes: true });
+    const files = all.filter((f) => f.isFile()).map((f) => path.relative(this.dir, path.join(f.parentPath, f.name)));
+    const holding = await Promise.all(files.map(async (file) => file.includes(text) || (await readFile(path.join(this.dir, file))).includes(text)));
+    return files.filter((_, i) => holding[i]).sort();
+  }
+
   async stop(): Promise<void> {
     await this.halt();
     await rm(this.dir, { recursive: true, force: true });
@@ -120,6 +128,11 @@ export class TestServer {
     if (answer.type !== "canvas.upsert") throw new Error(`No canvas: ${JSON.stringify(answer)}`);
     this.made.push({ id: answer.canvas.id, owner });
     return answer.canvas.id;
+  }
+
+  /** A canvas a test made by itself, for clear() to delete too. */
+  owns(id: string, owner: string): void {
+    this.made.push({ id, owner });
   }
 
   /** After each test: everyone leaves, and the canvases it made are deleted, since a server holds only so many. */

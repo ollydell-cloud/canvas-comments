@@ -1777,7 +1777,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** SVG import is built (item 5 of "Found by using it"), or assistants need exact arcs.
 
-### 156. Messages are handled in a file per area, starting with comments and threads
+### 156. Messages are handled in a file per area
 
 **Decision:** What the server does with people's messages about comments and threads is in `threadMessages.ts`, not in `handle()` in `index.ts`. `handle()` still says hello, checks who's asking and refuses changes to locked items, then passes these messages on. What the file needs from the rest of the server, such as sending and saving, is one interface, `ThreadServer`, filled in by `index.ts`.
 
@@ -1788,6 +1788,8 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Tests first:** `threadMessages.test.ts` was written before the move, on a real server, and passed on the code as it was.
 
 **Cost:** one more place to look, and an interface to extend when an area needs something new.
+
+**Then canvases (23 Dec 2026):** creating, copying, renaming, locking and deleting one, its look and its thumbnail are in `canvasMessages.ts`, with an interface of its own, `CanvasServer`. The two interfaces share only sending and recording, so they stay apart. `canvasMessages.test.ts` checks the data folder too: deleting a canvas must leave nothing of it, and touch nothing else. Telling everyone it's gone, and forgetting what's only in memory, stays in `index.ts` (`closed()`).
 
 **Not moved:** assistants' comments (`MCP_WRITES`), robots' and the built-in assistants' replies still save, send and record by themselves in `index.ts`.
 
