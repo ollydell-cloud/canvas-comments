@@ -59,8 +59,8 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly history: Readonly<Record<C, HistoryType | null>>;
   /** The history's lines that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
   readonly folds?: readonly HistoryType[];
-  /** Whether the comments pinned to an item stay where they are though it has moved, from what it was `before`. They go along if it isn't given. */
-  leavesComments?(before: S, item: S): boolean;
+  /** How far the comments pinned to an item go with a change, from what it was `before`. As far as its x and y if it isn't given. */
+  commentsMove?(before: S, item: S): { dx: number; dy: number };
 }
 
 /** Where the items are kept: a CanvasItemStore (store.ts). */
@@ -118,8 +118,8 @@ export class SharedItems<S extends StoredItem, To> {
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
     after();
-    const [dx, dy] = [item.x - before.x, item.y - before.y];
-    if ((dx !== 0 || dy !== 0) && !this.rules.leavesComments?.(before, item)) await this.outlet.movePinned(item.canvasId, item.id, dx, dy);
+    const { dx, dy } = this.rules.commentsMove?.(before, item) ?? { dx: item.x - before.x, dy: item.y - before.y };
+    if (dx !== 0 || dy !== 0) await this.outlet.movePinned(item.canvasId, item.id, dx, dy);
     for (const c of changes) {
       const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
       const type = change === unsaid ? null : this.rules.history[change];

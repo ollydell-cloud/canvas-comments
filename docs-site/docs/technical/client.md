@@ -132,7 +132,7 @@ Each person can undo and redo their own changes on a canvas, after [Figma's mult
 - **One at a time:** undo and redo run in a promise queue, each waiting for the server's answer, and read `rt.now()`, so pressing ⌘Z quickly works through the list in order. A failed step is dropped; the error banner says why.
 - **Lists:** up to `LIMITS.undoMax` (100) steps each way, in a ref, for the page's life: reloading or moving to another canvas starts empty. Labels ("reply", "resolve all") come from what you did, for the buttons' names and the notice.
 - **Tool keys:** `onToolKey` in `App` listens in the capture phase, before `InfiniteCanvas`: V, N (again: a note in the centre), D (again: a diagram in the centre), C (sets the tool, then lets the canvas add a comment in the centre), 1–6 (a note colour, only with the note tool or a note selected; otherwise 1 still fits), Delete/Backspace, Enter and Escape for the selected note or diagram. Only one of a note and a diagram is selected at a time. It calls `preventDefault()` on keys it uses, and the canvas's listener and `App`'s Escape handling skip those. The tool is kept in a ref as well as state, so C can change it and the canvas's click in the same key press uses the new one.
-- **Keys:** `App`'s key listener handles ⌘Z / Ctrl+Z (undo) and ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y (redo), except in text boxes, where the browser undoes typing.
+- **Keys:** `App`'s key listener handles ⌘Z / Ctrl+Z (undo) and ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y (redo), except in text boxes, where the browser undoes typing (`undoesTyping()` in `keys.ts`; a tick box, slider or colour isn't one).
 - **Not undoable:** creating or deleting a canvas, and thumbnails.
 
 ## Components
