@@ -102,7 +102,7 @@ describe("fetching a picture", () => {
       if (path === "/svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end("<svg/>");
       if (path === "/says-big") return void res.writeHead(200, { "content-length": LIMITS.imageBytesMax + 1 }).write("x");
       if (path === "/endless") {
-        const more = () => void (!res.destroyed && res.write(Buffer.alloc(1024 * 1024), more));
+        const more = (err?: Error | null) => void (!err && !res.destroyed && res.write(Buffer.alloc(1024 * 1024), more));
         res.writeHead(200);
         return more();
       }
