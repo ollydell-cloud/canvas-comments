@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { ThemeButton } from "./theme.js";
 import {
   type Anchor,
@@ -56,6 +55,7 @@ import { type PlaybackState, type PlaybackStep, playbackSteps, positionOf } from
 import { DASHBOARD, Link, navigate, setBeforeLeave, useRoute, widgetPath } from "./route.js";
 import { ConnectionBanner } from "./ConnectionBanner.js";
 import { useRealtime } from "./useRealtime.js";
+import { useSelection } from "./useSelection.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
 import { AssistantButton, CanvasToolbar, ContextToolbar, DownloadFrameButton, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
@@ -120,9 +120,6 @@ const MAX_ONLINE_AVATARS = 4;
  */
 const THUMBNAIL_DELAY_MS = 1500;
 const NO_ITEMS: CanvasItem[] = [];
-
-/** The kinds of item that can be selected, each with its own selected state. */
-type SelectKind = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "stroke";
 
 export function App() {
   const route = useRoute();
@@ -280,6 +277,45 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The thread being moved with Move: the next click on the canvas places its pin. */
   const [moving, setMoving] = useState<string | null>(null);
 
+  // ---------- Selection ----------
+  const notesReadOnly = readOnly || !connected;
+  const {
+    selectedOf,
+    selectedNote,
+    selectedDiagram,
+    selectedWidget,
+    selectedModel,
+    selectedChecklist,
+    selectedVideo,
+    selectedImage,
+    selectedShape,
+    selectedStroke,
+    selectedItem,
+    selectedIds,
+    kinds,
+    boxes,
+    group,
+    grouped,
+    groupBoxes,
+    groupBounds,
+    selectOne,
+    selectNote,
+    selectDiagram,
+    selectWidget,
+    selectModel,
+    selectChecklist,
+    selectStroke,
+    selectVideo,
+    selectImage,
+    selectShape,
+    selectIds,
+    deselectAll,
+    setWriting,
+    modelEditor,
+    setModelEditor,
+    ...selecting
+  } = useSelection({ items: rt, onCanvas: noteItems, locked: lockedIds, readOnly: notesReadOnly });
+
   // ---------- Tools and sticky notes ----------
   /** What a click on the canvas does. Kept in a ref too, so a key can change it and click at once (C). */
   // Select to start with, so a first click on a canvas looks rather than adds; C or the toolbar's Comment adds comments.
@@ -303,65 +339,41 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Undo takes back the last point while drawing with the Pen tool. */
   const undo = () => (tool === "pen" && penDrawn.current.points.length > 0 ? undoPenPoint() : changes.undo());
   const [noteColor, setNoteColor] = useState<NoteColor>("yellow");
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   /** The note being written in, and its editing session: one session is one undo step. */
   const [editing, setEditing] = useState<{ noteId: string; session: string } | null>(null);
   const sessions = useRef(0);
-  const selectedNote = rt.notes.find((n) => n.id === selectedNoteId) ?? null;
-  /** The selected diagram, and the one open in the editor (with its editing session: one undo step). */
-  const [selectedDiagramId, setSelectedDiagramId] = useState<string | null>(null);
+  /** The diagram open in the editor (with its editing session: one undo step). */
   const [editingDiagram, setEditingDiagram] = useState<{ diagramId: string; session: string } | null>(null);
-  const selectedDiagram = rt.diagrams.find((d) => d.id === selectedDiagramId) ?? null;
   const openDiagram = editingDiagram ? (rt.diagrams.find((d) => d.id === editingDiagram.diagramId) ?? null) : null;
-  /** The selected widget, and the feed new widgets show. */
-  const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
+  /** The feed new widgets show. */
   const [widgetFeed, setWidgetFeed] = useState<string>(FEEDS[0]!.id);
-  const selectedWidget = rt.widgets.find((w) => w.id === selectedWidgetId) ?? null;
-  /** The selected 3D model; the library model new ones are; whether its editor or the library is open; a change being tried out. */
-  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  /** The library model new 3D models are; whether the library is open; a change being tried out. */
   const [modelAssetId, setModelAssetId] = useState("cube");
-  const [editingModel, setEditingModel] = useState(false);
   const [browsing, setBrowsing] = useState<{ place: { x: number; y: number } | null } | null>(null);
   const [modelPreview, setModelPreview] = useState<ModelPreview | null>(null);
-  const selectedModel = rt.models.find((m) => m.id === selectedModelId) ?? null;
-  /** The selected checklist, and the one being edited in place (with its editing session: one undo step). */
-  const [selectedChecklistId, setSelectedChecklistId] = useState<string | null>(null);
+  /** The checklist being edited in place (with its editing session: one undo step). */
   const [editingChecklist, setEditingChecklist] = useState<{ checklistId: string; session: string } | null>(null);
-  const selectedChecklist = rt.checklists.find((c) => c.id === selectedChecklistId) ?? null;
-  /** The selected video, and the link dialog: for a new one at `place`, or (place null) to change the selected one's link. */
-  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  /** The video link dialog: for a new one at `place`, or (place null) to change the selected one's link. */
   const [videoDialog, setVideoDialog] = useState<{ place: { x: number; y: number } | null } | null>(null);
-  const selectedVideo = rt.videos.find((v) => v.id === selectedVideoId) ?? null;
-  /** The selected picture; pictures and 3D models being uploaded, how many; and where the next ones chosen in the file picker go. */
-  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
-  const selectedImage = rt.images.find((i) => i.id === selectedImageId) ?? null;
+  /** Pictures and 3D models being uploaded, how many; and where the next ones chosen in the file picker go. */
   const [uploading, setUploading] = useState(0);
   const [uploadingModels, setUploadingModels] = useState(0);
   const imagePicker = useRef<HTMLInputElement>(null);
   const imagePlace = useRef<{ x: number; y: number } | null>(null);
-  /** The selected shape or text box, and the one being written in. */
-  const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
-  const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   /** The shape whose look is open in the editor: shown while it's the selected one. And its change not yet sent. */
   const [shapeLookId, setShapeLookId] = useState<string | null>(null);
   const [shapePreview, setShapePreview] = useState<ShapePreview | null>(null);
-  const selectedShape = rt.shapes.find((s) => s.id === selectedShapeId) ?? null;
-  /** Several items selected at once, with Shift or ⌘/Ctrl + A: their ids. One selected item uses its kind's own state. */
-  const [group, setGroup] = useState<string[]>([]);
   /** The AI assistant's panel, each person's own to open; and the API keys dialog opened from it (on its provider). */
   const [showAssistant, setShowAssistant] = useState(false);
   /** The layers panel, each person's own to open. */
   const [showLayers, setShowLayers] = useState(false);
   const toggleLayers = useCallback(() => setShowLayers((v) => !v), []);
   const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
-  /** The selected highlighter stroke, and the highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
-  const [selectedStrokeId, setSelectedStrokeId] = useState<string | null>(null);
-  const selectedStroke = rt.strokes.find((s) => s.id === selectedStrokeId) ?? null;
+  /** The highlighter's colour and size (an index into HIGHLIGHTER_SIZES). */
   const [highlighterColor, setHighlighterColor] = useState<HighlighterColor>("yellow");
   const [highlighterSize, setHighlighterSize] = useState(1);
   /** The eraser's size: an index into ERASER_SIZES. */
   const [eraserSize, setEraserSize] = useState(1);
-  const notesReadOnly = readOnly || !connected;
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -512,22 +524,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       chooseTool("select");
       created?.then(
         (note) => {
-          setSelectedNoteId(note.id);
+          selectNote(note.id);
           setEditing({ noteId: note.id, session });
         },
         () => {},
       );
     },
-    [createNote, noteColor, chooseTool, snap, place],
+    [createNote, noteColor, chooseTool, snap, place, selectNote],
   );
 
   const editNote = useCallback(
     (id: string) => {
       if (notesReadOnly) return;
-      setSelectedNoteId(id);
+      selectNote(id);
       setEditing({ noteId: id, session: `n${++sessions.current}` });
     },
-    [notesReadOnly],
+    [notesReadOnly, selectNote],
   );
   const stopEditingNote = useCallback((id: string) => setEditing((e) => (e?.noteId === id ? null : e)), []);
   const moveNote = useCallback((id: string, x: number, y: number) => updateNote(id, { x, y }), [updateNote]);
@@ -539,60 +551,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const removeSelectedNote = () => {
     if (!selectedNote) return;
     deleteNote(selectedNote.id);
-    setSelectedNoteId(null);
+    selectNote(null);
     setEditing(null);
   };
 
   // ---------- Diagrams ----------
   const { createDiagram, updateDiagram, deleteDiagram } = changes;
-  /** Selects one note, diagram, widget, model, checklist, video, picture or stroke, never two; another closes the model editor. */
-  const selectOne = useCallback((kind: SelectKind, id: string | null) => {
-    if (id) setGroup([]);
-    if (kind === "shape" || id) {
-      setSelectedShapeId(kind === "shape" ? id : null);
-      setEditingShapeId((was) => (kind === "shape" && was === id ? was : null));
-    }
-    if (kind === "note" || id) setSelectedNoteId(kind === "note" ? id : null);
-    if (kind === "video" || id) setSelectedVideoId(kind === "video" ? id : null);
-    if (kind === "image" || id) setSelectedImageId(kind === "image" ? id : null);
-    if (kind === "stroke" || id) setSelectedStrokeId(kind === "stroke" ? id : null);
-    if (kind === "checklist" || id) setSelectedChecklistId(kind === "checklist" ? id : null);
-    if (kind === "diagram" || id) setSelectedDiagramId(kind === "diagram" ? id : null);
-    if (kind === "widget" || id) setSelectedWidgetId(kind === "widget" ? id : null);
-    if (kind === "model" || id) {
-      setSelectedModelId((was) => {
-        if (was !== (kind === "model" ? id : null)) setEditingModel(false);
-        return kind === "model" ? id : null;
-      });
-    }
-  }, []);
-  const selectNote = useCallback((id: string | null) => selectOne("note", id), [selectOne]);
-  const selectDiagram = useCallback((id: string | null) => selectOne("diagram", id), [selectOne]);
-  const selectWidget = useCallback((id: string | null) => selectOne("widget", id), [selectOne]);
-  const selectModel = useCallback((id: string | null) => selectOne("model", id), [selectOne]);
-  const selectChecklist = useCallback((id: string | null) => selectOne("checklist", id), [selectOne]);
-  const selectStroke = useCallback((id: string | null) => selectOne("stroke", id), [selectOne]);
-  const selectVideo = useCallback((id: string | null) => selectOne("video", id), [selectOne]);
-  const selectImage = useCallback((id: string | null) => selectOne("image", id), [selectOne]);
-  const selectShape = useCallback((id: string | null) => selectOne("shape", id), [selectOne]);
-  const deselectAll = () => {
-    setGroup([]);
-    deselectEach();
-  };
-  /** Clears each kind's one selected item, leaving a selection of several. */
-  const deselectEach = () => {
-    setSelectedNoteId(null);
-    setSelectedShapeId(null);
-    setEditingShapeId(null);
-    setSelectedVideoId(null);
-    setSelectedImageId(null);
-    setSelectedStrokeId(null);
-    setSelectedChecklistId(null);
-    setSelectedDiagramId(null);
-    setSelectedWidgetId(null);
-    setSelectedModelId(null);
-    setEditingModel(false);
-  };
 
   // The list's thumbnail: when this canvas's items differ from the ones its thumbnail shows (or it
   // has none), capture them once they've stayed the same for a while, and send the picture. Leaving
@@ -602,88 +566,26 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
   /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
   const sending = useRef<string | null>(null);
-  /** What's selected now, for after a capture (which is async). */
-  const selection = useRef({
-    note: selectedNoteId,
-    diagram: selectedDiagramId,
-    widget: selectedWidgetId,
-    model: selectedModelId,
-    checklist: selectedChecklistId,
-    stroke: selectedStrokeId,
-    video: selectedVideoId,
-    image: selectedImageId,
-    shape: selectedShapeId,
-  });
-  useEffect(() => {
-    selection.current = {
-      note: selectedNoteId,
-      diagram: selectedDiagramId,
-      widget: selectedWidgetId,
-      model: selectedModelId,
-      checklist: selectedChecklistId,
-      stroke: selectedStrokeId,
-      video: selectedVideoId,
-      image: selectedImageId,
-      shape: selectedShapeId,
-    };
-  });
   const sendThumbnail = useEffectEvent(async (key: string) => {
     if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
     sending.current = key;
     // Nothing selected or focused in the picture: no selection rings, resize handles or a widget's
     // edit controls. The selection comes back afterwards, unless another was made meanwhile.
-    const was = {
-      note: selectedNoteId,
-      diagram: selectedDiagramId,
-      widget: selectedWidgetId,
-      model: selectedModelId,
-      checklist: selectedChecklistId,
-      stroke: selectedStrokeId,
-      video: selectedVideoId,
-      image: selectedImageId,
-      shape: selectedShapeId,
-      editingModel,
-    };
     const focused = document.activeElement;
     if (
       focused instanceof HTMLElement &&
       focused.closest("[data-note], [data-diagram], [data-widget], [data-model], [data-checklist], [data-video], [data-image], [data-shape]")
     )
       focused.blur();
-    if (was.note || was.diagram || was.widget || was.model || was.checklist || was.stroke || was.video || was.image || was.shape) flushSync(deselectAll);
+    const putBack = selecting.setAside();
     const image = await canvas.current?.captureItems().catch(() => null);
-    if (!Object.values(selection.current).some(Boolean)) {
-      setSelectedNoteId(was.note);
-      setSelectedDiagramId(was.diagram);
-      setSelectedWidgetId(was.widget);
-      setSelectedModelId(was.model);
-      setSelectedChecklistId(was.checklist);
-      setSelectedStrokeId(was.stroke);
-      setSelectedVideoId(was.video);
-      setSelectedImageId(was.image);
-      setSelectedShapeId(was.shape);
-      setEditingModel(was.editingModel);
-    }
+    putBack();
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
     else sending.current = null;
   });
   // Captured on a timer only when nothing is selected or being written in; leaving the canvas or
   // hiding its tab captures at once, deselecting first.
-  const anySelected = !!(
-    selectedNoteId ||
-    selectedDiagramId ||
-    selectedWidgetId ||
-    selectedModelId ||
-    selectedChecklistId ||
-    selectedStrokeId ||
-    selectedVideoId ||
-    selectedImageId ||
-    selectedShapeId ||
-    editingShapeId ||
-    group.length > 0 ||
-    editing ||
-    editingChecklist
-  );
+  const anySelected = selecting.anySelected || !!editing || !!editingChecklist;
   useEffect(() => {
     if (!thumbnailDue || !itemsKey) return;
     const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
@@ -727,10 +629,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const removeDiagram = useCallback(
     (id: string) => {
       deleteDiagram(id);
-      setSelectedDiagramId(null);
+      selectDiagram(null);
       setEditingDiagram(null);
     },
-    [deleteDiagram],
+    [deleteDiagram, selectDiagram],
   );
   // ---------- Widgets ----------
   const { createWidget, updateWidget, deleteWidget } = changes;
@@ -766,7 +668,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
   const removeWidget = (id: string) => {
     deleteWidget(id);
-    setSelectedWidgetId(null);
+    selectWidget(null);
   };
 
   // ---------- 3D models ----------
@@ -789,9 +691,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const editModel = useCallback(
     (id: string) => {
       selectModel(id);
-      setEditingModel(true);
+      setModelEditor(true);
     },
-    [selectModel],
+    [selectModel, setModelEditor],
   );
   /** A model chosen in the library: the selected one's new shape, or a new one where the tool was clicked (or for new ones). */
   const pickModel = (assetId: string) => {
@@ -857,8 +759,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
   const removeModel = (id: string) => {
     deleteModel(id);
-    setSelectedModelId(null);
-    setEditingModel(false);
+    selectModel(null);
+    setModelEditor(false);
   };
   /** Takes a model apart (into its parts, or a part into its pieces), as it looks in the editor: each where it was drawn, side by side; selects the first, and brings them all into view. */
   const extractParts = async (model: CanvasModel) => {
@@ -867,7 +769,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     const sent = extractModel(model.id, layoutParts(model, await partPlaces(model), others));
     if (!sent) throw new Error("Not connected"); // shown as an error
     const change = await sent;
-    setEditingModel(false);
+    setModelEditor(false);
     if (change.models[0]) selectModel(change.models[0].id);
     // They may have gone beyond the view (moved down past other models, or a long row): show them all.
     if (change.models.length > 0) canvas.current?.reveal(boundsOf(change.models));
@@ -908,7 +810,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const tickChecklistTask = useCallback((id: string, taskId: string, done: boolean) => void tickTask(id, taskId, done), [tickTask]);
   const removeChecklist = (id: string) => {
     deleteChecklist(id);
-    setSelectedChecklistId(null);
+    selectChecklist(null);
     setEditingChecklist(null);
   };
 
@@ -938,7 +840,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
   const removeVideo = (id: string) => {
     deleteVideo(id);
-    setSelectedVideoId(null);
+    selectVideo(null);
   };
 
   // ---------- Pictures ----------
@@ -1002,7 +904,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const resizeImage = useCallback((id: string, w: number, h: number) => updateImage(id, { w, h }), [updateImage]);
   const removeImage = (id: string) => {
     deleteImage(id);
-    setSelectedImageId(null);
+    selectImage(null);
   };
 
   // ---------- Shapes and text ----------
@@ -1038,13 +940,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       chooseTool("select");
       created?.then(
         (shape) => {
-          setSelectedShapeId(shape.id);
-          if (kind === "text") setEditingShapeId(shape.id);
+          selectShape(shape.id);
+          if (kind === "text") setWriting(shape.id);
         },
         () => {},
       );
     },
-    [createShape, chooseTool, place],
+    [createShape, chooseTool, place, selectShape, setWriting],
   );
   const changeShape = useCallback((id: string, fields: ShapeFields, merge?: string) => updateShape(id, fields, merge), [updateShape]);
   const stored = useMemo(() => new Map(everyStacked.map((i) => [i.id, i])), [everyStacked]);
@@ -1091,18 +993,18 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const editShape = useCallback(
     (id: string | null) => {
       if (id && notesReadOnly) return;
-      if (id) setSelectedShapeId(id);
+      if (id) selectShape(id);
       if (id && now().shapes.get(id)?.type === "path") {
         setPointEdit((was) => (was?.id === id ? null : { id, index: null }));
         return;
       }
-      setEditingShapeId(id);
+      setWriting(id);
     },
-    [notesReadOnly, now],
+    [notesReadOnly, now, selectShape, setWriting],
   );
   /** The selected freeform shape, while its points are being changed. */
   const reshaping =
-    rt.shapes.find((s) => s.type === "path" && s.id === pointEdit?.id && s.id === selectedShapeId && !notesReadOnly && !lockedIds.has(s.id)) ?? null;
+    rt.shapes.find((s) => s.type === "path" && s.id === pointEdit?.id && s.id === selectedShape?.id && !notesReadOnly && !lockedIds.has(s.id)) ?? null;
   const picked = pickedIn(reshaping, pointEdit);
   /** A shape as it's shown, if a change to it is still on its way. */
   const asShown = (shape: Shape): Shape => ({ ...shape, ...(shapePreview?.id === shape.id && shapePreview) });
@@ -1117,8 +1019,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const removeShape = (id: string) => {
     if (deletable(id).length) return setDeletingFrame(id);
     deleteShape(id);
-    setSelectedShapeId(null);
-    setEditingShapeId(null);
+    selectShape(null);
+    setWriting(null);
   };
 
   // ---------- AI assistants ----------
@@ -1231,11 +1133,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       setPenPath(NOTHING_DRAWN);
       if (select) chooseTool("select");
       created.then(
-        (shape) => select && setSelectedShapeId(shape.id),
+        (shape) => select && selectShape(shape.id),
         () => penDrawn.current.points.length === 0 && setPenPath(drawn),
       );
     },
-    [createShape, chooseTool, setPenPath],
+    [createShape, chooseTool, setPenPath, selectShape],
   );
   useEffect(() => {
     leavePen.current = () => {
@@ -1357,20 +1259,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const pickEraserSize = (size: number) => setEraserSize(Math.min(ERASER_SIZES.length - 1, Math.max(0, size)));
   const removeStroke = (id: string) => {
     deleteStroke(id);
-    setSelectedStrokeId(null);
+    selectStroke(null);
   };
 
   // ---------- Layer order ----------
-  const selectedItem =
-    selectedNote ??
-    selectedDiagram ??
-    selectedWidget ??
-    selectedModel ??
-    selectedChecklist ??
-    selectedVideo ??
-    selectedImage ??
-    selectedShape ??
-    selectedStroke;
   const selectedItemId = selectedItem?.id;
   /** The one selected item is locked: it can only be unlocked, or change layer. */
   const selectedLocked = !!selectedItemId && lockedIds.has(selectedItemId);
@@ -1414,62 +1306,20 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     : removeSelectedNote();
 
   // ---------- Several items selected ----------
-  /** Each live item's kind, to select one by its id. */
-  const kinds = useMemo(() => {
-    const m = new Map<string, SelectKind>();
-    const add = (kind: SelectKind, list: readonly { id: string }[]) => list.forEach((i) => m.set(i.id, kind));
-    add("note", rt.notes);
-    add("diagram", rt.diagrams);
-    add("widget", rt.widgets);
-    add("model", rt.models);
-    add("checklist", rt.checklists);
-    add("stroke", rt.strokes);
-    add("video", rt.videos);
-    add("image", rt.images);
-    add("shape", rt.shapes);
-    return m;
-  }, [rt.notes, rt.diagrams, rt.widgets, rt.models, rt.checklists, rt.strokes, rt.videos, rt.images, rt.shapes]);
-  /** Each live item's box (a line's or stroke's too, whatever its stored point). */
-  const boxes = useMemo(() => new Map(noteItems.map((i) => [i.id, i])), [noteItems]);
-  /** The selection of several, without items deleted meanwhile; shown only with two or more left. */
-  const liveGroup = useMemo(() => group.filter((id) => boxes.has(id)), [group, boxes]);
-  const grouped = liveGroup.length >= 2 && !notesReadOnly;
-  const groupBoxes = useMemo(() => liveGroup.map((id) => ({ ...boxes.get(id)!, id })), [liveGroup, boxes]);
-  const groupBounds = useMemo(() => boxAround(groupBoxes), [groupBoxes]);
-  /** Whether an item can be one of several selected: a locked one would hold the others back. */
-  const pickable = (id: string) => kinds.has(id) && !lockedIds.has(id);
-  /** What's selected now, as ids: the several, or the one. */
-  const selectedIds = () => (grouped ? liveGroup : selectedItemId ? [selectedItemId] : []);
-  /** Selects these items: two or more as a group, one on its own, none for nothing. */
-  const selectIds = (ids: string[]) => {
-    const found = ids.filter(pickable).slice(0, LIMITS.batchMax);
-    if (found.length >= 2) {
-      deselectEach();
-      setGroup(found);
-    } else if (found.length === 1) selectOne(kinds.get(found[0]!)!, found[0]!);
-    else deselectAll();
-  };
   const selectHandler: SelectHandler | null =
     tool === "select" && !notesReadOnly && !playback && !moving
       ? {
-          toggle: (id) => {
-            const now = selectedIds();
-            selectIds(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
-          },
-          marquee: (rect) =>
-            selectIds([...new Set([...selectedIds(), ...noteItems.filter((i) => (isFrameItem(i) ? encloses(rect, i) : touches(i, rect))).map((i) => i.id)])]),
+          toggle: selecting.toggle,
+          marquee: selecting.addWithin,
         }
       : null;
-  const moveGroup = (dx: number, dy: number) => shiftItems(new Map(liveGroup.map((id) => [id, { dx, dy }])));
+  const moveGroup = (dx: number, dy: number) => shiftItems(new Map(group.map((id) => [id, { dx, dy }])));
   const arrangeGroup = (to: Arrange) => {
-    const z = groupZ(stacked, liveGroup, to === "front" || to === "forward" ? "front" : "back");
+    const z = groupZ(stacked, group, to === "front" || to === "forward" ? "front" : "back");
     if (z.size) void updateItems([...z].map(([id, value]) => ({ id, z: value })));
   };
   /** What moves with the selection without being in it: the contents of its frames. */
-  const groupCarries = useMemo(
-    () => [...new Set(liveGroup.flatMap((id) => contents.get(id) ?? []))].filter((id) => !liveGroup.includes(id)),
-    [liveGroup, contents],
-  );
+  const groupCarries = useMemo(() => [...new Set(group.flatMap((id) => contents.get(id) ?? []))].filter((id) => !group.includes(id)), [group, contents]);
   /** Adds a frame round the selected items, with some room, and selects it. */
   const frameGroup = () => {
     if (!groupBounds) return;
@@ -1512,17 +1362,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const editingLook =
     notesReadOnly || playback || selectedLocked
       ? null
-      : selectedModel && selectedModel.assetId !== PENDING_ASSET && editingModel
+      : selectedModel && selectedModel.assetId !== PENDING_ASSET && modelEditor
         ? "model"
         : selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id
           ? "shape"
           : null;
   const removeGroup = () => {
-    deleteItems(liveGroup);
+    deleteItems(group);
     deselectAll();
   };
-  /** A click in the selection's box without dragging: that item alone, or nothing. */
-  const pickFromGroup = (id: string | null) => (id && kinds.has(id) ? selectOne(kinds.get(id)!, id) : deselectAll());
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -1532,18 +1380,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         void moveThread(moving, { x, y, zoom })?.catch(() => {});
         return;
       }
-      setSelectedNoteId(null);
-      setSelectedDiagramId(null);
-      setSelectedWidgetId(null);
-      setSelectedModelId(null);
-      setSelectedChecklistId(null);
-      setSelectedStrokeId(null);
-      setSelectedVideoId(null);
-      setSelectedImageId(null);
-      setSelectedShapeId(null);
-      setEditingShapeId(null);
-      setEditingModel(false);
-      setGroup([]);
+      deselectAll();
       if (toolRef.current === "select") {
         if (popover) setSelectedId(null);
         return;
@@ -1605,6 +1442,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       addChecklist,
       addShape,
       pickImages,
+      deselectAll,
     ],
   );
 
@@ -1636,7 +1474,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (what === "shape" || what === "text" || what === "frame") return addShape(at.x, at.y, what);
     chooseTool("comment");
     setMoving(null);
-    setSelectedNoteId(null);
+    selectNote(null);
     setSelectedId(null);
     setDraft({ ...at, objectId: itemAt(allItems, at.x, at.y)?.id ?? null });
   };
@@ -1742,18 +1580,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       removeGroup();
     } else if (key === "Escape" && grouped) {
       deselectAll();
-    } else if (
-      (key === "Delete" || key === "Backspace") &&
-      (selectedNote ||
-        selectedDiagram ||
-        selectedWidget ||
-        selectedModel ||
-        selectedChecklist ||
-        selectedVideo ||
-        selectedImage ||
-        selectedShape ||
-        selectedStroke)
-    ) {
+    } else if ((key === "Delete" || key === "Backspace") && selectedItem) {
       removeSelected();
     } else if (key === "Enter" && selectedShape && selectedShape.type !== "line" && !target.closest?.("button, a, select")) {
       editShape(selectedShape.id);
@@ -1767,18 +1594,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       editDiagram(selectedDiagram.id);
     } else if (key === "Enter" && selectedNote && !target.closest?.("button, a")) {
       editNote(selectedNote.id);
-    } else if (
-      key === "Escape" &&
-      (selectedNote ||
-        selectedDiagram ||
-        selectedWidget ||
-        selectedModel ||
-        selectedChecklist ||
-        selectedVideo ||
-        selectedImage ||
-        selectedShape ||
-        selectedStroke)
-    ) {
+    } else if (key === "Escape" && selectedItem) {
       deselectAll();
     } else if (key === "Escape" && toolRef.current !== "select") {
       chooseTool("select");
@@ -1868,7 +1684,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // Copying the selected note or diagram (⌘/Ctrl+C): its text for other apps, and a token so pasting it here makes another.
   const onCopyItem = useEffectEvent((e: ClipboardEvent) => {
     if (!ownsClipboard(e) || !e.clipboardData) return;
-    const several = grouped ? liveGroup : (selectedShape ?? selectedStroke) ? [(selectedShape ?? selectedStroke)!.id] : null;
+    const several = grouped ? group : (selectedShape ?? selectedStroke) ? [(selectedShape ?? selectedStroke)!.id] : null;
     const item: CopiedItem | null = several
       ? copyOf(several)
       : selectedImage
@@ -1935,8 +1751,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
           const picked = item.picked.flatMap((i) => (added[i] ? [added[i]] : []));
           if (item.beside) canvas.current?.reveal({ x: item.x, y: item.y, ...item.beside }); // it may be out of view
           if (picked.length === 1) return selectOne(picked[0]!.kind, picked[0]!.item.id);
-          deselectEach();
-          setGroup(picked.map((a) => a.item.id));
+          selecting.selectAdded(picked.map((a) => a.item.id));
         },
         () => {},
       );
@@ -2314,7 +2129,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <ModelsLayer
                             models={rt.models}
                             tool={tool}
-                            selectedId={selectedModelId}
+                            selectedId={selectedOf("model")}
                             preview={modelPreview}
                             layers={layers}
                             readOnly={notesReadOnly}
@@ -2329,7 +2144,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             widgets={rt.widgets}
                             feeds={rt.feeds}
                             tool={tool}
-                            selectedId={selectedWidgetId}
+                            selectedId={selectedOf("widget")}
                             layers={layers}
                             readOnly={notesReadOnly}
                             lockedIds={lockedIds}
@@ -2342,8 +2157,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <ShapesLayer
                             shapes={rt.shapes}
                             tool={tool}
-                            selectedId={selectedShapeId}
-                            editingId={editingShapeId}
+                            selectedId={selectedOf("shape")}
+                            editingId={selecting.writing}
                             pointsId={reshaping?.id ?? null}
                             contents={contents}
                             onMoveFrame={moveFrame}
@@ -2359,7 +2174,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <ImagesLayer
                             images={rt.images}
                             tool={tool}
-                            selectedId={selectedImageId}
+                            selectedId={selectedOf("image")}
                             layers={layers}
                             readOnly={notesReadOnly}
                             lockedIds={lockedIds}
@@ -2371,7 +2186,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <VideosLayer
                             videos={rt.videos}
                             tool={tool}
-                            selectedId={selectedVideoId}
+                            selectedId={selectedOf("video")}
                             layers={layers}
                             readOnly={notesReadOnly}
                             lockedIds={lockedIds}
@@ -2383,7 +2198,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <DiagramsLayer
                             diagrams={rt.diagrams}
                             tool={tool}
-                            selectedId={selectedDiagramId}
+                            selectedId={selectedOf("diagram")}
                             layers={layers}
                             readOnly={notesReadOnly}
                             lockedIds={lockedIds}
@@ -2395,7 +2210,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <ChecklistsLayer
                             checklists={rt.checklists}
                             tool={tool}
-                            selectedId={selectedChecklistId}
+                            selectedId={selectedOf("checklist")}
                             editing={editingChecklist}
                             layers={layers}
                             readOnly={notesReadOnly}
@@ -2411,7 +2226,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <NotesLayer
                             notes={rt.notes}
                             tool={tool}
-                            selectedId={selectedNoteId}
+                            selectedId={selectedOf("note")}
                             layers={layers}
                             editing={editing}
                             readOnly={notesReadOnly}
@@ -2426,7 +2241,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           <StrokesLayer
                             strokes={rt.strokes}
                             tool={tool}
-                            selectedId={selectedStrokeId}
+                            selectedId={selectedOf("stroke")}
                             layers={layers}
                             erasing={erasing ?? undefined}
                             readOnly={notesReadOnly}
@@ -2483,13 +2298,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     >
                       {grouped && groupBounds && (
                         <SelectionGroup
-                          ids={liveGroup}
+                          ids={group}
                           boxes={groupBoxes}
                           carries={groupCarries}
                           bounds={groupBounds}
                           readOnly={!connected}
                           onMove={moveGroup}
-                          onPick={pickFromGroup}
+                          onPick={selecting.pickFromGroup}
                         />
                       )}
                       {tool === "pen" && !notesReadOnly && !playback && <PenPreview ref={penPreview} drawn={penPath} />}
@@ -2627,7 +2442,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                           </LockedBar>
                         ) : grouped ? (
                           <GroupToolbar
-                            count={liveGroup.length}
+                            count={group.length}
                             onAlign={(to) => void shiftItems(alignBoxes(groupBoxes, to))}
                             onDistribute={(axis) => void shiftItems(distributeBoxes(groupBoxes, axis))}
                             onArrange={arrangeGroup}
@@ -2671,8 +2486,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onEditChecklist={editChecklist}
                             modelAssetId={modelAssetId}
                             onBrowseModels={() => setBrowsing({ place: null })}
-                            onEditModel={() => selectedModel && setEditingModel((v) => !v)}
-                            editingModel={editingModel}
+                            onEditModel={() => selectedModel && setModelEditor(!modelEditor)}
+                            editingModel={modelEditor}
                             widgetFeed={widgetFeed}
                             onWidgetFeed={pickWidgetFeed}
                             onDelete={removeSelected}
@@ -2705,7 +2520,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         orders={orders}
                         hidden={hidden}
                         locked={lockedIds}
-                        selected={selectedIds()}
+                        selected={selectedIds}
                         readOnly={notesReadOnly}
                         onSelect={pickLayer}
                         onHide={(ids, hide) => changes.setFlags(ids.filter((id) => hidden.has(id) !== hide).map((id) => ({ id, hidden: hide })))}
@@ -2725,7 +2540,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onChange={updateModel}
                         onChangeModel={() => setBrowsing({ place: null })}
                         onExtract={extractParts}
-                        onClose={() => setEditingModel(false)}
+                        onClose={() => setModelEditor(false)}
                       />
                     </div>
                   )}
