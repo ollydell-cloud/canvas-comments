@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
 import type { CanvasTemplate, ClientMessage, ServerMessage, TokenScope } from "../shared/protocol.js";
-import type { Account } from "./auth.js";
+import { type Account, SESSION_COOKIE, SESSION_TTL_MS, sign } from "./auth.js";
 import { TokenStore } from "./tokens.js";
 
 /**
@@ -18,6 +18,8 @@ const START_MS = 20_000;
 const WAIT_MS = 5_000;
 /** How long nothing must come for things to have settled(). */
 const QUIET_MS = 40;
+/** Signs the test server's sessions, for signedIn(). */
+const SESSION_SECRET = "a secret only the tests use, long enough";
 
 export type Message<T extends ServerMessage["type"] = ServerMessage["type"]> = Extract<ServerMessage, { type: T }>;
 
@@ -50,7 +52,7 @@ export class TestServer {
     // Only what it needs: a developer's own keys, database or feeds service must not reach a test.
     const { PATH, HOME, SystemRoot } = process.env;
     const child = spawn(process.execPath, ["--import", "tsx", "src/server/index.ts"], {
-      env: { PATH, HOME, SystemRoot, PORT: "0", DATA_DIR: this.dir, IP_LOCATION: "off", TRUST_PROXY: "1" },
+      env: { PATH, HOME, SystemRoot, PORT: "0", DATA_DIR: this.dir, SESSION_SECRET, IP_LOCATION: "off", TRUST_PROXY: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
@@ -103,6 +105,13 @@ export class TestServer {
     return person;
   }
 
+  /** The same for someone signed in: one of the people tokens() made. */
+  async signedIn(name: string, canvasId?: string): Promise<Person> {
+    const person = await Person.connect(this.url, name, canvasId, sessionOf(name));
+    this.people.push(person);
+    return person;
+  }
+
   /** A new canvas, owned by `owner`. */
   async canvas(owner: string, template: CanvasTemplate = "blank"): Promise<string> {
     const person = await this.person(owner);
@@ -150,6 +159,9 @@ export class TestServer {
   }
 }
 
+/** The cookie of someone signed in, as auth.ts sets it. */
+export const sessionOf = (name: string) => `${SESSION_COOKIE}=${sign({ a: `github:${name}` }, SESSION_SECRET, SESSION_TTL_MS)}`;
+
 let people = 0;
 
 /** One browser tab, without the browser: its connection, and every message it has been sent. */
@@ -164,10 +176,10 @@ export class Person {
     readonly address: string,
   ) {}
 
-  static async connect(url: string, name: string, canvasId?: string): Promise<Person> {
+  static async connect(url: string, name: string, canvasId?: string, cookie?: string): Promise<Person> {
     const n = ++people;
     const address = `10.0.${n >> 8}.${n & 255}`;
-    const ws = new WebSocket(`${url.replace("http", "ws")}/ws`, { headers: { "x-forwarded-for": address } });
+    const ws = new WebSocket(`${url.replace("http", "ws")}/ws`, { headers: { "x-forwarded-for": address, ...(cookie && { cookie }) } });
     const person = new Person(name, ws, address);
     ws.on("message", (raw) => {
       person.messages.push(JSON.parse((raw as Buffer).toString()) as ServerMessage);

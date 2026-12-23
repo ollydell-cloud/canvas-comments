@@ -254,7 +254,7 @@ Tests sit next to the code they test, as `*.test.ts` (and `*.test.mjs` for `scri
 | File | Covers |
 |---|---|
 | `src/server/threads.test.ts` | The comment rules: validation and limits, replies, editing, likes, resolving, and every deletion case |
-| `src/server/server.test.ts` | The whole server: see [Server tests](#server-tests) |
+| `src/server/server.test.ts`, `src/server/threadMessages.test.ts` | The whole server: see [Server tests](#server-tests) |
 | `src/server/rateLimit.test.ts` | Token buckets, per-visitor limits, and which `X-Forwarded-For` entry is trusted |
 | `src/server/store.test.ts` | Saving and loading thread files: defaults for older files, positions for threads without one, unreadable files, unsafe ids |
 | `src/client/playback.test.ts` | Playback order and finding your place when a comment disappears |
@@ -270,6 +270,8 @@ When you change a rule in `threads.ts`, change or add its test in the same commi
 For every kind of item it checks what they have in common: who's told of a change and who gets the answer, comments going along, the history, locked items and canvases, undoing an assistant's change, and that an assistant's change tells everyone the same as a person's. It also restarts the server and checks that everything is still there.
 
 - **A new item kind** needs an entry in `KINDS`.
+- **Comments and threads** have a file of their own, `threadMessages.test.ts`: every message about them, who's told and refused, the history, typing, mentions, and what's kept over a restart.
+- **Someone signed in** connects with `server.signedIn(name, canvasId)`, after `server.tokens()` has made their account.
 - **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, `sees()`, which waits for a message, and `settled()`, and `server.assistant(token)` with `call()`.
 - **Answered isn't finished:** the server answers a change before it has written the history and laid out frames. Wait for what you check with `sees()`, or with `settled()` to check that something wasn't sent.
 - **Tidying up:** `server.clear()` runs after each test and deletes the canvases it made with `server.canvas()`, since a server holds only so many.
