@@ -181,8 +181,16 @@ export const WIDGET_RULES: ItemRules<StoredWidget, WidgetChange> = {
   plural: "widgets",
   max: LIMITS.widgetsMax,
   update: (widget, fields, author) => updateWidget(widget, cleanWidgetFields(fields), author),
-  // Given only a width or a height, the other stays as it is.
-  fromAssistant: (widget, { x, y, w, h, z }) => ({ x, y, z, ...pairedSize(widget, w, h, false) }),
+  // Given only a width or a height, the other stays as it is; another feed keeps the view if it can.
+  fromAssistant: (widget, { x, y, w, h, z, feed, view, key }) => ({
+    x,
+    y,
+    z,
+    feedId: feed,
+    view: view ?? (feed === undefined || !feedInfo(feed) || viewsFor(feed).includes(widget.view) ? undefined : viewsFor(feed)[0]),
+    key,
+    ...pairedSize(widget, w, h, false),
+  }),
   toPublic: publicWidget,
   subject: (widget) => excerpt(widgetSubject(widget)),
   history: { setup: "widget.edited", position: "widget.moved", size: "widget.resized", order: null },

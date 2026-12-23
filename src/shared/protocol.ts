@@ -183,6 +183,8 @@ export interface FeedInfo {
    * update, so a still map reads as waiting, not stuck.
    */
   polled?: boolean;
+  /** The keys it has, when they're always the same: an assistant's widget can show one of them (list_feeds). Others' come and go. */
+  keys?: readonly string[];
   /** For positions: what each key is, one and several, and what its label is. Default GEO_WORDS. */
   words?: GeoWords;
   /**
@@ -286,9 +288,16 @@ export const RENAMED_FEEDS: Readonly<Record<string, string>> = {
  */
 export const FEEDS: readonly FeedInfo[] = [
   { id: "sim.vehicles", name: "Buses (simulated)", kind: "geo_point", about: "Buses moving along five routes, every second", everyMs: 1000 },
-  { id: "sim.prices", name: "Prices (simulated)", kind: "price_tick", about: "Four made-up share prices, several times a second", everyMs: 250 },
+  {
+    id: "sim.prices",
+    name: "Prices (simulated)",
+    kind: "price_tick",
+    about: "Four made-up share prices, several times a second",
+    everyMs: 250,
+    keys: ["NORD", "KITE", "OPAL", "VEGA"],
+  },
   { id: "sim.alerts", name: "Service alerts (simulated)", kind: "status_event", about: "Made-up service messages, every few seconds", everyMs: 8000 },
-  { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service", everyMs: 1000 },
+  { id: "sim.riders", name: "Riders (simulated)", kind: "counter", about: "Riders today and buses in service", everyMs: 1000, keys: ["riders", "vehicles"] },
   {
     id: "sim.aircraft",
     name: "Aircraft (simulated)",
@@ -352,6 +361,7 @@ export const FEEDS: readonly FeedInfo[] = [
     kind: "price_tick",
     about: "Bitcoin, Ether, Solana and Dogecoin in US dollars, streamed from Coinbase with every trade",
     everyMs: 1000,
+    keys: ["BTC-USD", "ETH-USD", "SOL-USD", "DOGE-USD"],
   },
 ];
 

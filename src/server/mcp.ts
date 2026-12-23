@@ -3,8 +3,16 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod";
-import type { OwnValues } from "../shared/protocol.js";
 import {
+  AIRCRAFT_AT_FEED,
+  airportFeed,
+  type FeedInfo,
+  FEEDS,
+  FLIGHT_FEED,
+  type OwnValues,
+  viewsFor,
+  WIDGET_VIEWS,
+  type WidgetView,
   LIMITS,
   NOTE_COLORS,
   GRID_SIZE,
@@ -54,6 +62,7 @@ import {
   modelName,
   searchModels,
 } from "../shared/modelLibrary.js";
+import { fold, searchAirports } from "../shared/airportSearch.js";
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
@@ -88,6 +97,8 @@ export interface McpData {
   models(canvasId: string): CanvasModel[];
   shapes(canvasId: string): Shape[];
   strokes(canvasId: string): Stroke[];
+  /** The feeds that need a key and have one here (ClientConfig). */
+  keyedFeeds(): readonly string[];
   /** Items assistants are working on now (claims.ts). */
   claims(canvasId: string): ItemClaim[];
   /** The items hidden from everyone, and those locked, by id (flags.ts). */
@@ -111,7 +122,7 @@ export interface McpWrites {
   reply(author: string, threadId: string, text: string, replyTo: string | null): Promise<Thread>;
   resolve(author: string, threadId: string, resolved: boolean): Promise<Thread>;
   addNote(author: string, canvasId: string, text: string, x: number, y: number, color: NoteColor): Promise<Note>;
-  /** A new note, checklist, diagram, shape or 3D model on the canvas, on top of the others (ADD_KINDS). */
+  /** A new note, checklist, diagram, shape, 3D model, video or widget on the canvas, on top of the others (ADD_KINDS). */
   /** `into`: a frame with a layout to put it in, and its place in the order. */
   addItem(author: string, canvasId: string, item: NewItem, into?: Into): Promise<ChangedItem>;
   /**
@@ -201,13 +212,12 @@ export interface ItemMove {
 }
 
 /** The kinds of item add_item can add, and update_item can change all of. */
-export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model"] as const;
+export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model", "video", "widget"] as const;
 /**
  * The kinds of item the tools can move, resize, layer, line up, delete and bring back, but not add or
- * change otherwise: a picture's file, a video's link, a widget's feed and a highlighter
- * stroke's line stay as people made them.
+ * change otherwise: a picture's file and a highlighter stroke's line stay as people made them.
  */
-export const PLACE_KINDS = ["image", "video", "widget", "stroke"] as const;
+export const PLACE_KINDS = ["image", "stroke"] as const;
 /** Every kind of item the item tools work on. */
 export const ITEM_KINDS = [...ADD_KINDS, ...PLACE_KINDS] as const;
 export type AddKind = (typeof ADD_KINDS)[number];
@@ -274,11 +284,14 @@ export type NewItem =
       curves?: number[] | null;
       closed?: boolean;
     }
-  | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook };
+  | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook }
+  | { kind: "video"; x: number; y: number; w?: number; h?: number; url: string }
+  /** `view`: left out, the feed's first (viewsFor()). */
+  | { kind: "widget"; x: number; y: number; w?: number; h?: number; feed: string; view?: WidgetView; key?: string | null };
 
 /**
  * updateItem's fields: each only for the kinds that have it (text: notes and shapes; color: notes; title and tasks: checklists;
- * mermaid: diagrams; w: all but notes and strokes; h: all but notes, checklists and strokes; style: shapes; model and look: 3D models). x and y go together.
+ * mermaid: diagrams; w: all but notes and strokes; h: all but notes, checklists and strokes; style: shapes; model and look: 3D models; url: videos; feed, view and key: widgets). x and y go together.
  */
 export interface ItemChanges {
   style?: ShapeStyle;
@@ -305,6 +318,12 @@ export interface ItemChanges {
   /** A checklist's whole list, in order: a task with an id keeps it, one without is new, and tasks left out are removed. */
   tasks?: { id?: string; text: string; done?: boolean }[];
   mermaid?: string;
+  /** A video's link. */
+  url?: string;
+  /** What a widget shows: its feed, how, and which of the feed's things (null for all). */
+  feed?: string;
+  view?: WidgetView;
+  key?: string | null;
 }
 
 /** An item as it is after a change, with its kind. */
@@ -603,6 +622,27 @@ export function listModels(query = "", category: ModelCategory | null = null) {
   };
 }
 
+/** Words in a question about feeds that say nothing about which: airports are found by the rest. */
+const FEED_WORDS = new Set("a an any around at by data feed feeds flight flights from in is live near now of on over plane planes show the to".split(" "));
+/** The most airports listed for one question. */
+const AIRPORTS_SHOWN = 10;
+
+/** The feeds a widget can show here, all or those matching some words; `keyed`: those that need a key and have it. */
+export function listFeeds(keyed: readonly string[], query = "") {
+  const view = (f: FeedInfo) => ({ id: f.id, name: f.name, about: f.about, views: viewsFor(f.id), ...(f.keys && { keys: f.keys }) });
+  const here = FEEDS.filter((f) => !f.needsKey || keyed.includes(f.id));
+  const words = fold(query)
+    .split(/[^\p{L}\p{N}.]+/u)
+    .filter((w) => w && !FEED_WORDS.has(w));
+  if (words.length === 0) return { feeds: here.map(view) };
+  const matching = here.filter((f) => words.every((w) => fold(`${f.id} ${f.name} ${f.about}`).includes(w)));
+  const place = words.filter((w) => w !== "aircraft" && w !== "airport" && w !== "airports").join(" ");
+  const airports = place ? searchAirports(place).slice(0, AIRPORTS_SHOWN) : [];
+  const near = airports.flatMap((a) => (matching.some((f) => f.airport === a.code) ? [] : airportFeed(a)));
+  const feeds = [...matching, ...near].map(view);
+  return feeds.length > 0 ? { feeds } : { feeds, note: "Nothing matches: leave query out to see them all." };
+}
+
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -834,6 +874,21 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
   );
 
   add(
+    "list_feeds",
+    {
+      title: "List the live data",
+      description:
+        "The live data a widget can show (kind widget in add_item, feed in update_item): each feed's id, name, what it is, its views (map, chart, table, kpi for one number, or 3d), " +
+        "and its keys when it has a few that can be shown alone. With query, also aircraft near matching airports, by city, name, country or code. Not listed: " +
+        `aircraft around any point (${AIRCRAFT_AT_FEED}<latitude>,<longitude>, such as ${AIRCRAFT_AT_FEED}59.33,18.07) and one flight wherever it is (${FLIGHT_FEED}<callsign>, such as ${FLIGHT_FEED}SAS903). ` +
+        "The simulated ones are made up, for trying things out: say so if you use one. The values themselves can't be read here.",
+      inputSchema: { query: z.string().max(200).optional().describe("Only feeds matching these words, such as trains, bitcoin or a city. Default all.") },
+      annotations: { title: "List the live data", ...READ_ONLY },
+    },
+    async ({ query }) => json(listFeeds(data.keyedFeeds(), query)),
+  );
+
+  add(
     "search_comments",
     {
       title: "Search comments",
@@ -1036,6 +1091,14 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     })
     .describe("A 3D model's look: kind model only.");
   const model = z.string().max(64);
+  const url = z.string().min(1).max(LIMITS.videoUrlMax);
+  const feed = z.string().min(1).max(100);
+  const view = z.enum(WIDGET_VIEWS);
+  const key = z
+    .string()
+    .max(LIMITS.feedKeyMax)
+    .nullable()
+    .describe("One of the feed's keys from list_feeds, such as one price, to show only that; null for all of them.");
   const tasks = z.array(z.object({ id: z.string().max(100).optional(), text: z.string().min(1).max(500), done: z.boolean().optional() })).max(100);
   const itemIds = z.array(z.string().max(100)).min(1).max(MAX_BATCH).describe(`Items' ids from get_canvas, at most ${MAX_BATCH}.`);
 
@@ -1071,23 +1134,26 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     closed: closed.optional(),
     smooth: smooth.optional(),
     corners: corners.optional(),
-    w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
-    h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
+    w: length.optional().describe("Its width (all but notes)."),
+    h: length.optional().describe("Its height (all but notes and checklists)."),
     text: z.string().max(5000).optional().describe("A note's or shape's text. A path's is its name, not drawn: give one, so people can find it in the layers."),
     color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
     title: z.string().min(1).max(200).optional().describe("A checklist's title."),
-    source: z.string().min(1).max(LIMITS.diagramSourceMax).optional().describe("A diagram's Mermaid text."),
     tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
     mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
     style: style.optional(),
     model: model.optional().describe("A 3D model's id in the library, from list_models."),
     look: look.optional(),
+    url: url.optional().describe("A video's link."),
+    feed: feed.optional().describe("A widget's feed: its id from list_feeds."),
+    view: view.optional().describe("How a widget shows its feed. Default the first of the feed's views in list_feeds."),
+    key: key.optional(),
   };
 
   add(
     "add_item",
     {
-      title: "Add a note, checklist, diagram, shape or 3D model",
+      title: "Add a note, checklist, diagram, shape, 3D model, video or live data",
       description:
         `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
@@ -1096,13 +1162,16 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "For a freeform shape or line (an island, a street, a route), give points, closed, smooth for curves, text (its name) and style, and no x, y, w or h. " +
         "To put it in a frame with a layout, give frame (and index) instead of x and y. " +
         "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
-        "Pictures, videos, widgets and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
+        "kind video: url, a link to a video on YouTube, Vimeo, Loom or Google Drive, or to a video file; size w, h (480 × 302 by default). " +
+        "Use a link you were given or that's on the canvas, never one from memory: a wrong one shows an empty player. " +
+        "kind widget: live data that keeps itself up to date: feed (its id from list_feeds, required), view, key, and size w, h (at least 160 each). " +
+        "Pictures and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
         ...itemFields,
       },
-      annotations: { title: "Add a note, checklist, diagram, shape or 3D model", ...WRITES },
+      annotations: { title: "Add a note, checklist, diagram, shape, 3D model, video or live data", ...WRITES },
     },
     async (args) =>
       change(async () => {
@@ -1118,7 +1187,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     {
       title: "Add many items at once",
       description:
-        `Adds several notes, checklists, diagrams, shapes and 3D models to a canvas at once, as ${author}: one change, which undo_last_change takes back whole. ` +
+        `Adds several notes, checklists, diagrams, shapes, 3D models, videos and widgets to a canvas at once, as ${author}: one change, which undo_last_change takes back whole. ` +
         "Use it instead of add_item for more than one item: a drawing, a page, a set of cards. Each has add_item's fields; later ones are drawn on top. " +
         "To build a page in one call, give a frame with a layout a ref, and later items that ref as their frame: frames can go in frames this way too. " +
         `If one item is wrong, nothing is added, and the answer says which. At most ${LIMITS.batchMax} in a call; for a big drawing, make several calls. ` +
@@ -1229,6 +1298,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
                       .optional()
                       .describe(`A note's colour: ${NOTE_COLORS.join(", ")}.`),
                     title: z.string().min(1).max(200).optional().describe("A checklist's title."),
+                    mermaid: z.string().min(1).max(LIMITS.diagramSourceMax).optional().describe("A diagram's Mermaid source."),
                   }),
                 )
                 .max(LIMITS.componentItemsMax)
@@ -1295,7 +1365,8 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
         "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. Freeform shapes: also points (all of them, on the canvas), closed, smooth and corners. frame or index: moves it into a frame with a layout, or to another place in its order. " +
         "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
-        "Pictures, videos and widgets: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
+        "Videos: url (another video in its place). Widgets: feed (its id from list_feeds), view and key; another feed keeps the view if it can, and shows all its keys. " +
+        "Pictures: only x, y, w and h (given only w or h, one keeps its shape; anything else keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
       inputSchema: {
         canvasId,
@@ -1323,6 +1394,10 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         style: style.optional(),
         model: model.optional().describe("Another library model to put in a 3D model's place, from list_models."),
         look: look.optional(),
+        url: url.optional().describe("A video's new link."),
+        feed: feed.optional().describe("A widget's new feed."),
+        view: view.optional().describe("How a widget shows its feed."),
+        key: key.optional(),
       },
       annotations: { title: "Change an item", ...WRITES, idempotentHint: true },
     },
@@ -1526,10 +1601,34 @@ export function newItem(args: {
   closed?: boolean;
   smooth?: boolean;
   corners?: number[];
+  url?: string;
+  feed?: string;
+  view?: WidgetView;
+  key?: string | null;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners, url, feed, view, key } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners })
+    const given = Object.entries({
+      w,
+      h,
+      text,
+      color,
+      title,
+      tasks,
+      mermaid,
+      style,
+      model,
+      look,
+      layout,
+      points,
+      closed,
+      smooth,
+      corners,
+      url,
+      feed,
+      view,
+      key,
+    })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -1555,6 +1654,14 @@ export function newItem(args: {
       others(["w", "h", "model", "look"]);
       if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");
       return { kind, x, y, w, h, model, look };
+    case "video":
+      others(["w", "h", "url"]);
+      if (url === undefined) throw new UserError("A video needs its link, url.");
+      return { kind, x, y, w, h, url };
+    case "widget":
+      others(["w", "h", "feed", "view", "key"]);
+      if (feed === undefined) throw new UserError("A widget needs feed, the id of what it shows: list_feeds has them.");
+      return { kind, x, y, w, h, feed, view, key };
   }
 }
 
@@ -1588,7 +1695,7 @@ function copyEntry(
     w?: number;
     frame?: string;
     index?: number;
-    changes?: ({ item: string } & CopyEntry["own"][number]["fields"])[];
+    changes?: ({ item: string; mermaid?: string } & Omit<CopyEntry["own"][number]["fields"], "source">)[];
   },
   i: number,
 ): CopyEntry {
@@ -1596,7 +1703,7 @@ function copyEntry(
   const placed = x !== undefined && y !== undefined;
   if (frame === undefined ? !placed || index !== undefined : x !== undefined || y !== undefined)
     throw new UserError(`Nothing was added. Copy ${i + 1}: give x and y, or a frame with a layout to put it in (and index): one or the other.`);
-  const own = changes.map(({ item, ...fields }) => ({ of: item, fields }));
+  const own = changes.map(({ item, mermaid, ...fields }) => ({ of: item, fields: { ...fields, ...(mermaid !== undefined && { source: mermaid }) } }));
   return { component, ...(placed ? { at: { x, y } } : { into: { frame, index } }), ...(w !== undefined && { w }), own };
 }
 
@@ -1707,7 +1814,7 @@ export function itemView(changed: ChangedItem) {
     }
     case "widget": {
       const w = changed.item;
-      return { kind: "widget" as const, id: w.id, ...at, w: Math.round(w.w), h: Math.round(w.h), feed: w.feedId, view: w.view };
+      return { kind: "widget" as const, id: w.id, ...at, w: Math.round(w.w), h: Math.round(w.h), feed: w.feedId, view: w.view, key: w.key };
     }
     case "model":
       return { kind: "model" as const, ...modelView(changed.item) };

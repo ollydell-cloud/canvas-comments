@@ -37,6 +37,7 @@ describe("simulated feeds", () => {
       for (let round = 0; round < 20; round++) for (const fn of timers.splice(0)) fn();
       stop();
       expect(events.length, feed.id).toBeGreaterThan(0);
+      if (feed.keys) expect(new Set(events.map((e) => e.key)), feed.id).toEqual(new Set(feed.keys));
       for (const raw of events) expect(normalize(feed.id, feed.kind, raw, 1_000_000), `${feed.id} ${JSON.stringify(raw)}`).not.toBeNull();
     }
   });

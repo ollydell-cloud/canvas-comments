@@ -11,6 +11,7 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
+│   │   ├── airportSearch.ts   searchAirports(): finding airports by city, name, code or country; countryName(). For the app and the assistants' tools
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── checklist.ts       A checklist's height from its tasks, and each canvas type's starting checklists
@@ -268,7 +269,7 @@ sidebar_label: Project structure
 │       ├── aircraft.test.ts   Tests for the aircraft and airline tables
 │       ├── speedUnits.ts      Units: tables' speed units (km/h, mph, knots, Mach): formatSpeed(), speedOfSound(), useSpeedUnit(); metric or imperial, useUnitSystem(), formatDistance(), formatAltitude()
 │       ├── speedUnits.test.ts Tests for the units
-│       ├── airports.ts        searchAirports(): finding airports by city, name, code or country; countryName()
+│       ├── airports.ts        Airports by city, and near each other, for the airport map
 │       ├── airports.test.ts   Tests for the airport search
 │       ├── config.ts          useConfig(): the server's settings for the browser (GET /api/config), fetched once they arrive (a failure asked again)
 │       ├── theme.tsx          Light and dark theme: the saved choice, the browser setting, and the Theme button

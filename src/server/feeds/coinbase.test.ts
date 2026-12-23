@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FEEDS } from "../../shared/protocol.js";
-import { type SocketLike, coinbasePrices, tickerEvent } from "./coinbase.js";
+import { COINBASE_PRODUCTS, type SocketLike, coinbasePrices, tickerEvent } from "./coinbase.js";
 import { normalize } from "./normalize.js";
 import type { RawEvent } from "./normalize.js";
 import { fakeClock } from "./testkit.js";
@@ -43,6 +43,10 @@ function setup() {
   }).start((e) => events.push(...e));
   return { sockets, events, logs, stop, advance };
 }
+
+it("the feed says which prices it has", () => {
+  expect(FEEDS.find((f) => f.id === "coinbase.crypto")!.keys).toEqual(COINBASE_PRODUCTS);
+});
 
 describe("tickerEvent", () => {
   it("reads a ticker as a price the hub accepts, and ignores everything else", () => {

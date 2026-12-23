@@ -1403,9 +1403,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **An AI assistant can be moved or deleted by another:** one answering a question can't be deleted (it would lose the answer), but can be moved.
 - **Strokes now take space:** `find_space` steps around highlights, which sometimes marked something rather than sitting beside it.
 
-**Update:** Assistants can add, edit and replace 3D models too (139).
+**Update:** Assistants can add, edit and replace 3D models too (139), and videos and widgets (165).
 
-**Revisit when:** people ask an assistant to add pictures, videos or widgets, or to change what they show.
+**Revisit when:** people ask an assistant to add pictures.
 
 ### 135. Aircraft move on between polls by dead reckoning in the browser, and glide to each new position
 
@@ -1910,6 +1910,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Live data and 3D models in many copies** cost each browser as much as that many ordinary ones.
 
 **Revisit when:** people want to swap which component an inner copy follows in one copy of the outer one, or a height of its own.
+
+### 165. Assistants add videos by a link they were given, and live data from a list
+
+**Decision:** `add_item`, `add_items` and `update_item` take videos (`url`) and widgets (`feed`, `view`, `key`), by the same rules as people's. A new tool, `list_feeds`, says what live data there is. An assistant is refused a feed that isn't set up on this server, or a key the feed hasn't got. Pictures are left for later.
+
+**Why:**
+- **An empty widget tells nobody why:** the app only offers people what works. An assistant writes the ids itself, so it gets an error that says what to do instead.
+- **A list, not ids in the description:** there are hundreds of airports, and which feeds work depends on the server's keys.
+- **Links only from people:** a model remembers video links wrongly, and nothing here can check that one exists. The tools and the assistant's instructions say so.
+- **Pictures need more:** the server would fetch an address someone else chose, which must be kept from reaching its own network, and count it against the upload quota.
+
+**Cost:**
+- **An assistant can still add a wrong video:** the instructions make it unlikely, not impossible.
+- **It can't read live data's values:** they come over the WebSocket while someone watches. It can show a price, not answer what it is.
+
+**Revisit when:** people ask assistants about the values in live data.
 
 ## Not done yet
 

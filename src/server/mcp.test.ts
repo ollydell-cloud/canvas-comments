@@ -13,6 +13,7 @@ import {
   handleMcp,
   itemView,
   listCanvases,
+  listFeeds,
   listModels,
   newItem,
   readCanvas,
@@ -98,6 +99,7 @@ function data(threads: Thread[]): McpData {
     models: () => [],
     shapes: () => [],
     strokes: () => [],
+    keyedFeeds: () => [],
     claims: () => [],
     flags: () => ({ hidden: [], locked: [] }),
   };
@@ -372,6 +374,46 @@ describe("newItem", () => {
   });
 });
 
+describe("videos and live data", () => {
+  it("need a link or a feed, and take only their own fields", () => {
+    expect(newItem({ kind: "video", x: 1, y: 2, url: "https://vimeo.com/76979871", w: 600 })).toMatchObject({
+      kind: "video",
+      url: "https://vimeo.com/76979871",
+      w: 600,
+    });
+    expect(newItem({ kind: "widget", x: 1, y: 2, feed: "sim.prices", view: "kpi", key: "NORD" })).toMatchObject({
+      kind: "widget",
+      feed: "sim.prices",
+      view: "kpi",
+      key: "NORD",
+    });
+    expect(() => newItem({ kind: "video", x: 1, y: 2 })).toThrow("A video needs its link");
+    expect(() => newItem({ kind: "widget", x: 1, y: 2 })).toThrow(/list_feeds/);
+    expect(() => newItem({ kind: "video", x: 1, y: 2, url: "https://vimeo.com/76979871", feed: "sim.prices" })).toThrow("A video has no feed.");
+    expect(() => newItem({ kind: "note", x: 1, y: 2, url: "https://vimeo.com/76979871" })).toThrow("A note has no url.");
+  });
+
+  it("lists the feeds this server has, with how each can be shown and what in it", () => {
+    const { feeds } = listFeeds([]);
+    expect(feeds).toContainEqual(expect.objectContaining({ id: "sim.prices", views: ["chart", "kpi", "table"], keys: ["NORD", "KITE", "OPAL", "VEGA"] }));
+    expect(feeds.find((f) => f.id === "sim.vehicles")).not.toHaveProperty("keys");
+    expect(feeds.some((f) => f.id === "oxyfi.trains")).toBe(false); // it needs a key, which isn't here
+    expect(listFeeds(["oxyfi.trains"]).feeds.some((f) => f.id === "oxyfi.trains")).toBe(true);
+  });
+
+  it("finds feeds by words, and aircraft by the place", () => {
+    const ids = (query: string) => listFeeds([], query).feeds.map((f) => f.id);
+    expect(ids("trains in Finland")).toEqual(["digitraffic.trains"]);
+    expect(ids("bitcoin")).toEqual(["coinbase.crypto"]);
+    expect(ids("flights near Stockholm")).toContain("aircraft.ARN");
+    expect(ids("aircraft near São Paulo").every((id) => id.startsWith("aircraft."))).toBe(true);
+    expect(ids("heathrow")).toEqual(["aircraft.LHR"]); // once, though it's listed too
+    expect(ids("Japan").length).toBeLessThanOrEqual(10);
+    expect(listFeeds([], "weather on mars")).toMatchObject({ feeds: [], note: expect.stringContaining("Nothing matches") });
+    expect(ids("live data")).toEqual(ids(""));
+  });
+});
+
 describe("3D models", () => {
   const cube = {
     id: "m1",
@@ -546,7 +588,10 @@ function fakeWrites() {
       calls.push(["addItem", author, canvasId, item]);
       if (item.kind === "diagram") return { kind: "diagram", item: { ...diagram, canvasId, x: item.x, y: item.y, source: item.mermaid } };
       if (item.kind === "checklist") return { kind: "checklist", item: { ...checklist, canvasId, x: item.x, y: item.y, title: item.title ?? "Checklist" } };
-      return { kind: "note", item: { ...note, canvasId, x: item.x, y: item.y, text: item.kind === "model" ? item.model : (item.text ?? "") } };
+      return {
+        kind: "note",
+        item: { ...note, canvasId, x: item.x, y: item.y, text: item.kind === "model" ? item.model : ("text" in item && item.text) || "" },
+      };
     },
     async addItems(author, canvasId, entries) {
       calls.push(["addItems", author, canvasId, entries]);
@@ -671,7 +716,7 @@ describe("handleMcp over HTTP", () => {
     expect(client.getServerVersion()).toMatchObject({ name: "canvas-comments", version: "1.2.3" });
 
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "list_models", "search_comments"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "list_feeds", "list_models", "search_comments"]);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
 
     expect(result(await client.callTool({ name: "list_canvases", arguments: {} })).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
@@ -725,6 +770,7 @@ describe("handleMcp over HTTP", () => {
       "find_space",
       "get_canvas",
       "list_canvases",
+      "list_feeds",
       "list_models",
       "make_component",
       "move_items",
@@ -990,6 +1036,7 @@ describe("handleMcp over HTTP", () => {
       "find_space",
       "get_canvas",
       "list_canvases",
+      "list_feeds",
       "list_models",
       "reply",
       "resolve_thread",

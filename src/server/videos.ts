@@ -127,7 +127,7 @@ export const VIDEO_RULES: ItemRules<StoredVideo, VideoChange> = {
   max: LIMITS.videosMax,
   update: (video, fields, author) => updateVideo(video, cleanVideoFields(fields), author),
   // Given only a width or a height, the other stays as it is.
-  fromAssistant: (video, { x, y, w, h, z }) => ({ x, y, z, ...pairedSize(video, w, h, false) }),
+  fromAssistant: (video, { x, y, w, h, z, url }) => ({ x, y, z, url, ...pairedSize(video, w, h, false) }),
   toPublic: publicVideo,
   subject: videoSubject,
   history: { url: "video.changed", position: "video.moved", size: "video.resized", order: null },
