@@ -6,13 +6,12 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts, STROKE_RULES in strokes.ts, SHAPE_RULES in shapes.ts); what's the same for every kind is here.
- * Every kind but 3D models, which still have a copy of their own in index.ts. See
- * DECISIONS.md (152).
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts, STROKE_RULES in strokes.ts, SHAPE_RULES in shapes.ts, MODEL_RULES in models.ts); what's the same for every kind is here.
+ * See DECISIONS.md (152).
  */
 
-/** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget" | "stroke" | "shape";
+/** The kinds of item: every one works this way. */
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget" | "stroke" | "shape" | "model";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -28,8 +27,8 @@ export interface StoredItem {
 /** The fields of an update as they were sent, not checked yet. */
 export type ItemUpdate = Readonly<Record<string, unknown>>;
 
-/** An assistant's change to an item; `z` comes from arranging and undoing. */
-export type AssistantChanges = ItemChanges & { z?: number };
+/** An assistant's change to an item: its tools' fields, `z` from arranging and undoing, and a model's part and piece, which only undoing brings back. */
+export type AssistantChanges = ItemChanges & { z?: number; part?: string | null; piece?: number | null };
 
 /** How long after a line in the history the same person's edits to the same item are still part of it. */
 export const EDIT_WINDOW_MS = 2 * 60_000;

@@ -1701,9 +1701,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** someone fills canvases with it, or 500 is too few.
 
-### 152. Every kind of item but 3D models is changed in one place, by people and assistants alike
+### 152. Every kind of item is changed in one place, by people and assistants alike
 
-**Decision:** Changing, deleting and bringing back an item, of any kind but a 3D model, is done by one class, `SharedItems` in `sharedItems.ts`, for people's messages and assistants' tools. What's particular to a kind (its checks, name, most per canvas, history lines, and how an assistant's fields become its own) is one object beside its rules, such as `IMAGE_RULES` and `NOTE_RULES`. Before that, tests of the running server (`server.test.ts`) were written for all nine kinds, and passed on the code as it was.
+**Decision:** Changing, deleting and bringing back an item, of any kind, is done by one class, `SharedItems` in `sharedItems.ts`, for people's messages and assistants' tools. What's particular to a kind (its checks, name, most per canvas, history lines, and how an assistant's fields become its own) is one object beside its rules, such as `IMAGE_RULES` and `NOTE_RULES`. Before that, tests of the running server (`server.test.ts`) were written for all nine kinds, and passed on the code as it was.
 
 **Why:**
 - **The same rules were written twice for each kind:** once in `handle()` and again in `applyItemChanges()`, `softDelete()` and `bringBack()`. Nothing but care kept them the same.
@@ -1714,15 +1714,15 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Then widgets (23 Dec 2026).** They needed one, outside the rules: `around`, given where the kind is set up in `index.ts`, which starts and stops the feeds a change adds or leaves unused.
 - **Then highlighter strokes (23 Dec 2026).** They needed one: `leavesComments`, as comments don't go along with a line. Erasing changes several strokes at once and stays in `index.ts`.
 - **Then shapes and frames (23 Dec 2026),** after the pen tool. `leavesComments` became a question about the change, as comments stay on a freeform shape that's redrawn but follow one that's moved. A frame's layout is an update too, whose new size has no line of its own (`unsaid`). `leavesComments` is now `commentsMove`, how far they go: a line that becomes a box has another corner for its `x` and `y`, so its comments follow its middle instead.
+- **Then 3D models (23 Dec 2026),** the last. They needed nothing new. A change can wait for an uploaded file, but `index.ts` waits before it asks for the model, as it did before, so the shared path still changes an item in one go. Taking a model apart, and undoing that, changes several at once and stays in `index.ts`.
 - **Tests of the whole server:** `index.ts` had none, and moving code without them would rely on trying everything by hand.
 
 **Cost:**
-- **Two ways at once** until the other kinds move: `index.ts` still has a copy each for those.
 - **Less exact types:** messages are put together from the kind's name (`image.upsert`), so TypeScript doesn't check their shape. The tests do.
 - **Only the server's changes:** adding an item was in one place already (decision 151), and the app still has code for each kind in `App.tsx`, `undo.ts` and `useUndo.ts`.
 - **The tests take about fifteen seconds,** more than any others, as they start a real server.
 
-**Revisit when:** 3D models move, the last kind: a change can wait for a file, and several change at once when one is taken apart. If that needs more in `ItemRules` than it takes out of `index.ts`, leave them.
+**Revisit when:** a new kind needs more in `ItemRules` than it would take in code of its own.
 
 ### 153. A freeform shape is a shape whose points are stretched to its box
 
