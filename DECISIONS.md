@@ -1816,13 +1816,31 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** one item in a row should fill what's left and the others not, or components need sizes per instance.
 
+### 158. A few main flows are tested in Chrome, on every pull request
+
+**Decision:** `browser-tests/` opens the built app in Chrome, as one or two people, on the real server with an empty data folder: comments, items, drawing, the dashboard, reconnecting and a phone. `npm run test:browser` runs them, and so does CI, after the build. They use Vitest, `playwright-core` and the server tests' `TestServer`, and the Chrome that's already on the computer or CI's runner.
+
+**Why:**
+- **The app had none:** every change to it was checked by hand, and a bug that nobody noticed reached production: undo did nothing right after a task was ticked (fixed in #242, and tested now).
+- **`Board` is to be split,** which moves a lot of code without changing what it does.
+- **Vitest, not Playwright's own test runner:** one way to write tests, the server's helpers as they are, and nothing new to install.
+- **Few, and through what people see:** they press keys, click and read labels, so moving code doesn't break them.
+
+**Cost:**
+- **CI takes longer,** by about 40 seconds, and a pull request can't merge while one fails.
+- **Labels are part of the tests:** renaming a button can mean changing a test.
+- **They can fail by chance,** as browser tests do. They wait for what should show rather than for a time. If one still does, fix or remove it; don't retry it.
+
+**Not covered:** Safari and Firefox, how things look, 3D models, maps and live data, and anything that needs an AI service.
+
+**Revisit when:** they take more than a minute, or a bug in another browser reaches production.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
 
 | Not done | Add when |
 |---|---|
-| Automated UI tests (Playwright in CI) | A UI regression reaches production, or more than one person works on the client |
 | Edit history | Readers need to see what an edited comment said before |
 | Pins that follow items | Items can be moved. Use the saved item ID. |
 | Moving, adding or saving canvas items | The canvas needs more content than sticky notes (decision 59). The template items are hard-coded in `src/client/canvas/items.tsx`. |

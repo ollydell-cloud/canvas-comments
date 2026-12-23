@@ -31,3 +31,11 @@ jobs:
       - run: npm run build # app, docs and website; broken doc links fail it
         env:
           GITHUB_TOKEN: ${{ github.token }} # the changelog's releases, without the anonymous rate limit
+      - run: npm run test:browser # the built app in the runner's own Chrome
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-test-failures
+          path: browser-tests/failures # what a failed test's pages looked like: test data only
+          if-no-files-found: ignore
+          retention-days: 7

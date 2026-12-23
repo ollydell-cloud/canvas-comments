@@ -68,6 +68,7 @@ npm run typecheck   # client, server and test TypeScript projects
 npm run lint        # oxlint, including the React hooks rules; warnings fail it
 npm run format      # Prettier: formats the code (npm run format:check only checks, as CI does)
 npm test            # unit tests (Vitest); npm run test:watch reruns them as you edit
+npm run test:browser # the built app in Chrome, two people at once (after npm run build)
 npm run build       # client → dist/client, server → dist/node, docs → docs-site/build, website → site/dist
 ```
 
@@ -243,7 +244,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 
 Before pushing:
 
-1. Run `npm run format`, then `npm run typecheck`, `npm run lint`, `npm test` and `npm run build`.
+1. Run `npm run format`, then `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run test:browser` (needs Chrome).
 2. Test in a browser, with two users when the change affects realtime behaviour.
 3. For canvas changes, check panning, zooming (wheel, pinch, buttons, keys), and that pins stay on their points.
 
@@ -281,7 +282,24 @@ For every kind of item it checks what they have in common: who's told of a chang
 
 ### UI
 
-UI behaviour has no automated tests. Driving Chrome with Playwright works well for repeatable checks; keep such scripts outside the repository.
+`npm run build`, then `npm run test:browser`, runs the tests in `browser-tests/`: the built app in your own Chrome, as one or two people, on a server of its own with an empty data folder (`DECISIONS.md`, 158). They cover the main flows:
+
+| File | What it tests |
+|---|---|
+| `comments.test.ts` | Starting, answering, liking, resolving and deleting a comment, who's typing, and pins as the canvas is zoomed and moved |
+| `items.test.ts` | Sticky notes, checklists, several items at once, copy and paste, undo and redo with the keys, Layers |
+| `drawing.test.ts` | The Highlighter, the Eraser, shapes and the Pen |
+| `dashboard.test.ts` | Making, renaming, locking, copying and deleting a canvas that someone else has open |
+| `connection.test.ts` | Catching up after the server restarts, and writing a comment on a phone |
+
+- **Helpers** are in `browserkit.ts`. `App.forTests()` starts the server and Chrome; `app.together("Bo", "Eve")` gives a new canvas and a page for each person on it.
+- **Wait for what should show,** with `shows()`, `gone()`, `isAt()` or `expect.poll()`, never for a time.
+- **Undo with** `undo(page, "move note")`, which first waits for **Undo** to name the change: a change can only be undone once the server has answered it.
+- **After you change the app,** build again: the tests open `dist/client`.
+- **When one fails,** `browser-tests/failures/` has a picture of each person's page. In CI they're with the run, as **browser-test-failures**.
+- **An error on any page** fails the test, even if everything else is right.
+
+Check other UI changes by hand in a real browser. Keep throwaway scripts for that outside the repository.
 
 ### Lint
 

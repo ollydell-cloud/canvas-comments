@@ -48,11 +48,12 @@ export class TestServer {
     return this.output;
   }
 
-  private async run(): Promise<void> {
+  /** `port`: 0 for any that's free. */
+  private async run(port = 0): Promise<void> {
     // Only what it needs: a developer's own keys, database or feeds service must not reach a test.
     const { PATH, HOME, SystemRoot } = process.env;
     const child = spawn(process.execPath, ["--import", "tsx", "src/server/index.ts"], {
-      env: { PATH, HOME, SystemRoot, PORT: "0", DATA_DIR: this.dir, SESSION_SECRET, IP_LOCATION: "off", TRUST_PROXY: "1" },
+      env: { PATH, HOME, SystemRoot, PORT: String(port), DATA_DIR: this.dir, SESSION_SECRET, IP_LOCATION: "off", TRUST_PROXY: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     this.child = child;
@@ -85,12 +86,12 @@ export class TestServer {
     await gone;
   }
 
-  /** Stops it and starts it again with the same data. `whileStopped` can change its files. Everyone has to connect again. */
-  async restart(whileStopped?: (dir: string) => Promise<void>): Promise<void> {
+  /** Stops it and starts it again with the same data. `whileStopped` can change its files. Everyone has to connect again, at another address unless `samePort`. */
+  async restart(whileStopped?: (dir: string) => Promise<void>, { samePort = false } = {}): Promise<void> {
     await this.halt();
     this.output = "";
     await whileStopped?.(this.dir);
-    await this.run();
+    await this.run(samePort ? this.port : 0);
   }
 
   /** The files in the data folder with this text in their name or in them, such as a canvas's id, by their path there. */

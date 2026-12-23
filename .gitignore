@@ -9,3 +9,4 @@ data/
 docs-site/docs/technical/images.md
 docs-site/docs/user-guide/screens.md
 *.log
+browser-tests/failures/

@@ -24,6 +24,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "docs:dev": "npm start --prefix docs-site",
     "docs:build": "npm run build --prefix docs-site",
     "site:dev": "npm run dev --prefix site",
