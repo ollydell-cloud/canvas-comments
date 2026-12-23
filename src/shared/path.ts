@@ -60,3 +60,39 @@ export function onPath(path: Path & Pick<Shape, "closed" | "fill" | "strokeWidth
 
 /** A path's points on the canvas, before it's turned: for the item tools. */
 export const canvasPoints = (path: Path & Pick<Shape, "x" | "y">): number[] => drawnPoints(path).map((n, i) => tenth(n + (i % 2 === 0 ? path.x : path.y)));
+
+/** A point turned by `degrees` about (cx, cy). */
+function turned(x: number, y: number, cx: number, cy: number, degrees: number): [number, number] {
+  const a = (degrees * Math.PI) / 180;
+  const [dx, dy] = [x - cx, y - cy];
+  return [cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a)];
+}
+
+/** Each point of `points` turned by `degrees` about (cx, cy). */
+function turnAll(points: readonly number[], cx: number, cy: number, degrees: number): number[] {
+  if (degrees === 0) return [...points];
+  const out: number[] = [];
+  for (let i = 0; i < points.length; i += 2) out.push(...turned(points[i]!, points[i + 1]!, cx, cy, degrees));
+  return out;
+}
+
+/** A path's points where they're seen on the canvas, turned with it: to change them one by one. */
+export function seenPoints(path: Path & Pick<Shape, "x" | "y" | "rotation">): number[] {
+  const { x, y, w, h, rotation } = path;
+  const flat = drawnPoints(path).map((n, i) => n + (i % 2 === 0 ? x : y));
+  return turnAll(flat, x + w / 2, y + h / 2, rotation);
+}
+
+/**
+ * The points and box of a path turned by `rotation`, so that it's seen through these points on the canvas: the opposite of
+ * seenPoints(). Its box, and the middle it turns about, move with its points, but no other point does.
+ */
+export function throughPoints(seen: readonly number[], rotation: number): { x: number; y: number; w: number; h: number; points: number[] } {
+  const flat = turnAll(seen, 0, 0, -rotation);
+  const box = boxOfPoints(flat);
+  const [cx, cy] = turned(box.x + box.w / 2, box.y + box.h / 2, 0, 0, rotation);
+  return { x: tenth(cx - box.w / 2), y: tenth(cy - box.h / 2), w: box.w, h: box.h, points: fromCorner(flat) };
+}
+
+/** The fewest points a path can have: two make a line, three a shape. */
+export const fewestPoints = (closed: boolean): number => (closed ? 3 : 2);

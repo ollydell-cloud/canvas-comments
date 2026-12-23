@@ -23,7 +23,8 @@ import {
 import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES, shapeName } from "./canvas/Shapes.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
-import { retypedFields } from "../shared/shapeLook.js";
+import { retypedFields, closedFields } from "../shared/shapeLook.js";
+import { fewestPoints } from "../shared/path.js";
 import { PENDING_ASSET, isGenerated, isUploaded, modelAsset, modelName } from "../shared/modelLibrary.js";
 import { SparkIcon } from "./SparkIcon.js";
 import { previewUrl } from "./ModelBrowser.js";
@@ -66,8 +67,16 @@ interface ContextProps {
   selectedShape: Shape | null;
   /** Changes the selected shape: its type, colours or text style. */
   onShapeChange: (fields: ShapeFields) => void;
-  /** Starts writing in the selected shape. */
+  /** Starts writing in the selected shape, or changing a freeform one's points. */
   onEditShape: () => void;
+  /** The selected freeform shape's points are being changed; whether one is picked that can go. */
+  editingPoints: boolean;
+  canDeletePoint: boolean;
+  onDeletePoint: () => void;
+  /** How many points the shape being drawn with the Pen tool has, and what its buttons do. */
+  penPoints: number;
+  onPenBack: () => void;
+  onPenFinish: (closed: boolean) => void;
   /** Opens or closes the shape editor for the selected shape. */
   onEditShapeLook: () => void;
   editingShapeLook: boolean;
@@ -114,7 +123,7 @@ interface ContextProps {
 
 /** Tools that can be dragged onto the canvas. */
 export type Placeable = "note" | "diagram" | "widget" | "model" | "checklist" | "video" | "image" | "shape" | "text" | "frame" | "comment";
-const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "highlighter" && tool !== "eraser";
+const placeable = (tool: Tool): tool is Placeable => tool !== "select" && tool !== "pen" && tool !== "highlighter" && tool !== "eraser";
 /** A press that moves less than this many pixels is a click, not a drag. */
 const DRAG_SLOP = 4;
 
@@ -264,6 +273,20 @@ const TOOLS: {
     ),
   },
   {
+    tool: "pen",
+    label: "Pen",
+    key: "B",
+    title: "Draw a shape or line of any form: click to add points, then the first point to close it, or the last to end the line",
+    icon: (
+      <>
+        <path d="M5 18C5 9 10 6 18 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="5" cy="19" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="19" cy="6" r="2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M14 13v7M10.5 16.5h7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </>
+    ),
+  },
+  {
     tool: "text",
     label: "Text",
     key: "T",
@@ -291,7 +314,7 @@ const BUTTON =
 
 /**
  * The canvas's tools, a vertical bar at the left of the canvas: select, sticky note, diagram,
- * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Highlighter and Eraser can also be dragged onto the canvas. What
+ * widget, 3D model, checklist, video, highlighter, eraser and comment. Each tool but Select, Pen, Highlighter and Eraser can also be dragged onto the canvas. What
  * the chosen tool or the selection can change is in `ContextToolbar`.
  */
 export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onPlace }: Props) {
@@ -356,7 +379,7 @@ export function CanvasToolbar({ tool, onTool, color, modelAssetId, disabled, onP
         <Tooltip key={t.tool} side="right" label={t.label} keys={[t.key]} detail={t.title}>
           <button
             // A little smaller on phones and short laptop screens, so the tools, the assistant and undo fit above the zoom controls (in two columns on small phones, three on short screens).
-            className={`${BUTTON} compact:size-8 snug:size-8 ${placeable(t.tool) ? "touch-none" : ""}`}
+            className={`${BUTTON} compact:size-8 snug:size-8 low:size-7 ${placeable(t.tool) ? "touch-none" : ""}`}
             aria-pressed={tool === t.tool}
             onClick={(e) => onClick(e, t.tool)}
             onPointerDown={(e) => onPointerDown(e, t.tool)}
@@ -429,7 +452,7 @@ export function AssistantButton({
       >
         <button
           ref={ref}
-          className={`${BUTTON} relative compact:size-8 snug:size-8`}
+          className={`${BUTTON} relative compact:size-8 snug:size-8 low:size-7`}
           onClick={onClick}
           aria-pressed={open}
           aria-expanded={open}
@@ -470,6 +493,12 @@ export function ContextToolbar({
   selectedShape,
   onShapeChange,
   onEditShape,
+  editingPoints,
+  canDeletePoint,
+  onDeletePoint,
+  penPoints,
+  onPenBack,
+  onPenFinish,
   onEditShapeLook,
   editingShapeLook,
   onChangeVideo,
@@ -544,6 +573,7 @@ export function ContextToolbar({
   const forHighlighter = selectedStroke || (tool === "highlighter" && !anySelected);
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
   const forEraser = tool === "eraser" && !anySelected;
+  const forPen = tool === "pen" && !anySelected;
   if (
     !forModel &&
     !forWidget &&
@@ -554,7 +584,8 @@ export function ContextToolbar({
     !selectedImage &&
     !selectedShape &&
     !forHighlighter &&
-    !forEraser
+    !forEraser &&
+    !forPen
   )
     return null;
 
@@ -564,7 +595,9 @@ export function ContextToolbar({
       aria-label={anySelected ? "Selected item" : "Tool options"}
       className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
     >
-      {forEraser ? (
+      {forPen ? (
+        <PenOptions points={penPoints} onBack={onPenBack} onFinish={onPenFinish} disabled={disabled} />
+      ) : forEraser ? (
         <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
           {ERASER_SIZES.map((px, i) => (
             <Tooltip
@@ -655,6 +688,9 @@ export function ContextToolbar({
           downloading={downloadingFrame}
           onChange={onShapeChange}
           onEdit={onEditShape}
+          editingPoints={editingPoints}
+          canDeletePoint={canDeletePoint}
+          onDeletePoint={onDeletePoint}
           onEditLook={onEditShapeLook}
           editingLook={editingShapeLook}
           disabled={disabled}
@@ -922,6 +958,40 @@ function LayoutOptions({ layout, onChange, disabled }: { layout: FrameLayout | n
   );
 }
 
+/** The Pen tool's: what to do, and buttons for what the keys do, which phones don't have. */
+function PenOptions({ points, onBack, onFinish, disabled }: { points: number; onBack: () => void; onFinish: (closed: boolean) => void; disabled: boolean }) {
+  const button = "h-8 cursor-pointer rounded-full px-3 text-sm hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+  return (
+    <>
+      <span className="px-2 text-sm text-muted compact:hidden">Add points</span>
+      <Tooltip label="Remove the last point" keys={["Backspace"]}>
+        <button className={BUTTON} aria-label="Remove the last point" disabled={points === 0} onClick={onBack}>
+          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 6h11v12H9l-5-6z M12 9.5l5 5M17 9.5l-5 5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
+      </Tooltip>
+      <Tooltip label="Close the shape" detail="Or click its first point">
+        <button className={button} disabled={disabled || points < fewestPoints(true)} onClick={() => onFinish(true)}>
+          Close shape
+        </button>
+      </Tooltip>
+      <Tooltip label="End the line" keys={["Enter"]} detail="Or click its last point again">
+        <button className={button} disabled={disabled || points < fewestPoints(false)} onClick={() => onFinish(false)}>
+          End line
+        </button>
+      </Tooltip>
+    </>
+  );
+}
+
 function ShapeOptions({
   onLayout,
   shape,
@@ -929,6 +999,9 @@ function ShapeOptions({
   downloading,
   onChange,
   onEdit,
+  editingPoints,
+  canDeletePoint,
+  onDeletePoint,
   onEditLook,
   editingLook,
   disabled,
@@ -936,6 +1009,9 @@ function ShapeOptions({
   shape: Shape;
   onChange: (fields: ShapeFields) => void;
   onEdit: () => void;
+  editingPoints: boolean;
+  canDeletePoint: boolean;
+  onDeletePoint: () => void;
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
@@ -1095,6 +1171,53 @@ function ShapeOptions({
             <button className={BUTTON} aria-label="Edit text" disabled={disabled} onClick={onEdit}>
               <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M4 20h4L19 9l-4-4L4 16z M13 7l4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </Tooltip>
+        </>
+      )}
+      {isPath && (
+        <>
+          <span className="mx-1 h-6 w-px bg-line" />
+          <Tooltip label="Edit points" keys={["Enter"]} detail="Move, add and delete its points. Or double-click it">
+            <button className={BUTTON} aria-label="Edit points" aria-pressed={editingPoints} disabled={disabled} onClick={onEdit}>
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6.5 16.5l4-8M13.5 8.5l4 8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="12" cy="6" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="5.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                <circle cx="18.5" cy="18.5" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              </svg>
+            </button>
+          </Tooltip>
+          {editingPoints && (
+            <Tooltip label="Delete point" keys={["Delete"]} detail="Click a point first">
+              <button className={BUTTON} aria-label="Delete point" disabled={disabled || !canDeletePoint} onClick={onDeletePoint}>
+                <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="9" cy="14" r="3.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M14.5 6.5h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                </svg>
+              </button>
+            </Tooltip>
+          )}
+          <Tooltip
+            label={shape.closed ? "Open shape" : "Close shape"}
+            detail={shape.closed ? "Take away the side from the last point to the first" : "Join the last point to the first, for a fill"}
+          >
+            <button
+              className={BUTTON}
+              aria-label={shape.closed ? "Open shape" : "Close shape"}
+              disabled={disabled || (!shape.closed && (shape.points?.length ?? 0) < 6)}
+              onClick={() => onChange(closedFields(shape, !shape.closed))}
+            >
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d={shape.closed ? "M5 18L8 6l11 3-2 9" : "M5 18L8 6l11 3-2 9z"}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
               </svg>
             </button>
           </Tooltip>

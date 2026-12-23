@@ -2001,7 +2001,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
     }
     case "shape": {
       const shape = found.item;
-      const from = { x: shape.x, y: shape.y };
+      const from = { x: shape.x, y: shape.y, points: shape.points };
       // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
       const type = style?.shapeType ?? shape.type;
       const given = Object.fromEntries(
@@ -2013,7 +2013,8 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       if (done.length === 0) return false;
       await shapes.put(shape);
       broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvasId);
-      if (shape.x !== from.x || shape.y !== from.y) await moveThreads(shape.id, from, shape);
+      // Comments stay where they are on a freeform shape that's redrawn, as the points that didn't move do.
+      if (shape.points === from.points && (shape.x !== from.x || shape.y !== from.y)) await moveThreads(shape.id, from, shape);
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
@@ -3828,7 +3829,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "shape.update": {
       const shape = requireShape(ws, msg.shapeId);
       const fields = cleanShapeFields(msg as unknown as Record<string, unknown>, shape.type);
-      const from = { x: shape.x, y: shape.y };
+      const from = { x: shape.x, y: shape.y, points: shape.points };
       const changes = updateShape(shape, fields, author);
       const requestId = cleanRequestId(msg.requestId);
       if (changes.length === 0) {
@@ -3837,8 +3838,8 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       }
       await shapes.put(shape);
       publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
-      if (shape.x !== from.x || shape.y !== from.y) {
-        // Comments pinned to the shape go with it.
+      if (shape.points === from.points && (shape.x !== from.x || shape.y !== from.y)) {
+        // Comments pinned to the shape go with it, but stay where they are on a freeform one that's redrawn.
         const moved = moveNoteThreads(store.list(shape.canvasId), shape.id, shape.x - from.x, shape.y - from.y);
         await Promise.all(moved.map((t) => store.save(t)));
         if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, shape.canvasId);

@@ -81,7 +81,32 @@ Select a frame and choose **Download as image**. You get a PNG named after the f
 
 ## Freeform shapes and lines
 
-An AI assistant can draw shapes and lines of any form: an island on a map, a street, a route or an icon. Ask for one, such as "draw a map of the island with its streets, and the walk in red" (see [Ask AI about a canvas](ai-assistant-widget.md) and [Use it from an AI assistant](ai-assistants.md)). You can't draw one yourself yet.
+Draw a shape or line of any form with the **Pen** tool: an island on a map, a route, an arrow or an icon.
+
+1. Select **Pen** in the toolbar, or press **B**.
+2. Click, or tap, where each point goes. You can also press and drag to place a point exactly.
+3. Finish it:
+   - **To make a shape,** click the first point again, or select **Close shape**. It gets a fill.
+   - **To make a line,** click the last point again, press **Enter**, or select **End line**.
+
+While you draw, **Backspace**, **Undo** or the button beside **Close shape** takes back the last point. Scroll, or use two fingers, to move the canvas and carry on. If you choose another tool or press **Escape**, what you've drawn is kept as a line.
+
+An AI assistant can draw these too. Ask for one, such as "draw a map of the island with its streets, and the walk in red" (see [Ask AI about a canvas](ai-assistant-widget.md) and [Use it from an AI assistant](ai-assistants.md)).
+
+### Change its points
+
+Double-click the shape, press **Enter** with it selected, or select **Edit points** in its bar. Then:
+
+- **Move a point:** drag it.
+- **Add a point:** press the small dot in the middle of a side, and drag it where it goes. Short sides have no dot: zoom in.
+- **Delete a point:** click it, then press **Delete** or select **Delete point**. A shape keeps at least three points, and a line two.
+- **Stop:** press **Escape**, or click somewhere else.
+
+Comments on the shape stay where they are when you change its points.
+
+**Close shape** in the bar turns a line into a shape with a fill, and **Open shape** turns a shape into a line.
+
+### Move it and change its look
 
 Once it's there, it works like other shapes:
 
@@ -89,7 +114,7 @@ Once it's there, it works like other shapes:
 - **Move, resize and turn it** like a rectangle, and [copy it](#copy-a-shape-or-a-frame).
 - **Change its colours:** **Fill** for a closed shape, or the line's colour, in the bar. **Edit shape** has any colour, the outline, the thickness and the angle.
 
-It has no text of its own, and can't be replaced by another kind of shape. Its name, if the assistant gave it one, is in the [layers panel](layers.md).
+It has no text of its own, and can't be replaced by another kind of shape. If an assistant gave it a name, that's shown in the [layers panel](layers.md). Its sides are straight: there are no curves yet, but many points close together look smooth.
 
 ## Undo
 

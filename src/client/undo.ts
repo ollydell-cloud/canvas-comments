@@ -682,19 +682,25 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const { type: _type, shapeId, ...fields } = msg;
       const step = inverse({ kind: "shape", shapeId, fields }, state);
       const label =
-        "shapeType" in fields
-          ? "shape type"
-          : "text" in fields
-            ? "shape text"
-            : "rotation" in fields
-              ? "turn shape"
-              : "w" in fields || "h" in fields
-                ? "resize shape"
-                : "x" in fields
-                  ? "move shape"
-                  : "z" in fields
-                    ? "layer order"
-                    : "shape style";
+        "points" in fields
+          ? "shape points"
+          : "closed" in fields
+            ? msg.closed
+              ? "close shape"
+              : "open shape"
+            : "shapeType" in fields
+              ? "shape type"
+              : "text" in fields
+                ? "shape text"
+                : "rotation" in fields
+                  ? "turn shape"
+                  : "w" in fields || "h" in fields
+                    ? "resize shape"
+                    : "x" in fields
+                      ? "move shape"
+                      : "z" in fields
+                        ? "layer order"
+                        : "shape style";
       return step && { step, label };
     }
     case "shape.delete":

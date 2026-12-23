@@ -45,6 +45,15 @@ export const pathLook = (closed: boolean) => {
   return closed ? { ...SHAPE_DEFAULTS.path, fill, stroke, strokeWidth } : SHAPE_DEFAULTS.path;
 };
 
+/**
+ * What changes when a path is closed or opened: a shape that was a line gets a fill, and a line that was a shape keeps an
+ * outline to be seen by.
+ */
+export function closedFields(shape: Pick<Shape, "fill" | "stroke" | "strokeWidth">, closed: boolean): Partial<Pick<Shape, "closed" | "fill" | "strokeWidth">> {
+  if (closed) return { closed, ...(shape.fill === null && { fill: SHAPE_DEFAULTS.rect.fill }) };
+  return { closed, ...(shape.strokeWidth === 0 && { strokeWidth: SHAPE_DEFAULTS.path.strokeWidth }) };
+}
+
 /** A new frame's size, in world units. */
 export const FRAME_DEFAULT_SIZE = { w: 800, h: 600 };
 

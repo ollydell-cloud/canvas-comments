@@ -78,6 +78,9 @@ interface LayerProps extends ShapeHandlers {
   selectedId: string | null;
   /** The shape whose text is being written in, if any. */
   editingId: string | null;
+  /** The freeform shape whose points are being changed (PointEditor), if any: it isn't moved or resized meanwhile. */
+  pointsId: string | null;
+  /** Starts writing in a shape, or changing a freeform one's points. */
   onEdit: (id: string | null) => void;
   readOnly: boolean;
   /** Items locked in the layers panel: not changed here, and clicks go through them. */
@@ -94,7 +97,7 @@ interface LayerProps extends ShapeHandlers {
 
 type MoveFrame = (id: string, x: number, y: number) => Promise<unknown> | null;
 
-export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, onMoveFrame, preview, lockedIds, ...rest }: LayerProps) {
+export function ShapesLayer({ shapes, selectedId, editingId, pointsId, layers, contents, onMoveFrame, preview, lockedIds, ...rest }: LayerProps) {
   return (
     <>
       {shapes.map((shape) => (
@@ -105,6 +108,7 @@ export function ShapesLayer({ shapes, selectedId, editingId, layers, contents, o
           selected={shape.id === selectedId}
           preview={preview?.id === shape.id ? preview : null}
           editing={shape.id === editingId}
+          reshaping={shape.id === pointsId}
           holds={contents.get(shape.id) ?? EMPTY}
           onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
           {...rest}
@@ -121,6 +125,8 @@ interface ViewProps extends ShapeHandlers {
   layer: number;
   selected: boolean;
   editing: boolean;
+  /** Its points are being changed. */
+  reshaping: boolean;
   /** A frame's contents, by id. */
   holds: readonly string[];
   onMoveFrame?: MoveFrame;
@@ -141,6 +147,7 @@ const ShapeView = memo(function ShapeView({
   layer,
   selected,
   editing,
+  reshaping,
   holds,
   onMoveFrame,
   preview,
@@ -182,7 +189,7 @@ const ShapeView = memo(function ShapeView({
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
-    if (!p || readOnly || tool === "comment") return;
+    if (!p || readOnly || reshaping || tool === "comment") return;
     if (!p.moved && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.moved) {
       dragCursor("grabbing");
@@ -273,7 +280,7 @@ const ShapeView = memo(function ShapeView({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onDoubleClick={() => !readOnly && !isLine && !isPath && onEdit(shape.id)}
+      onDoubleClick={() => !readOnly && !isLine && onEdit(shape.id)}
       onFocus={(e) => e.target === e.currentTarget && e.currentTarget.matches(":focus-visible") && onSelect(shape.id)}
     >
       {isLine ? (
@@ -343,8 +350,8 @@ const ShapeView = memo(function ShapeView({
           )}
         </div>
       )}
-      {selected && <div data-ring aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
-      {selected && !readOnly && !editing && !isLine && !isFrame && (
+      {selected && !reshaping && <div data-ring aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
+      {selected && !readOnly && !editing && !reshaping && !isLine && !isFrame && (
         // Turns the shape about its middle: above its top side, wherever that points.
         <div
           data-handle
@@ -363,6 +370,7 @@ const ShapeView = memo(function ShapeView({
       {selected &&
         !readOnly &&
         !editing &&
+        !reshaping &&
         (isLine
           ? (["start", "end"] as const).map((which) => (
               <div
