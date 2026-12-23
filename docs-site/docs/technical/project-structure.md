@@ -197,6 +197,7 @@ sidebar_label: Project structure
 │       ├── Tooltip.tsx        Formatted tooltips: a control's name, shortcut keys and a hint
 │       ├── CloseButton.tsx    The × that closes every panel, dialog and open thread
 │       ├── SparkIcon.tsx      The sparks that mark the assistant and 3D models AI has made
+│       ├── keys.ts            Whether undo's keys belong to a text box or to the canvas
 │       ├── dragCursor.ts      The cursor for the whole page while something is dragged
 │       ├── CommentsPanel.tsx  Thread list with filters, and the single-thread view
 │       ├── ThreadCard.tsx     A thread's comments: nesting, reply, edit, like, delete

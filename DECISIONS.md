@@ -1713,7 +1713,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Then checklists (23 Dec 2026).** They needed two: `fromPerson`, for a message of their own (`checklist.tick`), and a change that carries words for the history, the task that was ticked. A tick is a change like any other, so an assistant's edit can hold several.
 - **Then widgets (23 Dec 2026).** They needed one, outside the rules: `around`, given where the kind is set up in `index.ts`, which starts and stops the feeds a change adds or leaves unused.
 - **Then highlighter strokes (23 Dec 2026).** They needed one: `leavesComments`, as comments don't go along with a line. Erasing changes several strokes at once and stays in `index.ts`.
-- **Then shapes and frames (23 Dec 2026),** after the pen tool. `leavesComments` became a question about the change, as comments stay on a freeform shape that's redrawn but follow one that's moved. A frame's layout is an update too, whose new size has no line of its own (`unsaid`).
+- **Then shapes and frames (23 Dec 2026),** after the pen tool. `leavesComments` became a question about the change, as comments stay on a freeform shape that's redrawn but follow one that's moved. A frame's layout is an update too, whose new size has no line of its own (`unsaid`). `leavesComments` is now `commentsMove`, how far they go: a line that becomes a box has another corner for its `x` and `y`, so its comments follow its middle instead.
 - **Tests of the whole server:** `index.ts` had none, and moving code without them would rely on trying everything by hand.
 
 **Cost:**

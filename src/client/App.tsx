@@ -48,6 +48,7 @@ import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
+import { undoesTyping } from "./keys.js";
 import { WIDE, useMediaQuery } from "./media.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { WidgetsIndex } from "./WidgetsIndex.js";
@@ -432,7 +433,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     const target = e.target as Element;
     // ⌘Z / Ctrl+Z undoes, ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y redoes; in a text box they undo typing instead.
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !target.closest?.("input, textarea, [contenteditable]")) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !undoesTyping(target)) {
       const key = e.key.toLowerCase();
       if (key === "z" || (key === "y" && e.ctrlKey)) {
         e.preventDefault();

@@ -273,6 +273,11 @@ export const SHAPE_RULES: ItemRules<StoredShape, ShapeChange> = {
   subject: (shape) => excerpt(shapeSubject(shape)),
   history: { edited: "shape.edited", position: "shape.moved", size: "shape.resized", order: null },
   folds: ["shape.edited"], // text is saved as it's typed, and colours are tried out
-  // On a freeform shape that's redrawn they stay, as the points that didn't move do.
-  leavesComments: (before, shape) => shape.points !== before.points,
+  commentsMove: (before, shape) => {
+    // On a freeform shape that's redrawn they stay, as the points that didn't move do.
+    if (shape.points !== before.points) return { dx: 0, dy: 0 };
+    // As another type it keeps its middle, not its x and y: a line's are where it was drawn from, a box's its top left corner.
+    const part = shape.type === before.type ? 0 : 0.5;
+    return { dx: shape.x + shape.w * part - (before.x + before.w * part), dy: shape.y + shape.h * part - (before.y + before.h * part) };
+  },
 };
