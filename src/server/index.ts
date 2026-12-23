@@ -29,6 +29,9 @@ import {
   type Point,
   type WorldBox,
   feedInfo,
+  viewsFor,
+  VIDEO_DEFAULT_SIZE,
+  WIDGET_DEFAULT_SIZE,
   agentNameFor,
   type NewItemMessage,
   type Note,
@@ -1344,6 +1347,7 @@ const WRITES: McpWrites = {
     if (into) layoutFrame(canvas.id, into, itemId);
     if (found.kind === "shape") changes = repathed(found.item, changes, !!into);
     const asked: Edit = { id: itemId, fields: SHARED[found.kind].rules.fromAssistant(found.item, changes), gone: into !== undefined };
+    if (found.kind === "widget" && (changes.feed !== undefined || changes.key !== undefined)) refuseFeed(changes.feed ?? found.item.feedId, changes.key);
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     // A frame that's moved, not resized, takes what's in it along.
     const { x, y, w, h } = changes;
@@ -1883,6 +1887,13 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
       // Its look and layout are checked when it's made (cleanShapeFields()).
       return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout, points, closed } as NewItemMessage;
     }
+    case "video":
+      return { type: "video.create", x, y, url: item.url, ...pairedSize(VIDEO_DEFAULT_SIZE, item.w, item.h, true) };
+    case "widget": {
+      refuseFeed(item.feed, item.key);
+      const view = item.view ?? viewsFor(item.feed)[0]!;
+      return { type: "widget.create", x, y, feedId: item.feed, view, key: item.key, ...pairedSize(WIDGET_DEFAULT_SIZE[view], item.w, item.h, false) };
+    }
     case "model": {
       refuseLook(await cleanMcpModel(item.model), item.look);
       return {
@@ -2014,6 +2025,10 @@ function refuseFields(
       | "title"
       | "tasks"
       | "mermaid"
+      | "url"
+      | "feed"
+      | "view"
+      | "key"
       | "style"
       | "layout"
       | "points"
@@ -2034,8 +2049,8 @@ function refuseFields(
     diagram: ["w", "h", "mermaid"],
     shape: ["w", "h", "text", "style", "layout", "points", "curves", "closed", "smooth", "corners"],
     image: sized,
-    video: sized,
-    widget: sized,
+    video: ["w", "h", "url"],
+    widget: ["w", "h", "feed", "view", "key"],
     model: ["w", "h", "model", "look"],
     stroke: [],
   })[found.kind];
@@ -2050,6 +2065,16 @@ function refuseFields(
         ? ": the tools only move, resize and layer it"
         : "";
   throw new UserError(`${KIND_NAMES[found.kind]} has no ${given.join(" or ")}${only}.`);
+}
+
+/** Refuses an assistant a feed that would never show anything here, or one thing of it that it hasn't got: a person sees only what there is. */
+function refuseFeed(feedId: string, key: string | null | undefined): void {
+  const feed = feedInfo(feedId);
+  if (!feed) throw new UserError(`There's no feed "${feedId}". Use list_feeds to see the ids.`);
+  if (feed.needsKey && !CLIENT_CONFIG.keyedFeeds.includes(feedId))
+    throw new UserError(`${feed.name} isn't set up on this server. Use list_feeds to see what is.`);
+  if (key == null || feed.keys?.includes(key)) return;
+  throw new UserError(feed.keys ? `${feed.name} has no "${key}", only ${feed.keys.join(", ")}.` : `${feed.name} has no key to choose: leave key out.`);
 }
 
 /** A library model's id from an assistant, or an error that says where to find them. */
@@ -2479,6 +2504,10 @@ function fieldsOf(f: McpItem): AssistantChanges {
     }
     case "stroke":
       return { x: f.item.x, y: f.item.y, z: f.item.z };
+    case "video":
+      return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, url: f.item.url };
+    case "widget":
+      return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, feed: f.item.feedId, view: f.item.view, key: f.item.key };
     default:
       return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h };
   }
@@ -2694,6 +2723,7 @@ const MCP_DATA: McpData = {
   models: (id) => models.live(id),
   shapes: (id) => shapes.live(id),
   strokes: (id) => strokes.live(id),
+  keyedFeeds: () => CLIENT_CONFIG.keyedFeeds,
   claims: (id) => claims.on(id),
   flags: (id) => {
     const canvas = canvases.get(id);

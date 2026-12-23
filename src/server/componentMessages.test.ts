@@ -728,6 +728,34 @@ describe("assistants' components", () => {
     await ada.leave();
   });
 
+  it("can have words of their own in a diagram, a note and a list", async () => {
+    const { canvasId, ada } = await start();
+    const made = (await ada.call("add_items", {
+      canvasId,
+      items: [
+        { kind: "shape", x: 0, y: 3000, w: 900, h: 700, text: "Plan", style: { shapeType: "frame" } },
+        { kind: "diagram", x: 20, y: 3020, mermaid: "graph TD; A-->B" },
+        { kind: "note", x: 600, y: 3020, text: "Sticky" },
+        { kind: "checklist", x: 600, y: 3300, title: "To do" },
+      ],
+    })) as { items: { id: string }[] };
+    const [plan, diagram, note, list] = made.items.map((i) => i.id) as [string, string, string, string];
+    await ada.call("make_component", { canvasId, itemId: plan });
+    const changes = [
+      { item: diagram, mermaid: "graph TD; A-->C" },
+      { item: note, text: "Mine", color: "blue" },
+      { item: list, title: "Later" },
+    ];
+    const { copies } = (await ada.call("add_linked_copies", { canvasId, copies: [{ component: plan, x: 2000, y: 3000, changes }] })) as Added;
+    const items = await itemsOn(canvasId);
+    const mine = (of: string) => items.get(copies[0]!.items.find((i) => i.of === of)!.id)!.item;
+    expect(mine(diagram)).toMatchObject({ source: "graph TD; A-->C" });
+    expect(mine(note)).toMatchObject({ text: "Mine", color: "blue" });
+    expect(mine(list)).toMatchObject({ title: "Later" });
+    expect(items.get(diagram)!.item).toMatchObject({ source: "graph TD; A-->B" });
+    await ada.leave();
+  });
+
   it("are taken back whole, with what copies were given since, unless someone has worked on them", async () => {
     const { canvasId, bo, ada, card, title } = await start();
     await ada.call("make_component", { canvasId, itemId: card });

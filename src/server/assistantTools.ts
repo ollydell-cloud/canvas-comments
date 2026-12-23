@@ -15,6 +15,7 @@ export const ASSISTANT_TOOLS = [
   "get_canvas",
   "find_space",
   "list_models",
+  "list_feeds",
   "add_comment",
   "reply",
   "resolve_thread",

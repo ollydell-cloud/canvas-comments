@@ -464,12 +464,81 @@ describe("a widget's feed", () => {
       await restore[i]!();
       await eve.sees("feed.snapshot", ({ feedId }) => feedId === "sim.riders", gone);
     }
-    // An assistant places a widget; what it shows is for people to choose.
-    await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow(
-      "A widget has no text: the tools only move, resize and layer it.",
-    );
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, text: "Hi" })).rejects.toThrow("A widget has no text.");
     await assistant.call("update_item", { canvasId, itemId: item.id, w: 600 });
     expect((await opened(canvasId, "widget"))[0]).toMatchObject({ w: 600, h: item.h });
+    await assistant.leave();
+  });
+});
+
+describe("videos and live data from assistants", () => {
+  const link = "https://youtu.be/aqz-KE-bpKQ?t=5";
+  const seen = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=5s";
+
+  it("are added, changed and undone for everyone, and the feeds run while they're shown", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    type One = { item: Record<string, unknown> & { id: string } };
+    const video = (await assistant.call("add_item", { canvasId, kind: "video", url: link, x: 0, y: 0, w: 960 })) as One;
+    expect(video.item).toMatchObject({ kind: "video", url: seen, w: 960, h: 604 }); // its shape kept
+    expect((await bo.sees("video.upsert")).video).toMatchObject({ id: video.item.id, url: seen });
+    const widget = (await assistant.call("add_item", { canvasId, kind: "widget", feed: "sim.prices", x: 1200, y: 0 })) as One;
+    expect(widget.item).toMatchObject({ kind: "widget", feed: "sim.prices", view: "chart", key: null, w: 480, h: 280 });
+    expect((await bo.sees("feed.snapshot")).feedId).toBe("sim.prices");
+
+    const change = (itemId: string, changes: object) => assistant.call("update_item", { canvasId, itemId, ...changes }) as Promise<One>;
+    expect((await change(widget.item.id, { view: "kpi", key: "KITE" })).item).toMatchObject({ view: "kpi", key: "KITE" });
+    // Another feed: the view goes with it, as aircraft have no number, and so does the price.
+    expect((await change(widget.item.id, { feed: "sim.aircraft" })).item).toMatchObject({ feed: "sim.aircraft", view: "map", key: null });
+    await bo.sees("feed.snapshot", (m) => m.feedId === "sim.aircraft");
+    const from = bo.mark();
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await bo.sees("widget.upsert", undefined, from)).widget).toMatchObject({ feedId: "sim.prices", view: "kpi", key: "KITE", w: 480 });
+    expect((await change(video.item.id, { url: "https://vimeo.com/76979871" })).item).toMatchObject({ url: "https://vimeo.com/76979871" });
+    await assistant.call("undo_last_change", { canvasId });
+    expect(((await assistant.call("get_canvas", { canvasId })) as { videos: object[] }).videos).toMatchObject([{ url: seen, w: 960 }]);
+    await assistant.leave();
+  });
+
+  it("are refused when they'd show nothing, and then nothing changes", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const add = (more: object) => assistant.call("add_item", { canvasId, x: 0, y: 0, ...more });
+    await expect(add({ kind: "video", url: "https://example.com/watch" })).rejects.toThrow("isn't a link to a video");
+    await expect(add({ kind: "widget", feed: "weather.mars" })).rejects.toThrow("Use list_feeds");
+    await expect(add({ kind: "widget", feed: "oxyfi.trains" })).rejects.toThrow("isn't set up on this server");
+    await expect(add({ kind: "widget", feed: "sim.prices", view: "map" })).rejects.toThrow("can't be shown as a map");
+    await expect(add({ kind: "widget", feed: "sim.prices", key: "GOLD" })).rejects.toThrow("only NORD, KITE, OPAL, VEGA");
+    await expect(add({ kind: "widget", feed: "sim.vehicles", key: "bus-1" })).rejects.toThrow("leave key out");
+    const items = [
+      { kind: "note", x: 0, y: 0, text: "Before" },
+      { kind: "widget", x: 300, y: 0, feed: "nothing" },
+    ];
+    await expect(assistant.call("add_items", { canvasId, items })).rejects.toThrow("Item 2 of 2");
+    const { item } = (await add({ kind: "widget", feed: "sim.prices", view: "table" })) as { item: { id: string } };
+    const change = (changes: object) => assistant.call("update_item", { canvasId, itemId: item.id, ...changes });
+    await expect(change({ key: "GOLD" })).rejects.toThrow("only NORD");
+    await expect(change({ feed: "oxyfi.trains" })).rejects.toThrow("isn't set up");
+    await expect(change({ url: link })).rejects.toThrow("A widget has no url");
+    await bo.settled();
+    expect(bo.messages.filter((m) => m.type.endsWith(".upsert"))).toHaveLength(1);
+    await assistant.leave();
+  });
+
+  it("go in a frame with a layout, a page at once", async () => {
+    const canvasId = await server.canvas("Olga");
+    const assistant = await assistantThatEdits();
+    const items = [
+      { kind: "shape", ref: "page", x: 0, y: 0, text: "Travel", style: { shapeType: "frame" }, layout: { direction: "row", gap: 24, padding: 24 } },
+      { kind: "widget", frame: "page", feed: "sim.aircraft", view: "map" },
+      { kind: "video", frame: "page", url: link },
+    ];
+    const added = (await assistant.call("add_items", { canvasId, items })) as { items: { x: number; y: number }[] };
+    expect(added.items).toMatchObject([
+      { x: 0, w: 1032 },
+      { x: 24, y: 24, w: 480 },
+      { x: 528, y: 24, w: 480 },
+    ]);
     await assistant.leave();
   });
 });
