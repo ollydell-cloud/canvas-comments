@@ -46,7 +46,7 @@ With a token that **Can also edit**, it can also:
 - **Add a checklist, a diagram, a shape or a 3D model**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, a [shape or text](shapes-and-text.md), a [freeform shape or line](shapes-and-text.md#freeform-shapes-and-lines) such as an island or a route, or a [3D model](3d-models.md) from the library.
 - **Change a sticky note, checklist, diagram or shape**: its text, colour, title, tasks or diagram, a shape's look (including turning it), move it, or make it wider or taller. Comments pinned to it move with it.
 - **Have a new 3D model made** from a description, such as an elephant-shaped teapot, with your Tripo key and credits. See [Have a 3D model made](ai-assistant-widget.md#have-a-3d-model-made).
-- **Make a component and add linked copies** of it: for example, a page of cards that look alike, each with its own text. Ask for a change to the component later, and all the cards follow. See [Components](shapes-and-text.md#components).
+- **Make a component and add linked copies** of it: for example, a page of cards that look alike, each with its own text. A component can have notes, pictures and copies of other components in it. Ask for a change to the component later, and all the cards follow. See [Components](shapes-and-text.md#components).
 - **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.
 - **Replace a shape or a 3D model**: a line with a rectangle, or a dining chair with an armchair, in the same place, with its comments still on it.
 - **Delete sticky notes, checklists, diagrams, shapes and 3D models**, and **bring back** ones deleted recently.

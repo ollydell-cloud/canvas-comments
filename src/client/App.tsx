@@ -65,7 +65,7 @@ import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/C
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
 import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
 import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
-import type { ShapeFields } from "./undo.js";
+import { allIn, foundIn, type ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
 import { imageFileName, saveImage } from "./canvas/frameImage.js";
@@ -78,6 +78,7 @@ import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
 import { type AiProvider, isAiProvider } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
+import { CopyDrag } from "./canvas/CopyDrag.js";
 import { StrokePreview, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
 import { PENDING_ASSET, materialsFor } from "../shared/modelLibrary.js";
 import type { ChecklistFields } from "./undo.js";
@@ -1065,7 +1066,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- Highlighter strokes ----------
   const { updateStroke, deleteStroke } = changes;
   const highlighter = useHighlighter({ createStroke: changes.createStroke, onStart: deselectAll });
-  const eraser = useEraser({ strokes: rt.strokes, locked: lockedIds, eraseStrokes: changes.eraseStrokes, onStart: deselectAll });
+  const eraser = useEraser({
+    strokes: rt.strokes,
+    isKept: (id) => lockedIds.has(id) || links.parts.has(id),
+    eraseStrokes: changes.eraseStrokes,
+    onStart: deselectAll,
+  });
   const moveStroke = useCallback((id: string, x: number, y: number) => updateStroke(id, { x, y }), [updateStroke]);
   const pickHighlighterColor = (color: HighlighterColor) => {
     if (selectedStroke) {
@@ -1476,7 +1482,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     shapes: live.shapes,
     contents,
     framed,
+    selectedId: selectedItemId ?? null,
     selected: selectedShape,
+    items: () => allIn(now()),
     changes,
     moveFrame,
     beside: (box) => besideOf(box, isFree),
@@ -1486,10 +1494,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       return isFree(at) ? { x: at.x, y: at.y } : besideOf(at, isFree);
     },
     onShow: (id) => {
-      const shape = now().shapes.get(id);
-      if (!shape) return;
-      selectOne("shape", id);
-      canvas.current?.reveal(shapeBox(shape));
+      const found = foundIn(now(), id);
+      const box = found?.kind === "shape" ? shapeBox(found.item) : boxes.get(id);
+      if (!found || !box) return;
+      selectOne(found.kind, id);
+      canvas.current?.reveal(box);
     },
   });
   const { tell } = changes;
@@ -1791,7 +1800,15 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       controls={!playback && wide && <LayersButton open={showLayers} onClick={toggleLayers} />}
                       noteItems={noteItems}
                       notes={
-                        <>
+                        <CopyDrag
+                          parts={links.parts}
+                          moves={components.moves}
+                          active={tool === "select" && !notesReadOnly}
+                          lockedIds={lockedIds}
+                          writing={selecting.writing ?? editing?.noteId ?? editingChecklist?.checklistId ?? null}
+                          fixed={selectedItemId !== undefined && links.parts.has(selectedItemId)}
+                          onSelect={selectShape}
+                        >
                           <ModelsLayer
                             models={rt.models}
                             tool={tool}
@@ -1829,7 +1846,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             contents={contents}
                             onMoveFrame={moveFrame}
                             parts={links.parts}
-                            moves={components.moves}
+                            widths={links.widths}
                             onEdit={editShape}
                             preview={shapePreview}
                             layers={layers}
@@ -1919,7 +1936,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onComment={commentOnNote}
                           />
                           <StrokePreview ref={highlighter.preview} />
-                        </>
+                        </CopyDrag>
                       }
                       draw={
                         notesReadOnly || playback || moving

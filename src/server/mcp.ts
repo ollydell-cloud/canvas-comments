@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import * as z from "zod";
+import type { OwnValues } from "../shared/protocol.js";
 import {
   LIMITS,
   NOTE_COLORS,
@@ -167,7 +168,9 @@ export interface CopyEntry {
   component: string;
   at?: { x: number; y: number };
   into?: Into;
-  own: { of: string; fields: Partial<Pick<Shape, "text" | "fill" | "stroke" | "textColor">> }[];
+  /** A width of its own. */
+  w?: number;
+  own: { of: string; fields: Omit<OwnValues, "w" | "tasks"> }[];
 }
 
 /** One item of add_items: `ref` names it for the ones after it, whose `into.frame` may be a ref instead of an id. */
@@ -761,7 +764,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, which are then its own; a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, which are then its own; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, or its frame's w if the component is a row or column, which are then its own; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -1073,6 +1076,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     text: z.string().max(5000).optional().describe("A note's or shape's text. A path's is its name, not drawn: give one, so people can find it in the layers."),
     color: z.enum(NOTE_COLORS).optional().describe("A note's colour. Default yellow."),
     title: z.string().min(1).max(200).optional().describe("A checklist's title."),
+    source: z.string().min(1).max(LIMITS.diagramSourceMax).optional().describe("A diagram's Mermaid text."),
     tasks: tasks.optional().describe("A checklist's tasks, in order: text, and done (default false)."),
     mermaid: z.string().min(1).max(20_000).optional().describe("A diagram's Mermaid source."),
     style: style.optional(),
@@ -1164,8 +1168,8 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       title: "Make a frame a component",
       description:
         `Makes a frame a component, as ${author}: a design to reuse, such as a card or a button. add_linked_copies then adds copies that follow it, so changing the component later changes them all. ` +
-        "Make the frame and what's in it first (add_items). It holds shapes, text, lines, freeform shapes and frames; " +
-        `at most ${LIMITS.componentItemsMax} items with its frame, and no other component. Answers how many shapes copies get, and how many other items in it they don't.`,
+        "Make the frame and what's in it first (add_items). Anything can be in it, also linked copies of other components, such as a button in a card, but no component itself; " +
+        `at most ${LIMITS.componentItemsMax} items with its frame. Answers how many items copies get, and how many in it they don't (a 3D model still being made, until it's ready).`,
       inputSchema: { canvasId, itemId: z.string().max(100).describe("The frame's id.") },
       annotations: { title: "Make a frame a component", ...WRITES, idempotentHint: true },
     },
@@ -1175,7 +1179,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         return {
           url: link(canvasId),
           component: { id: frame.id, name: frame.text || "Frame", ...placeOf(frame) },
-          shapesInside: inside,
+          itemsInside: inside,
           otherItemsNotCopied: others,
         };
       }),
@@ -1194,7 +1198,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         `Adds copies that follow a component (make_component), as ${author}: several in one change, which undo_last_change takes back whole. ` +
         "Use it for cards, buttons or rows that look alike, instead of adding each one's parts: give each copy its own words in changes, by the ids of the component's items. " +
         "Put them at x, y, or in a frame with a layout, which places them in the order given. " +
-        "Afterwards, change the component to change them all; in a copy, update_item can change only text and colours. " +
+        "Afterwards, change the component to change them all; in a copy, update_item can change only text and colours, and the copy's own width. " +
         `At most ${LIMITS.componentCopiesMax} copies of a component. If one is wrong, nothing is added. Answers each copy's id and place, and its items' ids by the component's item each is a copy of (of).`,
       inputSchema: {
         canvasId,
@@ -1206,6 +1210,11 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
               y: coordinate.optional().describe("Its top edge."),
               frame: frame.optional(),
               index: index.optional(),
+              w: length
+                .optional()
+                .describe(
+                  "A width of its own, if the component is a column, or a row with a fixed length. What's in it is laid out to fit. Default: the component's.",
+                ),
               changes: z
                 .array(
                   z.object({
@@ -1214,6 +1223,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
                     fill: own,
                     stroke: own,
                     textColor: own,
+                    color: z
+                      .string()
+                      .max(20)
+                      .optional()
+                      .describe(`A note's colour: ${NOTE_COLORS.join(", ")}.`),
+                    title: z.string().min(1).max(200).optional().describe("A checklist's title."),
                   }),
                 )
                 .max(LIMITS.componentItemsMax)
@@ -1566,15 +1581,23 @@ function newEntry(given: Omit<Parameters<typeof newItem>[0], "x" | "y"> & { x?: 
 
 /** A linked copy as add_linked_copies is given it. */
 function copyEntry(
-  given: { component: string; x?: number; y?: number; frame?: string; index?: number; changes?: ({ item: string } & CopyEntry["own"][number]["fields"])[] },
+  given: {
+    component: string;
+    x?: number;
+    y?: number;
+    w?: number;
+    frame?: string;
+    index?: number;
+    changes?: ({ item: string } & CopyEntry["own"][number]["fields"])[];
+  },
   i: number,
 ): CopyEntry {
-  const { component, x, y, frame, index, changes = [] } = given;
+  const { component, x, y, w, frame, index, changes = [] } = given;
   const placed = x !== undefined && y !== undefined;
   if (frame === undefined ? !placed || index !== undefined : x !== undefined || y !== undefined)
     throw new UserError(`Nothing was added. Copy ${i + 1}: give x and y, or a frame with a layout to put it in (and index): one or the other.`);
   const own = changes.map(({ item, ...fields }) => ({ of: item, fields }));
-  return { component, ...(placed ? { at: { x, y } } : { into: { frame, index } }), own };
+  return { component, ...(placed ? { at: { x, y } } : { into: { frame, index } }), ...(w !== undefined && { w }), own };
 }
 
 /** Where an item is, and its size if it has one of its own. */

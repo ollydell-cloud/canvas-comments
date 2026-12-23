@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { insideOf, linkedParts } from "../shared/components.js";
+import { componentsOn, linkedParts, widthRefusal } from "../shared/components.js";
 import type { Framed, Shift } from "../shared/frames.js";
-import type { Shape } from "../shared/protocol.js";
+import type { AddedItem, Shape } from "../shared/protocol.js";
 import type { ComponentOptions } from "./ComponentButtons.js";
 import type { Undo } from "./useUndo.js";
 
@@ -26,6 +26,8 @@ export interface Links {
   parts: ReadonlyMap<string, Shape>;
   /** The components on the canvas, by id, with how many linked copies each has. */
   copies: ReadonlyMap<string, number>;
+  /** The linked copies that can have a width of their own. */
+  widths: ReadonlySet<string>;
   /** Moves with the items in linked copies replaced by the copies: they move as a whole. */
   whole: (shifts: ReadonlyMap<string, Shift>) => ReadonlyMap<string, Shift>;
 }
@@ -36,7 +38,11 @@ interface Props {
   /** What each frame holds. */
   contents: ReadonlyMap<string, readonly string[]>;
   framed: readonly Framed[];
+  /** The selected item, and that as a shape if it's one. */
+  selectedId: string | null;
   selected: Shape | null;
+  /** Every item, by id. */
+  items: () => ReadonlyMap<string, AddedItem>;
   changes: Undo;
   moveFrame: CopyMoves["move"];
   /** A free place beside a box, of the same size. */
@@ -52,12 +58,13 @@ const quiet = (sent: Promise<unknown> | null) => void sent?.catch(() => {}); // 
 
 /** Which linked copies follow which components here, for everything that moves or shows them. */
 export function useLinks(shapes: readonly Shape[]): Links {
-  const { copies, parts } = useMemo(() => {
+  const { copies, parts, widths } = useMemo(() => {
     const byId = new Map(shapes.map((s) => [s.id, s]));
     const following = shapes.filter((s) => s.copyOf !== null && byId.get(s.copyOf)?.component);
     const counted = new Map(shapes.flatMap((s) => (s.component ? [[s.id, 0] as [string, number]] : [])));
     for (const s of following) counted.set(s.copyOf!, counted.get(s.copyOf!)! + 1);
-    return { copies: counted, parts: linkedParts(following) };
+    const widths = new Set(following.flatMap((s) => (widthRefusal(byId.get(s.copyOf!)!) === null ? [s.id] : [])));
+    return { copies: counted, parts: linkedParts(following), widths };
   }, [shapes]);
 
   const whole = useCallback(
@@ -73,11 +80,11 @@ export function useLinks(shapes: readonly Shape[]): Links {
     },
     [parts],
   );
-  return { parts, copies, whole };
+  return { parts, copies, widths, whole };
 }
 
 /** Components and linked copies on the canvas page: moving a copy by what's in it, and what the options bar does with the selected one. */
-export function useComponents({ links, shapes, contents, framed, selected, changes, moveFrame, beside, inView, onShow }: Props): {
+export function useComponents({ links, shapes, contents, framed, selectedId, selected, items, changes, moveFrame, beside, inView, onShow }: Props): {
   moves: CopyMoves;
   /** What the selected shape's options offer; null for none. */
   options: ComponentOptions | null;
@@ -101,10 +108,10 @@ export function useComponents({ links, shapes, contents, framed, selected, chang
   );
 
   const options = ((): ComponentOptions | null => {
-    if (!selected) return null;
-    const { id, copyOf } = selected;
+    if (selectedId === null) return null;
+    const id = selectedId;
     const copy = parts.get(id);
-    if (selected.component)
+    if (selected?.component)
       return {
         is: "component",
         copies: copies.get(id) ?? 0,
@@ -123,16 +130,17 @@ export function useComponents({ links, shapes, contents, framed, selected, chang
         onDetach: () => quiet(changes.detachCopy(copy.id)),
       };
     }
-    if (selected.type !== "frame") return null;
-    if (copyOf !== null) return { is: "left", onDetach: () => quiet(changes.detachCopy(id)) };
+    if (selected?.type !== "frame") return null;
+    if (selected.copyOf !== null) return { is: "left", onDetach: () => quiet(changes.detachCopy(id)) };
     return {
       is: "frame",
       onMake: () => {
-        const { others } = insideOf(selected, framed, new Map(shapes.map((s) => [s.id, s])));
+        const all = new Map(items()).set(id, { kind: "shape", item: { ...selected, component: true } });
+        const others = componentsOn(framed, all).contents.get(id)?.others ?? 0; // no component can be in it, so 3D models
         quiet(
           changes.makeComponent(id)?.then(() => {
             if (others > 0)
-              changes.tell(`Copies won't get ${others === 1 ? "one of the items" : `${others} of the items`} in it: only shapes, text, lines and frames.`);
+              changes.tell(`Copies get the ${others === 1 ? "3D model" : `${others} 3D models`} in it once ${others === 1 ? "it's" : "they're"} made.`);
           }) ?? null,
         );
       },

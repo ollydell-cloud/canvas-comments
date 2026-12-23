@@ -59,11 +59,14 @@ describe("copying", () => {
     const its = item("shape", "its", { ...base, type: "rect", x: 910, y: 10, w: 50, h: 40, z: 4 });
     const copy = copying([card, inCard, onCard, linked, its], { ids: ["card", "copy"], inside: { card: ["title", "note"], copy: ["its"] } })!;
     expect(copy.canvasId).toBe("c");
-    // The note on the card isn't in its linked copies, so it's pasted by itself.
     expect(copy.links).toEqual([
-      { shapeId: "card", componentId: "card", at: 0, covers: [0, 1] },
+      { shapeId: "card", componentId: "card", at: 0, covers: [0, 1, 2] },
       { shapeId: "copy", componentId: "card", at: 3, covers: [3, 4] },
     ]);
+    // Another component that lies in it isn't in its linked copies, so it's pasted by itself.
+    const inner = item("shape", "inner", { ...base, component: true, x: 100, w: 100, h: 100, z: 5 });
+    const inside = { card: ["title", "note", "inner"], inner: ["title"] };
+    expect(copying([card, inCard, onCard, inner], { ids: ["card"], inside })!.links).toMatchObject([{ covers: [0, 2] }]);
     expect(copying([inCard])!.links).toEqual([]);
   });
 

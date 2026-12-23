@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { insideOf, shapeBoxes } from "../shared/components.js";
+import { componentsOn, withLinks } from "../shared/components.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
-import { type FrameLayout, LIMITS, type NewItemMessage, OWN_FIELDS, type ServerMessage, type Shape } from "../shared/protocol.js";
+import { type AddedItem, type FrameLayout, LIMITS, type NewItemMessage, NOTE_SIZE, type ServerMessage, type Shape } from "../shared/protocol.js";
 import { type Person, TestServer } from "./testkit.js";
 
 /** Components and their linked copies (componentMessages.ts, followOriginals() in index.ts), over real connections to the whole server. */
@@ -75,34 +75,57 @@ async function card() {
   };
   return { canvasId, bo, eve, of, title, body, copy: first, part };
 }
-/** Checks that every linked copy on a canvas is like its component, apart from what's its own. */
-async function expectInStep(canvasId: string): Promise<void> {
-  const shapes = await shapesOn(canvasId);
-  const boxes = shapeBoxes([...shapes.values()]);
-  const look = (s: Shape, corner: Shape, own: readonly string[]) => {
-    const { w, h, type, fontSize, radius, layout, points } = s;
-    return [
-      Math.round((s.x - corner.x) * 10),
-      Math.round((s.y - corner.y) * 10),
-      w,
-      h,
-      type,
-      fontSize,
-      radius,
-      layout,
-      points,
-      ...OWN_FIELDS.map((k) => own.includes(k) || s[k]),
-    ];
-  };
-  for (const copyFrame of shapes.values()) {
-    const of = copyFrame.copyOf === null ? undefined : shapes.get(copyFrame.copyOf);
+/** Every item on a canvas once all is done, by id. */
+async function itemsOn(canvasId: string): Promise<Map<string, AddedItem>> {
+  const waiting = await server.person("Waiting", canvasId);
+  await waiting.settled();
+  waiting.leave();
+  const visitor = await server.person("Visitor", canvasId);
+  const s = await visitor.sees("snapshot");
+  visitor.leave();
+  const all = [
+    ...s.notes.map((item) => ({ kind: "note" as const, item })),
+    ...s.checklists.map((item) => ({ kind: "checklist" as const, item })),
+    ...s.diagrams.map((item) => ({ kind: "diagram" as const, item })),
+    ...s.shapes.map((item) => ({ kind: "shape" as const, item })),
+    ...s.images.map((item) => ({ kind: "image" as const, item })),
+    ...s.videos.map((item) => ({ kind: "video" as const, item })),
+    ...s.widgets.map((item) => ({ kind: "widget" as const, item })),
+    ...s.models.map((item) => ({ kind: "model" as const, item })),
+    ...s.strokes.map((item) => ({ kind: "stroke" as const, item })),
+  ];
+  return new Map(all.map((f) => [f.item.id, f]));
+}
+/** What a copy's item has that isn't the component's to say, or is checked by its place. */
+const NOT_ITS_LOOK = "id canvasId createdBy createdAt updatedBy updatedAt z x y locked hidden component copyOf parts ownSizes likes".split(" ");
+/** Checks that every linked copy on a canvas is like its component, apart from what's its own, and gives how many there are. */
+async function expectInStep(canvasId: string): Promise<number> {
+  const items = await itemsOn(canvasId);
+  const shapes = [...items.values()].flatMap((f) => (f.kind === "shape" ? [f.item] : []));
+  const boxes = [...items.values()].map(({ kind, item }) => {
+    const { w, h } = { w: NOTE_SIZE, h: NOTE_SIZE, ...item };
+    return { id: item.id, x: item.x, y: item.y, w, h: kind === "checklist" ? 100 : h, frame: kind === "shape" && item.type === "frame" };
+  });
+  const { contents, loops } = componentsOn(withLinks(boxes, shapes), items);
+  expect(loops).toBe(false);
+  const look = ({ kind, item }: AddedItem, corner: Shape, own: readonly string[], wide: boolean) => [
+    kind,
+    ...(wide ? [] : [Math.round((item.x - corner.x) * 10), Math.round((item.y - corner.y) * 10)]),
+    Object.fromEntries(Object.entries(item).filter(([key]) => !NOT_ITS_LOOK.includes(key) && !own.includes(key) && !(wide && (key === "w" || key === "h")))),
+  ];
+  let count = 0;
+  for (const copyFrame of shapes) {
+    const of = copyFrame.copyOf === null ? undefined : shapes.find((s) => s.id === copyFrame.copyOf);
     if (!of?.component) continue;
-    const all = [of, ...insideOf(of, boxes, shapes).shapes];
-    const parts = all.map((s) => copyFrame.parts![s.id]!);
-    expect(parts.map((p) => look(shapes.get(p.id)!, copyFrame, p.own))).toEqual(all.map((s, i) => look(s, of, parts[i]!.own)));
-    const others = Object.entries(copyFrame.parts!).filter(([id]) => !all.some((s) => s.id === id));
-    expect(others.filter(([, { id }]) => shapes.has(id))).toEqual([]);
+    count++;
+    const all: AddedItem[] = [{ kind: "shape", item: of }, ...contents.get(of.id)!.inside];
+    const parts = all.map((f) => copyFrame.parts![f.item.id]!);
+    const wide = parts[0]!.w !== undefined;
+    expect(parts.map((p) => look(items.get(p.id)!, copyFrame, p.own, wide))).toEqual(all.map((f, i) => look(f, of, parts[i]!.own, wide)));
+    const others = Object.entries(copyFrame.parts!).filter(([id]) => !all.some((f) => f.item.id === id));
+    expect(others.filter(([, { id }]) => items.has(id))).toEqual([]);
   }
+  return count;
 }
 
 describe("linked copies", () => {
@@ -113,8 +136,8 @@ describe("linked copies", () => {
 
     const from = eve.mark();
     await bo.ask({ type: "shape.update", shapeId: title, text: "New", w: 150 });
-    const change = await eve.sees("shapes.change", undefined, from);
-    expect(change).toMatchObject({ by: "Bo", removed: [], shapes: [{ text: "New", w: 150, x: 1020 }] });
+    const change = await eve.sees("items.change", undefined, from);
+    expect(change).toMatchObject({ by: "Bo", removed: [], items: [{ kind: "shape", item: { text: "New", w: 150, x: 1020 } }] });
     await eve.settled();
     expect(lines(eve, from)).toEqual(["shape.edited", "shape.resized"]);
 
@@ -154,8 +177,8 @@ describe("linked copies", () => {
     const mine = (await part(title))!.id;
     const from = bo.mark();
     await eve.ask({ type: "shape.update", shapeId: mine, text: "Mine" });
-    const change = await bo.sees("shapes.change", undefined, from);
-    expect(change.shapes).toMatchObject([{ id, parts: { [title]: { id: mine, own: ["text"] } } }]);
+    const change = await bo.sees("items.change", undefined, from);
+    expect(change.items).toMatchObject([{ kind: "shape", item: { id, parts: { [title]: { id: mine, own: ["text"] } } } }]);
     await bo.ask({ type: "shape.update", shapeId: title, text: "Theirs", fill: "#ff0000" });
     expect(await part(title)).toMatchObject({ text: "Mine", fill: "#ff0000" });
 
@@ -187,7 +210,7 @@ describe("linked copies", () => {
     expect(errorOf(await bo.ask({ type: "items.delete", itemIds: [title, mine] }))).toMatch(refused);
     expect(errorOf(await bo.ask({ type: "items.update", items: [{ id: title, x: 0, y: 0 }, { id: mine, x: 0, y: 0 }] }))).toMatch(refused); // prettier-ignore
     const whole = /This is a linked copy/;
-    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 400 }))).toMatch(whole);
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 400 }))).toContain("only if its component is a row or a column");
     expect(errorOf(await bo.ask({ type: "frame.layout", shapeId: id, layout: column }))).toMatch(whole);
     expect((await shapesOn(canvasId)).get(title)).toMatchObject({ x: 20 }); // nothing was half done
 
@@ -196,7 +219,7 @@ describe("linked copies", () => {
     await expect(ada.call("move_items", { canvasId, moves: [{ itemId: mine, x: 0, y: 0 }] })).rejects.toThrow(refused);
     await expect(ada.call("arrange_items", { canvasId, itemIds: [mine], to: "front" })).rejects.toThrow(refused);
     await expect(ada.call("delete_items", { canvasId, itemIds: [mine] })).rejects.toThrow(refused);
-    await expect(ada.call("update_item", { canvasId, itemId: id, w: 400 })).rejects.toThrow(whole);
+    await expect(ada.call("update_item", { canvasId, itemId: id, w: 400 })).rejects.toThrow("only if its component is a row or a column");
     await ada.call("move_items", { canvasId, moves: [{ itemId: id, x: 1500, y: 300 }] });
     expect(await part(title)).toMatchObject({ x: 1520, y: 320 });
     await ada.leave();
@@ -387,13 +410,260 @@ describe("linked copies", () => {
         else if (m.type === "shape.upsert") seen.set(m.shape.id, m.shape);
         else if (m.type === "shape.remove") seen.delete(m.shapeId);
         else if (m.type === "items.added") for (const a of m.items) seen.set(a.item.id, a.item as Shape);
-        else if (m.type === "shapes.change") {
-          for (const s of m.shapes) seen.set(s.id, s);
+        else if (m.type === "items.change") {
+          for (const a of m.items) seen.set(a.item.id, a.item as Shape);
           for (const id of m.removed) seen.delete(id);
         }
       }
       expect(new Map([...seen].sort())).toEqual(new Map([...now].sort()));
     }
+  });
+});
+
+describe("what can be in a component", () => {
+  const note = (x: number, y: number, text: string): NewItemMessage => ({ type: "note.create", x, y, color: "yellow", text });
+  /** A component with every kind of item in it that needs no file or feed, and a linked copy at (3000, 0). */
+  async function full() {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const [of, sticky, list, chart, pen, clock, film] = (await add(
+      bo,
+      frame(0, 0, { w: 1200, h: 900 }),
+      note(20, 20, "Sticky"),
+      { type: "checklist.create", x: 300, y: 20, w: 240, title: "To do", tasks: [{ text: "One" }, { text: "Two" }] }, // prettier-ignore
+      { type: "diagram.create", x: 20, y: 300, w: 300, h: 200, source: "graph TD; A-->B" },
+      { type: "stroke.create", points: [600, 40, 640, 80, 700, 60], color: "pink", width: 6 },
+      { type: "widget.create", x: 600, y: 300, w: 300, h: 160, feedId: "sim.aircraft", view: "table", key: null },
+      { type: "video.create", x: 20, y: 550, w: 320, h: 180, url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ" },
+    )) as [string, string, string, string, string, string, string];
+    await bo.ask({ type: "component.make", shapeId: of });
+    const [first] = (await copy(bo, of, [3000, 0])) as [string];
+    await eve.settled();
+    const part = async (id: string) => {
+      const items = await itemsOn(canvasId);
+      const frameOf = items.get(first)?.item as Shape;
+      return items.get(frameOf.parts?.[id]?.id ?? "")?.item as (Record<string, unknown> & { id: string }) | undefined;
+    };
+    return { canvasId, bo, eve, of, sticky, list, chart, pen, clock, film, copy: first, part };
+  }
+
+  it("is any kind of item, and all of them follow", async () => {
+    const { canvasId, bo, eve, sticky, list, chart, pen, clock, film, part } = await full();
+    expect((await itemsOn(canvasId)).size).toBe(14);
+    expect(await part(sticky)).toMatchObject({ x: 3020, y: 20, text: "Sticky" });
+    expect(await part(pen)).toMatchObject({ points: expect.any(Array), color: "pink" });
+    const from = eve.mark();
+    await bo.ask({ type: "note.update", noteId: sticky, text: "New", x: 40, y: 20 });
+    const change = await eve.sees("items.change", undefined, from);
+    expect(change).toMatchObject({ by: "Bo", removed: [], items: [{ kind: "note", item: { text: "New", x: 3040 } }] });
+    await bo.ask({ type: "checklist.update", checklistId: list, title: "Today", w: 300 });
+    await bo.ask({ type: "diagram.update", diagramId: chart, source: "graph TD; A-->C", h: 260 });
+    await bo.ask({ type: "widget.update", widgetId: clock, w: 400, h: 160 });
+    await bo.ask({ type: "video.delete", videoId: film });
+    await bo.ask({ type: "stroke.delete", strokeId: pen });
+    await bo.ask({ type: "stroke.restore", strokeId: pen });
+    expect(await part(film)).toBeUndefined();
+    expect(await part(pen)).toBeDefined();
+    expect(await expectInStep(canvasId)).toBe(1);
+    await server.restart();
+    expect(await expectInStep(canvasId)).toBe(1);
+  }, 30_000);
+
+  it("has words, colours and ticks of its own in each copy, and nothing else", async () => {
+    const { canvasId, bo, of, sticky, list, chart, pen, clock, copy: id, part } = await full();
+    const [mine, tasks, theirs, line, time] = (await Promise.all([sticky, list, chart, pen, clock].map(part))).map((p) => p!.id) as [
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    await bo.ask({ type: "note.update", noteId: mine, text: "Mine", color: "blue" });
+    const { tasks: before } = (await part(list)) as unknown as { tasks: { id: string }[] };
+    await bo.ask({ type: "checklist.tick", checklistId: tasks, taskId: before[1]!.id, done: true });
+    await bo.ask({ type: "note.update", noteId: sticky, text: "Theirs", color: "pink" });
+    await bo.ask({ type: "checklist.update", checklistId: list, title: "Later", tasks: [{ id: "new", text: "Other", done: false }] });
+    expect(await part(sticky)).toMatchObject({ text: "Mine", color: "blue" });
+    expect(await part(list)).toMatchObject({
+      title: "Later",
+      tasks: [
+        { text: "One", done: false },
+        { text: "Two", done: true },
+      ],
+    });
+    // The eraser leaves a copy's lines whole.
+    const { size } = await itemsOn(canvasId);
+    await bo.ask({ type: "stroke.erase", path: [3640, 0, 3640, 200], radius: 20 });
+    expect(await part(pen)).toMatchObject({ id: line });
+    expect((await itemsOn(canvasId)).size).toBe(size);
+    const refused = /part of a linked copy/;
+    expect(errorOf(await bo.ask({ type: "note.update", noteId: mine, x: 0, y: 0 }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "diagram.update", diagramId: theirs, w: 500 }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "stroke.delete", strokeId: line }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "widget.update", widgetId: time, w: 500 }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, own: { x: 5 } as object }] }))).toContain("Only words and colours");
+    const ada = await server.assistant(token);
+    await expect(ada.call("update_item", { canvasId, itemId: mine, x: 0, y: 0 })).rejects.toThrow(refused);
+    await expect(ada.call("delete_items", { canvasId, itemIds: [time] })).rejects.toThrow(refused);
+    await ada.call("update_item", { canvasId, itemId: mine, text: "Ada's" });
+    await ada.call("undo_last_change", { canvasId });
+    expect(await part(sticky)).toMatchObject({ text: "Mine" });
+    await ada.leave();
+    await bo.ask({
+      type: "component.own",
+      shapeId: id,
+      parts: [
+        { id: mine, follow: ["text", "color"] },
+        { id: tasks, follow: ["tasks"] },
+      ],
+    });
+    expect(await part(sticky)).toMatchObject({ text: "Theirs", color: "pink" });
+    expect(await part(list)).toMatchObject({ tasks: [{ text: "Other", done: false }] });
+    expect(((await itemsOn(canvasId)).get(of)!.item as Shape).component).toBe(true);
+    await expectInStep(canvasId);
+  });
+
+  it("can be a linked copy of another component, which both follow", async () => {
+    const { canvasId, bo, of: button, title: label, copy: far, part: ofButton } = await card();
+    await bo.ask({ type: "shape.delete", shapeId: far });
+    const [page] = await add(bo, frame(0, 3000, { w: 900, h: 700, text: "Page" }));
+    const [inPage] = (await copy(bo, button, [50, 3050])) as [string];
+    await bo.ask({ type: "shape.update", shapeId: (await ofButton(label, inPage))!.id, text: "Buy" });
+    await bo.ask({ type: "component.make", shapeId: page! });
+    const [one, two] = (await copy(bo, page!, [2000, 3000], [4000, 3000])) as [string, string];
+    expect(await expectInStep(canvasId)).toBe(3);
+    // The button changes, and so do the page's button and both pages' buttons, with the page's own word on it.
+    const [extra] = await add(bo, rect(200, 100, "New"));
+    await bo.ask({ type: "shape.update", shapeId: label, x: 60, y: 20, fill: "#00ff00", text: "Sell" });
+    expect(await expectInStep(canvasId)).toBe(3);
+    const shapes = await shapesOn(canvasId);
+    const inner = shapes.get(inPage)!.parts!;
+    for (const [id, x] of [
+      [one, 2000],
+      [two, 4000],
+    ] as const) {
+      const outer = shapes.get(id)!.parts!;
+      expect(shapes.get(outer[inner[label]!.id]!.id)).toMatchObject({ text: "Buy", fill: "#00ff00", x: x + 110 });
+      expect(shapes.get(outer[inner[extra!]!.id]!.id)).toMatchObject({ text: "New", x: x + 250 });
+    }
+    // What's in the inner copy goes with it when it's dragged out of the page.
+    const whole = Object.values(inner).map((p) => ({ id: p.id, x: shapes.get(p.id)!.x, y: shapes.get(p.id)!.y - 2000 }));
+    await bo.ask({ type: "items.update", items: whole });
+    expect(await expectInStep(canvasId)).toBe(3);
+    expect((await shapesOn(canvasId)).get(shapes.get(one)!.parts![inPage]!.id)).toBeUndefined();
+  });
+
+  it("can't be a copy of itself, by a detour or not", async () => {
+    // Only a narrower copy fits in what it's a copy of.
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const layout: FrameLayout = { ...column, align: "stretch", length: "fixed" };
+    const [a] = (await add(bo, frame(0, 0, { layout, w: 600, h: 300 }), rect(30, 30, "In A"))) as [string];
+    await bo.ask({ type: "component.make", shapeId: a });
+    const [narrow] = (await copy(bo, a, [1000, 0])) as [string];
+    await bo.ask({ type: "shape.update", shapeId: narrow, w: 200 });
+    const dragTo = async (id: string, x: number, y: number) => {
+      const shapes = await shapesOn(canvasId);
+      const root = shapes.get(id)!;
+      const items = Object.values(root.parts!).map((p) => ({ id: p.id, x: shapes.get(p.id)!.x + x - root.x, y: shapes.get(p.id)!.y + y - root.y }));
+      return bo.ask({ type: "items.update", items });
+    };
+    const loop = "A component can't have a linked copy of itself in it.";
+    expect(errorOf(await dragTo(narrow, 200, 0))).toBe(loop);
+    // B has the narrow A in it, so A can't have B.
+    const [b] = await add(bo, frame(0, 3000, { w: 400, h: 300, text: "B" }));
+    expect((await dragTo(narrow, 100, 3000)).type).not.toBe("error");
+    await bo.ask({ type: "component.make", shapeId: b! });
+    const [ofB] = (await copy(bo, b!, [3000, 3000])) as [string];
+    expect(errorOf(await dragTo(ofB, 100, 0))).toBe(loop);
+    const ada = await server.assistant(token);
+    for (const component of [a, b!]) await expect(ada.call("add_linked_copies", { canvasId, copies: [{ component, frame: a }] })).rejects.toThrow(loop);
+    await ada.leave();
+    await expectInStep(canvasId);
+    // One that grows over its own copy isn't stopped: the copy grows too.
+    const [c] = (await add(bo, frame(0, 6000), rect(20, 6020, "In C"))) as [string];
+    await bo.ask({ type: "component.make", shapeId: c });
+    await copy(bo, c, [400, 6000]);
+    expect((await bo.ask({ type: "shape.update", shapeId: c, w: 1000, h: 900 })).type).not.toBe("error");
+    expect(await expectInStep(canvasId)).toBe(3);
+  });
+
+  it("takes the room of each kind", async () => {
+    const { canvasId, bo, of } = await full();
+    await copy(bo, of, [6000, 0], [9000, 0]);
+    const here = [...(await itemsOn(canvasId)).values()].filter((f) => f.kind === "note").length;
+    const filler = LIMITS.notesMax - here - 3;
+    for (let left = filler; left > 0; left -= 500) await add(bo, ...Array.from({ length: Math.min(left, 500) }, (_, i) => note(i * 10, 20_000 + left, "")));
+    expect(errorOf(await bo.ask(note(500, 600, "One more")))).toContain("the linked copies would need 3 more, and there's room for 2");
+    expect(errorOf(await bo.ask({ type: "component.copy", copies: [1, 2, 3, 4].map((n) => ({ shapeId: of, x: n * 3000, y: 5000 })) }))).toContain("notes");
+    await expectInStep(canvasId);
+  }, 30_000);
+});
+
+describe("a linked copy's own width", () => {
+  async function wide() {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const layout: FrameLayout = { ...column, align: "stretch", padding: 20, gap: 10 };
+    const [of, title, body] = (await add(bo, frame(0, 0, { layout }), rect(20, 20, "Title"), rect(20, 80, "Body"))) as [string, string, string];
+    await bo.ask({ type: "component.make", shapeId: of });
+    const [id] = (await copy(bo, of, [1000, 0])) as [string];
+    const part = async (item: string, copyId = id) => {
+      const shapes = await shapesOn(canvasId);
+      return shapes.get(shapes.get(copyId)!.parts![item]!.id)!;
+    };
+    return { canvasId, bo, of, title, body, copy: id, part };
+  }
+
+  it("lays out what's in it to fit, and stays when the component changes", async () => {
+    const { canvasId, bo, of, title, body, copy: id, part } = await wide();
+    await bo.ask({ type: "shape.update", shapeId: id, w: 500 });
+    expect(await part(of)).toMatchObject({ w: 500 });
+    expect(await part(title)).toMatchObject({ x: 1020, w: 460 });
+    await bo.ask({ type: "shape.update", shapeId: title, h: 90 });
+    await add(bo, rect(20, 190, "Third"));
+    const { h } = (await shapesOn(canvasId)).get(of)!;
+    expect(await part(of)).toMatchObject({ w: 500, h });
+    expect(await part(body)).toMatchObject({ w: 460, y: 120 });
+    // Another like it has the width too, and one that's reset doesn't.
+    const [like] = (await copy(bo, id, [2000, 0])) as [string];
+    expect(await part(title, like)).toMatchObject({ x: 2020, w: 460 });
+    await bo.ask({ type: "component.own", shapeId: id, parts: [{ id, follow: ["w"] }] });
+    expect(await part(of)).toMatchObject({ w: 300 });
+    expect(await part(title)).toMatchObject({ w: 260 });
+    expect(await part(title, like)).toMatchObject({ w: 460 });
+    const [reset] = (await copy(bo, id, [3000, 0])) as [string];
+    expect(await part(title, reset)).toMatchObject({ w: 260 }); // nor does one like that
+    await server.restart();
+    expect(await part(title, like)).toMatchObject({ w: 460 });
+  });
+
+  it("is for rows and columns, and only a width", async () => {
+    const { canvasId, bo, of, copy: id } = await wide();
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 500, h: 700 }))).toMatch(/This is a linked copy/);
+    await bo.ask({ type: "frame.layout", shapeId: of, layout: null });
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 500 }))).toContain("only if its component is a row or a column");
+    await bo.ask({ type: "frame.layout", shapeId: of, layout: { ...column, direction: "row", length: "fit" } });
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 500 }))).toContain("as wide as what's in it");
+    await expectInStep(canvasId);
+  });
+
+  it("can be given and undone by an assistant", async () => {
+    const { canvasId, bo, of, title, copy: id, part } = await wide();
+    const ada = await server.assistant(token);
+    await ada.call("update_item", { canvasId, itemId: id, w: 640 });
+    expect(await part(title)).toMatchObject({ w: 600 });
+    await bo.ask({ type: "shape.update", shapeId: of, w: 400 });
+    expect(await part(title)).toMatchObject({ w: 600 });
+    await ada.call("undo_last_change", { canvasId });
+    expect(await part(title)).toMatchObject({ w: 360 }); // it follows again
+    const [like] = (await copy(bo, id, [5000, 0])) as [string];
+    expect(await part(title, like)).toMatchObject({ w: 360 });
+    const { copies } = (await ada.call("add_linked_copies", { canvasId, copies: [{ component: of, x: 2000, y: 0, w: 700 }, { component: of, x: 3000, y: 0 }] })) as { copies: { id: string; w: number }[] }; // prettier-ignore
+    expect(copies.map((c) => c.w)).toEqual([700, 400]);
+    expect(await part(title, copies[0]!.id)).toMatchObject({ w: 660 });
+    await expect(ada.call("add_linked_copies", { canvasId, copies: [{ component: of, x: 2000, y: 0, w: 0 }] })).rejects.toThrow();
+    await ada.leave();
   });
 });
 
@@ -420,7 +690,7 @@ describe("assistants' components", () => {
     const { canvasId, bo, ada, card, title, body } = await start();
     expect(await ada.call("make_component", { canvasId, itemId: card })).toMatchObject({
       component: { id: card, name: "Card" },
-      shapesInside: 2,
+      itemsInside: 2,
       otherItemsNotCopied: 0,
     });
     const page = (await ada.call("add_item", {
@@ -501,7 +771,7 @@ describe("assistants' components", () => {
     await bo.ask({ type: "items.flags", items: [{ id: card, locked: false }] });
     await ada.call("make_component", { canvasId, itemId: card });
     await expect(copies({ changes: [{ item: "nothing", text: "Hi" }] })).rejects.toThrow("There's no item nothing in that component");
-    await expect(copies({ x: undefined, y: undefined, frame: card })).rejects.toThrow("can't have a linked copy in it");
+    await expect(copies({ x: undefined, y: undefined, frame: card })).rejects.toThrow("can't have a linked copy of itself in it");
     expect((await shapesOn(canvasId)).size).toBe(3);
     await expect(ada.call("make_component", { canvasId, itemId: "gone" })).rejects.toThrow("no item with the id");
     await ada.leave();

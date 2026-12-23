@@ -10,7 +10,6 @@ import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTu
 import { elementsOf, shiftElements } from "./Selection.js";
 import { WorldContext } from "./world.js";
 import { ComponentMark } from "../ComponentButtons.js";
-import type { CopyMoves } from "../useComponents.js";
 
 /**
  * Shapes, text boxes and frames (rect, ellipse, line, text, frame, path), in world space: drawn with the DOM like the
@@ -105,12 +104,26 @@ interface LayerProps extends ShapeHandlers {
   onMoveFrame: MoveFrame;
   /** The linked copies that follow a component, by the ids of their items and frames (useComponents.ts). */
   parts: ReadonlyMap<string, Shape>;
-  moves: CopyMoves;
+  /** The linked copies that can have a width of their own (useLinks()). */
+  widths: ReadonlySet<string>;
 }
 
 type MoveFrame = (id: string, x: number, y: number) => Promise<unknown> | null;
 
-export function ShapesLayer({ shapes, selectedId, editingId, pointsId, layers, contents, onMoveFrame, preview, lockedIds, parts, ...rest }: LayerProps) {
+export function ShapesLayer({
+  shapes,
+  selectedId,
+  editingId,
+  pointsId,
+  layers,
+  contents,
+  onMoveFrame,
+  preview,
+  lockedIds,
+  parts,
+  widths,
+  ...rest
+}: LayerProps) {
   return (
     <>
       {shapes.map((shape) => (
@@ -125,8 +138,7 @@ export function ShapesLayer({ shapes, selectedId, editingId, pointsId, layers, c
           holds={contents.get(shape.id) ?? EMPTY}
           onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
           {...rest}
-          copy={parts.get(shape.id) ?? null}
-          copyLocked={lockedIds.has(parts.get(shape.id)?.id ?? "")}
+          sizing={!parts.has(shape.id) ? "all" : widths.has(shape.id) ? "width" : "none"}
           readOnly={rest.readOnly || lockedIds.has(shape.id)}
           locked={lockedIds.has(shape.id)}
         />
@@ -150,11 +162,12 @@ interface ViewProps extends ShapeHandlers {
   tool: Tool;
   readOnly: boolean;
   locked: boolean;
-  /** The linked copy it's the frame of, or in: it moves with that, and its size comes from the component. */
-  copy: Shape | null;
-  copyLocked: boolean;
-  moves: CopyMoves;
+  /** What its handles change: in a linked copy its size comes from the component, but some copies have a width of their own. */
+  sizing: "all" | "width" | "none";
 }
+
+/** The right side's: a linked copy with a width of its own stays where it is. */
+const WIDTH_HANDLES = BOX_HANDLES.filter((h) => h.dx === 1 && h.dy === 0);
 
 /** While dragged, resized or turned: what's shown until the server has the change. */
 type Pending = Pick<Shape, "x" | "y" | "w" | "h"> | Pick<Shape, "rotation">;
@@ -174,9 +187,7 @@ const ShapeView = memo(function ShapeView({
   tool,
   readOnly,
   locked,
-  copy,
-  copyLocked,
-  moves,
+  sizing,
   onSelect,
   onChange,
   onComment,
@@ -190,9 +201,6 @@ const ShapeView = memo(function ShapeView({
   const isLine = shape.type === "line";
   const isFrame = shape.type === "frame";
   const isPath = shape.type === "path";
-  /** What a drag moves: the linked copy it's in, or itself. */
-  const moved = copy ?? shape;
-  const inCopy = moved.id !== shape.id;
 
   /** Sends a change, showing it until the server has answered; `carried`: what was moved along with a frame. */
   const send = (fields: ShapeFields, carried: readonly HTMLElement[] = []) => {
@@ -201,8 +209,7 @@ const ShapeView = memo(function ShapeView({
       flushSync(() => setPending(null)); // their new places are drawn first, so nothing jumps back
       shiftElements(carried, null);
     };
-    const moveTo = inCopy ? moves.move : onMoveFrame;
-    const sent = fields.x !== undefined && fields.w === undefined && moveTo ? moveTo(moved.id, fields.x, fields.y!) : onChange(shape.id, fields);
+    const sent = fields.x !== undefined && fields.w === undefined && onMoveFrame ? onMoveFrame(shape.id, fields.x, fields.y!) : onChange(shape.id, fields);
     if (!sent) return settle();
     void sent.then(settle, settle);
   };
@@ -211,21 +218,21 @@ const ShapeView = memo(function ShapeView({
     if (e.button !== 0 || editing || (e.target as Element).closest("[data-handle]")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const grab = world.toWorld(e.clientX, e.clientY);
-    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - moved.x, y: grab.y - moved.y }, moved: null, carried: [] };
+    press.current = { start: { x: e.clientX, y: e.clientY }, grab: { x: grab.x - shape.x, y: grab.y - shape.y }, moved: null, carried: [] };
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
-    if (!p || readOnly || (inCopy && copyLocked) || reshaping || tool === "comment") return;
+    if (!p || readOnly || reshaping || tool === "comment") return;
     if (!p.moved && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) <= CLICK_SLOP) return;
     if (!p.moved) {
       dragCursor("grabbing");
-      p.carried = elementsOf(inCopy ? [moved.id, ...moves.holds(moved.id)] : holds);
+      p.carried = elementsOf(holds);
     }
     const at = world.toWorld(e.clientX, e.clientY);
     const to = world.place(at.x - p.grab.x, at.y - p.grab.y);
     p.moved = { x: to.x, y: to.y, w: shape.w, h: shape.h };
-    if (!inCopy) setPending(p.moved); // or else it's one of those carried
-    shiftElements(p.carried, { dx: to.x - moved.x, dy: to.y - moved.y });
+    setPending(p.moved);
+    shiftElements(p.carried, { dx: to.x - shape.x, dy: to.y - shape.y });
   };
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const p = press.current;
@@ -234,7 +241,7 @@ const ShapeView = memo(function ShapeView({
     dragCursor(null);
     if (p.moved) {
       send({ x: p.moved.x, y: p.moved.y }, p.carried);
-      onSelect(moved.id);
+      onSelect(shape.id);
       return;
     }
     if (e.type !== "pointerup") return;
@@ -259,7 +266,7 @@ const ShapeView = memo(function ShapeView({
         ? moveLineEnd(shape, h.which === "end", at.x, at.y)
         : h.which === "turn"
           ? { rotation: turnedTo(shape, shape.rotation, h.start, at, e.shiftKey) }
-          : resizeTurned(shape, shape.rotation, h.which, at.x - h.start.x, at.y - h.start.y, MIN_SIZE, e.shiftKey);
+          : resizeTurned(shape, shape.rotation, h.which, at.x - h.start.x, at.y - h.start.y, MIN_SIZE, e.shiftKey && sizing === "all");
     setPending(h.result);
   };
   const onHandleUp = () => {
@@ -268,6 +275,7 @@ const ShapeView = memo(function ShapeView({
     if (!h?.result) return;
     if ("rotation" in h.result) return send(h.result);
     const { x, y, w, h: height } = h.result;
+    if (sizing === "width") return send({ w });
     send(x !== shape.x || y !== shape.y ? { x, y, w, h: height } : { w, h: height });
   };
 
@@ -382,7 +390,7 @@ const ShapeView = memo(function ShapeView({
         </div>
       )}
       {selected && !reshaping && <div data-ring aria-hidden="true" className="pointer-events-none absolute -inset-1 rounded-sm ring-2 ring-accent" />}
-      {selected && !readOnly && !editing && !reshaping && !isLine && !isFrame && !copy && (
+      {selected && !readOnly && !editing && !reshaping && !isLine && !isFrame && sizing === "all" && (
         // Turns the shape about its middle: above its top side, wherever that points.
         <div
           data-handle
@@ -402,7 +410,7 @@ const ShapeView = memo(function ShapeView({
         !readOnly &&
         !editing &&
         !reshaping &&
-        !copy && // its size comes from the component
+        sizing !== "none" &&
         (isLine
           ? (["start", "end"] as const).map((which) => (
               <div
@@ -420,7 +428,7 @@ const ShapeView = memo(function ShapeView({
                 onPointerCancel={onHandleUp}
               />
             ))
-          : BOX_HANDLES.map((h) => (
+          : (sizing === "width" ? WIDTH_HANDLES : BOX_HANDLES).map((h) => (
               <div
                 key={`${h.dx},${h.dy}`}
                 data-handle

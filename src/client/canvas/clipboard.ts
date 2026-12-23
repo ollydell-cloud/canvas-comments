@@ -1,5 +1,4 @@
 import { boundsOf } from "../../shared/arrange.js";
-import { insideOf, shapeBoxes } from "../../shared/components.js";
 import { PENDING_ASSET } from "../../shared/modelLibrary.js";
 import type { AddedItem, NewItemMessage, Shape } from "../../shared/protocol.js";
 
@@ -56,7 +55,7 @@ export function copyOf(
     links: ids.flatMap((id) => {
       const frame = shapes.get(id);
       if (!frame || !(frame.component || frame.copyOf)) return [];
-      const theirs = new Set(brings(frame, shapes));
+      const theirs = new Set(brings(frame, inside, all));
       const covers = found.flatMap(({ item }, i) => (theirs.has(item.id) ? [i] : []));
       return [{ shapeId: id, componentId: frame.copyOf ?? id, at: found.findIndex((f) => f.item.id === id), covers }];
     }),
@@ -66,10 +65,14 @@ export function copyOf(
 }
 
 /** The items a linked copy like this frame has: its own frame, and what's in the component, or what stands for that. */
-const brings = (frame: Shape, shapes: ReadonlyMap<string, Shape>): string[] =>
-  frame.copyOf === null
-    ? [frame.id, ...insideOf(frame, shapeBoxes([...shapes.values()]), shapes).shapes.map((s) => s.id)]
-    : Object.values(frame.parts ?? {}).map((p) => p.id);
+function brings(frame: Shape, inside: ReadonlyMap<string, readonly string[]>, all: readonly AddedItem[]): string[] {
+  if (frame.copyOf !== null) return Object.values(frame.parts ?? {}).map((p) => p.id);
+  // Not another component dragged into it, with what's in that (componentsOn()).
+  const components = new Set(all.flatMap(({ kind, item }) => (kind === "shape" && item.component ? [item.id] : [])));
+  const within = inside.get(frame.id) ?? [];
+  const others = new Set(within.flatMap((id) => (components.has(id) ? [id, ...(inside.get(id) ?? [])] : [])));
+  return [frame.id, ...within.filter((id) => !others.has(id))];
+}
 
 /** The message that adds an item like this one, in the same place. */
 export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {

@@ -880,7 +880,7 @@ describe("handleMcp over HTTP", () => {
   it("makes components and adds linked copies, each at a place or in a frame", async () => {
     const client = await connect(TOKEN);
     const made = result(await client.callTool({ name: "make_component", arguments: { canvasId: "a", itemId: "card" } }));
-    expect(made).toMatchObject({ component: { id: "card", name: "Card", w: 300 }, shapesInside: 3, otherItemsNotCopied: 1 });
+    expect(made).toMatchObject({ component: { id: "card", name: "Card", w: 300 }, itemsInside: 3, otherItemsNotCopied: 1 });
     fake.calls.length = 0;
     const copies = [
       { component: "card", x: 1, y: 2, changes: [{ item: "title", text: "One", fill: null }] },

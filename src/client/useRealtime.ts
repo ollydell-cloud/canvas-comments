@@ -5,6 +5,7 @@ import { CursorStore, cursorSender } from "./cursors.js";
 import { FeedStore } from "./feeds.js";
 import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } from "./connection.js";
 import { useOnline } from "./online.js";
+import { LISTS } from "./undo.js";
 import { linkedParts } from "../shared/components.js";
 import {
   type Anchor,
@@ -425,6 +426,29 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
         if (watchFeed !== null) ws.send(JSON.stringify({ type: "feed.watch", feedId: watchFeed } satisfies ClientMessage));
       };
 
+      /** Adds or changes items of any kinds and takes others away: one update of each list it's about, however many. */
+      const changeItems = (items: readonly AddedItem[], removed: readonly string[]) => {
+        const now = latest.current;
+        const change = <T extends AddedItem["item"]>(kind: AddedItem["kind"], was: Map<string, T>, show: (list: Map<string, T>) => void): Map<string, T> => {
+          const mine = items.filter((i) => i.kind === kind);
+          if (mine.length === 0 && !removed.some((id) => was.has(id))) return was;
+          const next = new Map(was);
+          for (const { item } of mine) next.set(item.id, item as T);
+          for (const id of removed) next.delete(id);
+          show(next);
+          return next;
+        };
+        now.notes = change("note", now.notes, setNotes);
+        now.checklists = change("checklist", now.checklists, setChecklists);
+        now.diagrams = change("diagram", now.diagrams, setDiagrams);
+        now.shapes = change("shape", now.shapes, setShapes);
+        now.images = change("image", now.images, setImages);
+        now.videos = change("video", now.videos, setVideos);
+        now.widgets = change("widget", now.widgets, setWidgets);
+        now.models = change("model", now.models, setModels);
+        now.strokes = change("stroke", now.strokes, setStrokes);
+      };
+
       ws.onmessage = (event) => {
         const msg = JSON.parse(event.data as string) as ServerMessage;
         // The page's state arrives in one message after hello: from then on, it's in sync again.
@@ -498,34 +522,10 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
-          case "items.added": {
-            // One update for them all, however many.
-            const now = latest.current;
-            const lists = {
-              note: new Map(now.notes),
-              checklist: new Map(now.checklists),
-              diagram: new Map(now.diagrams),
-              shape: new Map(now.shapes),
-              image: new Map(now.images),
-              video: new Map(now.videos),
-              widget: new Map(now.widgets),
-              model: new Map(now.models),
-              stroke: new Map(now.strokes),
-            };
-            for (const { kind, item } of msg.items) (lists[kind] as Map<string, typeof item>).set(item.id, item);
-            const has = (kind: AddedItem["kind"]) => msg.items.some((i) => i.kind === kind);
-            if (has("note")) setNotes((now.notes = lists.note));
-            if (has("checklist")) setChecklists((now.checklists = lists.checklist));
-            if (has("diagram")) setDiagrams((now.diagrams = lists.diagram));
-            if (has("shape")) setShapes((now.shapes = lists.shape));
-            if (has("image")) setImages((now.images = lists.image));
-            if (has("video")) setVideos((now.videos = lists.video));
-            if (has("widget")) setWidgets((now.widgets = lists.widget));
-            if (has("model")) setModels((now.models = lists.model));
-            if (has("stroke")) setStrokes((now.strokes = lists.stroke));
+          case "items.added":
+            changeItems(msg.items, []);
             if (msg.requestId) settle(msg.requestId, msg.items);
             break;
-          }
           case "note.upsert":
             latest.current.notes = new Map(latest.current.notes).set(msg.note.id, msg.note);
             setNotes(latest.current.notes);
@@ -657,16 +657,13 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
-          case "shapes.change": {
-            const next = new Map(latest.current.shapes);
-            const came = msg.shapes.filter((s) => !next.has(s.id));
-            for (const s of msg.shapes) next.set(s.id, s);
+          case "items.change": {
             // Which copies got something, or lost it: their frames keep what's gone in `parts`.
-            const parts = linkedParts(next.values());
-            const copies = new Set([...came.map((s) => s.id), ...msg.removed].map((id) => parts.get(id)?.id).filter((id) => id !== undefined));
-            for (const id of msg.removed) next.delete(id);
-            latest.current.shapes = next;
-            setShapes(next);
+            const came = msg.items.filter(({ kind, item }) => !latest.current[LISTS[kind]].has(item.id));
+            const frames = [...latest.current.shapes.values(), ...msg.items.flatMap((i) => (i.kind === "shape" ? [i.item] : []))];
+            const parts = linkedParts(frames);
+            const copies = new Set([...came.map((i) => i.item.id), ...msg.removed].map((id) => parts.get(id)?.id).filter((id) => id !== undefined));
+            changeItems(msg.items, msg.removed);
             if (copies.size > 0 && msg.by === author) setFollowed({ copies: copies.size, added: came.length > 0, removed: msg.removed.length > 0 });
             break;
           }

@@ -60,6 +60,8 @@ export interface ItemServer<To, Made> {
   readonly shared: Readonly<Record<SharedKind, { handle(canvasId: string, msg: { type: string }, author: string, to: To): Promise<void> }>>;
   readonly shapes: Pick<SharedItems<StoredShape, To>, "require" | "update">;
   readonly models: Pick<SharedItems<StoredModel, To>, "require"> & { store: Pick<ModelStore, "find" | "count" | "putAll"> };
+  /** The ids of what's in linked copies, which only their components change. */
+  linkedItems(canvasId: string): Iterable<string>;
   readonly strokes: Pick<StrokeStore, "find" | "count" | "liveItems" | "putAll">;
   /** Which kind of item an id is on a canvas, deleted ones included; null if it's none of them. */
   kindOf(canvasId: string, id: string): { kind: ItemKind; deleted: boolean } | null;
@@ -180,8 +182,8 @@ async function erase<To>(server: Changer<To>, canvas: Canvas, msg: Message<"stro
   const radius = cleanStrokeWidth(msg.radius);
   const now = new Date();
   const live = strokes.liveItems(canvas.id);
-  // Worked out on copies, so a refusal (too many strokes) changes nothing. Locked strokes stay whole, and so do hidden ones, which nobody sees.
-  const kept = new Set([...canvas.lockedItems, ...canvas.hiddenItems]);
+  // Worked out on copies, so a refusal (too many strokes) changes nothing. Locked strokes stay whole, and so do hidden ones, which nobody sees, and those in linked copies.
+  const kept = new Set([...canvas.lockedItems, ...canvas.hiddenItems, ...server.linkedItems(canvas.id)]);
   const { removed, added } = eraseStrokes(
     live.filter((s) => !kept.has(s.id)).map((s) => ({ ...s })),
     path,

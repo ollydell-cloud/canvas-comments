@@ -121,7 +121,7 @@ interface ContextProps {
   onDownloadFrame: () => void;
   /** Changes the selected frame's auto-layout. */
   onFrameLayout: (layout: FrameLayout | null) => void;
-  /** What the selected shape's options offer for components; null for nothing. */
+  /** What the options offer for components, for the selected item; null for nothing. */
   component: ComponentOptions | null;
   downloadingFrame: boolean;
   /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
@@ -607,7 +607,7 @@ export function ContextToolbar({
       aria-label={anySelected ? "Selected item" : "Tool options"}
       className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg pointer-coarse:animate-[bar-in_0.35s]"
     >
-      {forPen ? (
+      {component?.is === "part" && (selectedModel || selectedWidget || selectedVideo) ? null : forPen ? ( // nothing of theirs can be a linked copy's own
         <PenOptions points={penPoints} onBack={onPenBack} onFinish={onPenFinish} disabled={disabled} />
       ) : forEraser ? (
         <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
@@ -851,6 +851,7 @@ export function ContextToolbar({
           ))}
         </div>
       )}
+      {component && !selectedShape && <ComponentButtons options={component} button={BUTTON} disabled={disabled} />}
       {anySelected && (
         <>
           <span className="mx-1 h-6 w-px bg-line" />

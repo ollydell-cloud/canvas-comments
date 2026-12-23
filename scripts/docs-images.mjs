@@ -553,13 +553,22 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
-// Components: a price card and two linked copies of it, one with its own words, on a canvas of its own. Last: Maya moves there.
+// Components: a price card and two linked copies of it, one with its own words and one wider, on a canvas of its own. Last: Maya moves there.
 {
   const { Maya: maya } = people;
   const { canvas } = await maya.ask({ type: "canvas.create", name: "Workshop prices", template: "blank" });
   maya.send({ type: "hello", author: "Maya", canvasId: canvas.id });
   await wait(300);
   const text = { type: "shape.create", shapeType: "text", align: "left", textColor: "#1d1d1f", w: 200 };
+  const copyOf = async (...copies) => (await maya.ask({ type: "component.copy", copies })).items;
+  const button = await maya.ask({
+    type: "items.create",
+    items: [
+      { type: "shape.create", shapeType: "frame", x: -444, y: -250, w: 224, h: 48, text: "Button", fill: "#1d4ed8", radius: 10 },
+      { ...text, x: -432, y: -240, h: 28, text: "Book a place", fontSize: 16, fontWeight: 700, align: "center", textColor: "#ffffff" },
+    ],
+  });
+  await maya.ask({ type: "component.make", shapeId: button.items[0].item.id });
   const { items } = await maya.ask({
     type: "items.create",
     items: [
@@ -572,28 +581,30 @@ const dialog = (page) => page.locator("dialog[open]");
         h: 180,
         text: "Price card",
         fill: "#ffffff",
-        layout: { direction: "column", gap: 12, padding: 20, align: "stretch" },
+        layout: { direction: "column", gap: 24, padding: 20, align: "stretch" },
       },
       { ...text, x: -420, y: -110, h: 32, text: "First bowl", fontSize: 24, fontWeight: 700 },
       { ...text, x: -420, y: -70, h: 44, text: "One evening at the wheel, with clay and glaze", fontSize: 16 },
-      { type: "shape.create", shapeType: "rect", x: -420, y: -10, w: 200, h: 44, text: "Book a place", fontSize: 16, fill: "#dbeafe" },
+      { type: "checklist.create", x: -424, y: -10, w: 224, title: "To bring", tasks: [{ text: "Apron" }, { text: "Towel" }] },
     ],
   });
+  await wait(300);
+  await copyOf({ shapeId: button.items[0].item.id, x: -424, y: 60 });
+  await wait(300);
   const card = items[0].item.id;
   await maya.ask({ type: "component.make", shapeId: card });
-  const added = await maya.ask({
-    type: "component.copy",
-    copies: [
-      { shapeId: card, x: -132, y: -120 },
-      { shapeId: card, x: 180, y: -120 },
-    ],
-  });
-  const title = added.items.filter(({ item }) => item.text === "First bowl")[0].item.id;
+  const added = await copyOf({ shapeId: card, x: -132, y: -120 }, { shapeId: card, x: 180, y: -120 });
+  const title = added.find(({ item }) => item.text === "First bowl").item.id;
   await maya.ask({ type: "shape.update", shapeId: title, text: "Six weeks" });
-  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 620 }, deviceScaleFactor: 2 });
+  const wide = added.findLast(({ item }) => item.copyOf === card).item.id;
+  await maya.ask({ type: "shape.update", shapeId: wide, w: 380 });
+  const list = added.findLast(({ kind }) => kind === "checklist").item;
+  await maya.ask({ type: "checklist.tick", checklistId: list.id, taskId: list.tasks[0].id, done: true });
+  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 760 }, deviceScaleFactor: 2 });
   await page.goto(`${base}/c/${canvas.id}`);
-  await page.locator("[data-frame-name]").nth(2).waitFor();
+  await page.locator("[data-frame-name]").nth(3).waitFor();
   await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click(); // it would cover the first card
   await page.getByRole("button", { name: "Fit" }).click();
   await wait(600);
   await page.locator(`[data-shape="${card}"] [data-frame-name]`).click();

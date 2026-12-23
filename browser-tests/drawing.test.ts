@@ -57,7 +57,9 @@ describe("the drawing tools", () => {
     const lines = async () => (await app.itemsOn(canvasId)).map(({ color, width }) => ({ color, width }));
     const draw = async (y: number, count: number) => {
       await drag(bo, { x: 300, y }, { x: 600, y });
-      await expect.poll(async () => (await lines()).length, polling).toBe(count);
+      // On the page too: the server has a line a moment before it has saved it and sent it back.
+      await expect.poll(() => bo.locator("[data-stroke]").count(), polling).toBe(count);
+      expect(await lines()).toHaveLength(count);
     };
     await bo.keyboard.press("h");
     await draw(200, 1);
