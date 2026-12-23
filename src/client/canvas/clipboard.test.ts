@@ -1,101 +1,112 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AddedItem, Shape, Stroke } from "../../shared/protocol.js";
-import { clearCopied, clipboardText, type CopiedItems, copyItem, createMessageFor, itemToPaste, wordsOf } from "./clipboard.js";
+import { PENDING_ASSET } from "../../shared/modelLibrary.js";
+import type { AddedItem } from "../../shared/protocol.js";
+import { clearCopied, type Copied, copyOf, copyToPaste, createMessageFor, keepCopy } from "./clipboard.js";
 
-const note = { kind: "note" as const, x: 100, y: 200, text: "Ship it", color: "yellow" as const };
-const diagram = { kind: "diagram" as const, x: 0, y: 0, w: 300, h: 200, source: "flowchart TD\n  A --> B" };
+/** An item as the canvas has it, as far as copying cares; its layer is its place in the list given to copying(). */
+const item = (kind: AddedItem["kind"], id: string, fields: object) => ({ kind, item: { id, x: 0, y: 0, z: 0, ...fields } }) as unknown as AddedItem;
+const note = item("note", "note", { x: 100, y: 200, text: "Ship it", color: "yellow" });
+const diagram = item("diagram", "diagram", { w: 300, h: 200, source: "flowchart TD\n  A --> B" });
+const stroke = item("stroke", "stroke", { x: 10, y: 20, z: 1, points: [2, 2, 30, 40], color: "yellow", width: 4 });
+const shape = item("shape", "shape", { type: "rect", x: 100, z: 2, w: 50, h: 60, text: "Box", layout: null });
 
-describe("copying and pasting canvas items", () => {
-  beforeEach(clearCopied);
+/** Copies these, all selected unless `ids` says which. */
+function copying(
+  items: AddedItem[],
+  { ids = items.map((i) => i.item.id), inside = {} }: { ids?: string[]; inside?: Record<string, string[]> } = {},
+): Copied | null {
+  const boxes = new Map(items.map(({ kind, item: i }) => [i.id, { x: i.x, y: i.y, w: "w" in i ? i.w : 0, h: "h" in i ? i.h : 0, label: `A ${kind}` }]));
+  return copyOf(ids, items, new Map(Object.entries(inside)), boxes);
+}
+const keep = (...items: AddedItem[]) => keepCopy(copying(items)!);
 
-  it("pastes nothing before anything is copied", () => {
-    expect(itemToPaste("", "Ship it", 24)).toBeNull();
+describe("copying", () => {
+  it("gives other apps the words in the items, or how many there are", () => {
+    expect(copying([note])!.text).toBe("Ship it");
+    expect(copying([diagram])!.text).toBe("flowchart TD\n  A --> B");
+    expect(copying([stroke, shape, note])!.text).toBe("Ship it\n\nBox"); // the lowest first
+    expect(copying([stroke])!.text).toBe("1 item from Canvas Comments");
   });
 
-  it("puts a note's text or a diagram's Mermaid on the clipboard", () => {
-    expect(clipboardText(note)).toBe("Ship it");
-    expect(clipboardText(diagram)).toBe(diagram.source);
-  });
-
-  it("puts a checklist on the clipboard as its title and a Markdown task list", () => {
+  it("gives them a checklist as its title and a Markdown task list", () => {
     const tasks = [
       { text: "Write", done: true },
       { text: "Test", done: false },
     ];
-    expect(clipboardText({ kind: "checklist", x: 0, y: 0, w: 280, title: "Launch", tasks })).toBe("Launch\n- [x] Write\n- [ ] Test");
-    expect(clipboardText({ kind: "checklist", x: 0, y: 0, w: 280, title: "", tasks })).toBe("- [x] Write\n- [ ] Test");
+    expect(copying([item("checklist", "c", { w: 280, title: "Launch", tasks })])!.text).toBe("Launch\n- [x] Write\n- [ ] Test");
+    expect(copying([item("checklist", "c", { w: 280, title: "", tasks })])!.text).toBe("- [x] Write\n- [ ] Test");
   });
 
-  it("pastes the copy offset from the original, cascading", () => {
-    const token = copyItem(note);
-    expect(itemToPaste(token, "Ship it", 24)).toEqual({ ...note, x: 124, y: 224 });
-    expect(itemToPaste(token, "Ship it", 24)).toEqual({ ...note, x: 148, y: 248 });
+  it("gives them the name of a widget or 3D model on its own", () => {
+    expect(copying([item("widget", "w", { w: 300, h: 200 })])!.text).toBe("A widget");
+    expect(copying([item("model", "m", { w: 300, h: 300, assetId: "cube" })])!.text).toBe("A model");
   });
 
-  it("matches by text when the browser dropped the token, ignoring Windows line ends", () => {
-    copyItem(diagram);
-    expect(itemToPaste("", "flowchart TD\r\n  A --> B", 10)).toMatchObject({ kind: "diagram", x: 10, y: 10, w: 300, h: 200 });
+  it("takes what's in a frame along, and says what was selected", () => {
+    const frame = item("shape", "frame", { type: "frame", w: 400, h: 300, text: "Plan", layout: null });
+    const copy = copying([stroke, frame, shape], { ids: ["frame"], inside: { frame: ["shape"] } })!;
+    expect(copy.items).toMatchObject([{ shapeType: "frame" }, { shapeType: "rect" }]);
+    expect(copy).toMatchObject({ picked: [0], beside: { w: 400, h: 300 } });
   });
 
-  it("ignores other clipboard contents and old tokens", () => {
-    const old = copyItem(note);
-    copyItem(diagram);
-    expect(itemToPaste(old, "Ship it", 24)).toBeNull();
-    expect(itemToPaste("", "something else", 24)).toBeNull();
+  it("copies nothing when nothing's selected, or a model is still being made", () => {
+    expect(copying([note], { ids: [] })).toBeNull();
+    expect(copying([item("model", "m", { w: 300, h: 300, assetId: PENDING_ASSET })])).toBeNull();
   });
 
-  it("doesn't match an empty clipboard by text", () => {
-    copyItem({ ...note, text: "" });
-    expect(itemToPaste("", "", 24)).toBeNull();
-  });
-
-  it("starts the cascade again from a new copy", () => {
-    const first = copyItem(note);
-    itemToPaste(first, "", 24);
-    const second = copyItem(note);
-    expect(itemToPaste(second, "", 24)).toMatchObject({ x: 124, y: 224 });
+  it("copies a freeform shape with its points and size", () => {
+    const path = item("shape", "p", { type: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false, layout: null });
+    expect(createMessageFor(path)).toMatchObject({ shapeType: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false });
   });
 });
 
-describe("copying and pasting several", () => {
+describe("pasting", () => {
   beforeEach(clearCopied);
-  const stroke = { kind: "stroke", item: { x: 10, y: 20, points: [2, 2, 30, 40], color: "yellow", width: 4 } as unknown as Stroke } as const;
-  const shape = { kind: "shape", item: { type: "rect", x: 100, y: 0, w: 50, h: 60, text: "Box", layout: null } as unknown as Shape } as const;
-  const copy = (beside: CopiedItems["beside"]): CopiedItems => ({
-    kind: "items",
-    x: 10,
-    y: 0,
-    items: [stroke, shape].map(createMessageFor),
-    picked: [0, 1],
-    beside,
-    label: wordsOf([stroke, shape]),
+
+  it("pastes nothing before anything is copied", () => {
+    expect(copyToPaste("", "Ship it", 24)).toBeNull();
   });
 
-  it("moves them together, a stroke by its points", () => {
-    const pasted = itemToPaste(copyItem(copy(null)), "", 24);
-    expect(pasted).toMatchObject({
+  it("puts the copy a step from the original, and the next one a step further", () => {
+    const token = keep(note);
+    expect(copyToPaste(token, "Ship it", 24)!.items).toEqual([{ type: "note.create", x: 124, y: 224, text: "Ship it", color: "yellow" }]);
+    expect(copyToPaste(token, "Ship it", 24)!.items).toMatchObject([{ x: 148, y: 248 }]);
+  });
+
+  it("starts from the original again after a new copy", () => {
+    copyToPaste(keep(note), "", 24);
+    expect(copyToPaste(keep(note), "", 24)).toMatchObject({ x: 124, y: 224 });
+  });
+
+  it("matches by text when the browser dropped the token, ignoring Windows line ends", () => {
+    keep(diagram);
+    expect(copyToPaste("", "flowchart TD\r\n  A --> B", 10)!.items).toMatchObject([{ type: "diagram.create", x: 10, y: 10, w: 300, h: 200 }]);
+  });
+
+  it("ignores other clipboard contents, an empty clipboard and old tokens", () => {
+    const old = keep(note);
+    keep(diagram);
+    expect(copyToPaste(old, "Ship it", 24)).toBeNull();
+    expect(copyToPaste("", "something else", 24)).toBeNull();
+    expect(copyToPaste("", "", 24)).toBeNull();
+  });
+
+  it("moves several together, a stroke by its points", () => {
+    expect(copyToPaste(keep(stroke, shape), "", 24)).toMatchObject({
       items: [
         { type: "stroke.create", points: [36, 46, 64, 84] },
         { type: "shape.create", shapeType: "rect", x: 124, y: 24, w: 50, h: 60 },
       ],
     });
   });
-  it("copies a freeform shape with its points and size", () => {
-    const item = { type: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false, layout: null } as unknown as Shape;
-    expect(createMessageFor({ kind: "shape", item })).toMatchObject({ shapeType: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false });
-  });
-  it("puts a copy with a frame beside the last one", () => {
-    const token = copyItem(copy({ w: 152, h: 80 }));
-    itemToPaste(token, "", 24);
-    expect(itemToPaste(token, "", 24)).toMatchObject({ x: 410, y: 0, items: [{}, { x: 500, y: 0 }] });
-  });
-  it("skips places where something lies, but not for ever", () => {
-    const token = copyItem(copy({ w: 152, h: 80 }));
-    expect(itemToPaste(token, "", 24, ({ x }) => x > 500)).toMatchObject({ x: 610, y: 0 });
-    expect(itemToPaste(token, "", 24, () => false)).not.toBeNull();
-  });
-  it("gives other apps the words in them, or how many there are", () => {
-    expect(clipboardText(copy(null))).toBe("Box");
-    expect(wordsOf([stroke] as AddedItem[])).toBe("1 item from Canvas Comments");
+
+  it("puts one with a frame beside the last, where nothing lies, but doesn't look for ever", () => {
+    const frame = item("shape", "frame", { type: "frame", x: 10, w: 152, h: 80, text: "", layout: null });
+    let token = keep(frame);
+    copyToPaste(token, "", 24);
+    expect(copyToPaste(token, "", 24)).toMatchObject({ x: 410, y: 0, items: [{ x: 410, y: 0 }] });
+    token = keep(frame);
+    expect(copyToPaste(token, "", 24, ({ x }) => x > 500)).toMatchObject({ x: 610, y: 0 });
+    expect(copyToPaste(token, "", 24, () => false)).not.toBeNull();
   });
 });
