@@ -29,7 +29,6 @@ import {
   type Point,
   type WorldBox,
   feedInfo,
-  isWallpaperFile,
   agentNameFor,
   type NewItemMessage,
   type Note,
@@ -57,23 +56,7 @@ import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } fro
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
-import {
-  canvasSummaries,
-  cleanCanvasName,
-  cleanTemplate,
-  cleanThumbnail,
-  cleanThumbnailKey,
-  copyCanvas,
-  createCanvas,
-  cleanRobots,
-  renameCanvas,
-  requireOwner,
-  requireUnlocked,
-  setLocked,
-  setOptions,
-  cleanOptions,
-  wallpaperFiles,
-} from "./canvases.js";
+import { canvasSummaries, requireUnlocked, wallpaperFiles } from "./canvases.js";
 import {
   AssistantStore,
   CanvasStore,
@@ -166,6 +149,7 @@ import {
   type StoredAssistant,
   updateAssistant,
 } from "./assistants.js";
+import { type CanvasServer, handleCanvasMessage, isCanvasMessage } from "./canvasMessages.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
@@ -2995,6 +2979,46 @@ const THREAD_SERVER: ThreadServer<Asker> = {
   },
 };
 
+/** What people's messages about whole canvases need of the server (canvasMessages.ts). */
+const CANVAS_SERVER: CanvasServer<Asker> = {
+  canvases,
+  items: { notes, diagrams, widgets, models, checklists, strokes, videos, images, assistants, shapes },
+  threads: store,
+  trash,
+  history,
+  thumbnails,
+  hasUpload: (file) => uploads.has(file),
+  requireCanvas,
+  isOn: ({ ws }, canvasId) => rooms.get(ws) === canvasId,
+  addTemplateThumbnail,
+  addStartingChecklists: seedCanvasChecklists,
+  publish(canvasId, change, to) {
+    if (to) return publish(to.ws, canvasId, change, to.requestId);
+    broadcast(change, canvasId);
+    broadcastCanvases();
+  },
+  record,
+  clearTyping,
+  closed(canvasId, by) {
+    broadcast({ type: "canvas.remove", canvasId, by }, canvasId);
+    // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
+    for (const [client, room] of rooms) {
+      if (room !== canvasId) continue;
+      setTyping(client, null);
+      cursors.set(client, null); // nobody is left on the canvas to tell
+      rooms.delete(client);
+    }
+    robots.stop(canvasId);
+    agents.forget(canvasId);
+    claims.forget(canvasId);
+    inbox.forget(canvasId);
+    lastBatches.forget(canvasId);
+    answerChanges.forget(canvasId);
+    syncFeeds();
+    broadcastCanvases();
+  },
+};
+
 /** Messages that can change what's in a laid out frame. */
 const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|items|strokes|models)\./;
 
@@ -3065,170 +3089,10 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
   const changing = itemsChangedBy(msg).filter((id) => !carried?.has(id));
   if (changing.length > 0) refuseLocked(currentCanvas(ws), changing);
 
-  if (isThreadMessage(msg))
-    return handleThreadMessage(THREAD_SERVER, msg, author, { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) });
+  const to: Asker = { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) };
+  if (isThreadMessage(msg)) return handleThreadMessage(THREAD_SERVER, msg, author, to);
+  if (isCanvasMessage(msg)) return handleCanvasMessage(CANVAS_SERVER, msg, author, to);
   switch (msg.type) {
-    case "canvas.create": {
-      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
-      const canvas = createCanvas(author, cleanCanvasName(msg.name), cleanTemplate(msg.template), cleanRobots(msg.robots));
-      await addTemplateThumbnail(canvas);
-      await canvases.save(canvas);
-      await seedCanvasChecklists(canvas);
-      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "canvas.created", author, {}, canvas.createdAt);
-      return;
-    }
-    case "canvas.copy": {
-      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
-      const from = requireCanvas(msg.canvasId);
-      const canvas = copyCanvas(from, author);
-      // The same items, so the same picture: the original's thumbnail, or else its type's.
-      const picture = from.thumbnail ? await thumbnails.read(from.id, from.thumbnail.type).catch(() => null) : null;
-      if (from.thumbnail && picture) {
-        await thumbnails.save(canvas.id, from.thumbnail.type, picture);
-        canvas.thumbnail = { ...from.thumbnail };
-      } else await addTemplateThumbnail(canvas);
-      await canvases.save(canvas);
-      // Sticky notes, diagrams, widgets, models, videos, pictures (the same files) and strokes, with new ids; deleted ones aren't copied. Comments aren't either.
-      // Checklists keep their ids, so a starting one stays where the kind's comments expect it; they're the copy's starting ones.
-      const ids = new Map(checklists.live(from.id).map((c) => [c.id, c.id]));
-      /** The copy's new id, remembered to hide and lock the same items in it. */
-      const copyId = (id: string) => {
-        const copy = randomUUID();
-        ids.set(id, copy);
-        return copy;
-      };
-      await checklists.seed(
-        canvas.id,
-        checklists.live(from.id).map((c) => ({ ...c, tasks: c.tasks.map((t) => ({ ...t })), canvasId: canvas.id, deletedAt: null, deletedBy: null })),
-      );
-      for (const stroke of strokes.live(from.id))
-        await strokes.put({ ...stroke, id: copyId(stroke.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const note of notes.live(from.id)) await notes.put({ ...note, id: copyId(note.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const diagram of diagrams.live(from.id))
-        await diagrams.put({ ...diagram, id: copyId(diagram.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const video of videos.live(from.id)) await videos.put({ ...video, id: copyId(video.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const image of images.live(from.id)) await images.put({ ...image, id: copyId(image.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const shape of shapes.live(from.id)) await shapes.put({ ...shape, id: copyId(shape.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const assistant of assistants.live(from.id))
-        await assistants.put({
-          ...assistant,
-          messages: [...assistant.messages],
-          pending: null,
-          id: randomUUID(),
-          canvasId: canvas.id,
-          deletedAt: null,
-          deletedBy: null,
-        });
-      for (const widget of widgets.live(from.id))
-        await widgets.put({ ...widget, id: copyId(widget.id), canvasId: canvas.id, deletedAt: null, deletedBy: null });
-      for (const model of models.live(from.id)) {
-        if (model.assetId === PENDING_ASSET) continue; // still being made, for the original
-        await models.put({
-          ...model,
-          job: null,
-          shape: { ...model.shape },
-          orientation: { ...model.orientation },
-          materials: { ...model.materials },
-          id: copyId(model.id),
-          canvasId: canvas.id,
-          deletedAt: null,
-          deletedBy: null,
-        });
-      }
-      const copied = (list: readonly string[]) => list.flatMap((id) => ids.get(id) ?? []);
-      canvas.hiddenItems = copied(from.hiddenItems);
-      canvas.lockedItems = copied(from.lockedItems);
-      if (canvas.hiddenItems.length || canvas.lockedItems.length) await canvases.save(canvas);
-      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
-      return;
-    }
-    case "canvas.rename": {
-      const canvas = requireCanvas(msg.canvasId);
-      const from = canvas.name;
-      if (renameCanvas(canvas, author, cleanCanvasName(msg.name))) {
-        await canvases.save(canvas);
-        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-        await record(canvas.id, "canvas.renamed", author, { from, to: canvas.name });
-      }
-      return;
-    }
-    case "canvas.options": {
-      const canvas = requireCanvas(msg.canvasId);
-      const options = cleanOptions(msg);
-      // A picture of its own must have been uploaded first (POST /api/images), as for image.create.
-      if (options.wallpaper && isWallpaperFile(options.wallpaper) && !(await uploads.has(options.wallpaper)))
-        throw new UserError("That picture hasn't been uploaded. Choose it again.");
-      const changes = setOptions(canvas, author, options);
-      if (changes.length > 0) {
-        await canvases.save(canvas);
-        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-        for (const { type, from, to } of changes) await record(canvas.id, type, author, type === "canvas.snap" ? { to } : { from, to });
-      }
-      return;
-    }
-    case "canvas.lock": {
-      const canvas = requireCanvas(msg.canvasId);
-      if (setLocked(canvas, author, msg.locked)) {
-        await canvases.save(canvas);
-        publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-        if (canvas.locked) clearTyping(canvas.id, canvas.createdBy); // others can't comment now
-        await record(canvas.id, canvas.locked ? "canvas.locked" : "canvas.unlocked", author);
-      }
-      return;
-    }
-    case "canvas.delete": {
-      const canvas = requireCanvas(msg.canvasId);
-      requireOwner(canvas, author);
-      const threads = store.list(canvas.id);
-      await Promise.all(threads.map((t) => store.remove(t.id)));
-      if (canvas.thumbnail) await thumbnails.remove(canvas.id, canvas.thumbnail.type);
-      await history.remove(canvas.id);
-      await trash.removeCanvas(canvas.id);
-      await notes.remove(canvas.id);
-      await diagrams.remove(canvas.id);
-      await widgets.remove(canvas.id);
-      await models.remove(canvas.id);
-      await checklists.remove(canvas.id);
-      await strokes.remove(canvas.id);
-      await videos.remove(canvas.id);
-      await images.remove(canvas.id); // their files go with the next prune, unless another canvas shows them
-      await assistants.remove(canvas.id);
-      await shapes.remove(canvas.id);
-      await canvases.remove(canvas.id);
-      broadcast({ type: "canvas.remove", canvasId: canvas.id, by: author }, canvas.id);
-      // Everyone who had it open is now on no canvas: their next hello takes them elsewhere.
-      for (const [client, room] of rooms) {
-        if (room !== canvas.id) continue;
-        setTyping(client, null);
-        cursors.set(client, null); // nobody is left on the canvas to tell
-        rooms.delete(client);
-      }
-      robots.stop(canvas.id);
-      agents.forget(canvas.id);
-      claims.forget(canvas.id);
-      inbox.forget(canvas.id);
-      lastBatches.forget(canvas.id);
-      answerChanges.forget(canvas.id);
-      syncFeeds();
-      broadcastCanvases();
-      return;
-    }
-    case "canvas.thumbnail": {
-      // From someone on the canvas, who can change it: a picture of its items, not its comments.
-      const canvas = requireCanvas(msg.canvasId);
-      if (rooms.get(ws) !== canvas.id) throw new UserError("Open the canvas first.");
-      requireUnlocked(canvas, author);
-      const key = cleanThumbnailKey(msg.key);
-      if (canvas.thumbnail?.key === key) return; // someone else sent this one first
-      const { type, data } = cleanThumbnail(msg.image);
-      await thumbnails.save(canvas.id, type, data, canvas.thumbnail?.type);
-      canvas.thumbnail = { key, at: new Date().toISOString(), type };
-      await canvases.save(canvas);
-      publish(ws, canvas.id, { type: "canvas.upsert", canvas });
-      return;
-    }
     case "note.update":
     case "note.delete":
     case "note.restore":

@@ -50,6 +50,8 @@ sidebar_label: Project structure
 │   │   ├── threads.test.ts    Tests for the comment rules, including keeping and restoring deleted comments
 │   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
 │   │   ├── canvases.test.ts   Tests for the canvas rules
+│   │   ├── canvasMessages.ts  What people's messages about whole canvases do, copying and deleting included; CanvasServer: what they need from index.ts
+│   │   ├── canvasMessages.test.ts Tests for them over real connections, and that deleting one leaves nothing of it in the data folder
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note, and NOTE_RULES for sharedItems.ts
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists, and CHECKLIST_RULES for sharedItems.ts
