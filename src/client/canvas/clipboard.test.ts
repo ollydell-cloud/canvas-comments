@@ -49,6 +49,24 @@ describe("copying", () => {
     expect(copy).toMatchObject({ picked: [0], beside: { w: 400, h: 300 } });
   });
 
+  it("says which frames are components or linked copies, and what a linked copy brings itself", () => {
+    const base = { canvasId: "c", type: "frame", text: "", w: 400, h: 300, layout: null, component: false, copyOf: null, parts: null, createdAt: "" };
+    const card = item("shape", "card", { ...base, component: true });
+    const inCard = item("shape", "title", { ...base, type: "rect", x: 10, y: 10, w: 50, h: 40, z: 1 });
+    const onCard = { ...note, item: { ...note.item, z: 2 } } as AddedItem;
+    const parts = { card: { id: "copy", own: [] }, title: { id: "its", own: [] } };
+    const linked = item("shape", "copy", { ...base, x: 900, copyOf: "card", parts, z: 3 });
+    const its = item("shape", "its", { ...base, type: "rect", x: 910, y: 10, w: 50, h: 40, z: 4 });
+    const copy = copying([card, inCard, onCard, linked, its], { ids: ["card", "copy"], inside: { card: ["title", "note"], copy: ["its"] } })!;
+    expect(copy.canvasId).toBe("c");
+    // The note on the card isn't in its linked copies, so it's pasted by itself.
+    expect(copy.links).toEqual([
+      { shapeId: "card", componentId: "card", at: 0, covers: [0, 1] },
+      { shapeId: "copy", componentId: "card", at: 3, covers: [3, 4] },
+    ]);
+    expect(copying([inCard])!.links).toEqual([]);
+  });
+
   it("copies nothing when nothing's selected, or a model is still being made", () => {
     expect(copying([note], { ids: [] })).toBeNull();
     expect(copying([item("model", "m", { w: 300, h: 300, assetId: PENDING_ASSET })])).toBeNull();

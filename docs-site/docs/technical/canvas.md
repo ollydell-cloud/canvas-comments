@@ -299,6 +299,24 @@ A frame's `layout` (`{ direction, gap, padding, align, length, justify, wrap }`,
 - **Layers panel:** `flowOrders()` gives the order to list, and `shiftToIndex()` how far to move an item to another place in it.
 - **Tests:** `autoLayout.test.ts`, with hundreds of random pages that must settle at once and undo exactly.
 
+### Components
+
+A frame with `component: true` has **linked copies** that follow it. A copy's items are ordinary shapes, so selecting, commenting, layers, the map, thumbnails and the assistants' tools work on them as they are. The link is on the copy's frame: `copyOf` is the component's id, and `parts` says which of its items stands for which of the component's, and what each has of its own.
+
+- **Following:** `withLayouts()` in `index.ts` runs `followOriginals()` after the layouts. `followed()` in `src/shared/components.ts` compares a component with one copy and says what to add, change and delete. It goes by how things are now, not by what changed, so two people's changes can come in any order, and running it again changes nothing. All copies are changed in memory at once, then saved in one write and sent in one message, `shapes.change`.
+- **Then the layouts again:** a copy that got larger makes room in a layout round it. Layouts and following take turns until nothing changes, at most `FOLLOW_ROUNDS` times.
+- **What's in a component** (`insideOf()`): the shapes that lie in it, as for any frame, without other components, linked copies and what's in those. Other kinds of item can lie in it, and aren't copied.
+- **A copy's items stay its own,** whatever lies on or under them: `withLinks()` gives each a `holder`, which `framesOf()` goes by. It also takes the layouts of copies away, since their places come from the component, and stops a layout round a copy from stretching it. `follows` keeps the layout for `flowOrders()`, so the layers panel lists a copy in the component's order.
+- **An item keeps its id** while the component has what it stands for, and when that comes back, so its comments stay. Its layer order among the copy's items is the component's too.
+- **Own words and colours** (`OWN_FIELDS`): `keepOwn()` marks a field as an item's own as soon as it's changed, before anything is saved, and `ownAfter()` takes the mark away when it's the same as the component's.
+- **What a copy refuses:** `trespasses()` finds changes to a copy that only the component can have, for people's messages (`editsOf()`) and for the tools. When the component has gone, the copy takes them, and is detached for good, so bringing the component back overwrites nothing.
+- **Room:** `requireRoomToFollow()` works out beforehand what copies would get from a change, and refuses it when that's more than there's room for. Where it can't tell, `followed()` adds what there's room for, and the rest with a later change.
+- **In the app** (`useComponents.ts`): `useLinks()` has what's linked to what. A drag of something in a copy moves the copy (`whole()`, and `moves` for the drag itself, which is stable so that items in copies aren't drawn again when others change). `ComponentButtons.tsx` has the buttons in the options bar and the mark.
+- **Pasting:** `copyOf()` in `clipboard.ts` notes which frames are linked (`links`) and what a linked copy brings itself (`covers`). On the same canvas those are added with `component.copy`, and the rest with `items.create`: two undo steps when both are there.
+- **Undo:** what follows is in nobody's list, as undoing the change makes the copies follow back. A change to a copy's words is undone with `component.own`, which also puts back whether they were its own (`own` steps in `undo.ts`, `followAgain()` for assistants). Undoing or redoing the adding of a copy takes all it has by then (`wholeCopies()`).
+- **Speed:** with 50 copies of a 19-item component (969 shapes), a changed text reaches another person in about 50 ms, and all 18 items moved at once in about 70 ms (480 KB before compression), on the machine the tests ran on.
+- **Tests:** `components.test.ts`, with thousands of random changes that must leave every copy like its component and undo exactly; `componentMessages.test.ts` on the running server; `browser-tests/components.test.ts`.
+
 ### Layers panel
 
 `LayersPanel.tsx` (`P`, or the button at the end of the zoom controls, `InfiniteCanvas`'s `controls`) lists every item, front first, with what's in each frame under it. The list is worked out by `layerRows()` in `layerTree.ts`.

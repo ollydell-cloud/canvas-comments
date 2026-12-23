@@ -34,6 +34,7 @@ import { previewUrl } from "./ModelBrowser.js";
 import { NOTE_HEX, NOTE_NAMES, type Tool } from "./canvas/Notes.js";
 import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAMES, HIGHLIGHTER_SIZE_NAMES } from "./canvas/Strokes.js";
 import { useDragCursor } from "./dragCursor.js";
+import { ComponentButtons, type ComponentOptions } from "./ComponentButtons.js";
 import { Tooltip } from "./Tooltip.js";
 import { useFeeds } from "./config.js";
 import { imageUrl } from "./canvas/Images.js";
@@ -120,6 +121,8 @@ interface ContextProps {
   onDownloadFrame: () => void;
   /** Changes the selected frame's auto-layout. */
   onFrameLayout: (layout: FrameLayout | null) => void;
+  /** What the selected shape's options offer for components; null for nothing. */
+  component: ComponentOptions | null;
   downloadingFrame: boolean;
   /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
   arrange: Record<Arrange, boolean> | null;
@@ -528,6 +531,7 @@ export function ContextToolbar({
   onDownloadDiagram,
   onDownloadFrame,
   onFrameLayout,
+  component,
   downloadingFrame,
   arrange,
   onArrange,
@@ -693,6 +697,7 @@ export function ContextToolbar({
           shape={selectedShape}
           onDownload={onDownloadFrame}
           onLayout={onFrameLayout}
+          component={component}
           downloading={downloadingFrame}
           onChange={onShapeChange}
           onEdit={onEditShape}
@@ -1044,6 +1049,7 @@ function PenOptions({ points, onBack, onFinish, disabled }: { points: number; on
 
 function ShapeOptions({
   onLayout,
+  component,
   shape,
   onDownload,
   downloading,
@@ -1072,6 +1078,7 @@ function ShapeOptions({
   editingLook: boolean;
   /** A frame's auto-layout, or none. */
   onLayout: (layout: FrameLayout | null) => void;
+  component: ComponentOptions | null;
   /** A frame's Download as image, and whether it's being made. */
   onDownload: () => void;
   downloading: boolean;
@@ -1090,6 +1097,8 @@ function ShapeOptions({
         ? ["Sharp point", "Take away the curve at this point"]
         : ["Curved point", "Curve the line through this point"];
   const isFrame = shape.type === "frame";
+  /** In a linked copy, only words and colours can be changed. */
+  const isLinked = component?.is === "copy" || component?.is === "part";
   const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
     <Tooltip key={c ?? "none"} label={label}>
       <button
@@ -1115,8 +1124,13 @@ function ShapeOptions({
           {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c })))}
         </div>
         <span className="mx-1 h-6 w-px bg-line" />
-        <LayoutOptions layout={shape.layout} onChange={onLayout} disabled={disabled} />
-        <span className="mx-1 h-6 w-px bg-line" />
+        {/* A linked copy's layout is its component's. */}
+        {!isLinked && (
+          <>
+            <LayoutOptions layout={shape.layout} onChange={onLayout} disabled={disabled} />
+            <span className="mx-1 h-6 w-px bg-line" />
+          </>
+        )}
         <Tooltip label="Rename" keys={["Enter"]} detail="Or double-click the frame">
           <button className={BUTTON} aria-label="Rename" disabled={disabled} onClick={onEdit}>
             <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
@@ -1125,12 +1139,18 @@ function ShapeOptions({
           </button>
         </Tooltip>
         <DownloadFrameButton onDownload={onDownload} busy={downloading} />
+        {component && (
+          <>
+            <span className="mx-1 h-6 w-px bg-line" />
+            <ComponentButtons options={component} button={BUTTON} disabled={disabled} />
+          </>
+        )}
       </>
     );
   return (
     <>
       {/* A freeform shape can't become another type. */}
-      {!isPath && (
+      {!isPath && !isLinked && (
         <>
           <div role="group" aria-label="Shape" className="flex items-center gap-0.5">
             {(["rect", "ellipse", "line", "text"] as const).map((t) => (
@@ -1180,58 +1200,62 @@ function ShapeOptions({
       {!isLine && !isPath && (
         <>
           <span className="mx-1 h-6 w-px bg-line" />
-          <Tooltip label="Text size">
-            <select
-              aria-label="Text size"
-              className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
-              value={shape.fontSize}
-              disabled={disabled}
-              onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
-            >
-              {[...new Set([...SHAPE_FONT_SIZES, shape.fontSize])]
-                .sort((a, b) => a - b)
-                .map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-            </select>
-          </Tooltip>
-          <Tooltip label="Bold">
-            <button
-              className={BUTTON}
-              aria-pressed={shape.fontWeight >= 600}
-              aria-label="Bold"
-              disabled={disabled}
-              onClick={() => onChange({ fontWeight: shape.fontWeight >= 600 ? 400 : 700 })}
-            >
-              <span className="text-sm font-bold">B</span>
-            </button>
-          </Tooltip>
-          <Tooltip label={`Aligned ${shape.align}`} detail="Click for the next way">
-            <button
-              className={BUTTON}
-              aria-label={`Text aligned ${shape.align}; change`}
-              disabled={disabled}
-              onClick={() => onChange({ align: ALIGN_NEXT[shape.align] })}
-            >
-              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d={
-                    shape.align === "left"
-                      ? "M4 6h16M4 10h10M4 14h16M4 18h10"
-                      : shape.align === "center"
-                        ? "M4 6h16M7 10h10M4 14h16M7 18h10"
-                        : "M4 6h16M10 10h10M4 14h16M10 18h10"
-                  }
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </button>
-          </Tooltip>
+          {!isLinked && (
+            <>
+              <Tooltip label="Text size">
+                <select
+                  aria-label="Text size"
+                  className="h-8 cursor-pointer rounded-full border border-line bg-card px-2 text-sm"
+                  value={shape.fontSize}
+                  disabled={disabled}
+                  onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+                >
+                  {[...new Set([...SHAPE_FONT_SIZES, shape.fontSize])]
+                    .sort((a, b) => a - b)
+                    .map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                </select>
+              </Tooltip>
+              <Tooltip label="Bold">
+                <button
+                  className={BUTTON}
+                  aria-pressed={shape.fontWeight >= 600}
+                  aria-label="Bold"
+                  disabled={disabled}
+                  onClick={() => onChange({ fontWeight: shape.fontWeight >= 600 ? 400 : 700 })}
+                >
+                  <span className="text-sm font-bold">B</span>
+                </button>
+              </Tooltip>
+              <Tooltip label={`Aligned ${shape.align}`} detail="Click for the next way">
+                <button
+                  className={BUTTON}
+                  aria-label={`Text aligned ${shape.align}; change`}
+                  disabled={disabled}
+                  onClick={() => onChange({ align: ALIGN_NEXT[shape.align] })}
+                >
+                  <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d={
+                        shape.align === "left"
+                          ? "M4 6h16M4 10h10M4 14h16M4 18h10"
+                          : shape.align === "center"
+                            ? "M4 6h16M7 10h10M4 14h16M7 18h10"
+                            : "M4 6h16M10 10h10M4 14h16M10 18h10"
+                      }
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </Tooltip>
+            </>
+          )}
           <Tooltip label="Edit text" keys={["Enter"]} detail="Or double-click it">
             <button className={BUTTON} aria-label="Edit text" disabled={disabled} onClick={onEdit}>
               <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
@@ -1241,7 +1265,7 @@ function ShapeOptions({
           </Tooltip>
         </>
       )}
-      {isPath && (
+      {isPath && !isLinked && (
         <>
           <span className="mx-1 h-6 w-px bg-line" />
           <Tooltip label="Edit points" keys={["Enter"]} detail="Move, add and delete its points. Or double-click it">
@@ -1305,7 +1329,15 @@ function ShapeOptions({
       )}
       <Tooltip
         label="Edit shape"
-        detail={isPath ? "Any colour, its thickness and turn" : isLine ? "Any colour, and its thickness" : "Any colour, outline, corners, text colour and turn"}
+        detail={
+          isLinked
+            ? "Any colour"
+            : isPath
+              ? "Any colour, its thickness and turn"
+              : isLine
+                ? "Any colour, and its thickness"
+                : "Any colour, outline, corners, text colour and turn"
+        }
       >
         <button className={BUTTON} onClick={onEditLook} aria-label="Edit shape" aria-pressed={editingLook} aria-haspopup="dialog" disabled={disabled}>
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
@@ -1315,6 +1347,12 @@ function ShapeOptions({
           </svg>
         </button>
       </Tooltip>
+      {component && (
+        <>
+          <span className="mx-1 h-6 w-px bg-line" />
+          <ComponentButtons options={component} button={BUTTON} disabled={disabled} />
+        </>
+      )}
     </>
   );
 }

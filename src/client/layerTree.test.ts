@@ -39,6 +39,16 @@ describe("the layers list", () => {
   });
 });
 
+describe("rows in linked copies", () => {
+  it("are marked, and stay where the component has them", () => {
+    const marked = items.map((i) => ({ ...i, ...(i.id === "page" && { mark: "copy" as const }), fixed: i.id === "note" || i.id === "page" }));
+    const list = layerRows({ items: marked, frames, contents, orders: new Map(), folded: new Set(), hidden: new Set(), locked: new Set() });
+    expect(list.filter((r) => r.mark).map((r) => r.id)).toEqual(["page"]);
+    expect(dropPlace(list, "note", "photo", "upper")).toBeNull();
+    expect(dropPlace(list, "photo", "note", "lower")).toEqual({ where: "under", other: "note" });
+  });
+});
+
 describe("dropping a row", () => {
   it("goes over or under another in the same frame", () => {
     expect(dropPlace(rows(), "photo", "note", "lower")).toEqual({ where: "under", other: "note" });

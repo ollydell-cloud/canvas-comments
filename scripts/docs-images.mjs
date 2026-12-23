@@ -553,6 +553,55 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// Components: a price card and two linked copies of it, one with its own words, on a canvas of its own. Last: Maya moves there.
+{
+  const { Maya: maya } = people;
+  const { canvas } = await maya.ask({ type: "canvas.create", name: "Workshop prices", template: "blank" });
+  maya.send({ type: "hello", author: "Maya", canvasId: canvas.id });
+  await wait(300);
+  const text = { type: "shape.create", shapeType: "text", align: "left", textColor: "#1d1d1f", w: 200 };
+  const { items } = await maya.ask({
+    type: "items.create",
+    items: [
+      {
+        type: "shape.create",
+        shapeType: "frame",
+        x: -444,
+        y: -120,
+        w: 264,
+        h: 180,
+        text: "Price card",
+        fill: "#ffffff",
+        layout: { direction: "column", gap: 12, padding: 20, align: "stretch" },
+      },
+      { ...text, x: -420, y: -110, h: 32, text: "First bowl", fontSize: 24, fontWeight: 700 },
+      { ...text, x: -420, y: -70, h: 44, text: "One evening at the wheel, with clay and glaze", fontSize: 16 },
+      { type: "shape.create", shapeType: "rect", x: -420, y: -10, w: 200, h: 44, text: "Book a place", fontSize: 16, fill: "#dbeafe" },
+    ],
+  });
+  const card = items[0].item.id;
+  await maya.ask({ type: "component.make", shapeId: card });
+  const added = await maya.ask({
+    type: "component.copy",
+    copies: [
+      { shapeId: card, x: -132, y: -120 },
+      { shapeId: card, x: 180, y: -120 },
+    ],
+  });
+  const title = added.items.filter(({ item }) => item.text === "First bowl")[0].item.id;
+  await maya.ask({ type: "shape.update", shapeId: title, text: "Six weeks" });
+  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 620 }, deviceScaleFactor: 2 });
+  await page.goto(`${base}/c/${canvas.id}`);
+  await page.locator("[data-frame-name]").nth(2).waitFor();
+  await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: "Fit" }).click();
+  await wait(600);
+  await page.locator(`[data-shape="${card}"] [data-frame-name]`).click();
+  await wait(600);
+  await save("components", page);
+  await page.context().close();
+}
+
 await browser.close();
 close();
 console.log(`Wrote ${written.length} pictures to ${OUT}/: ${written.join(", ")}`);

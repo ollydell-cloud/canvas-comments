@@ -1,0 +1,398 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { insideOf, shapeBoxes } from "../shared/components.js";
+import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
+import { type FrameLayout, LIMITS, type NewItemMessage, OWN_FIELDS, type ServerMessage, type Shape } from "../shared/protocol.js";
+import { type Person, TestServer } from "./testkit.js";
+
+/** Components and their linked copies (componentMessages.ts, followOriginals() in index.ts), over real connections to the whole server. */
+
+let server: TestServer;
+let token: string;
+beforeAll(async () => {
+  server = await TestServer.start();
+  token = (await server.tokens({ Ada: "edit" })).Ada!;
+}, 60_000);
+afterEach(() => server.clear());
+afterAll(() => server?.stop());
+
+const errorOf = (msg: ServerMessage) => (msg.type === "error" ? msg.message : `no error, but ${msg.type}`);
+const lines = (person: Person, from: number) => person.messages.slice(from).flatMap((m) => (m.type === "history.add" ? [m.entry.type] : []));
+const rect = (x: number, y: number, text = "", more: object = {}): NewItemMessage => ({
+  type: "shape.create",
+  shapeType: "rect",
+  x,
+  y,
+  w: 100,
+  h: 40,
+  text,
+  ...more,
+});
+const frame = (x: number, y: number, more: object = {}): NewItemMessage => ({
+  type: "shape.create",
+  shapeType: "frame",
+  x,
+  y,
+  w: 300,
+  h: 200,
+  text: "Card",
+  ...more,
+});
+const column: FrameLayout = { ...LAYOUT_DEFAULTS, direction: "column" };
+
+async function add(person: Person, ...items: NewItemMessage[]): Promise<string[]> {
+  const answer = await person.ask({ type: "items.create", items });
+  if (answer.type !== "items.added") throw new Error(JSON.stringify(answer));
+  return answer.items.map((i) => i.item.id);
+}
+/** What's on a canvas once all is done (a change is answered before copies follow it), as someone opening it then is told. */
+async function shapesOn(canvasId: string): Promise<Map<string, Shape>> {
+  const waiting = await server.person("Waiting", canvasId);
+  await waiting.settled();
+  waiting.leave();
+  const visitor = await server.person("Visitor", canvasId);
+  const { shapes } = await visitor.sees("snapshot");
+  visitor.leave();
+  return new Map(shapes.map((s) => [s.id, s]));
+}
+/** Adds linked copies at these places, and gives their frames' ids. */
+async function copy(person: Person, shapeId: string, ...places: [number, number][]): Promise<string[]> {
+  const answer = await person.ask({ type: "component.copy", copies: places.map(([x, y]) => ({ shapeId, x, y })) });
+  if (answer.type !== "items.added") throw new Error(JSON.stringify(answer));
+  return answer.items.flatMap(({ item }) => ("copyOf" in item && item.copyOf ? [item.id] : []));
+}
+/** Two people, a component with a title and a body, and a linked copy of it at (1000, 0). */
+async function card() {
+  const canvasId = await server.canvas("Olga");
+  const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+  const [of, title, body] = (await add(bo, frame(0, 0), rect(20, 20, "Title"), rect(20, 80, "Body"))) as [string, string, string];
+  await bo.ask({ type: "component.make", shapeId: of });
+  const [first] = (await copy(bo, of, [1000, 0])) as [string];
+  await eve.settled();
+  /** The copy's item that stands for one of the component's. */
+  const part = async (id: string, copyId = first) => {
+    const shapes = await shapesOn(canvasId);
+    return shapes.get(shapes.get(copyId)?.parts?.[id]?.id ?? "");
+  };
+  return { canvasId, bo, eve, of, title, body, copy: first, part };
+}
+/** Checks that every linked copy on a canvas is like its component, apart from what's its own. */
+async function expectInStep(canvasId: string): Promise<void> {
+  const shapes = await shapesOn(canvasId);
+  const boxes = shapeBoxes([...shapes.values()]);
+  const look = (s: Shape, corner: Shape, own: readonly string[]) => {
+    const { w, h, type, fontSize, radius, layout, points } = s;
+    return [
+      Math.round((s.x - corner.x) * 10),
+      Math.round((s.y - corner.y) * 10),
+      w,
+      h,
+      type,
+      fontSize,
+      radius,
+      layout,
+      points,
+      ...OWN_FIELDS.map((k) => own.includes(k) || s[k]),
+    ];
+  };
+  for (const copyFrame of shapes.values()) {
+    const of = copyFrame.copyOf === null ? undefined : shapes.get(copyFrame.copyOf);
+    if (!of?.component) continue;
+    const all = [of, ...insideOf(of, boxes, shapes).shapes];
+    const parts = all.map((s) => copyFrame.parts![s.id]!);
+    expect(parts.map((p) => look(shapes.get(p.id)!, copyFrame, p.own))).toEqual(all.map((s, i) => look(s, of, parts[i]!.own)));
+    const others = Object.entries(copyFrame.parts!).filter(([id]) => !all.some((s) => s.id === id));
+    expect(others.filter(([, { id }]) => shapes.has(id))).toEqual([]);
+  }
+}
+
+describe("linked copies", () => {
+  it("are made of a component, and follow it in one message without lines in the history", async () => {
+    const { canvasId, bo, eve, title, copy: id, part, of } = await card();
+    expect(lines(eve, 0)).toEqual(["items.added", "component.made", "component.copied"]);
+    expect(await part(title)).toMatchObject({ x: 1020, y: 20, text: "Title", createdBy: "Bo" });
+
+    const from = eve.mark();
+    await bo.ask({ type: "shape.update", shapeId: title, text: "New", w: 150 });
+    const change = await eve.sees("shapes.change", undefined, from);
+    expect(change).toMatchObject({ by: "Bo", removed: [], shapes: [{ text: "New", w: 150, x: 1020 }] });
+    await eve.settled();
+    expect(lines(eve, from)).toEqual(["shape.edited", "shape.resized"]);
+
+    const [tag] = await add(bo, rect(150, 20, "Tag"));
+    expect(await part(tag!)).toMatchObject({ x: 1150, text: "Tag" });
+    await bo.ask({ type: "shape.delete", shapeId: title });
+    expect(await part(title)).toBeUndefined();
+    await bo.ask({ type: "shape.restore", shapeId: title });
+    expect(await part(title)).toMatchObject({ text: "New" });
+    await bo.ask({ type: "items.update", items: [{ id: tag!, x: 5000, y: 0 }] }); // dragged out
+    expect(await part(tag!)).toBeUndefined();
+    await bo.ask({ type: "shape.update", shapeId: of, h: 260 });
+    expect((await shapesOn(canvasId)).get(id)!.h).toBe(260);
+    await expectInStep(canvasId);
+  });
+
+  it("follow a component once it's laid out, and make room for themselves in a layout round them", async () => {
+    const { canvasId, bo, of, copy: first } = await card();
+    const [page] = await add(bo, frame(3000, 0, { w: 900, h: 400, layout: { ...column, align: "stretch" } }));
+    const [a, b] = (await copy(bo, of, [3024, 24], [3024, 260])) as [string, string];
+    await bo.ask({ type: "frame.layout", shapeId: of, layout: { ...column, gap: 10, padding: 20 } });
+    await add(bo, rect(20, 150, "Third", { h: 120 }));
+    await expectInStep(canvasId);
+    const shapes = await shapesOn(canvasId);
+    const { h, w } = shapes.get(of)!;
+    expect(shapes.get(a)).toMatchObject({ w, h }); // not stretched
+    expect(shapes.get(b)!.y - shapes.get(a)!.y).toBe(h + LAYOUT_DEFAULTS.gap);
+    expect(shapes.get(page!)!.h).toBe(2 * h + 3 * LAYOUT_DEFAULTS.gap);
+    // Detached, it's an ordinary frame again: its layout does its work.
+    await bo.ask({ type: "component.detach", shapeId: first });
+    const [more] = await add(bo, rect(1100, 5, "More"));
+    expect((await shapesOn(canvasId)).get(more!)).toMatchObject({ x: 1020 });
+  });
+
+  it("keep words and colours of their own, until they're given back", async () => {
+    const { canvasId, bo, eve, title, copy: id, part } = await card();
+    const mine = (await part(title))!.id;
+    const from = bo.mark();
+    await eve.ask({ type: "shape.update", shapeId: mine, text: "Mine" });
+    const change = await bo.sees("shapes.change", undefined, from);
+    expect(change.shapes).toMatchObject([{ id, parts: { [title]: { id: mine, own: ["text"] } } }]);
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Theirs", fill: "#ff0000" });
+    expect(await part(title)).toMatchObject({ text: "Mine", fill: "#ff0000" });
+
+    const later = eve.mark();
+    expect((await eve.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, follow: ["text"] }] })).type).toBe("ok");
+    expect(await part(title)).toMatchObject({ text: "Theirs" });
+    await eve.settled();
+    expect(lines(eve, later)).toEqual(["component.reset"]);
+    // Undoing that: its own again.
+    await eve.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, own: { text: "Mine" } }] });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Again" });
+    expect(await part(title)).toMatchObject({ text: "Mine" });
+    await expectInStep(canvasId);
+    // A copy of the copy has the same of its own.
+    const [other] = (await copy(bo, id, [2000, 0])) as [string];
+    expect(await part(title, other)).toMatchObject({ text: "Mine", x: 2020 });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Later" });
+    expect(await part(title, other)).toMatchObject({ text: "Mine" });
+    expect(errorOf(await eve.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, follow: ["w" as never] }] }))).toContain("Only words and colours");
+  });
+
+  it("move and go as a whole, but nothing in them does, for people and assistants alike", async () => {
+    const { canvasId, bo, of, title, body, copy: id, part } = await card();
+    const [mine, its] = [(await part(title))!.id, (await part(body))!.id];
+    const refused = /This is part of a linked copy/;
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: mine, x: 0, y: 0 }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: mine, fontSize: 40 }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "shape.delete", shapeId: mine }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "items.delete", itemIds: [title, mine] }))).toMatch(refused);
+    expect(errorOf(await bo.ask({ type: "items.update", items: [{ id: title, x: 0, y: 0 }, { id: mine, x: 0, y: 0 }] }))).toMatch(refused); // prettier-ignore
+    const whole = /This is a linked copy/;
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, w: 400 }))).toMatch(whole);
+    expect(errorOf(await bo.ask({ type: "frame.layout", shapeId: id, layout: column }))).toMatch(whole);
+    expect((await shapesOn(canvasId)).get(title)).toMatchObject({ x: 20 }); // nothing was half done
+
+    const ada = await server.assistant(token);
+    await expect(ada.call("update_item", { canvasId, itemId: mine, w: 300 })).rejects.toThrow(refused);
+    await expect(ada.call("move_items", { canvasId, moves: [{ itemId: mine, x: 0, y: 0 }] })).rejects.toThrow(refused);
+    await expect(ada.call("arrange_items", { canvasId, itemIds: [mine], to: "front" })).rejects.toThrow(refused);
+    await expect(ada.call("delete_items", { canvasId, itemIds: [mine] })).rejects.toThrow(refused);
+    await expect(ada.call("update_item", { canvasId, itemId: id, w: 400 })).rejects.toThrow(whole);
+    await ada.call("move_items", { canvasId, moves: [{ itemId: id, x: 1500, y: 300 }] });
+    expect(await part(title)).toMatchObject({ x: 1520, y: 320 });
+    await ada.leave();
+
+    await bo.ask({ type: "items.update", items: [{ id, x: 1200, y: 0 }, { id: mine, x: 1220, y: 20 }, { id: its, x: 1220, y: 80 }] }); // prettier-ignore
+    await expectInStep(canvasId);
+    await bo.ask({ type: "items.delete", itemIds: [id, mine, its] });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Meanwhile" });
+    expect((await shapesOn(canvasId)).size).toBe(3);
+    await bo.ask({ type: "items.restore", itemIds: [id, mine, its] });
+    expect(await part(title)).toMatchObject({ id: mine, text: "Meanwhile" });
+    expect((await shapesOn(canvasId)).get(of)!.component).toBe(true);
+  });
+
+  it("take their comments along when the component moves what they're on", async () => {
+    const { bo, title, part } = await card();
+    const mine = (await part(title))!.id;
+    const answer = await bo.ask({ type: "thread.create", body: "Here", anchor: { x: 1030, y: 30, objectId: mine, zoom: 1 } });
+    if (answer.type !== "thread.upsert") throw new Error(JSON.stringify(answer));
+    const from = bo.mark();
+    await bo.ask({ type: "shape.update", shapeId: title, x: 60, y: 100 });
+    const moved = await bo.sees("threads.upsert", undefined, from);
+    expect(moved.threads).toMatchObject([{ id: answer.thread.id, anchor: { x: 1070, y: 110, objectId: mine } }]);
+  });
+
+  it("stay as they are when the component is deleted, and follow it again when it's back", async () => {
+    const { canvasId, bo, of, title, copy: id, part } = await card();
+    const [other] = (await copy(bo, of, [2000, 0])) as [string];
+    await bo.ask({ type: "shape.delete", shapeId: of });
+    expect((await shapesOn(canvasId)).get(id)).toMatchObject({ copyOf: of });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Later" });
+    expect(await part(title)).toMatchObject({ text: "Title" });
+    // Something in the other is changed meanwhile: that one is detached for good, so it isn't overwritten.
+    const theirs = (await part(title, other))!.id;
+    expect((await bo.ask({ type: "shape.update", shapeId: theirs, x: 2100, y: 50 })).type).toBe("shape.upsert");
+    expect(errorOf(await bo.ask({ type: "component.copy", copies: [{ shapeId: id, x: 0, y: 900 }] }))).toContain("has been deleted");
+    await bo.ask({ type: "shape.restore", shapeId: of });
+    const shapes = await shapesOn(canvasId);
+    expect(shapes.get(other)).toMatchObject({ copyOf: null, parts: null });
+    expect(shapes.get(theirs)).toMatchObject({ x: 2100, y: 50, text: "Title" });
+    expect(await part(title)).toMatchObject({ text: "Later" });
+    // The same when it's made an ordinary frame, and a component again.
+    await bo.ask({ type: "component.unmake", shapeId: of });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Last" });
+    expect(await part(title)).toMatchObject({ text: "Later" });
+    await bo.ask({ type: "component.make", shapeId: of });
+    expect(await part(title)).toMatchObject({ text: "Last" });
+  });
+
+  it("can be detached, and linked again unless someone else has changed them since", async () => {
+    const { canvasId, bo, eve, title, copy: id, part } = await card();
+    const mine = (await part(title))!.id;
+    await bo.ask({ type: "component.detach", shapeId: id });
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Later" });
+    expect((await shapesOn(canvasId)).get(mine)).toMatchObject({ text: "Title" });
+    await bo.ask({ type: "shape.update", shapeId: mine, x: 1100, y: 20 });
+    expect((await bo.ask({ type: "component.attach", shapeId: id })).type).toBe("shape.upsert"); // only what they did themselves
+    expect(await part(title)).toMatchObject({ x: 1020, text: "Later" });
+    await bo.ask({ type: "component.detach", shapeId: id });
+    await eve.ask({ type: "shape.update", shapeId: mine, x: 1100, y: 20 });
+    expect(errorOf(await bo.ask({ type: "component.attach", shapeId: id }))).toContain("Someone has changed");
+  });
+
+  it("follow though they're locked, and a locked component stays as it is", async () => {
+    const { canvasId, bo, of, title, copy: id, part } = await card();
+    const mine = (await part(title))!.id;
+    const reset = () => bo.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, own: { text: "Mine" } }] });
+    await bo.ask({ type: "items.flags", items: [{ id: mine, locked: true }] });
+    expect(errorOf(await reset())).toContain("locked"); // the item, though not the copy
+    await bo.ask({ type: "items.flags", items: [{ id, locked: true }] });
+    expect(errorOf(await bo.ask({ type: "component.detach", shapeId: id }))).toContain("locked");
+    expect(errorOf(await bo.ask({ type: "component.own", shapeId: id, parts: [{ id: mine, follow: ["text"] }] }))).toContain("locked");
+    await bo.ask({ type: "shape.update", shapeId: title, text: "New" });
+    expect(await part(title)).toMatchObject({ text: "New" });
+    await bo.ask({ type: "items.flags", items: [{ id: of, locked: true }] });
+    expect(errorOf(await bo.ask({ type: "component.unmake", shapeId: of }))).toContain("locked");
+    await expectInStep(canvasId);
+  });
+
+  it("are refused when there are too many, or no room for what they'd get", async () => {
+    const { canvasId, bo, of } = await card();
+    expect(
+      errorOf(await bo.ask({ type: "component.copy", copies: Array.from({ length: LIMITS.componentCopiesMax }, () => ({ shapeId: of, x: 0, y: 5000 })) })),
+    ).toContain("at most 50");
+    await copy(bo, of, ...Array.from({ length: 9 }, (_, i): [number, number] => [1000 * (i + 2), 0]));
+    const filler = LIMITS.shapesMax - (await shapesOn(canvasId)).size - 6;
+    for (let left = filler; left > 0; left -= 500) await add(bo, ...Array.from({ length: Math.min(left, 500) }, (_, i) => rect(i * 10, 20_000 + left)));
+    const outside = (await shapesOn(canvasId)).size;
+    // One more item in the component needs ten in its copies.
+    const refusal = "A canvas can hold at most 1000 shapes: the linked copies would need 10 more, and there's room for 5.";
+    expect(errorOf(await bo.ask(rect(150, 20)))).toBe(refusal);
+    const ada = await server.assistant(token);
+    await expect(ada.call("add_item", { canvasId, kind: "shape", shapeType: "rect", x: 150, y: 20 })).rejects.toThrow(refusal);
+    await ada.leave();
+    expect((await shapesOn(canvasId)).size).toBe(outside);
+    const [far] = await add(bo, rect(0, 9000)); // not in it, so it's fine
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: far!, x: 150, y: 20 }))).toBe(refusal);
+    expect(errorOf(await bo.ask({ type: "items.update", items: [{ id: far!, x: 150, y: 20 }] }))).toContain("would need 10 more");
+    await expectInStep(canvasId);
+  }, 30_000);
+
+  it("can't be of a component with too much in it", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const many = Array.from({ length: LIMITS.componentItemsMax }, (_, i) => rect(i, i, "", { w: 10, h: 10 }));
+    const [of, ...inside] = await add(bo, frame(0, 0), ...many);
+    expect(errorOf(await bo.ask({ type: "component.make", shapeId: of! }))).toContain("at most 100 items");
+    await bo.ask({ type: "shape.delete", shapeId: inside[0]! });
+    await bo.ask({ type: "component.make", shapeId: of! });
+    expect(errorOf(await bo.ask({ type: "component.make", shapeId: inside[1]! }))).toContain("Only a frame");
+    await copy(bo, of!, [1000, 0]);
+    expect(errorOf(await bo.ask({ type: "shape.restore", shapeId: inside[0]! }))).toContain("at most 100 items");
+  });
+
+  it("are still linked after a restart, and in a copy of the canvas", async () => {
+    const { canvasId, bo, title, copy: id, part } = await card();
+    await bo.ask({ type: "shape.update", shapeId: (await part(title))!.id, text: "Mine" });
+    const answer = await bo.ask({ type: "canvas.copy", canvasId });
+    if (answer.type !== "canvas.upsert") throw new Error(JSON.stringify(answer));
+    server.owns(answer.canvas.id, "Bo");
+    await server.restart();
+    await expectInStep(canvasId);
+    expect((await shapesOn(canvasId)).get(id)!.parts![title]!.own).toEqual(["text"]);
+
+    const shapes = [...(await shapesOn(answer.canvas.id)).values()];
+    const [there, linked] = [shapes.find((s) => s.component)!, shapes.find((s) => s.copyOf)!];
+    expect(linked.copyOf).toBe(there.id);
+    const cleo = await server.person("Cleo", answer.canvas.id);
+    await cleo.ask({ type: "shape.update", shapeId: shapes.find((s) => s.text === "Body" && s.x === 20)!.id, text: "Changed", radius: 8 });
+    await cleo.ask({ type: "shape.update", shapeId: shapes.find((s) => s.text === "Title")!.id, text: "Changed too" });
+    await expectInStep(answer.canvas.id);
+    const now = [...(await shapesOn(answer.canvas.id)).values()].filter((s) => s.x > 900).map((s) => s.text);
+    expect(now.sort()).toEqual(["Card", "Changed", "Mine"]);
+    expect([...(await shapesOn(canvasId)).values()].some((s) => s.text === "Changed")).toBe(false);
+  });
+
+  it("follow what assistants change, and what they undo", async () => {
+    const { canvasId, title, body, copy: id, of, part } = await card();
+    const ada = await server.assistant(token);
+    const { frames } = (await ada.call("get_canvas", { canvasId })) as { frames: { id: string }[] };
+    expect(frames.find((f) => f.id === of)).toMatchObject({ component: true, items: [title, body] });
+    expect(frames.find((f) => f.id === id)).toMatchObject({ linkedCopyOf: of });
+
+    await ada.call("update_item", { canvasId, itemId: title, text: "From Ada", w: 180 });
+    expect(await part(title)).toMatchObject({ text: "From Ada", w: 180 });
+    await ada.call("undo_last_change", { canvasId });
+    expect(await part(title)).toMatchObject({ text: "Title", w: 100 });
+
+    // A copy's own words, undone: they follow again, whatever the component says by then.
+    await ada.call("update_item", { canvasId, itemId: (await part(title))!.id, text: "Only here" });
+    const bo = await server.person("Bo", canvasId);
+    await bo.ask({ type: "shape.update", shapeId: title, text: "Later" });
+    expect(await part(title)).toMatchObject({ text: "Only here" });
+    await ada.call("undo_last_change", { canvasId });
+    expect(await part(title)).toMatchObject({ text: "Later" });
+
+    await ada.call("add_item", { canvasId, kind: "shape", shapeType: "ellipse", x: 150, y: 20 });
+    expect((await shapesOn(canvasId)).size).toBe(8);
+    await ada.call("undo_last_change", { canvasId });
+    expect((await shapesOn(canvasId)).size).toBe(6);
+    await ada.call("arrange_items", { canvasId, itemIds: [title], to: "front" });
+    const shapes = await shapesOn(canvasId);
+    const z = (from: string) => shapes.get(shapes.get(id)!.parts![from]!.id)!.z;
+    expect(z(title)).toBeGreaterThan(z(body));
+    await ada.leave();
+  });
+
+  it("are the same for everyone when people change them and the component at once", async () => {
+    const { canvasId, bo, eve, of, title, body, part } = await card();
+    await copy(bo, of, [2000, 0], [3000, 0]);
+    const mine = (await part(title))!.id;
+    const asked: Promise<ServerMessage>[] = [];
+    for (let n = 0; n < 40; n++) {
+      asked.push(bo.ask({ type: "shape.update", shapeId: title, x: 20 + n, y: 20, text: `Title ${n}` }));
+      asked.push(eve.ask({ type: "shape.update", shapeId: body, w: 100 + n, fill: n % 2 ? "#ff0000" : "#00ff00" }));
+      if (n % 5 === 0) asked.push(eve.ask({ type: "shape.update", shapeId: mine, fill: "#123456" }), bo.ask(rect(150, 100, `Extra ${n}`)));
+    }
+    expect((await Promise.all(asked)).filter((m) => m.type === "error")).toEqual([]);
+    await Promise.all([bo.settled(), eve.settled()]);
+    await expectInStep(canvasId);
+    expect(await part(title)).toMatchObject({ text: "Title 39", fill: "#123456" });
+    // What each was sent adds up to what's there.
+    const now = await shapesOn(canvasId);
+    for (const person of [bo, eve]) {
+      const seen = new Map<string, Shape>();
+      for (const m of person.messages) {
+        if (m.type === "snapshot") for (const s of m.shapes) seen.set(s.id, s);
+        else if (m.type === "shape.upsert") seen.set(m.shape.id, m.shape);
+        else if (m.type === "shape.remove") seen.delete(m.shapeId);
+        else if (m.type === "items.added") for (const a of m.items) seen.set(a.item.id, a.item as Shape);
+        else if (m.type === "shapes.change") {
+          for (const s of m.shapes) seen.set(s.id, s);
+          for (const id of m.removed) seen.delete(id);
+        }
+      }
+      expect(new Map([...seen].sort())).toEqual(new Map([...now].sort()));
+    }
+  });
+});

@@ -11,6 +11,7 @@ import {
   SHAPE_FONT_WEIGHTS,
   SHAPE_TYPES,
   type Shape,
+  type ShapeServerField,
   type ShapeType,
 } from "../shared/protocol.js";
 import { mergedLayout } from "../shared/autoLayout.js";
@@ -34,7 +35,7 @@ export type StoredShape = Shape & { deletedAt: string | null; deletedBy: string 
 export type ShapeChange = "edited" | "position" | "size" | "order";
 
 /** The fields of a shape.create or shape.update, cleaned; only the ones given. */
-export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "ownSizes" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+export type ShapeFields = Partial<Omit<Shape, ShapeServerField>>;
 
 export function cleanShapeType(value: unknown): ShapeType {
   if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text, frame or path.");
@@ -166,6 +167,9 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
     layout: null,
     ownSizes: null,
+    component: false,
+    copyOf: null,
+    parts: null,
     points: null,
     curves: null,
     closed: false,

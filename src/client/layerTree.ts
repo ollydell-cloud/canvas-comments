@@ -9,6 +9,10 @@ export interface TreeItem {
   kind: string;
   type?: string;
   label?: string;
+  /** A component, or a linked copy. */
+  mark?: "component" | "copy";
+  /** In a linked copy, so its place comes from the component. */
+  fixed?: boolean;
 }
 
 export interface LayerRow {
@@ -21,6 +25,9 @@ export interface LayerRow {
   /** The frame it's in, or null. Only rows in the same one can change places. */
   frame: string | null;
   isFrame: boolean;
+  mark?: "component" | "copy";
+  /** It can't be moved in the list: it's in a linked copy. */
+  fixed: boolean;
   /** Its frame has a layout, so its place in the list is its place in the row or column. */
   ordered: boolean;
   /** A frame's items, those in frames inside it included; none for other items. */
@@ -87,6 +94,8 @@ export function layerRows({ items, frames, contents, orders, folded, hidden, loc
         depth,
         frame,
         isFrame,
+        ...(item.mark && { mark: item.mark }),
+        fixed: item.fixed === true,
         ordered: order.has(item.id),
         holds: (isFrame && contents.get(item.id)) || NONE,
         folded: isFrame && folded.has(item.id),
@@ -106,7 +115,7 @@ export function dropPlace(rows: readonly LayerRow[], id: string, on: string, hal
   const dragged = rows.find((r) => r.id === id);
   const target = rows.find((r) => r.id === on);
   if (!dragged || !target || dragged.id === target.id || dragged.frame !== target.frame || dragged.ordered !== target.ordered) return null;
-  if (!dragged.ordered && (dragged.isFrame || target.isFrame)) return null;
+  if (dragged.fixed || (!dragged.ordered && (dragged.isFrame || target.isFrame))) return null;
   return { where: half === "upper" ? "over" : "under", other: on };
 }
 

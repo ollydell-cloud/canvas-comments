@@ -104,6 +104,9 @@ export const LIMITS = {
    * font size.
    */
   shapesMax: 1000,
+  /** Items in a component, its frame included, and linked copies of one: see shared/components.ts. */
+  componentItemsMax: 100,
+  componentCopiesMax: 50,
   shapeSizeMax: 20000,
   /** The points in one freeform shape. */
   shapePointsMax: 1000,
@@ -953,6 +956,13 @@ export interface FrameLayout {
 }
 /** The size an item had before a frame's layout stretched it, by its id: only the side that's stretched. */
 export type OwnSizes = Record<string, { w?: number; h?: number }>;
+/** What an item of a linked copy can have of its own: its words and colours. The rest comes from the component. */
+export const OWN_FIELDS = ["text", "fill", "stroke", "textColor"] as const;
+export type OwnField = (typeof OWN_FIELDS)[number];
+/** A linked copy's items by the component's item each stands for, both frames included, and what each has of its own. */
+export type CopyParts = Record<string, { id: string; own: OwnField[] }>;
+/** Changes to what some of a linked copy's items have of their own: values to have, and fields to follow the component in again. */
+export type OwnChange = { id: string; own?: Partial<Pick<Shape, OwnField>>; follow?: OwnField[] };
 export const LAYOUT_DIRECTIONS = ["row", "column"] as const;
 export const LAYOUT_ALIGNS = ["start", "center", "end", "stretch"] as const;
 export const LAYOUT_LENGTHS = ["fit", "fixed"] as const;
@@ -999,6 +1009,12 @@ export interface Shape {
   curves: number[] | null;
   /** Whether a path goes back to its first point, and so has an inside, for its fill. False for other types. */
   closed: boolean;
+  /** A frame that's a component: its linked copies follow it (shared/components.ts). Set by the server. False for other types. */
+  component: boolean;
+  /** A linked copy's component, by its id, though that may be deleted; null for others. Set by the server. */
+  copyOf: string | null;
+  /** A linked copy's items; also a detached one's, to link it again. Set by the server; null for others. */
+  parts: CopyParts | null;
   /** Stacking order among the canvas's items: higher is on top (see shared/layers.ts). */
   z: number;
   createdBy: string;
@@ -1007,8 +1023,11 @@ export interface Shape {
   updatedAt: string;
 }
 
+/** A shape's fields that only the server sets. */
+export type ShapeServerField = "id" | "canvasId" | "ownSizes" | "component" | "copyOf" | "parts" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt";
+
 /** The fields a shape.create or shape.update can set: everything but its id, canvas and who and when. */
-export type ShapeFieldsInput = Partial<Omit<Shape, "id" | "canvasId" | "ownSizes" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+export type ShapeFieldsInput = Partial<Omit<Shape, ShapeServerField>>;
 
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;
@@ -1420,6 +1439,12 @@ export type HistoryType =
   | "shape.resized"
   | "shape.deleted"
   | "shape.restored"
+  | "component.made"
+  | "component.unmade"
+  | "component.copied"
+  | "component.reset"
+  | "component.detached"
+  | "component.attached"
   | "assistant.added"
   | "assistant.changed"
   | "assistant.moved"
@@ -1784,6 +1809,21 @@ export type ClientMessage =
    * frame) are for undo: they're put back first, then a layout given arranges them. Answered with shape.upsert.
    */
   | { type: "frame.layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items?: ItemPlacementChange[]; requestId?: string }
+  /** Makes a frame a component, for linked copies that follow it. Answered with shape.upsert, as unmake, detach and attach are. */
+  | { type: "component.make"; shapeId: string; requestId?: string }
+  /** Makes a component an ordinary frame again (undo). Its copies stop following, until it's made one again. */
+  | { type: "component.unmake"; shapeId: string; requestId?: string }
+  /**
+   * Adds linked copies, each of a component or like another linked copy (with what that has of its own), its top left
+   * corner at (x, y). All or none. At most LIMITS.componentCopiesMax. Answered with items.added: each frame before its items.
+   */
+  | { type: "component.copy"; copies: { shapeId: string; x: number; y: number }[]; requestId?: string }
+  /** Makes a linked copy an ordinary frame, as it looks now. */
+  | { type: "component.detach"; shapeId: string; requestId?: string }
+  /** Links a detached copy to its component again (undo). Refused if someone else has changed what's in it since. */
+  | { type: "component.attach"; shapeId: string; requestId?: string }
+  /** Changes what a linked copy's items have of their own: **Reset**, and undoing a change to them. `shapeId`: the copy. Answered with `ok`. */
+  | { type: "component.own"; shapeId: string; parts: OwnChange[]; requestId?: string }
   /** Deletes a shape; the server keeps it for LIMITS.trashTtlMs, for shape.restore. Answered with shape.remove. */
   | { type: "shape.delete"; shapeId: string; requestId?: string }
   /** Brings back a shape deleted in the last LIMITS.trashTtlMs (undo). Answered with shape.upsert. */
@@ -1953,6 +1993,11 @@ export type ServerMessage =
   | { type: "assistant.remove"; assistantId: string; by: string; requestId?: string }
   /** Several items were added at once (items.create, add_items), in the order given. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "items.added"; items: AddedItem[]; requestId?: string }
+  /**
+   * Linked copies followed their components (shared/components.ts) after a change by `by`: the shapes added, changed or
+   * back, and the ids removed, together. Never answers a request: that change's own message does.
+   */
+  | { type: "shapes.change"; shapes: Shape[]; removed: string[]; by: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

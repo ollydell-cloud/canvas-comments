@@ -5,6 +5,7 @@ import { CursorStore, cursorSender } from "./cursors.js";
 import { FeedStore } from "./feeds.js";
 import { Liveness, OPEN_TIMEOUT_MS, SYNC_FAILURES_BEFORE_RELOAD, retryDelay } from "./connection.js";
 import { useOnline } from "./online.js";
+import { linkedParts } from "../shared/components.js";
 import {
   type Anchor,
   type Accounts,
@@ -66,6 +67,8 @@ export interface Realtime {
   diagrams: Diagram[];
   /** The canvas's live data widgets, oldest first. */
   widgets: Widget[];
+  /** How many linked copies got or lost items by this person's last change that did that to any; a new object each time. */
+  followed: { copies: number; added: boolean; removed: boolean } | null;
   /** The canvas's 3D models from the model library, oldest first. */
   models: CanvasModel[];
   /** The canvas's checklists, oldest first. */
@@ -261,6 +264,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
   const [images, setImages] = useState<Map<string, CanvasImage>>(new Map());
   const [assistants, setAssistants] = useState<Map<string, Assistant>>(new Map());
   const [shapes, setShapes] = useState<Map<string, Shape>>(new Map());
+  const [followed, setFollowed] = useState<Realtime["followed"]>(null);
   const latest = useRef<{
     threads: Map<string, Thread>;
     notes: Map<string, Note>;
@@ -653,6 +657,19 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
             if (msg.requestId) settle(msg.requestId, null);
             break;
           }
+          case "shapes.change": {
+            const next = new Map(latest.current.shapes);
+            const came = msg.shapes.filter((s) => !next.has(s.id));
+            for (const s of msg.shapes) next.set(s.id, s);
+            // Which copies got something, or lost it: their frames keep what's gone in `parts`.
+            const parts = linkedParts(next.values());
+            const copies = new Set([...came.map((s) => s.id), ...msg.removed].map((id) => parts.get(id)?.id).filter((id) => id !== undefined));
+            for (const id of msg.removed) next.delete(id);
+            latest.current.shapes = next;
+            setShapes(next);
+            if (copies.size > 0 && msg.by === author) setFollowed({ copies: copies.size, added: came.length > 0, removed: msg.removed.length > 0 });
+            break;
+          }
           case "models.change": {
             const next = new Map(latest.current.models);
             for (const id of msg.removed) next.delete(id);
@@ -888,6 +905,7 @@ export function useRealtime(author: string, color: string, canvasId: string | nu
     disconnectedAt,
     resynced,
     needsReload,
+    followed,
     reconnect,
     canvas,
     notFound,

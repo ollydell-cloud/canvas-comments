@@ -20,6 +20,8 @@ interface Props {
   onPreview: (preview: ShapePreview | null) => void;
   /** Sends a change; changes with the same merge key are undone together. */
   onChange: (id: string, fields: ShapeFields, merge?: string) => Promise<unknown> | null;
+  /** It's in a linked copy: only its colours can be changed here. */
+  onlyColours: boolean;
   onClose: () => void;
 }
 
@@ -30,7 +32,7 @@ let sessions = 0;
  * way it's turned; a line's colour and thickness. Changes show at once and are sent when they rest;
  * a run of changes to the same thing is one undo step.
  */
-export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
+export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }: Props) {
   const titleId = useId();
   const [draft, setDraft] = useState<Fields>({});
   const pending = useRef<{ fields: Fields; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -98,34 +100,39 @@ export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
 
       {!isLine && <Colours heading="Fill" labelClass={label} colours={SHAPE_FILLS} none="No fill" value={shown.fill} onChange={(fill) => change({ fill })} />}
 
-      <Colours
-        heading={isLine ? "Colour" : "Outline"}
-        labelClass={label}
-        colours={SHAPE_LINE_COLORS}
-        none={isLine ? "Default colour" : "No outline"}
-        value={!isLine && shown.strokeWidth === 0 ? null : shown.stroke}
-        onChange={setStroke}
-      />
-      <div className={sliders}>
-        <SliderRow
-          label="Thickness"
-          value={!isLine && shown.stroke === null ? 0 : shown.strokeWidth}
-          step={0.5}
-          format={String}
-          limits={{ min: isLine ? 0.5 : 0, max: LIMITS.shapeStrokeMax }}
-          onChange={setWidth}
+      {/* An outline without a thickness would need one. */}
+      {(!onlyColours || shape.strokeWidth > 0) && (
+        <Colours
+          heading={isLine ? "Colour" : "Outline"}
+          labelClass={label}
+          colours={SHAPE_LINE_COLORS}
+          none={isLine ? "Default colour" : "No outline"}
+          value={!isLine && shown.strokeWidth === 0 ? null : shown.stroke}
+          onChange={setStroke}
         />
-        {shape.type === "rect" && (
+      )}
+      {!onlyColours && (
+        <div className={sliders}>
           <SliderRow
-            label="Corners"
-            value={Math.min(shown.radius, roundest)}
-            step={1}
+            label="Thickness"
+            value={!isLine && shown.stroke === null ? 0 : shown.strokeWidth}
+            step={0.5}
             format={String}
-            limits={{ min: 0, max: roundest }}
-            onChange={(radius) => change({ radius })}
+            limits={{ min: isLine ? 0.5 : 0, max: LIMITS.shapeStrokeMax }}
+            onChange={setWidth}
           />
-        )}
-      </div>
+          {shape.type === "rect" && (
+            <SliderRow
+              label="Corners"
+              value={Math.min(shown.radius, roundest)}
+              step={1}
+              format={String}
+              limits={{ min: 0, max: roundest }}
+              onChange={(radius) => change({ radius })}
+            />
+          )}
+        </div>
+      )}
 
       {(!isLine || isPath) && (
         <>
@@ -139,22 +146,26 @@ export function ShapeEditor({ shape, onPreview, onChange, onClose }: Props) {
               onChange={(textColor) => change({ textColor })}
             />
           )}
-          <div className="mt-3 flex items-baseline justify-between">
-            <h3 className={label}>Turn</h3>
-            <button className={`${btnLink} text-xs`} disabled={turn === 0} onClick={() => change({ rotation: 0 })}>
-              Reset
-            </button>
-          </div>
-          <div className={sliders}>
-            <SliderRow
-              label="Angle"
-              value={turn}
-              step={1}
-              format={(v) => `${v}°`}
-              limits={{ min: -180, max: 179 }}
-              onChange={(v) => change({ rotation: (v + 360) % 360 })}
-            />
-          </div>
+          {!onlyColours && (
+            <>
+              <div className="mt-3 flex items-baseline justify-between">
+                <h3 className={label}>Turn</h3>
+                <button className={`${btnLink} text-xs`} disabled={turn === 0} onClick={() => change({ rotation: 0 })}>
+                  Reset
+                </button>
+              </div>
+              <div className={sliders}>
+                <SliderRow
+                  label="Angle"
+                  value={turn}
+                  step={1}
+                  format={(v) => `${v}°`}
+                  limits={{ min: -180, max: 179 }}
+                  onChange={(v) => change({ rotation: (v + 360) % 360 })}
+                />
+              </div>
+            </>
+          )}
         </>
       )}
     </section>

@@ -11,6 +11,8 @@ import type { FrameLayout, OwnSizes, Shape } from "./protocol.js";
 export interface LaidItem extends Framed {
   /** A frame's layout; null or left out for others. */
   layout?: FrameLayout | null;
+  /** The layout a linked copy's frame has from its component: what's in it lies in that order, but isn't laid out here (withLinks()). */
+  follows?: FrameLayout | null;
   /** A frame's: the sizes the items it stretches had of their own. */
   own?: OwnSizes | null;
   /** Left where it is by a layout, though it's in the frame: a highlighter stroke, drawn over the others. */
@@ -527,11 +529,12 @@ export function flowOrders(items: readonly LaidItem[]): Map<string, string[]> {
   const orders = new Map<string, string[]>();
   const owner = framesOf(items);
   for (const f of items) {
-    if (!f.frame || !f.layout) continue;
+    const layout = f.layout ?? f.follows;
+    if (!f.frame || !layout) continue;
     const inside = items.filter((i) => !i.loose && owner.get(i.id) === f.id);
     orders.set(
       f.id,
-      inOrder(inside, f.layout).map((i) => i.id),
+      inOrder(inside, layout).map((i) => i.id),
     );
   }
   return orders;

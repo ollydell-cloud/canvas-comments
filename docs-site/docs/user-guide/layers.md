@@ -11,7 +11,7 @@ Open it with the **Layers** button beside **Map** at the bottom left, or press *
 
 ## Find and select
 
-- **The order:** what's at the front of the canvas is at the top. What's in a [frame](shapes-and-text.md#frames) is listed under it; the arrow beside the frame folds that away.
+- **The order:** what's at the front of the canvas is at the top. What's in a [frame](shapes-and-text.md#frames) is listed under it; the arrow beside the frame folds that away. A [component](shapes-and-text.md#components) has four diamonds beside its name, and a linked copy has one.
 - **Select:** click an item. The canvas moves to it if it's out of view.
 - **Select several:** hold **Shift** (or **⌘** or **Ctrl**) and click more.
 
@@ -20,6 +20,8 @@ Open it with the **Layers** button beside **Map** at the bottom left, or press *
 Drag an item by the dots at the end of its row, and drop it where the line shows. With the keyboard, move to the dots with **Tab** and press **↑** or **↓**.
 
 An item can only change places with others in the same frame, or with others outside any frame. To move it into a frame, drag it there on the canvas. Frames are always behind everything else, so they have no dots.
+
+What's in a [linked copy](shapes-and-text.md#components) has no dots either: its order comes from the component.
 
 In a frame with a [row or column](shapes-and-text.md#rows-and-columns), the list shows its items from first to last, and dragging one changes its place in the row or column. Frames in it can be dragged too.
 

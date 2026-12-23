@@ -37,6 +37,8 @@ sidebar_label: Project structure
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
+│   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), insideOf(), withLinks(), trespasses(), relinked()
+│   │   ├── components.test.ts Tests for them, with random changes and undos
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
 │   │   ├── gltf.ts            Checks on binary glTF files (glbProblem()), before a 3D model is uploaded and before it's kept
@@ -198,6 +200,9 @@ sidebar_label: Project structure
 │       ├── selection.ts       What's selected on a canvas: the rules for choosing one item or several (pure functions)
 │       ├── selection.test.ts  Tests for the selection rules
 │       ├── useSelection.ts    A canvas page's selection: the selected items themselves, and choosing others
+│       ├── useComponents.ts   Components on the canvas page: useLinks() (what's linked to what), moving a copy by what's in it, what the options bar offers
+│       ├── useComponents.test.ts Tests for the notice of what copies got
+│       ├── ComponentButtons.tsx The options bar's buttons for components and linked copies, and their mark
 │       ├── useHighlighter.ts  The Highlighter tool: its colour and size, and drawing with it
 │       ├── useEraser.ts       The Eraser tool: its size, and rubbing out strokes
 │       ├── usePen.ts          The Pen tool: what's drawn so far, and adding it
@@ -287,6 +292,9 @@ sidebar_label: Project structure
 │           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
 │   │   ├── itemMessages.ts    What people's messages about items do: one goes to its kind's SharedItems; a selection, hiding and locking, the eraser, taking models apart and frames' layouts are here; ItemServer: what they need from index.ts
 │   │   ├── itemMessages.test.ts Tests for messages that touch several items at once, over real connections
+│   │   ├── componentMessages.ts What people's messages about components and linked copies do; ComponentServer: what they need from the server
+│   │   ├── componentMessages.test.ts Tests for components on the running server: following, refusing, limits, undo by assistants, restarts, copied canvases, people changing things at once
+│   │   ├── components.ts      Rules for components: refuseTrespass() (what a linked copy refuses), cleaning, newPart()
 │           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)
 │           ├── Models.tsx          3D models from the library on the canvas: frame, dragging, resizing, selecting
 │           ├── LibraryModel.tsx    One library model, drawn by modelScene.ts (lazy-loaded with three.js)

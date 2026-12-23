@@ -401,6 +401,11 @@ class CanvasItemStore<K extends string, S extends DeletableItem, P> extends Json
     return this.list(canvasId).filter((n) => n.deletedAt === null);
   }
 
+  /** Everything saved on a canvas, deleted items too. */
+  all(canvasId: string): readonly S[] {
+    return this.list(canvasId);
+  }
+
   /** Saves a canvas's items after several were added or changed in place: one write. */
   async putAll(canvasId: string, items: readonly S[]): Promise<void> {
     const entry = this.items.get(canvasId) ?? this.entry(canvasId, []);
@@ -529,12 +534,16 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
         shape.points === undefined ||
         shape.curves === undefined ||
         shape.ownSizes === undefined ||
+        shape.component === undefined ||
         (shape.layout !== null && shape.layout.wrap === undefined);
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
       shape.closed ??= false;
       shape.curves ??= null; // and before they had curves
       shape.ownSizes ??= null; // before layouts stretched, wrapped or had a fixed length
+      shape.component ??= false; // before components
+      shape.copyOf ??= null;
+      shape.parts ??= null;
       if (shape.layout) shape.layout = mergedLayout(null, shape.layout) as FrameLayout;
       return old;
     });

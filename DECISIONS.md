@@ -1863,6 +1863,26 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** those are added (part two), or components need an order that places don't give.
 
+### 162. A component's linked copies are ordinary shapes that the server keeps in step
+
+**Decision:** A frame can be made a component. Its linked copies are real frames with real shapes in them. After every change, once the layouts have run, the server makes each copy like its component again with one pure function, `followed()`. Which item stands for which, and what a copy has of its own, is kept on the copy's frame. A copy's words and colours can be its own; everything else is refused. This is the first part of step E of the Canvas Comment project's `spec-design-primitives.md`.
+
+**Why:**
+- **Real items, not one item drawn from another:** selecting, commenting on a part, layers, the map, thumbnails, pictures of a frame and the assistants' tools all work without knowing about components.
+- **From how things are, not from what changed:** two people can change the component and a copy at the same moment, in any order, and get the same result. Undo needs nothing special either: undoing the component's change makes the copies follow back.
+- **The link on the copy's frame:** no other kind of item needs a new field, now or when components can hold them.
+- **Words and colours only:** it's what most copies need, and it can't clash with a layout.
+- **"Component" and "linked copy":** "instance" is a word only designers know, and "copy" alone already means something else here.
+
+**Cost:**
+- **Every copy's items count** towards the canvas's 1,000 shapes. A change that needs more room than there is, is refused.
+- **A change to a component sends every copy's changed items** to everyone, in one message.
+- **Moving a component over loose shapes** picks them up, as any frame does, and so do all its copies. A notice says so.
+- **Deleting a component** leaves its copies as they are. One that's then changed is detached for good.
+- **Not yet:** tools for assistants to make components and add copies, other kinds of item in one, one component in another, and copies with a width of their own.
+
+**Revisit when:** canvases need more items than real copies leave room for, or a copy needs more than words and colours of its own.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
