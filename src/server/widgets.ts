@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { CONTROL_CHARS, UserError } from "./threads.js";
+import { excerpt } from "./history.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import { type ItemRules, pairedSize } from "./sharedItems.js";
 import { LIMITS, WIDGET_DEFAULT_SIZE, WIDGET_VIEWS, type Widget, type WidgetView, feedInfo, RENAMED_FEEDS, viewsFor } from "../shared/protocol.js";
 
 /** A widget as saved: deleted ones are kept for LIMITS.trashTtlMs, for widget.restore (undo). */
@@ -171,3 +173,17 @@ export function widgetSubject(widget: Pick<Widget, "feedId" | "view" | "key">): 
   const feed = feedInfo(widget.feedId)?.name ?? widget.feedId;
   return `${feed}${widget.key ? ` · ${widget.key}` : ""} · ${VIEW_NAMES[widget.view]}`;
 }
+
+/** What's particular to widgets when one is changed, deleted or brought back (sharedItems.ts). Their feeds are looked after in index.ts (widgetsChanged()). */
+export const WIDGET_RULES: ItemRules<StoredWidget, WidgetChange> = {
+  kind: "widget",
+  name: "widget",
+  plural: "widgets",
+  max: LIMITS.widgetsMax,
+  update: (widget, fields, author) => updateWidget(widget, cleanWidgetFields(fields), author),
+  // Given only a width or a height, the other stays as it is.
+  fromAssistant: (widget, { x, y, w, h, z }) => ({ x, y, z, ...pairedSize(widget, w, h, false) }),
+  toPublic: publicWidget,
+  subject: (widget) => excerpt(widgetSubject(widget)),
+  history: { setup: "widget.edited", position: "widget.moved", size: "widget.resized", order: null },
+};

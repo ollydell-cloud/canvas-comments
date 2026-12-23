@@ -265,7 +265,7 @@ When you change a rule in `threads.ts`, change or add its test in the same commi
 
 ### Server tests
 
-`src/server/server.test.ts` starts `src/server/index.ts` in a process of its own, on a free port (`PORT=0`) with an empty data folder and none of your `.env` settings. People connect to `/ws` and an assistant to `/mcp`, as in production. It needs no network, and takes about seven seconds.
+`src/server/server.test.ts` starts `src/server/index.ts` in a process of its own, on a free port (`PORT=0`) with an empty data folder and none of your `.env` settings. People connect to `/ws` and an assistant to `/mcp`, as in production. It needs no network, and takes about ten seconds.
 
 For every kind of item it checks what they have in common: who's told of a change and who gets the answer, comments going along, the history, locked items and canvases, undoing an assistant's change, and that an assistant's change tells everyone the same as a person's. It also restarts the server and checks that everything is still there.
 

@@ -1701,9 +1701,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** someone fills canvases with it, or 500 is too few.
 
-### 152. Pictures, videos, diagrams, notes and checklists are changed in one place, by people and assistants alike, and other kinds follow one at a time
+### 152. Pictures, videos, diagrams, notes, checklists and widgets are changed in one place, by people and assistants alike, and other kinds follow one at a time
 
-**Decision:** Changing, deleting and bringing back a picture, video, diagram, note or checklist is done by one class, `SharedItems` in `sharedItems.ts`, for people's messages and assistants' tools. What's particular to a kind (its checks, name, most per canvas, history lines, and how an assistant's fields become its own) is one object beside its rules, `IMAGE_RULES`, `VIDEO_RULES`, `DIAGRAM_RULES`, `NOTE_RULES` and `CHECKLIST_RULES`. Before that, tests of the running server (`server.test.ts`) were written for all nine kinds, and passed on the code as it was.
+**Decision:** Changing, deleting and bringing back a picture, video, diagram, note, checklist or widget is done by one class, `SharedItems` in `sharedItems.ts`, for people's messages and assistants' tools. What's particular to a kind (its checks, name, most per canvas, history lines, and how an assistant's fields become its own) is one object beside its rules, `IMAGE_RULES`, `VIDEO_RULES`, `DIAGRAM_RULES`, `NOTE_RULES`, `CHECKLIST_RULES` and `WIDGET_RULES`. Before that, tests of the running server (`server.test.ts`) were written for all nine kinds, and passed on the code as it was.
 
 **Why:**
 - **The same rules were written twice for each kind:** once in `handle()` and again in `applyItemChanges()`, `softDelete()` and `bringBack()`. Nothing but care kept them the same.
@@ -1711,15 +1711,16 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Then diagrams (23 Dec 2026),** the simplest kind that's typed in. They needed two additions: `folds`, for a person's edits that share one history line, and `fromAssistant()`, as assistants call a diagram's source `mermaid`.
 - **Then notes (23 Dec 2026),** the most used kind. They needed one: `subject()` is told which history line it's for, as a note's edits leave out its words.
 - **Then checklists (23 Dec 2026).** They needed two: `fromPerson`, for a message of their own (`checklist.tick`), and a change that carries words for the history, the task that was ticked. A tick is a change like any other, so an assistant's edit can hold several.
+- **Then widgets (23 Dec 2026).** They needed one, outside the rules: `around`, given where the kind is set up in `index.ts`, which starts and stops the feeds a change adds or leaves unused.
 - **Tests of the whole server:** `index.ts` had none, and moving code without them would rely on trying everything by hand.
 
 **Cost:**
 - **Two ways at once** until the other kinds move: `index.ts` still has a copy each for those.
 - **Less exact types:** messages are put together from the kind's name (`image.upsert`), so TypeScript doesn't check their shape. The tests do.
 - **Only the server's changes:** adding an item was in one place already (decision 151), and the app still has code for each kind in `App.tsx`, `undo.ts` and `useUndo.ts`.
-- **The tests take about seven seconds,** more than any others, as they start a real server.
+- **The tests take about ten seconds,** more than any others, as they start a real server.
 
-**Revisit when:** the next kind moves. Widgets start and stop feeds, and strokes carry no comments, so `ItemRules` will need a place for those. If it gets more tangled than the copies, stop.
+**Revisit when:** the next kind moves. Strokes carry no comments and have messages for several at once, models wait for a file before a change, and shapes wait for the pen tool, which changes the same code. If it gets more tangled than the copies, stop.
 
 ### 153. A freeform shape is a shape whose points are stretched to its box
 

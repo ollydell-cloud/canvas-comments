@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts); what's the same for every kind is here.
- * Pictures, videos, diagrams, notes and checklists so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts); what's the same for every kind is here.
+ * Pictures, videos, diagrams, notes, checklists and widgets so far; the other kinds still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist";
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -87,6 +87,11 @@ export class SharedItems<S extends StoredItem, To> {
     readonly rules: ItemRules<S>,
     private readonly store: ItemStore<S>,
     private readonly outlet: ItemOutlet<To>,
+    /**
+     * For a kind whose changes matter to something else on the server (a widget's feeds): called with
+     * the canvas before each change, and what it returns once the change is saved and sent.
+     */
+    private readonly around: (canvasId: string) => () => void = () => () => {},
   ) {}
 
   /** An item on the canvas that isn't deleted. */
@@ -99,6 +104,7 @@ export class SharedItems<S extends StoredItem, To> {
   /** Applies an update by the kind's rules. False if nothing changed: then only the one who asked is told. */
   async update(item: S, fields: ItemUpdate, author: string, to?: To): Promise<boolean> {
     const { x, y } = item;
+    const after = this.around(item.canvasId);
     const changes = this.rules.update(item, fields, author);
     if (changes.length === 0) {
       this.outlet.answer(this.upsert(item), to);
@@ -106,6 +112,7 @@ export class SharedItems<S extends StoredItem, To> {
     }
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
+    after();
     if (changes.includes("position")) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
     for (const c of changes) {
       const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
@@ -122,10 +129,12 @@ export class SharedItems<S extends StoredItem, To> {
 
   /** Deletes an item: it's kept for a while (LIMITS.trashTtlMs), so it can be brought back. */
   async remove(item: S, author: string, to?: To): Promise<void> {
+    const after = this.around(item.canvasId);
     item.deletedAt = new Date().toISOString();
     item.deletedBy = author;
     await this.store.put(item);
     this.outlet.publish(item.canvasId, { type: `${this.rules.kind}.remove`, [this.idField]: item.id, by: author } as unknown as ServerMessage, to);
+    after();
     await this.record(item, `${this.rules.kind}.deleted`, author, item.deletedAt);
   }
 
@@ -141,10 +150,12 @@ export class SharedItems<S extends StoredItem, To> {
 
   /** Brings back a deleted item. The caller has checked that it can be, and that there's room. */
   async bringBack(item: S, author: string, to?: To): Promise<void> {
+    const after = this.around(item.canvasId);
     item.deletedAt = null;
     item.deletedBy = null;
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
+    after();
     await this.record(item, `${this.rules.kind}.restored`, author);
   }
 
