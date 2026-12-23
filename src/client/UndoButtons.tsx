@@ -19,7 +19,7 @@ interface Props {
 /** Undo and redo, under the canvas's tools at its left (App.tsx places them): one above the other, or side by side on upright phones, to leave the tools room. */
 export function UndoButtons({ undoLabel, redoLabel, onUndo, onRedo, disabled }: Props) {
   const button =
-    "grid size-9 compact:size-8 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
+    "grid size-9 compact:size-8 low:size-7 cursor-pointer place-items-center rounded-full text-fg hover:bg-bg disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
   return (
     <div
       role="group"

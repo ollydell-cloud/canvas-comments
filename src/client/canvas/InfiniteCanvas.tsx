@@ -171,14 +171,16 @@ export interface CanvasHandle {
   pointAt(clientX: number, clientY: number): { x: number; y: number; zoom: number } | null;
 }
 
-/** Drawing with the Highlighter tool: a press draws a line instead of panning. */
+/** Drawing with the Highlighter, Eraser or Pen tool: a press draws instead of panning. */
 export interface DrawHandler {
-  /** A press starts a line at a world point; `zoom` is the camera's then. */
-  start(at: Point, zoom: number): void;
+  /** A press starts a line at a world point; `zoom` is the camera's then, `touch` whether it's a finger's. */
+  start(at: Point, zoom: number, touch: boolean): void;
   /** The pointer moved on, to a world point. */
   move(at: Point): void;
   /** The press ended; `cancel` when it was cut short, or a second finger made it a pinch. */
   end(cancel: boolean): void;
+  /** A mouse or pen moved over the canvas without a press, to a world point, or left it (null). */
+  hover?(at: Point | null, zoom: number): void;
   /** The pointer over the canvas, as CSS `cursor` (the Eraser's circle); a crosshair if none. */
   cursor?: string;
 }
@@ -839,7 +841,7 @@ export function InfiniteCanvas({
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     // Moved already: lifting it isn't a click.
     press.current = { start: { x: e.clientX, y: e.clientY }, moved: true, multi: false };
-    draw.start(world.toWorld(e.clientX, e.clientY), camera.current.zoom);
+    draw.start(world.toWorld(e.clientX, e.clientY), camera.current.zoom, e.pointerType === "touch");
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -872,6 +874,7 @@ export function InfiniteCanvas({
       return;
     }
     const map = pointers.current;
+    if (draw?.hover && map.size === 0 && e.pointerType !== "touch") draw.hover(world.toWorld(e.clientX, e.clientY), camera.current.zoom);
     const prev = map.get(e.pointerId);
     if (!prev) return;
     const now = { x: e.clientX, y: e.clientY };
@@ -910,6 +913,7 @@ export function InfiniteCanvas({
   };
 
   const onPointerLeave = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "touch") draw?.hover?.(null, camera.current.zoom);
     if (e.pointerType === "touch" || !pointerAt.current) return;
     pointerAt.current = null;
     emitCursor();
@@ -1049,7 +1053,7 @@ export function InfiniteCanvas({
               <SettledZoomContext value={settledZoom}>{notes}</SettledZoomContext>
             </div>
             <div ref={overlayRef} className="absolute top-0 left-0">
-              {children}
+              <SettledZoomContext value={settledZoom}>{children}</SettledZoomContext>
             </div>
           </div>
         </WorldContext>

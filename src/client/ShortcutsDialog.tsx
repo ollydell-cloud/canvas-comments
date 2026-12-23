@@ -27,6 +27,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
       [["Y"], "Video tool: click where a video goes, then paste its link (press again to add one in the centre)"],
       [["I"], "Image tool: click where a picture goes, then choose it (press again to choose one for the centre)"],
       [["A"], "Open or close the AI assistant"],
+      [["B"], "Pen tool: click to add points, then the first to close the shape, or the last (or Enter) to end the line"],
       [["H"], "Highlighter tool: press and drag to draw see-through lines, over anything"],
       [["E"], "Eraser tool: press and drag over a highlighter line to rub out that part of it"],
       [[MAC ? "⌘" : "Ctrl", "C"], "Copy what's selected: one item or several, with what's in a frame"],

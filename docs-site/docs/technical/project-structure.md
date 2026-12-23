@@ -342,6 +342,8 @@ sidebar_label: Project structure
 │           ├── tableSearch.test.ts Tests for the table's search
 │           ├── gltfLoader.ts       The page's one glTF loader, with the Draco, Meshopt and KTX2 decoders, and counting what a file really holds
 │           ├── modelConvert.ts     Makes a .glb of an uploaded .gltf, .stl or .obj file with three.js, and checks it opens (loaded only when needed)
+│           ├── Pen.tsx             Freeform shapes by hand: the one being drawn (PenPreview), and changing a shape's points (PointEditor)
+│           ├── pen.ts              What a press with the Pen tool does, and deleting a point; pen.test.ts beside it
 │           ├── clipboard.ts        Copying and pasting a selected item, or several (the last copy in the tab, paste offsets)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files

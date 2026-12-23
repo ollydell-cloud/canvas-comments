@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxOfPoints, canvasPoints, drawnPoints, fromCorner, onPath, pathData } from "./path.js";
+import { boxOfPoints, canvasPoints, drawnPoints, fromCorner, onPath, pathData, seenPoints, throughPoints } from "./path.js";
 
 /** A triangle on the canvas, its box from (100, 200) to (140, 230). */
 const triangle = [100, 230, 120, 200, 140, 230];
@@ -45,5 +45,22 @@ describe("onPath", () => {
     const line = { ...path([0, 0, 100, 0], { closed: false }), w: 100, h: 1 };
     expect(onPath(line, 50, 6, 8)).toBe(true);
     expect(onPath(line, 50, 12, 8)).toBe(false);
+  });
+});
+
+describe("changing a path's points where they're seen", () => {
+  const shape = { x: 100, y: 200, w: 40, h: 30, points: fromCorner(triangle) };
+  const close = (a: number[], b: number[]) => a.forEach((n, i) => expect(Math.abs(n - b[i]!)).toBeLessThan(0.15));
+  it("gives them back as they were, turned or not", () => {
+    for (const rotation of [0, 30, 90, 215]) {
+      const { points, ...box } = throughPoints(seenPoints({ ...shape, rotation }), rotation);
+      close([box.x, box.y, box.w, box.h, ...points], [100, 200, 40, 30, ...shape.points]);
+    }
+  });
+  it("moves one point and no other, though the middle it turns about moves", () => {
+    const rotation = 40;
+    const seen = seenPoints({ ...shape, rotation });
+    const wanted = [...seen.slice(0, 4), seen[4]! + 80, seen[5]! - 25];
+    close(seenPoints({ ...throughPoints(wanted, rotation), rotation }), wanted);
   });
 });

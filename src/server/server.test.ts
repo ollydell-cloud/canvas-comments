@@ -590,6 +590,26 @@ describe("freeform shapes", () => {
     expect(itemIn("shape", await bo.sees("shape.upsert", undefined, undone))).toMatchObject(made);
   });
 
+  it("keep their comments in place when a point is moved, in one line of the history", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const made = await bo.ask({ type: "shape.create", shapeType: "path", x: 100, y: 200, w: 40, h: 30, points: island, closed: true });
+    const { id } = itemIn("shape", made);
+    const threadId = await pin(bo, id, { x: 110, y: 210 });
+    await bo.settled();
+    const from = bo.mark();
+    const redrawn = { x: 60, y: 200, w: 80, h: 30, points: [0, 30, 60, 0, 80, 30] };
+    expect(itemIn("shape", await bo.ask(about("shape", "update", id, redrawn)))).toMatchObject(redrawn);
+    await bo.settled();
+    const since = bo.messages.slice(from);
+    expect(since.flatMap((m) => (m.type === "history.add" ? [m.entry.type] : []))).toEqual(["shape.edited"]);
+    expect(since.some((m) => m.type === "threads.upsert")).toBe(false);
+    // Moved whole, they go along.
+    await bo.ask(about("shape", "update", id, { x: 160, y: 200 }));
+    const moved = await bo.sees("threads.upsert", undefined, from);
+    expect(moved.threads.find((t) => t.id === threadId)!.anchor.x).toBe(220);
+  });
+
   it("stay freeform, and aren't added in part", async () => {
     const canvasId = await server.canvas("Olga");
     const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];

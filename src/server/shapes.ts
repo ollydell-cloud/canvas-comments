@@ -188,22 +188,24 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
     shape.layout = fields.layout;
     edited = true;
   }
-  if (fields.points !== undefined && JSON.stringify(fields.points) !== JSON.stringify(shape.points)) {
-    shape.points = fields.points;
+  // Redrawn: its box follows its points, which is one change, not a move and a new size too.
+  const redrawn = fields.points !== undefined && JSON.stringify(fields.points) !== JSON.stringify(shape.points);
+  if (redrawn) {
+    shape.points = fields.points!;
     edited = true;
   }
   if (edited) changes.push("edited");
   if (fields.x !== undefined && fields.y !== undefined && (fields.x !== shape.x || fields.y !== shape.y)) {
     shape.x = fields.x;
     shape.y = fields.y;
-    changes.push("position");
+    if (!redrawn) changes.push("position");
   }
   const w = fields.w ?? shape.w;
   const h = fields.h ?? shape.h;
   if (w !== shape.w || h !== shape.h) {
     shape.w = w;
     shape.h = h;
-    changes.push("size");
+    if (!redrawn) changes.push("size");
   }
   if (shape.type !== "line" && (shape.w < 1 || shape.h < 1)) {
     // A line turned into a box: its size made positive, keeping where it covers.

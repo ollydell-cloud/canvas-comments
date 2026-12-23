@@ -1740,6 +1740,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** the pen tool needs curves, or SVG import (item 5) needs holes.
 
+### 154. The pen adds one point at a time, and never throws a drawing away
+
+**Decision:** The **Pen** tool (B) adds a point with each click or tap. The first point closes the shape and the last ends the line, with buttons for both. Escape, or another tool, keeps what's drawn as a line. A shape's points are changed afterwards one by one: drag, add on a side, delete. This is the second part of the freeform shapes of 153.
+
+**Why:**
+- **Clicks, not freehand:** exact, few points, the same with a mouse and a finger, and easy to change afterwards. The highlighter is there for drawing freely.
+- **Buttons as well as keys:** a phone has no Enter or Backspace.
+- **Kept, not thrown away:** one Undo removes a line nobody wanted; nothing brings back a drawing that was lost.
+- **Comments stay put when a point moves:** the shape hasn't moved, though its box may have.
+
+**Cost:**
+- **Others see a drawing only once it's finished.**
+- **A drawing in progress is lost** if the page is reloaded.
+- **The toolbar has 15 tools:** two columns on most phones now, and smaller buttons in low windows.
+
+**Revisit when:** curves are added (handles on a point), or another tool is: the toolbar will need groups.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
