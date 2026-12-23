@@ -262,8 +262,13 @@ Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies
   | `uuid` | `^11.1.1` | `docs-site` | webpack-dev-server → sockjs (`npm run docs:dev` only) | Missing buffer bounds check |
   | `css-what` | `^8.1.0` | `docs-site`, `site` | svgo, css-select, cheerio-select | Stack overflow, CSS injection |
   | `parse5` | `^8.1.1` | `docs-site` | Docusaurus's blog plugin (off here) → cheerio | Denial of service |
+  | `domutils` | `^4.1.0` | `docs-site`, `site` | css-select, cheerio (Docusaurus's blog plugin, off here), svgo | Stack overflow, CPU exhaustion |
 
-  `tinypool` 2, `css-what` 8 and `parse5` 8 are ES modules only, loaded with `require()` by their parents; that needs Node 20.19 or later (the project pins Node 26).
+  `tinypool` 2, `css-what` 8, `parse5` 8 and `domutils` 4 are ES modules only, loaded with `require()` by their parents; that needs Node 20.19 or later (the project pins Node 26).
+
+  `domutils` 4 no longer has `isTag()`, which cheerio and pretty-error (html-webpack-plugin's error messages) still call. So an error in a docs page template is shown plain rather than formatted, and the blog plugin's feeds would fail: before turning the blog on, check that cheerio works with it.
+
+  An advisory Dependabot can't fix by itself also stops deploys: its failed job on `main` counts as a failed check for Railway's Wait for CI, which then skips that commit ("Skipped - CI check suite failed"). An override closes the advisory, so the job isn't run again.
 
 ## Why not deploy from GitHub Actions?
 
