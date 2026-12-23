@@ -37,7 +37,7 @@ Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their t
 
 ## Run a local Postgres
 
-The server saves to JSON files unless `STORAGE=postgres` is set (then `DATABASE_URL` is required). Put both in `.env` to develop against a local database (see DECISIONS.md, 108):
+The server saves to JSON files unless `STORAGE=postgres` is set (then `DATABASE_URL` is required). Put both in `.env` to develop against a local database (see DECISIONS.md, 160):
 
 ```bash
 docker compose up -d        # Postgres 17 on localhost:5432, user, password and database "canvas"

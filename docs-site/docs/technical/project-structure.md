@@ -454,8 +454,26 @@ site/dist/        Astro build of the website, served at /
 | A new message or field | `src/shared/protocol.ts`, then `src/server/threads.ts` and `src/server/index.ts`, then the client |
 | A new rule for comments | `src/server/threads.ts` |
 | A new stored field | `src/shared/protocol.ts`, plus a default in `upgrade()` in `src/server/store.ts` so old files still load |
-| A canvas item | `src/client/canvas/items.tsx`. Changing items changes `ITEMS_KEY`, so thumbnails are recaptured |
+| A canvas item | `src/client/canvas/items.tsx`. Changing items changes what `itemsKey()` gives, so thumbnails are recaptured |
 | Canvas input or camera behaviour | `src/client/canvas/InfiniteCanvas.tsx`, `src/client/canvas/camera.ts` |
 | Pins | `src/client/canvas/CommentPins.tsx` |
 | Colours | `src/client/tokens.css` (the app and the website) |
 | The website | `site/src/pages/`, `site/src/layouts/Base.astro` (see [The website](website.md)) |
+
+`AGENTS.md`, at the root of the repository, has a longer table, with what to mind in each area.
+
+### A new kind of item
+
+A video, a shape and a sticky note are each a kind of item. Another one needs:
+
+1. **Shared:** its type, messages and limits in `src/shared/protocol.ts`, and a place in the lists of kinds there (`AddedItem`, `NewItemMessage`, the `snapshot` message).
+2. **Rules:** a file in `src/server/` like `videos.ts`, with its `ItemRules` for `sharedItems.ts`.
+3. **Storage:** its store in `store.ts`, and `ITEM_KINDS` in `persistence.ts` for Postgres.
+4. **Server lists:** `ITEM_STORES`, `SHARED`, `makeItem()` and `saveItems()` in `index.ts`; `LIMITED` there for its messages; `ITEM_KINDS` in `items.ts`; `KINDS` in `itemMessages.ts`; and `copyItems()` and `deleteCanvas()` in `canvasMessages.ts`.
+5. **Assistants:** `ADD_KINDS` or `PLACE_KINDS` in `mcp.ts`, and `canvasText()` in `assistants.ts`.
+6. **On the canvas:** a layer in `src/client/canvas/` like `Videos.tsx`, its case in `CanvasItem` in `items.tsx`, `KINDS` in `Selection.tsx`, and its tool in `CanvasToolbar.tsx` and `ShortcutsDialog.tsx`.
+7. **In the client:** its list in `useRealtime.ts`; its steps in `undo.ts` and `useUndo.ts`; `SelectKind` in `selection.ts` and its list in `useSelection.ts`; `createMessageFor()` in `canvas/clipboard.ts` and its list in `useClipboard.ts`; and lines in `HistoryPanel.tsx`.
+8. **Tests:** an entry in `KINDS` in `server.test.ts`, and in the browser tests for selecting and copying, which go through every kind.
+9. **Documentation:** as for any message, item and tool (`AGENTS.md`, Keep the documentation up to date).
+
+The type checker finds many of these once the kind is in `protocol.ts`, but not all.
