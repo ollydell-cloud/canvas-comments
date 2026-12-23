@@ -74,22 +74,12 @@ import {
   WidgetStore,
 } from "./store.js";
 import { cleanImageFields, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
-import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setFlags } from "./flags.js";
-import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, makeEach, updateMessage } from "./items.js";
+import { itemsChangedBy, refuseLocked } from "./flags.js";
+import { ITEM_KINDS, type ItemKind, makeEach } from "./items.js";
 import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
 import { UploadQuota, waitWords } from "./uploadQuota.js";
-import {
-  cleanStrokeColor,
-  cleanStrokeIds,
-  cleanStrokePoints,
-  cleanStrokeWidth,
-  createStroke,
-  eraseStrokes,
-  publicStroke,
-  type StoredStroke,
-  STROKE_RULES,
-} from "./strokes.js";
+import { cleanStrokeColor, cleanStrokePoints, cleanStrokeWidth, createStroke, publicStroke, type StoredStroke, STROKE_RULES } from "./strokes.js";
 import {
   CHECKLIST_RULES,
   cleanChecklistTitle,
@@ -102,19 +92,7 @@ import {
   type StoredChecklist,
 } from "./checklists.js";
 import { STARTING_CHECKLISTS, checklistHeight } from "../shared/checklist.js";
-import {
-  MODEL_RULES,
-  type StoredModel,
-  cleanExtractParts,
-  cleanModelFields,
-  cleanModelIds,
-  cleanModelName,
-  createModel,
-  extractModel,
-  modelSubject,
-  publicModel,
-  wholeLook,
-} from "./models.js";
+import { MODEL_RULES, type StoredModel, cleanModelFields, cleanModelName, createModel, modelSubject, publicModel, wholeLook } from "./models.js";
 import { type StoredWidget, cleanWidgetFields, createWidget, publicWidget, WIDGET_RULES } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
@@ -150,6 +128,7 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage } from "./canvasMessages.js";
+import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
@@ -3037,6 +3016,40 @@ const CANVAS_SERVER: CanvasServer<Asker> = {
   },
 };
 
+/** What people's messages about items need of the server (itemMessages.ts). */
+const ITEM_SERVER: ItemServer<Asker, McpItem> = {
+  requireCanvas: ({ ws }) => currentCanvas(ws),
+  saveCanvas: (canvas) => canvases.save(canvas),
+  shared: SHARED,
+  shapes: sharedShapes,
+  models: { require: (canvasId, id) => sharedModels.require(canvasId, id), store: models },
+  strokes,
+  kindOf: itemKindOf,
+  nameOf(canvasId, id) {
+    const found = mcpItem(canvasId, id);
+    return found ? { subject: SHARED[found.kind].rules.subject(found.item) } : null;
+  },
+  make: makeItem,
+  add: (canvasId, author, made, to, batch) => addMade(canvasId, author, made, { ...to, batch }),
+  requireModelFile,
+  topZ,
+  one: ({ ws }, msg, carried) => handle(ws, msg, carried),
+  carriedWhileLocked,
+  async putBack(frame, places, author) {
+    const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
+    for (const { id, x, y } of places) {
+      const found = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
+      if (found && x !== undefined) await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, found, { x, y }));
+    }
+  },
+  publish(canvasId, change, to) {
+    if (change.type === "canvas.upsert") publish(to.ws, canvasId, change, to.requestId);
+    else ITEM_OUTLET.publish(canvasId, change, to);
+  },
+  record,
+  recordErased: (stroke, author, at) => recordStroke(stroke, "stroke.erased", author, at),
+};
+
 /** Messages that can change what's in a laid out frame. */
 const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|items|strokes|models)\./;
 
@@ -3110,108 +3123,8 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
   const to: Asker = { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) };
   if (isThreadMessage(msg)) return handleThreadMessage(THREAD_SERVER, msg, author, to);
   if (isCanvasMessage(msg)) return handleCanvasMessage(CANVAS_SERVER, msg, author, to);
+  if (isItemMessage(msg)) return handleItemMessage(ITEM_SERVER, msg, author, to);
   switch (msg.type) {
-    case "note.update":
-    case "note.delete":
-    case "note.restore":
-      return SHARED.note.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "checklist.update":
-    case "checklist.tick":
-    case "checklist.delete":
-    case "checklist.restore":
-      return SHARED.checklist.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "stroke.update":
-    case "stroke.delete":
-    case "stroke.restore":
-      return SHARED.stroke.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "image.update":
-    case "image.delete":
-    case "image.restore":
-      return SHARED.image.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "video.update":
-    case "video.delete":
-    case "video.restore":
-      return SHARED.video.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "note.create":
-    case "checklist.create":
-    case "diagram.create":
-    case "shape.create":
-    case "image.create":
-    case "video.create":
-    case "widget.create":
-    case "model.create":
-    case "stroke.create": {
-      const canvas = currentCanvas(ws);
-      await addMade(canvas.id, author, [await makeItem(canvas.id, author, msg)], { ws, requestId: cleanRequestId(msg.requestId) });
-      return;
-    }
-    case "items.create": {
-      const canvas = currentCanvas(ws);
-      const made = await makeEach(cleanNewItems(msg.items), (item) => makeItem(canvas.id, author, item));
-      await addMade(canvas.id, author, made, { ws, requestId: cleanRequestId(msg.requestId), batch: true });
-      return;
-    }
-    case "shape.update":
-    case "shape.delete":
-    case "shape.restore":
-      return SHARED.shape.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "frame.layout": {
-      const frame = sharedShapes.require(currentCanvas(ws).id, msg.shapeId);
-      if (frame.type !== "frame") throw new UserError("Only a frame has a layout.");
-      const fields = cleanShapeFields({ layout: msg.layout, w: msg.w, h: msg.h }, "frame");
-      if (fields.layout === undefined) throw new UserError("Say which layout, or none.");
-      // Undo: what's in the frame goes back first, only that.
-      const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
-      for (const { id, x, y } of msg.items === undefined || (Array.isArray(msg.items) && msg.items.length === 0) ? [] : cleanPlacementChanges(msg.items)) {
-        const found = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
-        if (found && x !== undefined) await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, found, { x, y }));
-      }
-      // Its size goes with its layout: one line in the history.
-      await sharedShapes.update(frame, { ...fields }, author, { ws, requestId: cleanRequestId(msg.requestId) }, "size");
-      return;
-    }
-    case "items.update": {
-      const canvas = currentCanvas(ws);
-      const changes = cleanPlacementChanges(msg.items);
-      const withFrame = carriedWhileLocked(canvas, changes);
-      const done = await forEachItem(changes, async (change) => {
-        const found = itemKindOf(canvas.id, change.id);
-        if (!found || found.deleted) return false;
-        await handle(ws, updateMessage(found.kind, change), withFrame);
-        return true;
-      });
-      if (done === 0) throw new UserError("Those items no longer exist.");
-      return;
-    }
-    case "items.flags": {
-      const canvas = currentCanvas(ws);
-      const changed = setFlags(canvas, author, cleanFlagChanges(msg.items), (id) => mcpItem(canvas.id, id) !== undefined);
-      const types = (Object.keys(changed) as (keyof FlagsChanged)[]).filter((type) => changed[type].length > 0);
-      if (types.length === 0) return; // already so: answered with ok
-      await canvases.save(canvas);
-      publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
-      for (const type of types) {
-        const ids = changed[type];
-        const only = ids.length === 1 ? mcpItem(canvas.id, ids[0]!)! : undefined;
-        const subject = only && SHARED[only.kind].rules.subject(only.item);
-        await record(canvas.id, type, author, { count: ids.length, ...(subject && { subject }) });
-      }
-      return;
-    }
-    case "items.delete":
-    case "items.restore": {
-      const canvas = currentCanvas(ws);
-      const ids = cleanItemIds(msg.itemIds);
-      const action = msg.type === "items.delete" ? "delete" : "restore";
-      const done = await forEachItem(ids, async (id) => {
-        const found = itemKindOf(canvas.id, id);
-        if (!found || found.deleted === (action === "delete")) return false;
-        await handle(ws, itemMessage(found.kind, action, id));
-        return true;
-      });
-      if (done === 0 && action === "delete") throw new UserError("Those items no longer exist.");
-      return;
-    }
     case "assistant.create": {
       const canvas = currentCanvas(ws);
       if (assistants.count(canvas.id) >= LIMITS.assistantsMax) throw new UserError(`A canvas can hold at most ${LIMITS.assistantsMax} AI assistants.`);
@@ -3314,148 +3227,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await assistants.put(assistant);
       publishAssistant(ws, { type: "assistant.upsert", assistant: publicAssistant(assistant) }, requestId);
       await record(assistant.canvasId, "assistant.cleared", author, { assistantId: assistant.id, subject: assistantSubject(assistant) });
-      return;
-    }
-    case "stroke.erase": {
-      const canvas = currentCanvas(ws);
-      const path = cleanStrokePoints(msg.path);
-      const radius = cleanStrokeWidth(msg.radius);
-      const now = new Date();
-      const live = strokes.liveItems(canvas.id);
-      // Worked out on copies, so a refusal (too many strokes) changes nothing. Locked strokes stay whole, and so do hidden ones, which nobody sees.
-      const kept = new Set([...canvas.lockedItems, ...canvas.hiddenItems]);
-      const { removed, added } = eraseStrokes(
-        live.filter((s) => !kept.has(s.id)).map((s) => ({ ...s })),
-        path,
-        radius,
-        author,
-        now,
-      );
-      if (removed.length === 0) return; // touched nothing: answered with ok
-      if (live.length - removed.length + added.length > LIMITS.strokesMax) {
-        throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes: erasing there would cut too many in two.`);
-      }
-      const gone = new Set(removed.map((s) => s.id));
-      const cut = live.filter((s) => gone.has(s.id));
-      for (const stroke of cut) {
-        stroke.deletedAt = now.toISOString();
-        stroke.deletedBy = author;
-      }
-      await strokes.putAll(canvas.id, added);
-      ITEM_OUTLET.publish(
-        canvas.id,
-        { type: "strokes.change", strokes: added.map(publicStroke), removed: [...gone], by: author },
-        { ws, requestId: cleanRequestId(msg.requestId) },
-      );
-      await recordStroke(cut[0]!, "stroke.erased", author, now.toISOString());
-      return;
-    }
-    case "strokes.swap": {
-      const canvas = currentCanvas(ws);
-      const restore = cleanStrokeIds(msg.restore);
-      const remove = cleanStrokeIds(msg.remove);
-      const back = restore.map((id) => strokes.find(canvas.id, id)).filter((s): s is StoredStroke => !!s && s.deletedAt !== null && restorable(s));
-      const away = remove.map((id) => strokes.find(canvas.id, id)).filter((s): s is StoredStroke => !!s && s.deletedAt === null);
-      const tooOld = restore.some((id) => {
-        const s = strokes.find(canvas.id, id);
-        return !s || (s.deletedAt !== null && !restorable(s));
-      });
-      if (tooOld && back.length === 0) throw new UserError("Those highlighter strokes were erased too long ago to bring back.");
-      if (back.length === 0 && away.length === 0) return; // already so: answered with ok
-      if (strokes.count(canvas.id) + back.length - away.length > LIMITS.strokesMax) {
-        throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
-      }
-      const at = new Date().toISOString();
-      for (const s of back) {
-        s.deletedAt = null;
-        s.deletedBy = null;
-      }
-      for (const s of away) {
-        s.deletedAt = at;
-        s.deletedBy = author;
-      }
-      await strokes.putAll(canvas.id, []);
-      ITEM_OUTLET.publish(
-        canvas.id,
-        { type: "strokes.change", strokes: back.map(publicStroke), removed: away.map((s) => s.id), by: author },
-        { ws, requestId: cleanRequestId(msg.requestId) },
-      );
-      // Undoing an erase brings strokes back; redoing it erases again.
-      if (back.length > 0) await record(canvas.id, "stroke.restored", author, { strokeId: back[0]!.id }, at);
-      else await recordStroke(away[0]!, "stroke.erased", author, at);
-      return;
-    }
-    case "diagram.update":
-    case "diagram.delete":
-    case "diagram.restore":
-      return SHARED.diagram.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "widget.update":
-    case "widget.delete":
-    case "widget.restore":
-      return SHARED.widget.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "model.update":
-      await requireModelFile(cleanModelFields(msg).assetId); // first: it waits, and the model may change meanwhile
-    // falls through
-    case "model.delete":
-    case "model.restore":
-      return SHARED.model.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "model.extract": {
-      const model = sharedModels.require(currentCanvas(ws).id, msg.modelId);
-      const parts = extractModel(model, cleanExtractParts(msg.parts), author);
-      if (models.count(model.canvasId) - 1 + parts.length > LIMITS.modelsMax)
-        throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models: there's no room for this one's parts.`);
-      const top = topZ(model.canvasId);
-      parts.forEach((p, i) => (p.z = top + i));
-      model.deletedAt = parts[0]!.createdAt;
-      model.deletedBy = author;
-      await models.putAll(model.canvasId, [model, ...parts]);
-      ITEM_OUTLET.publish(
-        model.canvasId,
-        { type: "models.change", models: parts.map(publicModel), removed: [model.id], by: author },
-        { ws, requestId: cleanRequestId(msg.requestId) },
-      );
-      await record(model.canvasId, "model.extracted", author, { modelId: model.id, subject: modelSubject(model) }, model.deletedAt);
-      return;
-    }
-    case "models.swap": {
-      const canvas = currentCanvas(ws);
-      const restore = cleanModelIds(msg.restore);
-      const remove = cleanModelIds(msg.remove);
-      const back = restore.map((id) => models.find(canvas.id, id)).filter((m): m is StoredModel => !!m && m.deletedAt !== null && restorable(m));
-      const away = remove.map((id) => models.find(canvas.id, id)).filter((m): m is StoredModel => !!m && m.deletedAt === null);
-      const tooOld = restore.some((id) => {
-        const m = models.find(canvas.id, id);
-        return !m || (m.deletedAt !== null && !restorable(m));
-      });
-      if (tooOld && back.length === 0) throw new UserError("Those models were deleted too long ago to bring back.");
-      if (back.length === 0 && away.length === 0) return; // already so: answered with ok
-      if (models.count(canvas.id) + back.length - away.length > LIMITS.modelsMax) {
-        throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-      }
-      const at = new Date().toISOString();
-      for (const m of back) {
-        m.deletedAt = null;
-        m.deletedBy = null;
-      }
-      for (const m of away) {
-        m.deletedAt = at;
-        m.deletedBy = author;
-      }
-      await models.putAll(canvas.id, []);
-      ITEM_OUTLET.publish(
-        canvas.id,
-        { type: "models.change", models: back.map(publicModel), removed: away.map((m) => m.id), by: author },
-        { ws, requestId: cleanRequestId(msg.requestId) },
-      );
-      // Undoing an extraction brings the whole model back; redoing it takes the model apart again.
-      // The model taken apart is the one nearest whole: a whole model, else a whole part, among what changed.
-      const depth = (m: StoredModel) => (m.part === null ? 0 : m.piece === null ? 1 : 2);
-      const changed = [...back, ...away].sort((a, b) => depth(a) - depth(b));
-      const whole = changed.length > 1 && depth(changed[0]!) < depth(changed[1]!) ? changed[0] : undefined;
-      if (whole && back.includes(whole)) await record(canvas.id, "model.restored", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
-      else if (whole) await record(canvas.id, "model.extracted", author, { modelId: whole.id, subject: modelSubject(whole) }, at);
-      else if (back.length > 0) await record(canvas.id, "model.restored", author, { modelId: back[0]!.id, subject: modelSubject(back[0]!) }, at);
-      else await record(canvas.id, "model.deleted", author, { modelId: away[0]!.id, subject: modelSubject(away[0]!) }, at);
       return;
     }
     case "feed.watch": {

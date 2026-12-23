@@ -392,7 +392,7 @@ export function wholeLook(look: ModelLook | undefined, base: { shape: ModelShape
 
 /**
  * What's particular to 3D models when one is changed, deleted or brought back (sharedItems.ts). That
- * another's file is there is checked first, in index.ts (requireModelFile()), as it takes a moment.
+ * another's file is there is checked first, in itemMessages.ts, as it takes a moment.
  */
 export const MODEL_RULES: ItemRules<StoredModel, ModelChange> = {
   kind: "model",

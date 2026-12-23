@@ -164,7 +164,7 @@ export function cleanStrokeIds(value: unknown): string[] {
   return [...new Set(value as string[])];
 }
 
-/** What's particular to highlighter strokes when one is changed, deleted or brought back (sharedItems.ts). Erasing, which changes several at once, is in index.ts. */
+/** What's particular to highlighter strokes when one is changed, deleted or brought back (sharedItems.ts). Erasing, which changes several at once, is in itemMessages.ts. */
 export const STROKE_RULES: ItemRules<StoredStroke, StrokeChange> = {
   kind: "stroke",
   name: "highlighter stroke",

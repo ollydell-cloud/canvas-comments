@@ -278,6 +278,8 @@ sidebar_label: Project structure
 │           ├── camera.ts           Pure pan and zoom maths
 │           ├── items.tsx           The item sets of each kind of canvas, and their rendering
 │           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
+│   │   ├── itemMessages.ts    What people's messages about items do: one goes to its kind's SharedItems; a selection, hiding and locking, the eraser, taking models apart and frames' layouts are here; ItemServer: what they need from index.ts
+│   │   ├── itemMessages.test.ts Tests for messages that touch several items at once, over real connections
 │           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)
 │           ├── Models.tsx          3D models from the library on the canvas: frame, dragging, resizing, selecting
 │           ├── LibraryModel.tsx    One library model, drawn by modelScene.ts (lazy-loaded with three.js)
