@@ -69,7 +69,7 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item but 3D models, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
@@ -83,7 +83,7 @@ sidebar_label: Project structure
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
 │   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject, and WIDGET_RULES for sharedItems.ts
 │   │   ├── widgets.test.ts    Tests for the widget rules
-│   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject
+│   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject, and MODEL_RULES for sharedItems.ts
 │   │   ├── models.test.ts     Tests for the 3D model rules
 │   │   ├── gltf.test.ts       Tests for the glTF checks in shared/gltf.ts
 │   │   ├── modelMaker.ts      Having a 3D model made by Tripo: starting it, asking how it's coming along, fetching and checking the file

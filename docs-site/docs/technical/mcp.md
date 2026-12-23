@@ -78,7 +78,7 @@ The changes are `MCP_WRITES` in `index.ts` (the `McpWrites` interface in `mcp.ts
 - **Author:** the token's account's name. Signed-in names can't be typed by anyone else, so the comment really is theirs: they can edit and delete it in the app like any of their comments.
 - **Live:** saved, then `broadcast()` to everyone on the canvas and `broadcastCanvases()` for the dashboard's counts, so open tabs show the change at once.
 - **Presence:** `agentActed()` shows the assistant on the canvas: "✨ Ada's assistant" (or "Claude (for Ada)" when the canvas's own assistant runs the tools) in who's online, its pointer at what it changed with a label ("adding a note"), and the changed items outlined for a moment (`agents.ts`; see [Realtime protocol, AI assistants](realtime-protocol.md#ai-assistants)).
-- **History:** `record()` with the same `HistoryType` as the WebSocket change (`thread.created`, `comment.added`, `thread.resolved`/`thread.reopened`, and the `note.*`, `checklist.*` and `diagram.*` types for added, changed, deleted and restored items), by the same code: `SharedItems` in `sharedItems.ts` for every kind but 3D models, which have `recordModelChange()` in `index.ts`.
+- **History:** `record()` with the same `HistoryType` as the WebSocket change (`thread.created`, `comment.added`, `thread.resolved`/`thread.reopened`, and the `note.*`, `checklist.*` and `diagram.*` types for added, changed, deleted and restored items), by the same code: `SharedItems` in `sharedItems.ts`.
 - **Rate limits:** the matching bucket per account; the item tools use the `notes` bucket, one token for each item a call changes, except `add_items`, which isn't counted, and `undo_last_change`, which counts once; see [Realtime protocol](realtime-protocol.md#rate-limits).
 - **Not undoable** with the app's undo, which is each tab's own (see [Client application](client.md)). The person can delete, edit or reopen as usual.
 
@@ -100,8 +100,8 @@ Every item change an assistant makes keeps a copy of each item before and after 
 `undoBatch()` in `index.ts` takes the change and goes through its items, latest first:
 
 - **Changed:** `undoFields()` (`agentUndo.ts`) puts back only the fields the change changed, and only those nobody has changed again since. So undoing Claude's fill keeps the text colour ChatGPT chose after it. A place (`x`, `y`) and a size (`w`, `h`) each count as one field, each part of a shape's `style` or a model's `look` as its own, and a replaced 3D model goes back together with its look.
-- **Added or brought back:** deleted (`softDelete()`), unless someone has changed it since (`unchangedSince()`, whoever saved it last).
-- **Deleted:** brought back (`bringBack()`), if it still can be and the canvas has room.
+- **Added or brought back:** deleted (`SharedItems.remove()`), unless someone has changed it since (`unchangedSince()`, whoever saved it last).
+- **Deleted:** brought back (`SharedItems.bringBack()`), if it still can be and the canvas has room.
 - **Deleted or brought back by someone since, or claimed by another assistant** when an assistant is undoing: left as it is.
 
 `undone` counts the items put back, and `skipped` those left wholly or partly as they are, so an item can be in both. These are the same functions the tools use, so the undo is saved, broadcast and recorded in History like any change, as the assistant's owner.

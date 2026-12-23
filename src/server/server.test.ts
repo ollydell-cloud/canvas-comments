@@ -1,6 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage, type Shape } from "../shared/protocol.js";
+import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, modelAsset } from "../shared/modelLibrary.js";
 import { retypedFields } from "../shared/shapeLook.js";
 import { type Person, TestServer } from "./testkit.js";
 
@@ -36,7 +38,7 @@ const KINDS: Record<Kind, Example> = {
     subject: "YouTube video",
   },
   widget: { create: { type: "widget.create", ...at, feedId: "sim.riders", view: "kpi" }, size: { w: 500, h: 400 }, subject: "Riders (simulated) · Number" },
-  model: { create: { type: "model.create", ...at, assetId: "cube" }, size: { w: 400, h: 400 } },
+  model: { create: { type: "model.create", ...at, assetId: "cube" }, size: { w: 400, h: 400 }, subject: "Cube" },
   stroke: { create: { type: "stroke.create", points: [1000, 2000, 1100, 2050, 1200, 2000], color: "yellow", width: 12 } },
 };
 const names = Object.keys(KINDS) as Kind[];
@@ -50,12 +52,13 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   widget: ["widget", "widgets", LIMITS.widgetsMax],
   shape: ["shape", "shapes", LIMITS.shapesMax],
   stroke: ["highlighter stroke", "highlighter strokes", LIMITS.strokesMax],
+  model: ["model", "3D models", LIMITS.modelsMax],
 };
 
 let server: TestServer;
 let tokens: Record<string, string>;
 /** Signed-in people whose assistants may edit: one for each test that has one, since the rate limit is per person. */
-const EDITORS = Array.from({ length: 70 }, (_, i) => `Ada${i + 1}`);
+const EDITORS = Array.from({ length: 75 }, (_, i) => `Ada${i + 1}`);
 let editor = 0;
 const assistantThatEdits = () => server.assistant(tokens[EDITORS[editor++]!]!);
 
@@ -303,7 +306,7 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
 });
 
 describe("every kind that is changed in one place", () => {
-  it.each(["image", "video", "diagram", "note", "checklist", "widget", "stroke", "shape"] as const)(
+  it.each(["image", "video", "diagram", "note", "checklist", "widget", "stroke", "shape", "model"] as const)(
     "a canvas with as many of the kind %s as it can hold takes no more, added or brought back",
     async (kind) => {
       const [, many, max] = PLAIN[kind]!;
@@ -635,6 +638,134 @@ describe("a note's history", () => {
     await assistant.call("undo_last_change", { canvasId });
     expect((await opened(canvasId, "note"))[0]).toMatchObject({ text: "Buy milk", color: "yellow" });
     await assistant.leave();
+  });
+});
+
+describe("3D models", () => {
+  const change = (person: Person, id: string, fields: object) => person.ask(about("model", "update", id, fields));
+  const shape = { ...DEFAULT_SHAPE, twist: 90 };
+  const orientation = { ...DEFAULT_ORIENTATION, y: 45 };
+  /** What a change's lines in the history are: "edited by Bo". */
+  const said = (person: Person, from: number) => lines(person, from).map((l) => l.replace("model.", ""));
+
+  it("tried out by one person are one line in the history for each kind of change, but not for a place or size", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const [item, other] = [await add(bo, "model"), await add(bo, "model")];
+    await bo.settled();
+    const from = bo.mark();
+    const done = async (person: Person, fields: object, id = item.id) => {
+      expect((await change(person, id, fields)).type).toBe("model.upsert");
+      await bo.settled();
+    };
+    await done(bo, { color: "#ff0000" });
+    await done(bo, { finish: "metal" });
+    await done(bo, { wireframe: true });
+    await done(bo, { shape });
+    await done(bo, { explode: 0.5 });
+    await done(bo, { orientation });
+    await done(bo, { orientation: { ...orientation, x: 10 } });
+    await done(eve, { orientation: { ...orientation, x: 20 } }); // someone else
+    await done(eve, { orientation }, other.id); // another one
+    await done(bo, { x: 5, y: 5 });
+    await done(bo, { x: 6, y: 6 });
+    await done(bo, { w: 300, h: 300 });
+    await done(bo, { w: 310, h: 310 });
+    expect(said(bo, from)).toEqual([
+      "edited by Bo",
+      "reshaped by Bo",
+      "turned by Bo",
+      "turned by Eve",
+      "turned by Eve",
+      "moved by Bo",
+      "moved by Bo",
+      "resized by Bo",
+      "resized by Bo",
+    ]);
+    // One message with every change: a line each.
+    const all = bo.mark();
+    await done(eve, { color: "#00ff00", shape: DEFAULT_SHAPE, explode: 0, orientation: DEFAULT_ORIENTATION, x: 1, y: 2, w: 200, h: 200 });
+    expect(said(bo, all)).toEqual(["edited", "reshaped", "turned", "moved", "resized"].map((l) => `${l} by Eve`));
+  });
+
+  it("take an assistant's look in part, and are put back whole by undo", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const made = await add(bo, "model");
+    await change(bo, made.id, { shape, orientation });
+    await bo.settled();
+    const before = (await opened(canvasId, "model"))[0]!;
+    const from = bo.mark();
+    const look = { color: "#123456", shape: { bulge: 0.5 }, orientation: { x: 30 } };
+    await assistant.call("update_item", { canvasId, itemId: made.id, model: "torus-knot", w: 400, look });
+    await bo.settled();
+    expect(said(bo, from).map((l) => l.split(" ")[0])).toEqual(["edited", "reshaped", "turned", "resized"]);
+    expect((await opened(canvasId, "model"))[0]).toMatchObject({
+      assetId: "torus-knot",
+      color: "#123456",
+      shape: { ...shape, bulge: 0.5 },
+      orientation: { ...orientation, x: 30 },
+      w: 400,
+      h: made.h,
+    });
+    await assistant.call("undo_last_change", { canvasId });
+    const { updatedAt: _at, updatedBy: _by, ...was } = before as Placed & { updatedAt: string; updatedBy: string };
+    expect((await opened(canvasId, "model"))[0]).toMatchObject(was);
+    await expect(assistant.call("update_item", { canvasId, itemId: made.id, model: "no-such" })).rejects.toThrow(/in the 3D model library/);
+    await expect(assistant.call("update_item", { canvasId, itemId: made.id, text: "Hi" })).rejects.toThrow("A 3D model has no text.");
+    await assistant.leave();
+  });
+
+  it("taken out of another are replaced by an assistant, and are that part again after undo", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const leg = itemIn("model", await bo.ask({ type: "model.create", ...at, assetId: "bar-stool", part: "legs", piece: 1 }));
+    await assistant.call("update_item", { canvasId, itemId: leg.id, model: "cube" });
+    expect((await opened(canvasId, "model"))[0]).toMatchObject({ assetId: "cube", part: null, piece: null });
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await opened(canvasId, "model"))[0]).toMatchObject({ assetId: "bar-stool", part: "legs", piece: 1 });
+    await assistant.leave();
+  });
+
+  it("become another only while its file is here, and not once they're deleted", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const item = await add(bo, "model");
+    const glb = await readFile("public/models/cube.glb");
+    const upload = await fetch(`${server.url}/api/models`, { method: "POST", body: new Uint8Array(glb), headers: { origin: server.url } });
+    const { file } = (await upload.json()) as { file: string };
+    const uploaded = { assetId: `uploaded-${file.replace(".glb", "")}`, name: "My cube" };
+    const lost = { assetId: `uploaded-${"0".repeat(64)}` };
+
+    const gone = "That 3D model's file is gone. Upload it, or ask for it to be made, again.";
+    expect(errorOf(await change(bo, item.id, lost))).toBe(gone);
+    expect((await opened(canvasId, "model"))[0]).toEqual(item);
+    expect(itemIn("model", await change(bo, item.id, uploaded))).toMatchObject(uploaded);
+    await bo.settled();
+    expect((await bo.sees("history.add", ({ entry }) => entry.type === "model.edited")).entry.subject).toBe("My cube");
+
+    // Looking for the file takes a moment, so the model is only looked up after it: deleted meanwhile, it isn't changed.
+    await bo.ask(about("model", "delete", item.id));
+    expect(errorOf(await change(bo, item.id, lost))).toBe(gone);
+    expect(errorOf(await change(bo, item.id, uploaded))).toBe("That model no longer exists.");
+  });
+
+  it("are taken apart, and put together again by undo", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const made = itemIn("model", await bo.ask({ type: "model.create", ...at, assetId: "bar-stool" }));
+    await bo.settled();
+    const from = eve.mark();
+    const parts = modelAsset("bar-stool")!.parts!.map((p, i) => ({ part: p.id, x: i * 300, y: 0, size: 200 }));
+    const apart = await bo.ask({ type: "model.extract", modelId: made.id, parts });
+    if (apart.type !== "models.change") throw new Error(JSON.stringify(apart));
+    expect(apart.models.map((m) => m.part)).toEqual(parts.map((p) => p.part));
+    expect(apart.removed).toEqual([made.id]);
+    expect(errorOf(await bo.ask({ type: "model.extract", modelId: made.id, parts }))).toBe("That model no longer exists.");
+    await bo.ask({ type: "models.swap", restore: [made.id], remove: apart.models.map((m) => m.id) });
+    expect((await opened(canvasId, "model")).map((m) => m.id)).toEqual([made.id]);
+    await eve.settled();
+    expect(said(eve, from)).toEqual(["extracted by Bo", "restored by Bo"]);
   });
 });
 

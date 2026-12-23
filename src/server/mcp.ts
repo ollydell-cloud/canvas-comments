@@ -210,7 +210,7 @@ export interface ShapeStyle {
 /**
  * A 3D model's look, for the item tools: any of its fields but its library model, place and size
  * (models.ts checks them). `shape` and `orientation` may name only some of their values: a changed
- * model keeps the others, a new one starts with the defaults (wholeLook()).
+ * model keeps the others, a new one starts with the defaults (wholeLook() in models.ts).
  */
 export interface ModelLook {
   color?: string;
@@ -234,17 +234,6 @@ export function refuseLook(assetId: string, look: ModelLook | undefined): void {
   const parts = modelAsset(assetId)?.parts;
   if (!parts || !look || (look.color === undefined && look.finish === undefined)) return;
   throw new UserError(`This model is made of parts: set look.materials for them (${parts.map((p) => p.id).join(", ")}), not color or finish.`);
-}
-
-/** A look with its shape and orientation whole, as the model's own rules want them: what isn't given comes from `base`. */
-export function wholeLook(look: ModelLook | undefined, base: { shape: ModelShape; orientation: ModelOrientation }) {
-  if (!look) return {};
-  const { shape, orientation, ...rest } = look;
-  return {
-    ...rest,
-    ...(shape && { shape: { ...base.shape, ...withoutUndefined(shape) } }),
-    ...(orientation && { orientation: { ...base.orientation, ...withoutUndefined(orientation) } }),
-  };
 }
 
 /** A new item for addItem: where it goes, and what it holds for its kind. */
