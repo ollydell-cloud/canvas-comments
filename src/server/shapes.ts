@@ -13,8 +13,10 @@ import {
 } from "../shared/protocol.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { fromCorner, keptCurves } from "../shared/path.js";
-import { SHAPE_DEFAULTS, pathLook } from "../shared/shapeLook.js";
+import { SHAPE_DEFAULTS, pathLook, retypedFields } from "../shared/shapeLook.js";
+import { excerpt } from "./history.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemRules } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /**
@@ -253,3 +255,24 @@ export function shapeBox(shape: Pick<Shape, "x" | "y" | "w" | "h">): { x: number
 export function publicShape({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...shape }: StoredShape): Shape {
   return shape;
 }
+
+/** What's particular to shapes, text boxes and frames when one is changed, deleted or brought back (sharedItems.ts). */
+export const SHAPE_RULES: ItemRules<StoredShape, ShapeChange> = {
+  kind: "shape",
+  name: "shape",
+  plural: "shapes",
+  max: LIMITS.shapesMax,
+  update: (shape, fields, author) => updateShape(shape, cleanShapeFields(fields, shape.type), author),
+  fromAssistant: (shape, { x, y, w, h, z, text, style, points, curves, closed, layout }) => {
+    // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
+    const needed = retypedFields(shape, cleanShapeType(style?.shapeType ?? shape.type));
+    const given = { ...style, x, y, w, h, z, text, points, curves, closed, layout: layout && { ...shape.layout, ...layout } };
+    return { ...needed, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
+  },
+  toPublic: publicShape,
+  subject: (shape) => excerpt(shapeSubject(shape)),
+  history: { edited: "shape.edited", position: "shape.moved", size: "shape.resized", order: null },
+  folds: ["shape.edited"], // text is saved as it's typed, and colours are tried out
+  // On a freeform shape that's redrawn they stay, as the points that didn't move do.
+  leavesComments: (before, shape) => shape.points !== before.points,
+};
