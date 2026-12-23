@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { UploadQuota, waitWords } from "./uploadQuota.js";
+import { keepWithin, UploadQuota, waitWords } from "./uploadQuota.js";
+import { UploadStore, type UploadType } from "./uploads.js";
 
 const HOUR = 60 * 60 * 1000;
 const MB = 1024 * 1024;
@@ -62,5 +63,38 @@ describe("waitWords", () => {
     expect(waitWords(40 * 60)).toBe("40 minutes");
     expect(waitWords(60 * 60)).toBe("an hour");
     expect(waitWords(19 * 60 * 60 + 1)).toBe("20 hours");
+  });
+});
+
+describe("keeping a file within the quota", () => {
+  /** Files kept in memory; `broken` ones can't be saved. */
+  const store = (broken = false) => {
+    const names = new Set<string>();
+    return {
+      has: async (name: string) => names.has(name),
+      async save(data: Buffer, type: UploadType) {
+        if (broken) throw new Error("The disk is full");
+        const name = UploadStore.nameOf(data, type);
+        names.add(name);
+        return name;
+      },
+    };
+  };
+  const [first, second] = [Buffer.alloc(60, 1), Buffer.alloc(60, 2)];
+
+  it("counts new files for each person, and nothing for one that's here", async () => {
+    const [quota, uploads] = [new UploadQuota(100), store()];
+    expect(await keepWithin(quota, uploads, "Ann", first, "png")).toEqual({ ok: true, file: UploadStore.nameOf(first, "png") });
+    expect(await keepWithin(quota, uploads, "Ann", first, "png")).toMatchObject({ ok: true });
+    expect(quota.usedBy("Ann")).toBe(60);
+    expect(await keepWithin(quota, uploads, "Ann", second, "png")).toMatchObject({ ok: false });
+    expect(await uploads.has(UploadStore.nameOf(second, "png"))).toBe(false);
+    expect(await keepWithin(quota, uploads, "Ben", second, "png")).toMatchObject({ ok: true });
+  });
+
+  it("counts nothing for one that couldn't be saved", async () => {
+    const quota = new UploadQuota(100);
+    await expect(keepWithin(quota, store(true), "Ann", first, "png")).rejects.toThrow("full");
+    expect(quota.usedBy("Ann")).toBe(0);
   });
 });

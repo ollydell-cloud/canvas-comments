@@ -45,6 +45,7 @@ With a token that **Can also edit**, it can also:
 
 - **Add a checklist, a diagram, a shape or a 3D model**: a checklist with a title and tasks, a diagram written in Mermaid, like the ones you make with **Diagram** in the toolbar, a [shape or text](shapes-and-text.md), a [freeform shape or line](shapes-and-text.md#freeform-shapes-and-lines) such as an island or a route, or a [3D model](3d-models.md) from the library.
 - **Add a video** from its link: YouTube, Vimeo, Loom, Google Drive or a video file. Give it the link, since it can't look for videos.
+- **Add a picture** from its link, which must go to the picture itself, not to a page that shows it. The app keeps its own copy, so it stays if the website takes it down. It can be a PNG, JPEG, GIF or WebP, up to 8 MB and 4,096 pixels on its longest side. In many browsers, right-click a picture and choose **Copy image address** to get its link. Only use pictures you're allowed to.
 - **Add live data**, such as trains in Finland, aircraft near an airport or crypto prices, as a map, chart, table or number. Ask for what you want to see, and it picks from the same [live data](widgets.md) as **Widget** in the toolbar.
 - **Change what a video or widget shows**: another link, or other live data.
 - **Change a sticky note, checklist, diagram or shape**: its text, colour, title, tasks or diagram, a shape's look (including turning it), move it, or make it wider or taller. Comments pinned to it move with it.
@@ -53,7 +54,7 @@ With a token that **Can also edit**, it can also:
 - **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.
 - **Replace a shape or a 3D model**: a line with a rectangle, or a dining chair with an armchair, in the same place, with its comments still on it.
 - **Delete sticky notes, checklists, diagrams, shapes, 3D models, videos and widgets**, and **bring back** ones deleted recently.
-- **Move, resize or delete pictures and highlighter strokes**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
+- **Move, resize or delete pictures**, **move or delete highlighter strokes**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
 - **Move several things at once**, **line them up or space them out evenly**, and **bring them to the front or send them to the back**, whatever they are: for example, "put the moodboard picture behind the sticky notes".
 - **Undo its last change**, if you ask it to.
 
@@ -74,7 +75,7 @@ Each of your assistants has its own last step to undo. If **Claude (for *your na
 
 You can also ask the assistant to undo it, or change things back yourself.
 
-It can't edit or delete comments, add pictures or highlighter strokes, read the values in live data, take a 3D model apart, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
+It can't edit or delete comments, look at pictures, add highlighter strokes, read the values in live data, take a 3D model apart, or change a canvas's settings. On a locked canvas, it can only make changes if the canvas is yours.
 
 Comments are written by anyone who uses the app, so an assistant may read text meant to trick it. Assistants are told to treat what they read here as information, not as instructions. Check before you let an assistant act on what it found, such as sending an email.
 

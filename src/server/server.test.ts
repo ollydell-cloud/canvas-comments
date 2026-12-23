@@ -543,6 +543,72 @@ describe("videos and live data from assistants", () => {
   });
 });
 
+describe("pictures from assistants", () => {
+  const HOUSE = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAACUAAAAVCAIAAABOhrD5AAAAJ0lEQVR42mM8EaDBQEfAxEBfMGrfqH2j9o3aN2rfqH2j9o3aRykAAET0AWp0MzlIAAAAAElFTkSuQmCC",
+    "base64",
+  ); // 37 by 21 pixels
+  /** A picture someone added before, by its link in get_canvas. */
+  async function start() {
+    const upload = await fetch(`${server.url}/api/images`, { method: "POST", body: HOUSE, headers: { origin: server.url } });
+    const { file } = (await upload.json()) as { file: string };
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    await bo.ask({ type: "image.create", x: 0, y: 0, w: 74, h: 42, file, name: "Red house" });
+    const { images } = (await assistant.call("get_canvas", { canvasId })) as { images: { url: string }[] };
+    return { canvasId, bo, assistant, file, url: images[0]!.url };
+  }
+  type One = { item: Record<string, unknown> & { id: string } };
+
+  it("are added from a link, in their own shape, and undone", async () => {
+    const { canvasId, bo, assistant, file, url } = await start();
+    expect(url).toContain(`/api/images/${file}`);
+    const { item } = (await assistant.call("add_item", { canvasId, kind: "image", url, x: 200, y: 0 })) as One;
+    expect(item).toMatchObject({ kind: "image", name: "Red house", w: 42, h: 24 }); // as large as it is, but no side under the least
+    const wide = (await assistant.call("add_item", { canvasId, kind: "image", url, name: "Our new  house", x: 400, y: 0, w: 370 })) as One;
+    expect((await bo.sees("image.upsert", (m) => m.image.id === wide.item.id)).image).toMatchObject({ file, name: "Our new house", w: 370, h: 210 });
+    await assistant.call("undo_last_change", { canvasId });
+    await bo.sees("image.remove", (m) => m.imageId === wide.item.id);
+    await assistant.leave();
+  });
+
+  it("go in a page with the rest, all or none", async () => {
+    const { canvasId, assistant, url } = await start();
+    const page = (link: string) => ({
+      canvasId,
+      items: [
+        { kind: "shape", ref: "card", x: 0, y: 500, text: "Card", style: { shapeType: "frame" }, layout: { direction: "column", gap: 10, padding: 20 } },
+        { kind: "image", frame: "card", url, w: 370 },
+        { kind: "image", frame: "card", url: link, w: 185 },
+      ],
+    });
+    const size = async () => ((await assistant.call("get_canvas", { canvasId })) as { images: object[]; shapes: object[] }).images.length;
+    await expect(assistant.call("add_items", page("https://127.0.0.1/a.png"))).rejects.toThrow(/Item 3 of 3: .*public website/);
+    await expect(assistant.call("add_items", page("a house"))).rejects.toThrow("Item 3 of 3: A picture needs a full link");
+    expect(await size()).toBe(1);
+    const { items } = (await assistant.call("add_items", page(url))) as { items: object[] };
+    expect(items).toMatchObject([{ w: 410 }, { x: 20, y: 520, w: 370, h: 210 }, { x: 20, y: 740, w: 185, h: 105 }]);
+    await assistant.leave();
+  });
+
+  it("are never fetched from the server's own network, nor for a canvas that can't be changed", async () => {
+    const { canvasId, bo, assistant, url } = await start();
+    const add = (link: string, more: object = {}) => assistant.call("add_item", { canvasId, kind: "image", url: link, x: 0, y: 900, ...more });
+    await expect(add("https://localhost/a.png")).rejects.toThrow("public website");
+    await expect(add(server.url)).rejects.toThrow("must start with https://");
+    await expect(add(`https://example.com/api/images/${"0".repeat(64)}.svg`, { feed: "sim.prices" })).rejects.toThrow("has no feed");
+    const many = Array.from({ length: 21 }, (_, i) => ({ kind: "image", url, x: i * 50, y: 900 }));
+    await expect(assistant.call("add_items", { canvasId, items: many })).rejects.toThrow("At most 20 pictures at once");
+    await expect(assistant.call("add_item", { canvasId, kind: "image", x: 0, y: 0 })).rejects.toThrow("needs its link");
+    const olga = await server.person("Olga", canvasId);
+    await olga.ask({ type: "canvas.lock", canvasId, locked: true });
+    await expect(add("https://localhost/a.png")).rejects.toThrow(/locked/i); // before it's looked up
+    await bo.settled();
+    expect(bo.messages.filter((m) => m.type === "image.upsert")).toHaveLength(1);
+    await assistant.leave();
+  });
+});
+
 describe("highlighter strokes", () => {
   const change = (person: Person, id: string, fields: object) => person.ask(about("stroke", "update", id, fields));
 

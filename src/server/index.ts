@@ -77,12 +77,14 @@ import {
   ShapeStore,
   WidgetStore,
 } from "./store.js";
-import { cleanImageFields, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
+import { cleanImageFields, cleanImageName, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
 import { itemsChangedBy, refuseLocked } from "./flags.js";
 import { ITEM_KINDS, type ItemKind, makeEach } from "./items.js";
 import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
-import { UploadQuota, waitWords } from "./uploadQuota.js";
+import { checkedPicture, cleanPictureLink, fetchPicture, nameFromLink } from "./pictureFetch.js";
+import { initialSize } from "../shared/pictures.js";
+import { keepWithin, UploadQuota, waitWords } from "./uploadQuota.js";
 import { cleanStrokeColor, cleanStrokePoints, cleanStrokeWidth, createStroke, publicStroke, type StoredStroke, STROKE_RULES } from "./strokes.js";
 import {
   CHECKLIST_RULES,
@@ -167,7 +169,10 @@ import {
   handleMcp,
   type ItemChanges,
   type Into,
+  type NewEntry,
   type NewItem,
+  PICTURES_MAX,
+  type ReadyPicture,
   type ItemMove,
   itemView,
   type McpData,
@@ -465,6 +470,10 @@ const MODEL_UPLOAD: UploadKind = {
   },
 };
 
+/** What someone hears whose files for the day are used up, after "You've" or their name and "has". */
+const quotaUsed = (retryAfterS: number) =>
+  `added ${UPLOAD_QUOTA_MB} MB of files in the last day, the most one person can. Try again in ${waitWords(retryAfterS)}.`;
+
 /**
  * Keeps an uploaded file (UploadStore) and answers { file: <its name> }. From this site's pages
  * only, at most the kind's size, and only what its check takes. Anyone can upload, as anyone can
@@ -507,21 +516,12 @@ async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, k
   const { type } = checked;
   const account = sessionAccountId(req.headers.cookie, SESSION_SECRET);
   const person = account ? `account:${account}` : `address:${visitorAddress(req, ADDRESS_SOURCE)}`;
-  let counted = 0;
   try {
-    if (!(await uploads.has(UploadStore.nameOf(data, type)))) {
-      const quota = uploadQuota.take(person, data.length);
-      if (!quota.ok) {
-        res.setHeader("retry-after", String(quota.retryAfterS));
-        return sendJson(res, 429, {
-          error: `You've added ${UPLOAD_QUOTA_MB} MB of files in the last day, the most one person can. Try again in ${waitWords(quota.retryAfterS)}.`,
-        });
-      }
-      counted = data.length;
-    }
-    sendJson(res, 200, { file: await uploads.save(data, type) });
+    const kept = await keepWithin(uploadQuota, uploads, person, data, type);
+    if (kept.ok) return sendJson(res, 200, { file: kept.file });
+    res.setHeader("retry-after", String(kept.retryAfterS));
+    sendJson(res, 429, { error: `You've ${quotaUsed(kept.retryAfterS)}` });
   } catch (err) {
-    uploadQuota.refund(person, counted);
     console.error(`Couldn't save an uploaded ${kind.one}:`, err);
     sendJson(res, 500, { error: `The ${kind.one} couldn't be saved. Try again.` });
   }
@@ -1571,20 +1571,96 @@ function refuseInItself(frame: StoredShape, copied: string): void {
     if (contents.has(id) && reaches(uses, component, id)) throw new UserError(IN_ITSELF);
 }
 
+/** How many pictures are fetched at once for one call. */
+const FETCHES_AT_ONCE = 4;
+
+/**
+ * Has the server keep a copy of each picture assistants' new items link to: before the change takes its turn on the
+ * canvas, so a slow website holds nobody up. All or none. A link to a picture kept here already, as get_canvas gives
+ * them, needs no fetching. Files that end up unused are pruned.
+ */
+async function fetchPictures(author: string, canvasId: string, entries: readonly NewEntry[]): Promise<NewEntry[]> {
+  const pictures = entries.flatMap(({ item }, i) => (item.kind === "image" ? [{ i, url: item.url }] : []));
+  if (pictures.length === 0) return [...entries];
+  const canvas = requireCanvas(canvasId);
+  requireUnlocked(canvas, author);
+  if (pictures.length > PICTURES_MAX) throw new UserError(`At most ${PICTURES_MAX} pictures at once.`);
+  const room = LIMITS.imagesMax - images.count(canvas.id);
+  if (pictures.length > room) throw new UserError(`A canvas can hold at most ${LIMITS.imagesMax} pictures: there's room for ${room} more.`);
+
+  const links = [...new Set(pictures.map((p) => p.url))];
+  const ready = new Map<string, ReadyPicture>();
+  /** Says which item, when there are several. */
+  const about = async <T>(link: string, run: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof UserError) || entries.length === 1) throw err;
+      throw new UserError(`Nothing was added. Item ${pictures.find((p) => p.url === link)!.i + 1} of ${entries.length}: ${err.message}`);
+    }
+  };
+  const toFetch: string[] = [];
+  for (const link of links) {
+    const here = await about(link, () => pictureHere(canvasId, link));
+    if (here) ready.set(link, here);
+    else {
+      await about(link, () => cleanPictureLink(link)); // all of them, before anything is fetched
+      toFetch.push(link);
+    }
+  }
+  for (const _link of toFetch) limitWrite(author, "uploads");
+  let failed = false;
+  const next = async () => {
+    for (let link = toFetch.shift(); link !== undefined && !failed; link = toFetch.shift()) {
+      const current = link;
+      try {
+        ready.set(current, await about(current, () => keepPicture(author, current)));
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: FETCHES_AT_ONCE }, next));
+  return entries.map((entry) => (entry.item.kind === "image" ? { ...entry, item: { ...entry.item, ready: ready.get(entry.item.url)! } } : entry));
+}
+
+/** The picture a link of this app's own is for (`/api/images/<file>`, at any address: the file's name is its contents), or null for another link. */
+async function pictureHere(canvasId: string, link: string): Promise<ReadyPicture | null> {
+  const file = /^(?:https?:\/\/[^/?#]+)?\/api\/images\/([^/?#]+)$/.exec(link.trim())?.[1];
+  if (!file || !IMAGE_FILE.test(file) || !(await uploads.has(file))) return null;
+  const { width, height } = checkedPicture(await uploads.read(file));
+  const known = images.live(canvasId).find((i) => i.file === file);
+  return { file, width, height, name: known?.name ?? "Picture" };
+}
+
+/** Fetches a picture and keeps it, counted against its author's uploads for the day unless it's here already. */
+async function keepPicture(author: string, link: string): Promise<ReadyPicture> {
+  const { data, type, width, height } = await fetchPicture(link);
+  const account = accounts.byName(author);
+  const person = account ? `account:${account.id}` : `name:${author}`;
+  const kept = await keepWithin(uploadQuota, uploads, person, data, type);
+  if (!kept.ok) throw new UserError(`${author} has ${quotaUsed(kept.retryAfterS)}`);
+  return { file: kept.file, width, height, name: cleanImageName(nameFromLink(cleanPictureLink(link))) };
+}
+
 /** The writes that change items, each followed by the canvas's layouts (withLayouts()): a new one that does belongs here too. */
 const MCP_WRITES: McpWrites = {
   ...WRITES,
   addNote: (author, canvasId, ...rest) => withLayouts(author, canvasId, () => WRITES.addNote(author, canvasId, ...rest)),
-  addItem: async (author, canvasId, item, into) =>
-    asLaid(
+  addItem: async (author, canvasId, item, into) => {
+    const [entry] = await fetchPictures(author, canvasId, [{ item }]);
+    return asLaid(
       await withLayouts(
         author,
         canvasId,
-        () => WRITES.addItem(author, canvasId, item, into),
+        () => WRITES.addItem(author, canvasId, entry!.item, into),
         (added) => joining(into, added.item.id, canvasId) ?? NO_JOINS,
       ),
-    ),
-  addItems: async (author, canvasId, entries) => {
+    );
+  },
+  addItems: async (author, canvasId, wanted) => {
+    const entries = await fetchPictures(author, canvasId, wanted);
     const { items } = await withLayouts(
       author,
       canvasId,
@@ -1889,6 +1965,18 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
     }
     case "video":
       return { type: "video.create", x, y, url: item.url, ...pairedSize(VIDEO_DEFAULT_SIZE, item.w, item.h, true) };
+    case "image": {
+      const { file, width, height, name } = item.ready!; // fetched before the change took its turn
+      return {
+        type: "image.create",
+        x,
+        y,
+        file,
+        name: item.name ?? name,
+        ...initialSize(width, height),
+        ...pairedSize({ w: width, h: height }, item.w, item.h, true),
+      };
+    }
     case "widget": {
       refuseFeed(item.feed, item.key);
       const view = item.view ?? viewsFor(item.feed)[0]!;

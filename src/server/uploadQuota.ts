@@ -1,3 +1,5 @@
+import { UploadStore, type UploadType } from "./uploads.js";
+
 /**
  * How many bytes of new picture files each person may upload in a rolling window (a day by
  * default), on top of the rate limit's pace (rateLimit.ts, "uploads"). A person is a signed-in
@@ -79,4 +81,23 @@ export function waitWords(seconds: number): string {
   if (minutes < 60) return minutes === 1 ? "a minute" : `${minutes} minutes`;
   const hours = Math.ceil(minutes / 60);
   return hours === 1 ? "an hour" : `${hours} hours`;
+}
+
+/** Keeps a new file, counted against its person's quota unless the server has it already; or how long until there's room for it. */
+export async function keepWithin(
+  quota: UploadQuota,
+  uploads: Pick<UploadStore, "has" | "save">,
+  person: string,
+  data: Buffer,
+  type: UploadType,
+): Promise<{ ok: true; file: string } | { ok: false; retryAfterS: number }> {
+  const counted = (await uploads.has(UploadStore.nameOf(data, type))) ? 0 : data.length;
+  const room = counted > 0 ? quota.take(person, counted) : { ok: true as const };
+  if (!room.ok) return room;
+  try {
+    return { ok: true, file: await uploads.save(data, type) };
+  } catch (err) {
+    quota.refund(person, counted);
+    throw err;
+  }
 }
