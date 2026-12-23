@@ -15,6 +15,10 @@ Open it with the **Layers** button beside **Map** at the bottom left, or press *
 - **Select:** click an item. The canvas moves to it if it's out of view.
 - **Select several:** hold **Shift** (or **⌘** or **Ctrl**) and click more.
 
+## Components
+
+If the canvas has any [components](shapes-and-text.md#components), they're listed at the top of the panel, with how many linked copies each has. Click one to go to it, or its **+** to add a linked copy where you are.
+
 ## Change what's in front
 
 Drag an item by the dots at the end of its row, and drop it where the line shows. With the keyboard, move to the dots with **Tab** and press **↑** or **↓**.

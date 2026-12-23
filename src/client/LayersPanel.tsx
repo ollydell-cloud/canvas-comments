@@ -3,6 +3,7 @@ import { ComponentMark } from "./ComponentButtons.js";
 import { CloseButton } from "./CloseButton.js";
 import { dropPlace, flagTargets, type LayerRow, layerRows, type TreeItem } from "./layerTree.js";
 import { Tooltip } from "./Tooltip.js";
+import type { ComponentEntry } from "./useComponents.js";
 
 interface Props {
   /** Every item on the canvas, hidden ones too, bottom first. */
@@ -22,6 +23,9 @@ interface Props {
   onLock: (ids: string[], locked: boolean) => void;
   /** Puts an item right over or right under another; in a frame with a layout, right before or after it. */
   onPlace: (id: string, where: "over" | "under", other: string) => void;
+  /** The canvas's components, to add linked copies from. */
+  components: readonly ComponentEntry[];
+  onAddCopy: (id: string) => void;
   onClose: () => void;
 }
 
@@ -31,7 +35,23 @@ const NONE: ReadonlySet<string> = new Set();
  * Everything on the canvas as a list, front first, with what's in each frame under it: click to select, drag
  * the grip to change the order, and hide or lock with the eye and the padlock, for everyone. See layerTree.ts.
  */
-export function LayersPanel({ items, frames, contents, orders, hidden, locked, selected, readOnly, onSelect, onHide, onLock, onPlace, onClose }: Props) {
+export function LayersPanel({
+  items,
+  frames,
+  contents,
+  orders,
+  hidden,
+  locked,
+  selected,
+  readOnly,
+  onSelect,
+  onHide,
+  onLock,
+  onPlace,
+  components,
+  onAddCopy,
+  onClose,
+}: Props) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(NONE);
   const rows = useMemo(() => layerRows({ items, frames, contents, orders, folded, hidden, locked }), [items, frames, contents, orders, folded, hidden, locked]);
   /** The row being dragged, and where it would go. */
@@ -80,6 +100,7 @@ export function LayersPanel({ items, frames, contents, orders, hidden, locked, s
         <h2 className="font-semibold">Layers</h2>
         <CloseButton label="Close layers" onClick={onClose} />
       </div>
+      {components.length > 0 && <ComponentList components={components} readOnly={readOnly} onSelect={onSelect} onAddCopy={onAddCopy} />}
       {rows.length === 0 ? (
         <p className="px-3 py-4 text-muted">Nothing here yet. What you add to the canvas is listed here, front first.</p>
       ) : (
@@ -106,6 +127,39 @@ export function LayersPanel({ items, frames, contents, orders, hidden, locked, s
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** The canvas's components above the layers: click one to go to it, or its button to add a linked copy where you are. */
+function ComponentList({ components, readOnly, onSelect, onAddCopy }: Pick<Props, "components" | "readOnly" | "onSelect" | "onAddCopy">) {
+  return (
+    <section aria-label="Components" className="shrink-0 border-b border-line p-1">
+      <h3 className="px-2 pt-1 pb-0.5 text-xs font-semibold text-muted">Components</h3>
+      <ul className="max-h-34 overflow-y-auto overscroll-contain [@media(hover:none)]:max-h-30">
+        {components.map(({ id, name, copies }) => (
+          <li key={id} className="flex h-8 items-center rounded-md hover:bg-bg [@media(hover:none)]:h-10">
+            <button
+              className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 pl-2 text-left"
+              onClick={() => onSelect(id, false)}
+              aria-label={`Go to ${name}`}
+            >
+              <ComponentMark of="component" className="size-4 shrink-0 text-accent" />
+              <span className="truncate">{name}</span>
+              <span className="shrink-0 pr-2 text-xs text-muted">{copies === 1 ? "1 copy" : `${copies} copies`}</span>
+            </button>
+            {!readOnly && (
+              <Tooltip side="bottom" label="Add a linked copy" detail="Where you are on the canvas">
+                <button className={SMALL} onClick={() => onAddCopy(id)} aria-label={`Add a linked copy of ${name}`}>
+                  <Icon>
+                    <path d="M12 5v14M5 12h14" />
+                  </Icon>
+                </button>
+              </Tooltip>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

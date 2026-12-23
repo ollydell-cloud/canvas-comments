@@ -1480,6 +1480,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     changes,
     moveFrame,
     beside: (box) => besideOf(box, isFree),
+    inView: ({ w, h }) => {
+      const centre = canvas.current?.centre() ?? { x: 0, y: 0 };
+      const at = { ...place(centre.x - w / 2, centre.y - h / 2), w, h };
+      return isFree(at) ? { x: at.x, y: at.y } : besideOf(at, isFree);
+    },
     onShow: (id) => {
       const shape = now().shapes.get(id);
       if (!shape) return;
@@ -2186,6 +2191,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         locked={lockedIds}
                         selected={selectedIds}
                         readOnly={notesReadOnly}
+                        components={components.list}
+                        onAddCopy={components.addHere}
                         onSelect={pickLayer}
                         onHide={(ids, hide) => changes.setFlags(ids.filter((id) => hidden.has(id) !== hide).map((id) => ({ id, hidden: hide })))}
                         onLock={(ids, lock) => changes.setFlags(ids.filter((id) => lockedIds.has(id) !== lock).map((id) => ({ id, locked: lock })))}

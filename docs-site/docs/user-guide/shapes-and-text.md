@@ -95,6 +95,10 @@ A component is a frame you use more than once, such as a card or a button. You a
 
 The frame's name shows which is which: a component has four diamonds, a linked copy has one. The [Layers](layers.md) panel shows them too.
 
+You can also add copies from the [Layers](layers.md) panel (**P**), which lists the canvas's components at the top. The **+** beside one adds a linked copy where you are, however far away the component is. Click its name to go to it.
+
+AI assistants can make components and add linked copies too, for example to fill a page with cards that each have their own text.
+
 ### Give a copy its own words and colours
 
 Double-click a text in a linked copy to write in it, or select something in it and choose a colour. That's then the copy's own, and stays when you change the component. Everything else in the copy still follows.

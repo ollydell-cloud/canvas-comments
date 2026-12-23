@@ -396,3 +396,114 @@ describe("linked copies", () => {
     }
   });
 });
+
+describe("assistants' components", () => {
+  /** A canvas with a card, Ada's assistant, and Bo. */
+  async function start() {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const ada = await server.assistant(token);
+    const made = (await ada.call("add_items", {
+      canvasId,
+      items: [
+        { kind: "shape", ref: "card", x: 0, y: 0, w: 240, text: "Card", style: { shapeType: "frame" }, layout: { direction: "column", align: "stretch" } },
+        { kind: "shape", frame: "card", w: 160, h: 40, text: "Title", style: { shapeType: "text" } },
+        { kind: "shape", frame: "card", w: 160, h: 60, text: "Body", style: { shapeType: "rect" } },
+      ],
+    })) as { items: { id: string }[] };
+    const [card, title, body] = made.items.map((i) => i.id) as [string, string, string];
+    return { canvasId, bo, ada, card, title, body };
+  }
+  type Added = { copies: { id: string; x: number; y: number; w: number; items: { id: string; of: string }[] }[] };
+
+  it("fill a page with cards in one change, each with its own words", async () => {
+    const { canvasId, bo, ada, card, title, body } = await start();
+    expect(await ada.call("make_component", { canvasId, itemId: card })).toMatchObject({
+      component: { id: card, name: "Card" },
+      shapesInside: 2,
+      otherItemsNotCopied: 0,
+    });
+    const page = (await ada.call("add_item", {
+      canvasId,
+      kind: "shape",
+      x: 2000,
+      y: 0,
+      text: "Page",
+      style: { shapeType: "frame" },
+      layout: { direction: "row" },
+    })) as { item: { id: string } };
+    await bo.settled();
+    const from = bo.mark();
+    const words = ["One", "Two", "Three"];
+    const { copies } = (await ada.call("add_linked_copies", {
+      canvasId,
+      copies: words.map((text) => ({ component: card, frame: page.item.id, changes: [{ item: title, text, textColor: "#ff0000" }] })),
+    })) as Added;
+    await bo.settled();
+    expect(bo.messages.slice(from).filter((m) => m.type === "items.added")).toHaveLength(1);
+    expect(lines(bo, from)).toEqual(["component.copied"]);
+    // In the order given, and told as they lie in the end.
+    expect(copies.map((c) => c.x)).toEqual([2024, 2288, 2552]);
+    let shapes = await shapesOn(canvasId);
+    const part = (n: number, of: string) => shapes.get(copies[n]!.items.find((i) => i.of === of)!.id)!;
+    expect(words.map((_, n) => part(n, title).text)).toEqual(words);
+    expect(part(1, title)).toMatchObject({ textColor: "#ff0000", x: 2288 + 24 });
+    await expectInStep(canvasId);
+
+    await ada.call("update_item", { canvasId, itemId: title, text: "Changed", h: 80 });
+    await ada.call("update_item", { canvasId, itemId: body, text: "For all" });
+    await expectInStep(canvasId);
+    shapes = await shapesOn(canvasId);
+    expect([part(0, title).text, part(0, title).h, part(2, body).text]).toEqual(["One", 80, "For all"]);
+    await ada.leave();
+  });
+
+  it("are taken back whole, with what copies were given since, unless someone has worked on them", async () => {
+    const { canvasId, bo, ada, card, title } = await start();
+    await ada.call("make_component", { canvasId, itemId: card });
+    const add = async () => (await ada.call("add_linked_copies", { canvasId, copies: [500, 1000].map((x) => ({ component: card, x, y: 0, changes: [{ item: title, text: `At ${x}` }] })) })) as Added; // prettier-ignore
+    await add();
+    await bo.ask(rect(30, 90, "Third"));
+    expect((await shapesOn(canvasId)).size).toBe(12);
+    expect(await ada.call("undo_last_change", { canvasId })).toMatchObject({ skipped: 0 });
+    expect((await shapesOn(canvasId)).size).toBe(4);
+
+    const { copies } = await add();
+    const touched = copies[0]!.items.find((i) => i.of === title)!.id;
+    await bo.ask({ type: "shape.update", shapeId: touched, text: "Bo's" });
+    expect(await ada.call("undo_last_change", { canvasId })).toMatchObject({ skipped: 1 });
+    const shapes = await shapesOn(canvasId);
+    expect(shapes.size).toBe(8); // the one Bo wrote in stays, whole
+    expect(shapes.get(touched)).toMatchObject({ text: "Bo's" });
+    await expectInStep(canvasId);
+    await ada.leave();
+  });
+
+  it("can be made ordinary frames again by undoing that", async () => {
+    const { canvasId, bo, ada, card } = await start();
+    await ada.call("make_component", { canvasId, itemId: card });
+    await bo.settled();
+    const from = bo.mark();
+    expect(await ada.call("undo_last_change", { canvasId })).toMatchObject({ undone: 1, skipped: 0 });
+    await bo.settled();
+    expect(lines(bo, from)).toEqual(["component.unmade"]);
+    expect((await shapesOn(canvasId)).get(card)!.component).toBe(false);
+    await ada.leave();
+  });
+
+  it("are refused when they can't be, and then nothing is added", async () => {
+    const { canvasId, bo, ada, card, title } = await start();
+    const copies = (more: object) => ada.call("add_linked_copies", { canvasId, copies: [{ component: card, x: 900, y: 0 }, { component: card, x: 0, y: 900, ...more }] }); // prettier-ignore
+    await expect(copies({})).rejects.toThrow("Make that frame a component first");
+    await expect(ada.call("make_component", { canvasId, itemId: title })).rejects.toThrow("Only a frame");
+    await bo.ask({ type: "items.flags", items: [{ id: card, locked: true }] });
+    await expect(ada.call("make_component", { canvasId, itemId: card })).rejects.toThrow("locked");
+    await bo.ask({ type: "items.flags", items: [{ id: card, locked: false }] });
+    await ada.call("make_component", { canvasId, itemId: card });
+    await expect(copies({ changes: [{ item: "nothing", text: "Hi" }] })).rejects.toThrow("There's no item nothing in that component");
+    await expect(copies({ x: undefined, y: undefined, frame: card })).rejects.toThrow("can't have a linked copy in it");
+    expect((await shapesOn(canvasId)).size).toBe(3);
+    await expect(ada.call("make_component", { canvasId, itemId: "gone" })).rejects.toThrow("no item with the id");
+    await ada.leave();
+  });
+});

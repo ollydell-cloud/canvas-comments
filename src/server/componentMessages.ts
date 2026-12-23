@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { cameFrom, componentRefusal, followed, insideOf, shapeBoxes } from "../shared/components.js";
+import { cameFrom, componentRefusal, followed, insideOf, ownAfter, shapeBoxes } from "../shared/components.js";
 import { type Canvas, type ClientMessage, type HistoryType, LIMITS, OWN_FIELDS } from "../shared/protocol.js";
-import { cleanCopies, cleanOwnChanges, isComponent, newPart } from "./components.js";
+import { cleanCopies, cleanOwn, cleanOwnChanges, isComponent, newPart } from "./components.js";
 import type { SharedItems } from "./sharedItems.js";
 import type { StoredShape } from "./shapes.js";
 import type { ShapeStore } from "./store.js";
@@ -21,7 +21,7 @@ export interface ComponentServer<To> {
   readonly shapes: Pick<SharedItems<StoredShape, To>, "require" | "update">;
   readonly store: Pick<ShapeStore, "all" | "find" | "put" | "count">;
   /** To everyone on the canvas; the one who asked gets their answer with it. */
-  publish(shape: StoredShape, to: To): void;
+  publish(shape: StoredShape, to?: To): void;
   /** Sends a copy's frame with what follows from this change, once that's worked out. */
   sendAfter(copy: StoredShape): void;
   /** Puts new shapes on the canvas, tells everyone, and records it as `said` of `about`. Answered with items.added. */
@@ -30,27 +30,50 @@ export interface ComponentServer<To> {
   record(shape: StoredShape, type: HistoryType, by: string): Promise<void>;
 }
 
+type LinkFields = Partial<Pick<StoredShape, "component" | "copyOf" | "parts">>;
+
+/** Saves a change to a frame's links, tells everyone and records it. */
+export async function changeLink<To>(
+  server: Pick<ComponentServer<To>, "store" | "publish" | "record">,
+  frame: StoredShape,
+  fields: LinkFields,
+  type: HistoryType,
+  author: string,
+  to?: To,
+): Promise<void> {
+  Object.assign(frame, fields, { updatedBy: author, updatedAt: new Date().toISOString() });
+  await server.store.put(frame);
+  server.publish(frame, to);
+  await server.record(frame, type, author);
+}
+
+/** Makes a frame a component, or says why it can't be one. False if it was already. */
+export async function makeComponent<To>(
+  server: Pick<ComponentServer<To>, "store" | "publish" | "record">,
+  frame: StoredShape,
+  author: string,
+  to?: To,
+): Promise<boolean> {
+  if (frame.component) return false;
+  const live = liveShapes(server, frame.canvasId);
+  const boxes = shapeBoxes([...live.values()]);
+  const refusal = componentRefusal(frame, insideOf(frame, boxes, live).shapes.length, boxes, live);
+  if (refusal) throw new UserError(refusal);
+  await changeLink(server, frame, { component: true }, "component.made", author, to);
+  return true;
+}
+
 /** Does one message, or throws a UserError that says why not. */
 export async function handleComponentMessage<To>(server: ComponentServer<To>, msg: ComponentMessage, author: string, to: To): Promise<void> {
   const canvasId = server.requireCanvas(to).id;
   if (msg.type === "component.copy") return addCopies(server, canvasId, msg.copies, author, to);
   const frame = server.shapes.require(canvasId, msg.shapeId);
   /** Saves a change to the frame's links, tells everyone and records it. */
-  const change = async (fields: Partial<Pick<StoredShape, "component" | "copyOf" | "parts">>, type: HistoryType) => {
-    Object.assign(frame, fields, { updatedBy: author, updatedAt: new Date().toISOString() });
-    await server.store.put(frame);
-    server.publish(frame, to);
-    await server.record(frame, type, author);
-  };
+  const change = (fields: LinkFields, type: HistoryType) => changeLink(server, frame, fields, type, author, to);
   switch (msg.type) {
-    case "component.make": {
-      if (frame.component) return; // already so: answered with ok
-      const live = liveShapes(server, canvasId);
-      const boxes = shapeBoxes([...live.values()]);
-      const refusal = componentRefusal(frame, insideOf(frame, boxes, live).shapes.length, boxes, live);
-      if (refusal) throw new UserError(refusal);
-      return change({ component: true }, "component.made");
-    }
+    case "component.make":
+      await makeComponent(server, frame, author, to);
+      return; // answered with ok if it was one already
     case "component.unmake":
       if (!frame.component) return;
       return change({ component: false }, "component.unmade");
@@ -89,13 +112,32 @@ const liveShapes = (server: Pick<ComponentServer<unknown>, "store">, canvasId: s
 
 /** Adds linked copies of components, or of other copies with what those have of their own: all or none. */
 async function addCopies<To>(server: ComponentServer<To>, canvasId: string, wanted: unknown, author: string, to: To): Promise<void> {
-  const places = cleanCopies(wanted);
+  const { made, first } = makeCopies(server, canvasId, cleanCopies(wanted), author);
+  await server.add(canvasId, author, made, to, "component.copied", first);
+}
+
+/** A linked copy to make: where, and words and colours of its own, by the component's item each is for. */
+export interface NewCopy {
+  shapeId: string;
+  x: number;
+  y: number;
+  own?: { of: string; fields: Record<string, unknown> }[];
+}
+
+/** New linked copies' shapes, each frame before its items, not on the canvas yet. `first`: the first one's component. */
+export function makeCopies(
+  server: Pick<ComponentServer<unknown>, "shapes" | "store">,
+  canvasId: string,
+  places: readonly NewCopy[],
+  author: string,
+): { made: StoredShape[]; frames: StoredShape[]; first: StoredShape } {
   const live = liveShapes(server, canvasId);
   const boxes = shapeBoxes([...live.values()]);
   const added = new Map<string, number>();
   const made: StoredShape[] = [];
+  const frames: StoredShape[] = [];
   let first: StoredShape | undefined;
-  for (const { shapeId, x, y } of places) {
+  for (const { shapeId, x, y, own: wantedOwn = [] } of places) {
     const like = server.shapes.require(canvasId, shapeId);
     const component = like.copyOf === null ? like : server.store.find(canvasId, like.copyOf);
     if (!isComponent(component))
@@ -117,6 +159,7 @@ async function addCopies<To>(server: ComponentServer<To>, canvasId: string, want
     });
     frame.parts = parts ?? frame.parts;
     made.push(frame);
+    frames.push(frame);
     for (const c of changes) {
       if (c.id === id) Object.assign(frame, c.fields);
       else made.push(newPart(byId.get(c.of)!, c.id, c.fields, author));
@@ -132,6 +175,14 @@ async function addCopies<To>(server: ComponentServer<To>, canvasId: string, want
         Object.fromEntries(OWN_FIELDS.flatMap((key) => (part.own.includes(key) ? [[key, from[key]]] : []))),
       );
     }
+    for (const { of, fields } of wantedOwn) {
+      const part = frame.parts![of];
+      const shape = part && made.find((s) => s.id === part.id);
+      if (!shape) throw new UserError(`There's no item ${of} in that component. Give the ids of the component's own items, or of its frame.`);
+      const before = { ...shape };
+      Object.assign(shape, cleanOwn(fields, shape.type));
+      part.own = ownAfter(part.own, before, shape, byId.get(of));
+    }
   }
-  await server.add(canvasId, author, made, to, "component.copied", first!);
+  return { made, frames, first: first! };
 }

@@ -383,3 +383,28 @@ describe("undoing a frame's layout", () => {
     expect(errorOf(await bo.ask({ type: "frame.layout", shapeId: (await add(bo, box(0)))[0]!, layout: null }))).toBe("Only a frame has a layout.");
   });
 });
+
+describe("rows and columns, when changes overlap", () => {
+  it("end up laid out, whoever changes what meanwhile", async () => {
+    const { canvasId, bo, eve } = await together();
+    const column: FrameLayout = { direction: "column", gap: 10, padding: 20, align: "start", length: "fit", justify: "start", wrap: false };
+    const frame = (y: number, h: number): NewItemMessage => ({ type: "shape.create", shapeType: "frame", x: 0, y, w: 300, h, text: "", layout: column });
+    // A column of three columns, each with two boxes: a box that grows moves everything under it, in its own and in the ones after.
+    const inner = [0, 1, 2].flatMap((i) => [{ ...frame(20 + i * 300, 280), x: 20, w: 200 }, box(40, 40 + i * 300), box(40, 160 + i * 300)]);
+    const ids = await add(bo, frame(0, 1000), ...(inner as NewItemMessage[]));
+    await bo.settled();
+    const asked: Promise<ServerMessage>[] = [];
+    for (let n = 1; n <= 30; n++) {
+      asked.push(bo.ask({ type: "shape.update", shapeId: ids[2]!, h: 80 + ((n * 37) % 90) }));
+      asked.push(eve.ask({ type: "shape.update", shapeId: ids[5]!, h: 80 + ((n * 53) % 90) }));
+    }
+    expect((await Promise.all(asked)).filter((m) => m.type === "error")).toEqual([]);
+    await Promise.all([bo.settled(), eve.settled()]);
+    const shapes = new Map((await opened(canvasId)).shapes.map((s) => [s.id, s]));
+    const at = (i: number) => shapes.get(ids[i]!)!;
+    for (const f of [1, 4, 7]) {
+      expect([at(f + 1).y - at(f).y, at(f + 2).y - at(f + 1).y - at(f + 1).h, at(f).y + at(f).h - at(f + 2).y - at(f + 2).h]).toEqual([20, 10, 20]);
+    }
+    expect([at(4).y - at(1).y - at(1).h, at(7).y - at(4).y - at(4).h]).toEqual([10, 10]);
+  });
+});

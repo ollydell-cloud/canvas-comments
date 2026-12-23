@@ -64,6 +64,10 @@ export function cleanCopies(value: unknown): { shapeId: string; x: number; y: nu
   });
 }
 
+/** The words and colours among some fields, cleaned. */
+export const cleanOwn = (fields: Record<string, unknown>, type: Shape["type"]): ShapeFields =>
+  cleanShapeFields(Object.fromEntries(OWN_FIELDS.flatMap((key) => (fields[key] === undefined ? [] : [[key, fields[key]]]))), type);
+
 /** `component.own`'s changes, cleaned: words and colours to have, and those to take from the component again. */
 export function cleanOwnChanges(
   value: unknown,
@@ -78,8 +82,7 @@ export function cleanOwnChanges(
     if (!shape || shape.deletedAt !== null || linkOf([copy], id) === null) return []; // gone since: nothing to change
     if (follow !== undefined && (!Array.isArray(follow) || !follow.every((f) => OWN_FIELDS.includes(f as OwnField))))
       throw new UserError("Only words and colours can be a linked copy's own.");
-    const given = Object.fromEntries(OWN_FIELDS.flatMap((key) => (own?.[key] === undefined ? [] : [[key, own[key]]])));
-    return [{ shape, own: cleanShapeFields(given, shape.type), follow: (follow ?? []) as OwnField[] }];
+    return [{ shape, own: cleanOwn(own ?? {}, shape.type), follow: (follow ?? []) as OwnField[] }];
   });
 }
 

@@ -77,6 +77,8 @@ sidebar_label: Project structure
 │   │   ├── items.test.ts      Tests for them
 │   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
+│   │   ├── inTurn.ts          InTurn: runs changes to one canvas's items one at a time, in order
+│   │   ├── inTurn.test.ts     Tests for it
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
