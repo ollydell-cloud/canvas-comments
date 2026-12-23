@@ -485,6 +485,7 @@ describe("itemView", () => {
       textColor: null,
       layout: null,
       points: null,
+      curves: null,
       closed: false,
       z: 4,
       createdBy: "Ada",
@@ -895,11 +896,19 @@ describe("handleMcp over HTTP", () => {
     const call = (name: string, args: object) => client.callTool({ name, arguments: { canvasId: "a", ...args } });
     await call("add_item", { kind: "shape", points, closed: true, text: "Island", style: { fill: "#dcfce7" } });
     expect(fake.calls.at(-1)).toMatchObject(["addItem", "Ada", "a", { kind: "shape", x: 100, y: 200, points, closed: true, text: "Island" }]);
+    // Its box is worked out by the server, which knows whether it's closed and smooth.
     await call("update_item", { itemId: "s1", points });
-    expect(fake.calls.at(-1)).toEqual(["updateItem", "Ada", "a", "s1", { x: 100, y: 200, w: 40, h: 30, points }]);
-    await call("update_item", { itemId: "s1", points, x: 5, y: 6 });
-    expect(fake.calls.at(-1)).toEqual(["updateItem", "Ada", "a", "s1", { x: 5, y: 6, w: 40, h: 30, points }]);
+    expect(fake.calls.at(-1)).toEqual(["updateItem", "Ada", "a", "s1", { points }]);
     expect(result(await call("add_item", { kind: "shape", points, style: { fill: "#dcfce7" } })).error).toMatch(/set closed to true/);
+    // Smooth, it reaches beyond its points; its corners stay sharp.
+    await call("add_item", { kind: "shape", points, closed: true, smooth: true });
+    const [, , , round] = fake.calls.at(-1) as [string, string, string, { x: number; curves: number[] }];
+    expect(round.x).toBeLessThan(100);
+    expect(round.curves).toHaveLength(12);
+    await call("add_item", { kind: "shape", points, closed: true, corners: [1] });
+    expect((fake.calls.at(-1) as [string, string, string, { x: number; curves: number[] }])[3].curves.slice(4, 8)).toEqual([0, 0, 0, 0]);
+    expect(result(await call("add_item", { kind: "shape", points, smooth: true, corners: [3] })).error).toMatch(/There's no point 3/);
+    expect(result(await call("add_item", { kind: "shape", x: 0, y: 0, smooth: true })).error).toMatch(/give its points/);
     expect(result(await call("add_item", { kind: "note", points })).error).toMatch(/A note has no points/);
     await client.close();
   });

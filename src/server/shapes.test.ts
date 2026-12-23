@@ -146,10 +146,19 @@ describe("freeform shapes", () => {
   });
   it("need 2 to shapePointsMax points, in pairs, on the canvas", () => {
     const many = (n: number) => Array.from({ length: n * 2 }, (_, i) => i);
-    expect(cleanShapePoints(many(LIMITS.shapePointsMax))).toHaveLength(LIMITS.shapePointsMax * 2);
+    expect(cleanShapePoints(many(LIMITS.shapePointsMax)).points).toHaveLength(LIMITS.shapePointsMax * 2);
     for (const bad of ["M0 0", [], [1, 2], [1, 2, 3], [0, 0, 1, "2"], [0, 0, NaN, 1], [0, 0, 1e12, 1], many(LIMITS.shapePointsMax + 1)])
       expect(() => cleanShapePoints(bad)).toThrow(UserError);
     expect(() => createShape("c1", "Ada", "path", { x: 0, y: 0, w: 1, h: 1 }, NOW)).toThrow(/needs its points/);
+  });
+  it("have curves only with their points, 4 numbers for each, and none when they're all 0", () => {
+    const curves = [0, 0, 0, 40, 0, 40, 0, 0];
+    expect(cleanShapeFields({ points: [10, 0, 110, 0], curves }, "path")).toEqual({ points: [0, 0, 100, 0], curves });
+    expect(cleanShapeFields({ points: [0, 0, 1, 1], curves: Array(8).fill(0) }, "path").curves).toBeNull();
+    expect(cleanShapeFields({ points: [0, 0, 1, 1] }, "path").curves).toBeNull();
+    for (const bad of ["M0 0", [1, 2], [...curves, 0], [0, 0, 0, NaN, 0, 0, 0, 0], [0, 0, 0, 1e9, 0, 0, 0, 0]])
+      expect(() => cleanShapeFields({ points: [0, 0, 1, 1], curves: bad }, "path")).toThrow(UserError);
+    expect(() => cleanShapeFields({ curves }, "path")).toThrow("with its points");
   });
   it("are the only ones with points, and stay what they are", () => {
     expect(() => cleanShapeFields({ points: [0, 0, 1, 1] }, "rect")).toThrow("Only a path has points.");

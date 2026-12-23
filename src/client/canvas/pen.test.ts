@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, type Shape } from "../../shared/protocol.js";
-import { penTarget, pickedIn, withoutPoint, withPoint } from "./pen.js";
+import { flatLine, seenOutline, throughPoints } from "../../shared/path.js";
+import { curved, curvingOf, NOTHING_DRAWN, penTarget, pickedIn, withHandle, withMiddle, withoutLast, withoutPoint, withPoint } from "./pen.js";
 
 const triangle = [0, 0, 100, 0, 50, 80];
 
@@ -20,14 +21,21 @@ describe("penTarget", () => {
   });
 });
 
-describe("withPoint", () => {
+describe("drawing", () => {
+  const one = withPoint(NOTHING_DRAWN, { x: 0, y: 0 });
   it("adds a point, but not on top of the last", () => {
-    expect(withPoint([0, 0], { x: 5, y: 6 })).toEqual([0, 0, 5, 6]);
-    expect(withPoint([0, 0, 5, 6], { x: 5, y: 6 })).toEqual([0, 0, 5, 6]);
+    const two = withPoint(one, { x: 5, y: 6 });
+    expect(two).toEqual({ points: [0, 0, 5, 6], curves: [0, 0, 0, 0, 0, 0, 0, 0] });
+    expect(withPoint(two, { x: 5, y: 6 })).toBe(two);
+  });
+  it("curves through a point that's dragged, the same both ways, and takes it back whole", () => {
+    const two = withPoint(one, { x: 50, y: 0 }, { x: 10, y: -4 });
+    expect(two.curves.slice(4)).toEqual([-10, 4, 10, -4]);
+    expect(withoutLast(two)).toEqual(one);
   });
   it("stops at the most a shape can have", () => {
-    const full = Array.from({ length: LIMITS.shapePointsMax * 2 }, (_, i) => i);
-    expect(withPoint(full, { x: -5, y: -5 })).toHaveLength(full.length);
+    const full = { points: Array.from({ length: LIMITS.shapePointsMax * 2 }, (_, i) => i), curves: [] };
+    expect(withPoint(full, { x: -5, y: -5 })).toBe(full);
   });
 });
 
@@ -42,5 +50,56 @@ describe("a freeform shape's picked point", () => {
   });
   it("goes without moving the others", () => {
     expect(withoutPoint(shape, 2)).toMatchObject({ x: 10, y: 19.5, w: 100, h: 1, points: [0, 0, 100, 0] });
+  });
+});
+
+describe("a freeform shape's curves", () => {
+  const drawn = [0, 0, 100, 0, 100, 100, 0, 100];
+  const square = { id: "s", closed: true, rotation: 0, ...throughPoints({ points: drawn }, 0) } as Shape;
+  const round = { ...square, ...curved(square, null) };
+
+  it("are added to all its points and taken away again, leaving them where they are", () => {
+    expect(curvingOf(square, null)).toEqual({ straightens: false, can: true });
+    expect(curvingOf(round, null).straightens).toBe(true);
+    seenOutline(round).points.forEach((n, i) => expect(n).toBeCloseTo(drawn[i]!, 0));
+    const straight = curved(round, null);
+    expect(straight.curves).toBeNull();
+    expect(straight.w).toBeCloseTo(100, 0);
+  });
+  it("are added to one point, but not to a line's ends", () => {
+    const one = { ...square, ...curved(square, 1) };
+    expect([0, 1, 2, 3].map((i) => curvingOf(one, i).straightens)).toEqual([false, true, false, false]);
+    expect(curved(one, 1).curves).toBeNull();
+    expect(curvingOf({ ...square, closed: false }, 0).can).toBe(false);
+    expect(curvingOf({ ...square, closed: false }, 1).can).toBe(true);
+  });
+  it("don't change when a point is added on one, the last side too", () => {
+    const seen = seenOutline(round);
+    const before = flatLine(seen, true);
+    for (const index of [1, 4]) {
+      const after = flatLine(withMiddle(seen, index), true);
+      for (let i = 0; i < before.length; i += 2) {
+        let nearest = Infinity;
+        for (let k = 0; k < after.length; k += 2) nearest = Math.min(nearest, Math.hypot(after[k]! - before[i]!, after[k + 1]! - before[i + 1]!));
+        expect(nearest).toBeLessThan(0.5);
+      }
+    }
+  });
+  it("turn on both sides of a point as one, unless a side is changed alone", () => {
+    const outline = { points: [0, 0, 50, 0, 100, 0], curves: [0, 0, 0, 0, -10, 0, 20, 0, 0, 0, 0, 0] };
+    expect(
+      withHandle(outline, 1, "out", { x: 50, y: 30 }, false)
+        .curves!.slice(4, 8)
+        .map((n) => Math.round(n) || 0),
+    ).toEqual([0, -10, 0, 30]);
+    const alone = withHandle(outline, 1, "out", { x: 50, y: 30 }, true);
+    expect(alone.curves!.slice(4, 8)).toEqual([-10, 0, 0, 30]);
+    // At an angle now, they stay apart.
+    expect(withHandle(alone, 1, "out", { x: 60, y: 30 }, false).curves!.slice(4, 6)).toEqual([-10, 0]);
+  });
+  it("reach across when a point between them goes", () => {
+    const { curves } = withoutPoint(round, 0);
+    expect(curves).toHaveLength(12);
+    expect(Math.hypot(curves![8]!, curves![9]!)).toBeGreaterThan(0);
   });
 });

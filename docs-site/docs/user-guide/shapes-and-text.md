@@ -84,7 +84,7 @@ Select a frame and choose **Download as image**. You get a PNG named after the f
 Draw a shape or line of any form with the **Pen** tool: an island on a map, a route, an arrow or an icon.
 
 1. Select **Pen** in the toolbar, or press **B**.
-2. Click, or tap, where each point goes. You can also press and drag to place a point exactly.
+2. Click, or tap, where each point goes. For a curve, press and drag instead: the line bends through that point, more the further you drag.
 3. Finish it:
    - **To make a shape,** click the first point again, or select **Close shape**. It gets a fill.
    - **To make a line,** click the last point again, press **Enter**, or select **End line**.
@@ -104,6 +104,12 @@ Double-click the shape, press **Enter** with it selected, or select **Edit point
 
 Comments on the shape stay where they are when you change its points.
 
+### Make it curved
+
+- **The whole shape:** select it and choose **Make smooth** in its bar. The line curves through all its points, so a handful is enough for an island or a route. **Make straight** takes the curves away.
+- **One point:** choose **Edit points**, click the point, then **Curved point** or **Sharp point**. A line's two ends can't be curved.
+- **Adjust a curve:** a curved point you've clicked shows two small diamonds. Drag one to change how the line bends. Both sides turn together: hold **Alt** (**⌥** on a Mac) to change one side only.
+
 **Close shape** in the bar turns a line into a shape with a fill, and **Open shape** turns a shape into a line.
 
 ### Move it and change its look
@@ -114,7 +120,7 @@ Once it's there, it works like other shapes:
 - **Move, resize and turn it** like a rectangle, and [copy it](#copy-a-shape-or-a-frame).
 - **Change its colours:** **Fill** for a closed shape, or the line's colour, in the bar. **Edit shape** has any colour, the outline, the thickness and the angle.
 
-It has no text of its own, and can't be replaced by another kind of shape. If an assistant gave it a name, that's shown in the [layers panel](layers.md). Its sides are straight: there are no curves yet, but many points close together look smooth.
+It has no text of its own, and can't be replaced by another kind of shape. If an assistant gave it a name, that's shown in the [layers panel](layers.md).
 
 ## Undo
 
