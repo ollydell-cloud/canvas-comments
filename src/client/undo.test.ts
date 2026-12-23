@@ -688,6 +688,7 @@ describe("shapes", () => {
     strokeWidth: 2,
     radius: 8,
     layout: null,
+    ownSizes: null,
     points: null,
     curves: null,
     closed: false,
@@ -830,7 +831,7 @@ describe("hiding and locking items", () => {
 });
 
 describe("a frame's layout", () => {
-  const layout = { direction: "column", gap: 24, padding: 24, align: "start" } as const;
+  const layout = { direction: "column", gap: 24, padding: 24, align: "start", length: "fit", justify: "start", wrap: false } as const;
   const frame = (extra: Partial<Shape>) => ({ id: "f", type: "frame", x: 0, y: 0, w: 400, h: 300, layout: null, ...extra }) as Shape;
   const inside = (x: number) => ({ id: "a", x, y: 5 }) as Shape;
   const on = (...shapes: Shape[]) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], shapes);

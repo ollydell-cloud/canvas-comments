@@ -1,5 +1,7 @@
+import { mergedLayout } from "../shared/autoLayout.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
+  type FrameLayout,
   type Anchor,
   type Canvas,
   type Comment,
@@ -522,11 +524,18 @@ export class AssistantStore extends CanvasItemStore<"assistants", StoredAssistan
 export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
   constructor(dir: string) {
     super(dir, "shapes", publicShape, (shape) => {
-      const old = shape.layout === undefined || shape.points === undefined || shape.curves === undefined;
+      const old =
+        shape.layout === undefined ||
+        shape.points === undefined ||
+        shape.curves === undefined ||
+        shape.ownSizes === undefined ||
+        (shape.layout !== null && shape.layout.wrap === undefined);
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
       shape.closed ??= false;
       shape.curves ??= null; // and before they had curves
+      shape.ownSizes ??= null; // before layouts stretched, wrapped or had a fixed length
+      if (shape.layout) shape.layout = mergedLayout(null, shape.layout) as FrameLayout;
       return old;
     });
   }

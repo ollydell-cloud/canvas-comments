@@ -483,6 +483,7 @@ describe("itemView", () => {
       align: "center",
       textColor: null,
       layout: null,
+      ownSizes: null,
       points: null,
       curves: null,
       closed: false,

@@ -193,7 +193,8 @@ interface Shape {
   fontWeight: 400 | 600 | 700;
   align: "left" | "center" | "right";
   textColor: string | null; // "#rrggbb", or null for the theme's text colour
-  layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000
+  layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" | "stretch"; length: "fit" | "fixed"; justify: "start" | "center" | "end" | "between" | "stretch"; wrap: boolean } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000; wrap only with a fixed length
+  ownSizes: Record<string, { w?: number; h?: number }> | null; // the items a frame's layout stretches, by id, with the size each gets back; set only by the server
   curves: number[] | null; // a path's: 4 numbers a point, its handles as steps from it (in x, in y, out x, out y; 0, 0 for none); null when every side is straight
   points: number[] | null; // a path's: x0, y0, x1, y1, …, the leftmost of what they draw at x 0 and the topmost at y 0, rounded to 0.01; 2 to 1,000 points (LIMITS.shapePointsMax); null for other types
   closed: boolean;         // a path's: back to its first point, so it can have a fill; false for other types

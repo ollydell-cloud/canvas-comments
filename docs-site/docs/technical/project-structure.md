@@ -35,7 +35,7 @@ sidebar_label: Project structure
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
 │   │   ├── path.ts            Freeform shapes: their points and curves stretched to the box, the box of what they draw, smoothing, and whether a point is on one; path.test.ts beside it
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
-│   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), flowOrders(), shiftToIndex()
+│   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it

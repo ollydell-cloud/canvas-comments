@@ -956,7 +956,7 @@ describe("shapes and frames", () => {
     const [one, two] = [await note(50, 60), await note(400, 300)];
     await eve.settled();
     const from = eve.mark();
-    const layout = { direction: "row", gap: 10, padding: 20, align: "start" } as const;
+    const layout = { direction: "row", gap: 10, padding: 20, align: "start", length: "fit", justify: "start", wrap: false } as const;
     const laid = await bo.ask({ type: "frame.layout", shapeId: frame.id, layout });
     expect(itemIn("shape", laid)).toMatchObject({ id: frame.id, layout });
     // Answered first, then laid out.
@@ -1000,6 +1000,108 @@ describe("shapes and frames", () => {
     await assistant.call("move_items", { canvasId, moves: [{ itemId: frame.id, x: 100, y: 100 }] });
     expect((await opened(canvasId, "note"))[0]).toMatchObject({ x: 140, y: 140 });
     await assistant.leave();
+  });
+});
+
+describe("stretching, wrapping and a fixed length", () => {
+  const shapesOn = async (canvasId: string) => new Map(((await opened(canvasId, "shape")) as unknown as Shape[]).map((x) => [x.text, x]));
+  const boxesOn = async (canvasId: string) => Object.fromEntries([...(await shapesOn(canvasId))].map(([name, { x, y, w, h }]) => [name, [x, y, w, h]]));
+
+  it("let an assistant build a page in one call, which follows its width, and is undone with it", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const card = (text: string) => ({ kind: "shape", frame: "cards", w: 200, h: 100, text });
+    await assistant.call("add_items", {
+      canvasId,
+      items: [
+        {
+          kind: "shape",
+          ref: "page",
+          x: 0,
+          y: 0,
+          w: 720,
+          text: "Page",
+          style: { shapeType: "frame" },
+          layout: { direction: "column", padding: 20, gap: 10, align: "stretch" },
+        },
+        { kind: "shape", ref: "top", frame: "page", text: "Top", style: { shapeType: "frame" }, layout: { direction: "row", padding: 10, justify: "between" } },
+        { kind: "shape", frame: "top", w: 80, h: 30, text: "Logo" },
+        { kind: "shape", frame: "top", w: 60, h: 30, text: "Sign in" },
+        {
+          kind: "shape",
+          ref: "cards",
+          frame: "page",
+          text: "Cards",
+          style: { shapeType: "frame" },
+          layout: { direction: "row", padding: 10, gap: 10, wrap: true, justify: "stretch", align: "stretch" },
+        },
+        ...["A", "B", "C", "D"].map(card),
+        { kind: "shape", frame: "page", w: 200, h: 40, text: "Footer" },
+      ],
+    });
+    await bo.sees("items.added");
+    const page = await boxesOn(canvasId);
+    expect(page.Top).toEqual([20, 20, 680, 50]);
+    expect(page["Sign in"]).toEqual([630, 30, 60, 30]);
+    expect([page.A, page.C, page.D]).toEqual([
+      [30, 90, 214, 100],
+      [477, 90, 213, 100],
+      [30, 200, 214, 100],
+    ]);
+
+    // A person makes the page narrower, and undoes it.
+    const { id } = (await shapesOn(canvasId)).get("Page")!;
+    await bo.ask(about("shape", "update", id, { w: 300 }));
+    await bo.settled();
+    expect((await boxesOn(canvasId)).D).toEqual([30, 420, 240, 100]);
+    await bo.ask(about("shape", "update", id, { w: 720 }));
+    await bo.settled();
+    expect(await boxesOn(canvasId)).toEqual(page);
+
+    // The assistant takes the layout away: each gets its own size back, and undoing that stretches them again.
+    await assistant.call("update_item", { canvasId, itemId: id, layout: { align: "start" } });
+    const loose = await boxesOn(canvasId);
+    expect(loose.Footer![2]).toBe(200);
+    expect([loose.Top, loose.A]).toEqual([page.Top, page.A]); // sections made in the page never had another
+    await assistant.call("undo_last_change", { canvasId });
+    expect(await boxesOn(canvasId)).toEqual(page);
+    await assistant.leave();
+  });
+
+  it("give an item its own size back when it's dragged out, and put it back exactly", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const layout = { direction: "column", gap: 10, padding: 20, align: "stretch", length: "fit", justify: "start", wrap: false } as const;
+    const make = async (text: string, extra: object) =>
+      itemIn("shape", await bo.ask({ type: "shape.create", shapeType: "rect", x: 0, y: 0, w: 100, h: 50, text, ...extra }));
+    const frame = await make("Page", { shapeType: "frame", w: 400, h: 300, layout });
+    const a = await make("A", { x: 20, y: 20 });
+    await make("B", { x: 20, y: 80, w: 80 });
+    await bo.settled();
+    const laid = await boxesOn(canvasId);
+    expect([laid.A, laid.B]).toEqual([
+      [20, 20, 360, 50],
+      [20, 80, 360, 50],
+    ]);
+    await bo.ask(about("shape", "update", a.id, { x: 900, y: 0 }));
+    await bo.settled();
+    expect((await boxesOn(canvasId)).A).toEqual([900, 0, 100, 50]);
+    await bo.ask(about("shape", "update", a.id, { x: 20, y: 20 }));
+    await bo.settled();
+    expect(await boxesOn(canvasId)).toEqual(laid);
+    // Deleting only the frame leaves them as they were before it stretched them.
+    await bo.ask(about("shape", "delete", frame.id));
+    await bo.settled();
+    expect((await boxesOn(canvasId)).B).toEqual([20, 80, 80, 50]);
+    await bo.ask(about("shape", "restore", frame.id));
+    await bo.settled();
+    expect(await boxesOn(canvasId)).toEqual(laid);
+
+    // A copy of the canvas knows their own sizes too.
+    const copied = await bo.ask({ type: "canvas.copy", canvasId, name: "Copy" } as unknown as ClientMessage);
+    if (copied.type !== "canvas.upsert") throw new Error(JSON.stringify(copied));
+    const copy = await shapesOn(copied.canvas.id);
+    expect(copy.get("Page")!.ownSizes).toEqual({ [copy.get("A")!.id]: { w: 100 }, [copy.get("B")!.id]: { w: 80 } });
   });
 });
 
