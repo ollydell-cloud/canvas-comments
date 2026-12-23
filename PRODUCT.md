@@ -2,8 +2,6 @@
 
 What Canvas Comments is, who it's for, what matters now and what it won't do. Read it before deciding *what* to build, or how something should behave. How the code works is in the [technical docs](docs-site/docs/technical/index.md), why it's that way is in [`DECISIONS.md`](DECISIONS.md), and how to use the app is in the [user guide](docs-site/docs/user-guide/index.md).
 
-*(Draft)* marks what Oliver hasn't confirmed yet.
-
 ## In one sentence
 
 A shared canvas where people and AI assistants work together live: they talk in comments pinned to the work, and either can change what's on it.
@@ -12,8 +10,8 @@ It began as a one-afternoon interview assignment for realtime comments, and has 
 
 ## Who it's for
 
-- **Small groups looking at the same thing,** such as a design, a plan or a sketch, who want to point at it rather than describe it. *(Draft)*
-- **People who work with AI assistants,** and want them where the team already is: visible, steered by a comment, and easy to undo. *(Draft)*
+- **Small groups looking at the same thing,** such as a design, a plan or a sketch, who want to point at it rather than describe it.
+- **People who work with AI assistants,** and want them where the team already is: visible, steered by a comment, and easy to undo.
 - **People judging the work itself:** it's also a portfolio, so the live app, the docs and the recorded decisions are part of the product.
 
 Nobody needs an account or any instructions to join: open a link, type a name, and take part.
@@ -36,8 +34,6 @@ When two good options compete, these decide.
 
 ## What matters now
 
-*(Draft: the order is from the project's roadmap of 20 December 2026, with what's been built since.)*
-
 | | Goal | Where it stands |
 |---|---|---|
 | 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work. They can't add pictures, videos or widgets yet |
@@ -45,17 +41,17 @@ When two good options compete, these decide.
 | 3 | **Several assistants at once** | Partly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several isn't built |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen and layers are built. **Next: components,** a design that's reused and changes everywhere at once |
 | 5 | **A canvas as a file** | Not started: export and import a whole canvas as one file |
-| 6 | **Designs to and from code** | Not started, and the biggest step: a frame as HTML or React, and a web page as editable items |
+| 6 | **Designs to and from code** | Waiting. It's the biggest step, and the furthest from comments: a frame as HTML or React, and a web page as editable items |
 | 7 | **Thousands of items** | Not started, and not needed until canvases get that big |
 
 **Built, but not proven in real use:** the newest assistant tools, such as laying out frames, drawing curves and making 3D models, have mostly been tested with stand-ins for the AI services. The newest drawing features haven't been tried on a real iPhone.
 
 ## What it won't do
 
-- **Hold anything private.** Everyone who can open the app can open every canvas. Say so wherever it matters. *(Draft: is this for good, or only for now?)*
+- **Hold anything private,** for now. Everyone who can open the app can open every canvas, so say so wherever it matters. Private canvases come if people use it for real work.
 - **Pay for people's AI.** Each person uses their own key, which nobody else can see or use.
 - **Let an assistant act for someone who didn't ask.** Only you can mention your own agent, and a mention uses the writer's key.
-- **Replace a full design tool.** Drawing is there to talk about and to build on together. *(Draft: goals 4 to 6 lead that way, so where does it stop?)*
+- **Replace a full design tool.** Drawing is there to talk about and to build on together, and stops after components.
 - **Host videos.** They're links, played from their own sites.
 - **Run on more than one server,** for now. State is in memory.
 
