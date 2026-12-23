@@ -224,7 +224,8 @@ const isNote = (answer: Answer): answer is Note => answer !== null && !Array.isA
 /**
  * Undo and redo for one canvas page: the person's own changes, LIMITS.undoMax steps each way,
  * kept until the page is left or reloaded. See undo.ts for how steps are worked out. Undo and
- * redo run one at a time, each against the canvas as the server last described it.
+ * redo run one at a time, each against the canvas as the server last described it, and after the
+ * changes made before them are answered: until then, those aren't on the list.
  */
 export function useUndo(rt: Realtime, me: string): Undo {
   const { request, now, send: sendRaw } = rt;
@@ -232,6 +233,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
   const [labels, setLabels] = useState<{ undo: string | null; redo: string | null }>({ undo: null, redo: null });
   const [notice, setNotice] = useState<UndoNotice | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  /** Changes the server hasn't answered yet, oldest first: whether each was made, known once its step is on the list. */
+  const unanswered = useRef(new Set<Promise<boolean>>());
   const noticeId = useRef(0);
 
   const showLists = useCallback(() => {
@@ -258,7 +261,7 @@ export function useUndo(rt: Realtime, me: string): Undo {
       const found = undo ?? undoFor(msg, before);
       const entry = found && merge !== undefined ? { ...found, merge } : found;
       const sent = request(msg);
-      sent?.then(
+      const recorded = sent?.then(
         (answer) => {
           if (msg.type === "note.create") {
             if (isNote(answer)) record({ step: { kind: "noteDelete", noteId: answer.id }, label: "new note", ...(merge !== undefined && { merge }) });
@@ -316,9 +319,14 @@ export function useUndo(rt: Realtime, me: string): Undo {
           } else {
             record(entry);
           }
+          return true;
         },
-        () => {}, // refused: shown as an error; nothing to undo
+        () => false, // refused, or the connection was lost: shown as an error; nothing to undo
       );
+      if (recorded) {
+        unanswered.current.add(recorded);
+        void recorded.finally(() => unanswered.current.delete(recorded));
+      }
       return sent;
     },
     [state, request, record, me],
@@ -438,7 +446,10 @@ export function useUndo(rt: Realtime, me: string): Undo {
   /** Takes the last step off one list, applies it to the canvas now, and puts its reverse on the other. */
   const travel = useCallback(
     (from: "undo" | "redo") => {
+      const before = [...unanswered.current]; // what was done before the key was pressed
       queue.current = queue.current.then(async () => {
+        const made = await Promise.all(before);
+        if (from === "undo" && made.at(-1) === false) return; // what they meant to undo was refused: not the change before it
         const entry = lists.current[from].at(-1);
         if (!entry) return;
         const to = from === "undo" ? "redo" : "undo";

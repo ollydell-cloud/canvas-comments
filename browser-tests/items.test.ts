@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNote, App, drag, gone, isAt, noteWith, pinWith, placeOf, polling, redo, shows, startThread, undo } from "./browserkit.js";
+import { addNote, App, drag, gone, isAt, noteWith, pinWith, placeOf, polling, shows, startThread } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -25,10 +25,10 @@ describe("a sticky note", () => {
       await isAt(noteWith(page, "Buy milk"), moved);
       await isAt(pinWith(page, "Oat milk"), pinMoved);
     }
-    await undo(bo, "move note");
+    await bo.keyboard.press("Control+z");
     await isAt(hers, start);
     await isAt(pinWith(eve, "Oat milk"), pinned);
-    await redo(bo, "move note");
+    await bo.keyboard.press("Control+Shift+z");
     await isAt(hers, moved);
   });
 
@@ -49,6 +49,45 @@ describe("a sticky note", () => {
   });
 });
 
+describe("on a slow connection, undo", () => {
+  /** Bo's page, 400 ms from the server each way, with two notes of his, One selected. */
+  async function bosNotes() {
+    const canvasId = await app.server.canvas("Olga");
+    const bo = await app.openSlowly("Bo", `/c/${canvasId}`, 400);
+    await addNote(bo, 250, 200, "One");
+    await addNote(bo, 550, 200, "Two");
+    const { x, y } = await placeOf(noteWith(bo, "One"));
+    await bo.mouse.click(x + 30, y - 30);
+    return { canvasId, bo };
+  }
+
+  it("takes back the change just made, not the one before it", async () => {
+    const { bo } = await bosNotes();
+    await bo.keyboard.press("Delete");
+    await bo.keyboard.press("Control+z"); // the server hasn't even heard of the delete
+    await shows(bo.getByText("Undid “delete note”."));
+    expect(await noteWith(bo, "One").count()).toBe(1);
+    expect(await noteWith(bo, "Two").count()).toBe(1);
+    await bo.keyboard.press("Control+Shift+z");
+    await gone(noteWith(bo, "One"));
+    await bo.keyboard.press("Control+z");
+    await shows(noteWith(bo, "One"));
+  });
+
+  it("takes back nothing when the change just made is refused", async () => {
+    const { canvasId, bo } = await bosNotes();
+    const olga = await app.server.person("Olga", canvasId);
+    const one = (await olga.sees("snapshot")).notes.find((n) => n.text === "One")!;
+    await olga.ask({ type: "items.flags", items: [{ id: one.id, locked: true }] });
+    await bo.keyboard.press("Delete"); // he hasn't been told it's locked
+    await bo.keyboard.press("Control+z");
+    await shows(bo.getByText(/That item is locked/));
+    // What he does next comes after anything undo would have sent.
+    await addNote(bo, 250, 550, "Three");
+    for (const text of ["One", "Two"]) expect(await noteWith(bo, text).count()).toBe(1);
+  });
+});
+
 describe("a checklist", () => {
   it("is ticked, and unticked by undo straight after", async () => {
     const canvasId = await app.server.canvas("Olga");
@@ -59,9 +98,9 @@ describe("a checklist", () => {
     await shows(hers);
     await mine.click();
     await expect.poll(() => hers.isChecked(), polling).toBe(true);
-    await undo(bo, "tick"); // the tick box still has the focus
+    await bo.keyboard.press("Control+z"); // the tick box still has the focus
     await expect.poll(() => hers.isChecked(), polling).toBe(false);
-    await redo(bo, "tick", "Control+y");
+    await bo.keyboard.press("Control+y");
     await expect.poll(() => hers.isChecked(), polling).toBe(true);
   });
 });
@@ -83,13 +122,13 @@ describe("several items", () => {
     await bo.keyboard.press("Control+c");
     await bo.keyboard.press("Control+v");
     for (const text of ["One", "Two"]) await expect.poll(() => noteWith(eve, text).count(), polling).toBe(2);
-    await undo(bo, "paste items");
+    await bo.keyboard.press("Control+z");
     for (const text of ["One", "Two"]) await expect.poll(() => noteWith(eve, text).count(), polling).toBe(1);
 
     await bo.keyboard.press("Control+a");
     await bo.keyboard.press("Delete");
     for (const text of ["One", "Two"]) await gone(noteWith(eve, text));
-    await undo(bo, "delete items");
+    await bo.keyboard.press("Control+z");
     for (const text of ["One", "Two"]) await shows(noteWith(eve, text));
   });
 

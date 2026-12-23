@@ -294,7 +294,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 
 - **Helpers** are in `browserkit.ts`. `App.forTests()` starts the server and Chrome; `app.together("Bo", "Eve")` gives a new canvas and a page for each person on it.
 - **Wait for what should show,** with `shows()`, `gone()`, `isAt()` or `expect.poll()`, never for a time.
-- **Undo with** `undo(page, "move note")`, which first waits for **Undo** to name the change: a change can only be undone once the server has answered it.
+- **On a slow connection:** `app.openSlowly(name, address, ms)` opens a page whose messages take that long each way, for what goes wrong only when the server answers late.
 - **After you change the app,** build again: the tests open `dist/client`.
 - **When one fails,** `browser-tests/failures/` has a picture of each person's page. In CI they're with the run, as **browser-test-failures**.
 - **An error on any page** fails the test, even if everything else is right.

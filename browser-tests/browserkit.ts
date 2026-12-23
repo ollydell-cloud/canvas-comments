@@ -59,6 +59,19 @@ export class App {
     return page;
   }
 
+  /** The same on a slow connection: everything takes `ms` each way, still in order. */
+  async openSlowly(name: string, address: string, ms: number): Promise<Page> {
+    const page = await this.open(name, "/healthz"); // no page of the app yet, so nothing's connected
+    await page.context().routeWebSocket(/\/ws$/, (browser) => {
+      const server = browser.connectToServer();
+      browser.onMessage((msg) => void setTimeout(() => server.send(msg), ms));
+      server.onMessage((msg) => void setTimeout(() => browser.send(msg), ms));
+    });
+    await page.goto(`${this.server.url}${address}`);
+    await isLive(page);
+    return page;
+  }
+
   /** A blank canvas of Olga's with these people on it, each in their own browser. */
   async together<const Names extends readonly string[]>(...names: Names): Promise<{ canvasId: string; pages: { [K in keyof Names]: Page } }> {
     const canvasId = await this.server.canvas("Olga");
@@ -151,16 +164,3 @@ export async function startThread(page: Page, x: number, y: number, text: string
   await shows(pinWith(page, text));
 }
 export const pinWith = (page: Page, text: string) => page.getByRole("button", { name: new RegExp(`^Open thread.*${text}`) });
-
-/**
- * Undoes or redoes with the keys, once the button names what's next ("move note"): a change is on the
- * list only when the server has answered, which can be a moment after others have seen it.
- */
-export async function undo(page: Page, what: string): Promise<void> {
-  await shows(page.getByRole("button", { name: `Undo ${what}`, exact: true }));
-  await page.keyboard.press("Control+z");
-}
-export async function redo(page: Page, what: string, key = "Control+Shift+z"): Promise<void> {
-  await shows(page.getByRole("button", { name: `Redo ${what}`, exact: true }));
-  await page.keyboard.press(key);
-}
