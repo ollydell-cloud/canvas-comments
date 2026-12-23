@@ -85,7 +85,7 @@ The realtime API is described in [AsyncAPI 3.0](public/asyncapi.yaml); [browse i
 
 ## Deploying to Railway
 
-1. Create a Railway project with **Deploy from GitHub repo**. `railway.json` sets the build, start command and health check.
+1. Create a Railway project with **Deploy from GitHub repo**. In its **Settings**, enter the build command, start command, health check and restart policy from [Railway configuration](docs-site/docs/technical/deployment.md#railway-configuration).
 2. Add a **Volume** mounted at `/data`. Without it, comments are lost on every deploy.
 3. Generate a public domain under **Settings → Networking**.
 4. Under **Settings → Source**, keep auto-deploys on for `main` and turn on **Wait for CI**.
