@@ -198,6 +198,9 @@ sidebar_label: Project structure
 │       ├── selection.ts       What's selected on a canvas: the rules for choosing one item or several (pure functions)
 │       ├── selection.test.ts  Tests for the selection rules
 │       ├── useSelection.ts    A canvas page's selection: the selected items themselves, and choosing others
+│       ├── useHighlighter.ts  The Highlighter tool: its colour and size, and drawing with it
+│       ├── useEraser.ts       The Eraser tool: its size, and rubbing out strokes
+│       ├── usePen.ts          The Pen tool: what's drawn so far, and adding it
 │       ├── useClipboard.ts    Copy, paste and files dropped on a canvas: what each is, for the canvas page to add
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CanvasToolbar.tsx  The canvas's tools, down the left (CanvasToolbar), and what the tool or selection can change (ContextToolbar)

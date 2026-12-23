@@ -13,7 +13,7 @@ import {
 
 /**
  * Drawing a freeform shape with the Pen tool, one point at a time, and changing its points and curves
- * afterwards. Pure; what's on screen is PenPreview and PointEditor in Pen.tsx, and the handler in App.tsx.
+ * afterwards. Pure; what's on screen is PenPreview and PointEditor in Pen.tsx, and the handler in usePen.ts.
  * Points are flat: x0, y0, x1, y1, …, and curves are each point's handles (shared/path.ts).
  */
 

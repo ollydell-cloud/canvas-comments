@@ -17,6 +17,9 @@ const WAIT_MS = 10_000;
 
 export const polling = { timeout: WAIT_MS, interval: 50 };
 
+/** An item of any kind, as the server has it. */
+export type StoredItem = Record<string, unknown> & { id: string; x: number; y: number; z: number };
+
 export class App {
   server!: TestServer;
   private chrome!: Browser;
@@ -78,6 +81,15 @@ export class App {
     const pages = await Promise.all(names.map((name) => this.open(name, `/c/${canvasId}`)));
     await Promise.all(pages.map((page) => isLive(page)));
     return { canvasId, pages: pages as { [K in keyof Names]: Page } };
+  }
+
+  /** Everything on a canvas now, as the server has it, the lowest first. */
+  async itemsOn(canvasId: string): Promise<StoredItem[]> {
+    const looking = await this.server.person("Someone", canvasId);
+    const snapshot = (await looking.sees("snapshot")) as unknown as Record<string, StoredItem[]>;
+    looking.leave();
+    const lists = ["notes", "checklists", "diagrams", "shapes", "images", "videos", "widgets", "models", "strokes"];
+    return lists.flatMap((list) => snapshot[list]!).sort((a, b) => a.z - b.z);
   }
 
   private async picture(test: string): Promise<void> {

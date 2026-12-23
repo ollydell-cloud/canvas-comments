@@ -1,23 +1,12 @@
 import type { Page } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import type { NewItemMessage } from "../src/shared/protocol.js";
-import { App, addNote, isLive, layer, layers, noteWith, polling, shows } from "./browserkit.js";
+import { App, addNote, isLive, layer, layers, noteWith, polling, shows, type StoredItem } from "./browserkit.js";
 
 const app = App.forTests();
 
-/** The lists a canvas's items come in. */
-const LISTS = ["notes", "checklists", "diagrams", "shapes", "images", "videos", "widgets", "models", "strokes"] as const;
-type Item = Record<string, unknown> & { id: string; x: number; y: number; z: number };
-
-/** Everything on a canvas now, as the server has it, the lowest first. */
-async function itemsOn(canvasId: string): Promise<Item[]> {
-  const eve = await app.server.person("Eve", canvasId);
-  const snapshot = (await eve.sees("snapshot")) as unknown as Record<string, Item[]>;
-  eve.leave();
-  return LISTS.flatMap((list) => snapshot[list]!).sort((a, b) => a.z - b.z);
-}
 /** What makes an item the way it is: not which it is, where it is, or when and by whom it was made. */
-function look(item: Item): object {
+function look(item: StoredItem): object {
   const { tasks, ...rest } = item;
   const about = Object.fromEntries(Object.entries(rest).filter(([field]) => !/^(id|x|y|z|\w+(At|By)|author)$/.test(field)));
   return { ...about, ...(Array.isArray(tasks) && { tasks: (tasks as { text: string; done: boolean }[]).map(({ text, done }) => ({ text, done })) }) };
@@ -72,13 +61,13 @@ describe("copy and paste", () => {
       expect(await clipboard(bo)).toBe(text);
       await bo.keyboard.press("Control+v");
       await expect.poll(() => layer(bo, name).count(), polling).toBe(2);
-      const items = await itemsOn(canvasId);
+      const items = await app.itemsOn(canvasId);
       const [original, copy] = [items[i]!, items.at(-1)!];
       expect(look(copy)).toEqual(look(original));
       expect(copy.x - original.x).toBeGreaterThan(0);
       expect(copy.y - original.y).toBe(copy.x - original.x);
     }
-    expect(await itemsOn(canvasId)).toHaveLength(2 * EACH.length);
+    expect(await app.itemsOn(canvasId)).toHaveLength(2 * EACH.length);
   });
 
   it("takes a frame with what's in it, beside the first, and to another canvas", async () => {
@@ -90,8 +79,8 @@ describe("copy and paste", () => {
     await layer(bo, "Plan").click();
     await bo.keyboard.press("Control+c");
     await bo.keyboard.press("Control+v");
-    await expect.poll(async () => (await itemsOn(canvasId)).length, polling).toBe(5);
-    const [frame, , outside, copy, inside] = await itemsOn(canvasId);
+    await expect.poll(async () => (await app.itemsOn(canvasId)).length, polling).toBe(5);
+    const [frame, , outside, copy, inside] = await app.itemsOn(canvasId);
     expect(copy).toMatchObject({ type: "frame", text: "Plan", y: 0 });
     expect(copy!.x).toBeGreaterThan(outside!.x + 200 - 1); // where nothing lies
     expect(inside).toMatchObject({ text: "Inside", x: copy!.x + 100, y: 100 });
@@ -111,7 +100,7 @@ describe("copy and paste", () => {
 
   it("adds what comes from other apps and files, but not while writing", async () => {
     const { bo, canvasId } = await bosCanvas({ type: "note.create", x: 0, y: 0, color: "yellow", text: "Milk" });
-    const kinds = async () => (await itemsOn(canvasId)).slice(1).map((i) => i.source ?? i.url ?? i.name);
+    const kinds = async () => (await app.itemsOn(canvasId)).slice(1).map((i) => i.source ?? i.url ?? i.name);
     await putOnClipboard(bo, "just some words");
     await bo.keyboard.press("Control+v");
     await putOnClipboard(bo, "flowchart TD\n  One --> Two");
@@ -153,7 +142,7 @@ describe("copy and paste", () => {
     expect(await clipboard(bo)).toBe("Beach");
     await bo.keyboard.press("Control+v");
     await expect.poll(async () => (await kinds()).length, polling).toBe(6);
-    const beaches = (await itemsOn(canvasId)).filter((i) => i.name === "Beach");
+    const beaches = (await app.itemsOn(canvasId)).filter((i) => i.name === "Beach");
     expect(look(beaches[1]!)).toEqual(look(beaches[0]!));
 
     // In a text box, it's the browser's.
