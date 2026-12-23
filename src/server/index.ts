@@ -135,6 +135,7 @@ import { editsOf, isComponent, newPart, refuseTrespass } from "./components.js";
 import { type Edit, followed, insideOf, linkOf, ownAfter, sameValue, shapeBoxes } from "../shared/components.js";
 import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
+import { InTurn } from "./inTurn.js";
 import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
@@ -1304,11 +1305,14 @@ const WRITES: McpWrites = {
       const model = createModel(canvas.id, author, { ...fields, assetId: PENDING_ASSET, name: cleanModelName(wanted.name) });
       model.generation = { prompt, status: "working", progress: 0, error: null };
       model.job = { taskId, accountId: account.id, startedAt: model.createdAt };
-      model.z = topZ(canvas.id);
-      await models.put(model);
-      broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
-      await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
-      agentAdded(canvas.id, author, [{ kind: "model", item: model }]);
+      await withLayouts(author, canvas.id, async () => {
+        requireCanvas(canvas.id); // its turn may have come later
+        model.z = topZ(canvas.id);
+        await models.put(model);
+        broadcast({ type: "model.upsert", model: publicModel(model) }, canvas.id);
+        await record(canvas.id, "model.added", author, { modelId: model.id, subject: modelSubject(model) }, model.createdAt);
+        agentAdded(canvas.id, author, [{ kind: "model", item: model }]);
+      });
       const shown = publicModel(model);
       void modelJobs.follow(canvas.id, model.id);
       return { kind: "model", item: shown };
@@ -1584,7 +1588,7 @@ const MCP_WRITES: McpWrites = {
     }));
     return { copies: now, joins: NO_JOINS };
   },
-  createModel: async (author, canvasId, wanted) => asLaid(await withLayouts(author, canvasId, () => WRITES.createModel(author, canvasId, wanted))),
+  createModel: async (author, canvasId, wanted) => asLaid(await WRITES.createModel(author, canvasId, wanted)), // it runs its own, once the service has answered
   updateItem: async (author, canvasId, itemId, changes, into) =>
     asLaid(
       await withLayouts(
@@ -2083,7 +2087,8 @@ const laidItems = (canvasId: string): LaidItem[] | null => (shapes.live(canvasId
 
 /**
  * Makes a change (`run`), then has the canvas's layouts arrange their frames again, as `author`: every change to
- * items goes through here once, from the app (the message handler) and from assistants (LAYING_WRITES). `joins`: items
+ * items goes through here once, from the app (the message handler) and from assistants (MCP_WRITES), one at a time for each
+ * canvas. So `run` mustn't wait for anything slow, such as another service. `joins`: items
  * the change puts in a frame by name. What moves with it is part of the same change for an assistant's undo.
  */
 async function withLayouts<T>(
@@ -2094,6 +2099,20 @@ async function withLayouts<T>(
   undoing = false,
 ): Promise<T> {
   if (layoutRun.getStore()) return run(); // part of a change that ends with it already
+  return itemTurns.run(canvasId, () => layingOut(author, canvasId, run, joins, undoing));
+}
+
+/** One change to a canvas's items at a time (InTurn): each is worked out from where the one before left them. */
+const itemTurns = new InTurn();
+
+/** withLayouts(), when it's this change's turn. */
+async function layingOut<T>(
+  author: string,
+  canvasId: string,
+  run: () => Promise<T>,
+  joins: ((result: T) => ReadonlyMap<string, Join>) | undefined,
+  undoing: boolean,
+): Promise<T> {
   const before = laidItems(canvasId);
   const change: LayoutRun = { steps: null, laying: false, shown: [], links: new Set() };
   return layoutRun.run(change, async () => {
