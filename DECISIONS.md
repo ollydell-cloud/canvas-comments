@@ -1827,7 +1827,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Few, and through what people see:** they press keys, click and read labels, so moving code doesn't break them.
 
 **Cost:**
-- **CI takes longer,** by less than half a minute, and a pull request can't merge while one fails.
+- **CI takes longer,** by about 40 seconds, and a pull request can't merge while one fails.
 - **Labels are part of the tests:** renaming a button can mean changing a test.
 - **They can fail by chance,** as browser tests do. They wait for what should show rather than for a time. If one still does, fix or remove it; don't retry it.
 
