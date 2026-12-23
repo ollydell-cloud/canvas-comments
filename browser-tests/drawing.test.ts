@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { App, drag, gone, polling, shows, undo } from "./browserkit.js";
+import { App, drag, gone, polling, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -14,7 +14,7 @@ describe("the drawing tools", () => {
     await bo.keyboard.press("e");
     await drag(bo, { x: 450, y: 250 }, { x: 450, y: 350 });
     await expect.poll(() => hers.count(), polling).toBe(2);
-    await undo(bo, "erase");
+    await bo.keyboard.press("Control+z");
     await expect.poll(() => hers.count(), polling).toBe(1);
   });
 
@@ -47,7 +47,7 @@ describe("the drawing tools", () => {
     await expect.poll(() => eve.locator("[data-shape]").count(), polling).toBe(1);
     await bo.keyboard.press("Escape");
     await bo.keyboard.press("Escape");
-    await undo(bo, "new shape");
+    await bo.keyboard.press("Control+z");
     await gone(eve.locator("[data-shape]"));
   });
 });
