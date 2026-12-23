@@ -164,3 +164,8 @@ export async function startThread(page: Page, x: number, y: number, text: string
   await shows(pinWith(page, text));
 }
 export const pinWith = (page: Page, text: string) => page.getByRole("button", { name: new RegExp(`^Open thread.*${text}`) });
+
+/** The layers panel (P), which says what's on the canvas and what's selected. */
+export const layers = (page: Page) => page.getByRole("region", { name: "Layers" });
+/** The items with a name in it: their buttons, which select them. */
+export const layer = (page: Page, name: string) => layers(page).getByRole("button", { name: new RegExp(`^(?!Lock|Hide|Move|Fold|Show).*${name}`) });

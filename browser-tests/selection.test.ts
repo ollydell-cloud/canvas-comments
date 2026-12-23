@@ -1,7 +1,7 @@
 import type { Page } from "playwright-core";
 import { describe, expect, it } from "vitest";
 import type { NewItemMessage } from "../src/shared/protocol.js";
-import { App, drag, gone, noteWith, polling, shows } from "./browserkit.js";
+import { App, drag, gone, layer, layers, noteWith, polling, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -34,8 +34,6 @@ async function bosCanvas(...names: Item[]) {
   await bo.mouse.wheel(-300, 0); // from under Layers
   return { bo, olga, ids, canvasId };
 }
-const layers = (page: Page) => page.getByRole("region", { name: "Layers" });
-const layer = (page: Page, name: string) => layers(page).getByRole("button", { name: new RegExp(`^(?!Lock|Hide|Move).*${name}`) });
 const selected = (page: Page) =>
   layers(page)
     .locator('button[aria-pressed="true"]')

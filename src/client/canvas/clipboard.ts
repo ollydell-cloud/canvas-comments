@@ -1,43 +1,9 @@
-import type { AddedItem, NewItemMessage, NoteColor, WidgetView } from "../../shared/protocol.js";
-import type { Finish, ModelOrientation, ModelShape } from "../../shared/modelLibrary.js";
+import { boundsOf } from "../../shared/arrange.js";
+import { PENDING_ASSET } from "../../shared/modelLibrary.js";
+import type { AddedItem, NewItemMessage } from "../../shared/protocol.js";
 
-/** What copying a selection, or one sticky note, diagram, widget, 3D model, checklist, video or picture, keeps: enough to make another one like it. */
-export type CopiedItem =
-  | CopiedItems
-  | { kind: "note"; x: number; y: number; text: string; color: NoteColor }
-  | { kind: "checklist"; x: number; y: number; w: number; title: string; tasks: { text: string; done: boolean }[] }
-  | { kind: "diagram"; x: number; y: number; w: number; h: number; source: string }
-  /** A video's link is its text for other apps. */
-  | { kind: "video"; x: number; y: number; w: number; h: number; url: string }
-  /** A picture: the same uploaded file again. Its name is its text for other apps. */
-  | { kind: "image"; x: number; y: number; w: number; h: number; file: string; name: string }
-  /** `label`: its name, the text other apps get. */
-  | { kind: "widget"; x: number; y: number; w: number; h: number; feedId: string; view: WidgetView; key: string | null; label: string }
-  | {
-      kind: "model";
-      x: number;
-      y: number;
-      size: number;
-      assetId: string;
-      /** The name of one made to order; null for a library model. */
-      name: string | null;
-      /** The one part it shows, or null for the whole model. */
-      part: string | null;
-      /** The one piece of that part it shows, or null for the whole part. */
-      piece: number | null;
-      color: string;
-      finish: Finish;
-      materials: Record<string, string>;
-      wireframe: boolean;
-      explode: number;
-      shape: ModelShape;
-      orientation: ModelOrientation;
-      label: string;
-    };
-
-/** Several items, or a shape or highlighter stroke, with what's in the frames among them: added again with one items.create. */
-export interface CopiedItems {
-  kind: "items";
+/** What copying one selected item or several keeps, with what's in the frames among them: enough to add them again, with one items.create. */
+export interface Copied {
   /** The top left corner of the box round them. */
   x: number;
   y: number;
@@ -50,7 +16,37 @@ export interface CopiedItems {
    * whatever is on it. Null for the usual step.
    */
   beside: { w: number; h: number } | null;
-  label: string;
+  /** Their text, for other apps. */
+  text: string;
+}
+
+/**
+ * Copies the items with these ids, and what's `inside` the frames among them. `boxes`: each item's box and name.
+ * Null when there's nothing to copy: a 3D model that's still being made has nothing yet.
+ */
+export function copyOf(
+  ids: readonly string[],
+  all: readonly AddedItem[],
+  inside: ReadonlyMap<string, readonly string[]>,
+  boxes: ReadonlyMap<string, Box & { label: string }>,
+): Copied | null {
+  const wanted = new Set(ids.flatMap((id) => [id, ...(inside.get(id) ?? [])]));
+  const found = all
+    .filter(({ kind, item }) => wanted.has(item.id) && !(kind === "model" && item.assetId === PENDING_ASSET))
+    .sort((a, b) => a.item.z - b.item.z);
+  const bounds = boundsOf(found.map(({ item }) => boxes.get(item.id) ?? { x: item.x, y: item.y, w: 0, h: 0 }));
+  if (!bounds) return null;
+  const [only] = found;
+  const hasFrame = found.some(({ kind, item }) => kind === "shape" && item.type === "frame");
+  return {
+    x: bounds.x,
+    y: bounds.y,
+    items: found.map(createMessageFor),
+    picked: found.flatMap(({ item }, i) => (ids.includes(item.id) ? [i] : [])),
+    beside: hasFrame ? { w: bounds.w, h: bounds.h } : null,
+    // A widget or 3D model has no words of its own: on its own, other apps get its name.
+    text: (found.length === 1 && (only!.kind === "widget" || only!.kind === "model") && boxes.get(only!.item.id)?.label) || wordsOf(found),
+  };
 }
 
 /** The message that adds an item like this one, in the same place. */
@@ -99,7 +95,7 @@ const shifted = (msg: NewItemMessage, dx: number, dy: number): NewItemMessage =>
   msg.type === "stroke.create" ? { ...msg, points: msg.points.map((p, k) => p + (k % 2 === 0 ? dx : dy)) } : { ...msg, x: msg.x + dx, y: msg.y + dy };
 
 /** The words in some items, a paragraph each, for other apps; how many there are when they have none. */
-export function wordsOf(items: readonly AddedItem[]): string {
+function wordsOf(items: readonly AddedItem[]): string {
   const words = items.map(({ kind, item }) =>
     kind === "note" || kind === "shape"
       ? item.text
@@ -134,64 +130,46 @@ export const PASTE_OFFSET = 24;
 export const CLIPBOARD_TYPE = "application/x-canvas-comments+json";
 
 /**
- * The last item copied in this tab. Module-level, so it survives moving to another canvas. The
- * system clipboard gets the item's text (a note's words, a diagram's Mermaid) for other apps, and
+ * The last copy made in this tab. Module-level, so it survives moving to another canvas. The
+ * system clipboard gets the items' text (a note's words, a diagram's Mermaid) for other apps, and
  * a token in CLIPBOARD_TYPE; pasting matches either back to this copy.
  */
-let copied: { item: CopiedItem; token: string; text: string; last: { x: number; y: number } } | null = null;
-
-/** What goes on the system clipboard for an item: its text, for pasting into other apps. */
-export const clipboardText = (item: CopiedItem) =>
-  item.kind === "note"
-    ? item.text
-    : item.kind === "diagram"
-      ? item.source
-      : item.kind === "checklist"
-        ? checklistText(item)
-        : item.kind === "video"
-          ? item.url
-          : item.kind === "image"
-            ? item.name
-            : item.label;
+let latest: { copy: Copied; token: string; last: { x: number; y: number } } | null = null;
 
 /** A checklist as text for other apps: its title, then a Markdown task list ("- [x] Done"). */
 export const checklistText = (c: { title: string; tasks: readonly { text: string; done: boolean }[] }) =>
   [c.title, ...c.tasks.map((t) => `- [${t.done ? "x" : " "}] ${t.text}`)].filter((line, i) => i > 0 || line !== "").join("\n");
 
-/** Remembers a copied item; returns the token to put on the clipboard alongside its text. */
-export function copyItem(item: CopiedItem): string {
+/** Remembers a copy; returns the token to put on the clipboard alongside its text. */
+export function keepCopy(copy: Copied): string {
   const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  copied = { item, token, text: clipboardText(item), last: { x: item.x, y: item.y } };
+  latest = { copy, token, last: { x: copy.x, y: copy.y } };
   return token;
 }
 
 /**
- * The item to paste for what's on the clipboard, or null if it isn't this tab's last copy: the
+ * What to paste for what's on the clipboard, or null if it isn't this tab's last copy: the
  * token matches, or (where the browser drops custom types) the text does. Each paste lands
  * `offset` world units right of and below the last, so repeated pastes cascade; one with a frame, beside it, in the next
  * place that `isFree`.
  */
-export function itemToPaste(token: string, text: string, offset: number, isFree: (box: Box) => boolean = () => true): CopiedItem | null {
-  if (!copied) return null;
-  const matches = token ? token === copied.token : text !== "" && text.replace(/\r\n/g, "\n") === copied.text;
-  if (!matches) return null;
-  const { item } = copied;
-  const beside = item.kind === "items" ? item.beside : null;
+export function copyToPaste(token: string, text: string, offset: number, isFree: (box: Box) => boolean = () => true): Copied | null {
+  if (!latest) return null;
+  const { copy, last } = latest;
+  if (token ? token !== latest.token : text === "" || text.replace(/\r\n/g, "\n") !== copy.text) return null;
+  const { beside } = copy;
   if (beside) {
     const step = Math.ceil(beside.w) + BESIDE_GAP;
-    let { x } = copied.last;
+    let { x } = last;
     do x += step;
-    while (!isFree({ x, y: copied.last.y, ...beside }) && x < copied.last.x + step * BESIDE_TRIES);
-    copied.last = { x, y: copied.last.y };
-  } else copied.last = { x: Math.round(copied.last.x + offset), y: Math.round(copied.last.y + offset) };
-  if (item.kind === "items") {
-    const [dx, dy] = [copied.last.x - item.x, copied.last.y - item.y];
-    return { ...item, ...copied.last, items: item.items.map((msg) => shifted(msg, dx, dy)) };
-  }
-  return { ...item, ...copied.last };
+    while (!isFree({ x, y: last.y, ...beside }) && x < last.x + step * BESIDE_TRIES);
+    latest.last = { x, y: last.y };
+  } else latest.last = { x: Math.round(last.x + offset), y: Math.round(last.y + offset) };
+  const [dx, dy] = [latest.last.x - copy.x, latest.last.y - copy.y];
+  return { ...copy, ...latest.last, items: copy.items.map((msg) => shifted(msg, dx, dy)) };
 }
 
 /** Forgets the copy (tests). */
 export function clearCopied(): void {
-  copied = null;
+  latest = null;
 }

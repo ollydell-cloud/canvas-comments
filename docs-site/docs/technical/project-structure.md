@@ -198,6 +198,7 @@ sidebar_label: Project structure
 │       ├── selection.ts       What's selected on a canvas: the rules for choosing one item or several (pure functions)
 │       ├── selection.test.ts  Tests for the selection rules
 │       ├── useSelection.ts    A canvas page's selection: the selected items themselves, and choosing others
+│       ├── useClipboard.ts    Copy, paste and files dropped on a canvas: what each is, for the canvas page to add
 │       ├── UndoButtons.tsx    The Undo and Redo buttons, and the notice of what was undone
 │       ├── CanvasToolbar.tsx  The canvas's tools, down the left (CanvasToolbar), and what the tool or selection can change (ContextToolbar)
 │       ├── DiagramEditor.tsx  The diagram editor: Mermaid text beside a live preview, saved as you type; Download .mmd
@@ -354,7 +355,7 @@ sidebar_label: Project structure
 │           ├── modelConvert.ts     Makes a .glb of an uploaded .gltf, .stl or .obj file with three.js, and checks it opens (loaded only when needed)
 │           ├── Pen.tsx             Freeform shapes by hand: the one being drawn (PenPreview), and changing a shape's points and curves (PointEditor)
 │           ├── pen.ts              What a press with the Pen tool does, and adding, moving, curving and deleting points; pen.test.ts beside it
-│           ├── clipboard.ts        Copying and pasting a selected item, or several (the last copy in the tab, paste offsets)
+│           ├── clipboard.ts        Copying and pasting one item or several: what a copy keeps, and where it lands (the last copy in the tab)
 │           ├── mermaid.ts          Loading Mermaid when first needed, drawing (strict security, per theme, cached), frame sizes, recognising pasted Mermaid
 │           ├── mermaid.test.ts     Tests for those helpers, against the sample files
 │           ├── world.ts            WorldContext: world coordinates for content dragged on the canvas, and snapping to the grid (place, size); SettledZoomContext
@@ -416,7 +417,7 @@ sidebar_label: Project structure
 ├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
-├── browser-tests/             The app in Chrome, one or two people at once: comments, items, selection, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
+├── browser-tests/             The app in Chrome, one or two people at once: comments, items, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── railway.json               Railway build, start and health check
