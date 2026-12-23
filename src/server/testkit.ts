@@ -16,6 +16,8 @@ import { TokenStore } from "./tokens.js";
 
 const START_MS = 20_000;
 const WAIT_MS = 5_000;
+/** How long nothing must come for things to have settled(). */
+const QUIET_MS = 40;
 
 export type Message<T extends ServerMessage["type"] = ServerMessage["type"]> = Extract<ServerMessage, { type: T }>;
 
@@ -233,9 +235,19 @@ export class Person {
     });
   }
 
-  /** Resolves once everything sent to this person before now has come: for checking that something wasn't sent. */
+  /**
+   * Resolves once this person has been sent what's under way: for checking that something wasn't
+   * sent, or what the history holds. The server answers a change before it has written its line in
+   * the history and laid out its frame, so this waits until nothing has come for a moment (but for
+   * feeds, which keep coming).
+   */
   async settled(): Promise<void> {
     await this.ask({ type: "ping" } as ClientMessage);
+    const count = () => this.messages.filter((m) => !m.type.startsWith("feed.")).length;
+    for (let before = -1; before !== count();) {
+      before = count();
+      await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+    }
   }
 
   leave(): void {

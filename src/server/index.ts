@@ -54,7 +54,7 @@ import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { boxOfPoints } from "../shared/path.js";
-import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
+import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
 import {
@@ -93,18 +93,7 @@ import {
 import { cleanImageFields, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
 import { cleanFlagChanges, type FlagsChanged, itemsChangedBy, refuseLocked, setFlags } from "./flags.js";
 import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, ITEM_KINDS, itemMessage, type ItemKind, makeEach, updateMessage } from "./items.js";
-import {
-  cleanShapeFields,
-  cleanShapePoints,
-  cleanShapeType,
-  createShape,
-  publicShape,
-  type ShapeChange,
-  shapeBox,
-  shapeSubject,
-  type StoredShape,
-  updateShape,
-} from "./shapes.js";
+import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
 import { UploadQuota, waitWords } from "./uploadQuota.js";
 import {
@@ -1636,7 +1625,7 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   note: { count: (c) => notes.count(c), max: NOTE_RULES.max, name: NOTE_RULES.plural },
   checklist: { count: (c) => checklists.count(c), max: CHECKLIST_RULES.max, name: CHECKLIST_RULES.plural },
   diagram: { count: (c) => diagrams.count(c), max: DIAGRAM_RULES.max, name: DIAGRAM_RULES.plural },
-  shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
+  shape: { count: (c) => shapes.count(c), max: SHAPE_RULES.max, name: SHAPE_RULES.plural },
   image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
   video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
   widget: { count: (c) => widgets.count(c), max: WIDGET_RULES.max, name: WIDGET_RULES.plural },
@@ -1671,14 +1660,20 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
   lastRecorded: async (canvasId) => (await history.read(canvasId)).at(-1),
 };
 
+const sharedShapes = new SharedItems(SHAPE_RULES, shapes, ITEM_OUTLET);
+
 /** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
-const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget | StoredStroke, Asker>> = {
+const SHARED: Record<
+  SharedKind,
+  SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget | StoredStroke | StoredShape, Asker>
+> = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
   diagram: new SharedItems(DIAGRAM_RULES, diagrams, ITEM_OUTLET),
   note: new SharedItems(NOTE_RULES, notes, ITEM_OUTLET),
   checklist: new SharedItems(CHECKLIST_RULES, checklists, ITEM_OUTLET),
   stroke: new SharedItems(STROKE_RULES, strokes, ITEM_OUTLET),
+  shape: sharedShapes,
   // Feeds only the changed widget showed stop, and ones new to the canvas start and are sent to everyone on it.
   widget: new SharedItems(WIDGET_RULES, widgets, ITEM_OUTLET, (canvasId) => {
     const before = feedsOn(canvasId);
@@ -1957,25 +1952,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
   switch (found.kind) {
-    case "shape": {
-      const shape = found.item;
-      const from = { x: shape.x, y: shape.y, points: shape.points };
-      // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
-      const type = style?.shapeType ?? shape.type;
-      const given = Object.fromEntries(
-        Object.entries({ ...style, x, y, w, h, text, z, points, closed, layout: layout && { ...shape.layout, ...layout } }).filter(
-          ([, value]) => value !== undefined,
-        ),
-      );
-      const done = updateShape(shape, cleanShapeFields({ ...retypedFields(shape, cleanShapeType(type)), ...given }, type), author);
-      if (done.length === 0) return false;
-      await shapes.put(shape);
-      broadcast({ type: "shape.upsert", shape: publicShape(shape) }, canvasId);
-      // Comments stay where they are on a freeform shape that's redrawn, as the points that didn't move do.
-      if (shape.points === from.points && (shape.x !== from.x || shape.y !== from.y)) await moveThreads(shape.id, from, shape);
-      for (const c of done) await recordShapeChange(shape, c, author);
-      return true;
-    }
     case "model": {
       const model = found.item;
       const from = { x: model.x, y: model.y };
@@ -2001,11 +1977,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
   f.item.deletedAt = at;
   f.item.deletedBy = author;
   switch (f.kind) {
-    case "shape":
-      await shapes.put(f.item);
-      broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "shape.deleted", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) }, at);
-      break;
     case "model":
       await models.put(f.item);
       broadcast({ type: "model.remove", modelId: f.item.id, by: author }, canvasId);
@@ -2020,11 +1991,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
   f.item.deletedAt = null;
   f.item.deletedBy = null;
   switch (f.kind) {
-    case "shape":
-      await shapes.put(f.item);
-      broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
-      await record(canvasId, "shape.restored", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) });
-      break;
     case "model":
       await models.put(f.item);
       broadcast({ type: "model.upsert", model: publicModel(f.item) }, canvasId);
@@ -2368,14 +2334,6 @@ function topZ(canvasId: string): number {
   );
 }
 
-/** Sends a shape change to the canvas's clients; the sender's copy carries the request id. */
-function publishShape(ws: WebSocket, msg: Extract<ServerMessage, { type: "shape.upsert" | "shape.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A shape on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
 /**
  * The locked items among `changes` that only go where the frame they're in goes: a lock keeps an item where it is in its
  * frame, not on the canvas. A locked frame isn't moved, so it carries nothing.
@@ -2405,8 +2363,6 @@ function carriedWhileLocked(canvas: Canvas, changes: readonly ItemPlacementChang
 /** An item's words or name, for the history. */
 function itemSubject(f: McpItem): string | undefined {
   switch (f.kind) {
-    case "shape":
-      return excerpt(shapeSubject(f.item));
     case "image":
     case "video":
     case "diagram":
@@ -2414,6 +2370,7 @@ function itemSubject(f: McpItem): string | undefined {
     case "checklist":
     case "widget":
     case "stroke":
+    case "shape":
       return SHARED[f.kind].rules.subject(f.item);
     case "model":
       return modelSubject(f.item);
@@ -2441,35 +2398,6 @@ function itemKindOf(canvasId: string, id: string): { kind: ItemKind; deleted: bo
     if (item) return { kind, deleted: item.deletedAt !== null };
   }
   return null;
-}
-
-function requireShape(ws: WebSocket, shapeId: unknown) {
-  const canvas = currentCanvas(ws);
-  const shape = typeof shapeId === "string" ? shapes.find(canvas.id, shapeId) : undefined;
-  if (!shape || shape.deletedAt !== null) throw new UserError("That shape no longer exists.");
-  return shape;
-}
-
-/**
- * Records a change to a shape, like a note's (sharedItems.ts): edits (text typed as it's saved, colours) by
- * the same person to the same shape within EDIT_WINDOW_MS of the last entry are one entry.
- * A new layer order isn't recorded.
- */
-async function recordShapeChange(shape: StoredShape, change: ShapeChange, author: string): Promise<void> {
-  if (change === "order") return;
-  const type = change === "edited" ? "shape.edited" : change === "position" ? "shape.moved" : "shape.resized";
-  if (change === "edited") {
-    const last = (await history.read(shape.canvasId)).at(-1);
-    if (
-      last &&
-      last.type === "shape.edited" &&
-      last.shapeId === shape.id &&
-      last.by === author &&
-      Date.parse(shape.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS
-    )
-      return;
-  }
-  await record(shape.canvasId, type, author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.updatedAt);
 }
 
 /** Sends an AI assistant change to the canvas's clients; the sender's copy carries the request id. */
@@ -3447,29 +3375,12 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       await addMade(canvas.id, author, made, { ws, requestId: cleanRequestId(msg.requestId), batch: true });
       return;
     }
-    case "shape.update": {
-      const shape = requireShape(ws, msg.shapeId);
-      const fields = cleanShapeFields(msg as unknown as Record<string, unknown>, shape.type);
-      const from = { x: shape.x, y: shape.y, points: shape.points };
-      const changes = updateShape(shape, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(shape), requestId });
-        return;
-      }
-      await shapes.put(shape);
-      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
-      if (shape.points === from.points && (shape.x !== from.x || shape.y !== from.y)) {
-        // Comments pinned to the shape go with it, but stay where they are on a freeform one that's redrawn.
-        const moved = moveNoteThreads(store.list(shape.canvasId), shape.id, shape.x - from.x, shape.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, shape.canvasId);
-      }
-      for (const change of changes) await recordShapeChange(shape, change, author);
-      return;
-    }
+    case "shape.update":
+    case "shape.delete":
+    case "shape.restore":
+      return SHARED.shape.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "frame.layout": {
-      const frame = requireShape(ws, msg.shapeId);
+      const frame = sharedShapes.require(currentCanvas(ws).id, msg.shapeId);
       if (frame.type !== "frame") throw new UserError("Only a frame has a layout.");
       const fields = cleanShapeFields({ layout: msg.layout, w: msg.w, h: msg.h }, "frame");
       if (fields.layout === undefined) throw new UserError("Say which layout, or none.");
@@ -3480,38 +3391,8 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         if (found && x !== undefined)
           await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, frame.canvasId, found, { x, y }));
       }
-      const changes = updateShape(frame, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length > 0) await shapes.put(frame);
-      if (changes.length > 0) publishShape(ws, { type: "shape.upsert", shape: publicShape(frame) }, requestId);
-      else if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(frame), requestId });
-      if (changes.includes("edited")) await recordShapeChange(frame, "edited", author);
-      return;
-    }
-    case "shape.delete": {
-      const shape = requireShape(ws, msg.shapeId);
-      shape.deletedAt = new Date().toISOString();
-      shape.deletedBy = author;
-      await shapes.put(shape);
-      publishShape(ws, { type: "shape.remove", shapeId: shape.id, by: author }, cleanRequestId(msg.requestId));
-      await record(shape.canvasId, "shape.deleted", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) }, shape.deletedAt);
-      return;
-    }
-    case "shape.restore": {
-      const canvas = currentCanvas(ws);
-      const shape = typeof msg.shapeId === "string" ? shapes.find(canvas.id, msg.shapeId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (shape && shape.deletedAt === null) {
-        if (requestId) send(ws, { type: "shape.upsert", shape: publicShape(shape), requestId }); // already back
-        return;
-      }
-      if (!shape || !restorable(shape)) throw new UserError("That shape was deleted too long ago to bring back.");
-      if (shapes.count(canvas.id) >= LIMITS.shapesMax) throw new UserError(`A canvas can hold at most ${LIMITS.shapesMax} shapes.`);
-      shape.deletedAt = null;
-      shape.deletedBy = null;
-      await shapes.put(shape);
-      publishShape(ws, { type: "shape.upsert", shape: publicShape(shape) }, requestId);
-      await record(canvas.id, "shape.restored", author, { shapeId: shape.id, subject: excerpt(shapeSubject(shape)) });
+      // Its size goes with its layout: one line in the history.
+      await sharedShapes.update(frame, { ...fields }, author, { ws, requestId: cleanRequestId(msg.requestId) }, "size");
       return;
     }
     case "items.update": {

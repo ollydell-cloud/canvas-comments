@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts, STROKE_RULES in strokes.ts); what's the same for every kind is here.
- * Every kind but shapes and 3D models, which still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts, STROKE_RULES in strokes.ts, SHAPE_RULES in shapes.ts); what's the same for every kind is here.
+ * Every kind but 3D models, which still have a copy of their own in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget" | "stroke";
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget" | "stroke" | "shape";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -37,7 +37,7 @@ export const EDIT_WINDOW_MS = 2 * 60_000;
 /** What an update changed: its name, or that with what to say of it in the history (`to`: the task that was ticked). */
 export type ItemChange<C extends string> = C | { change: C; to: string };
 
-/** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments, unless `leavesComments`). */
+/** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change. */
 export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly kind: SharedKind;
   /** What people call one, and several: "picture", "pictures". */
@@ -59,8 +59,8 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly history: Readonly<Record<C, HistoryType | null>>;
   /** The history's lines that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
   readonly folds?: readonly HistoryType[];
-  /** Whether comments pinned to an item stay where they are when it's moved: only highlighter strokes'. */
-  readonly leavesComments?: boolean;
+  /** Whether the comments pinned to an item stay where they are though it has moved, from what it was `before`. They go along if it isn't given. */
+  leavesComments?(before: S, item: S): boolean;
 }
 
 /** Where the items are kept: a CanvasItemStore (store.ts). */
@@ -103,9 +103,12 @@ export class SharedItems<S extends StoredItem, To> {
     return item;
   }
 
-  /** Applies an update by the kind's rules. False if nothing changed: then only the one who asked is told. */
-  async update(item: S, fields: ItemUpdate, author: string, to?: To): Promise<boolean> {
-    const { x, y } = item;
+  /**
+   * Applies an update by the kind's rules. False if nothing changed: then only the one who asked is told.
+   * `unsaid`: a change that follows from another in the same update, so it has no line of its own in the history.
+   */
+  async update(item: S, fields: ItemUpdate, author: string, to?: To, unsaid?: string): Promise<boolean> {
+    const before = { ...item };
     const after = this.around(item.canvasId);
     const changes = this.rules.update(item, fields, author);
     if (changes.length === 0) {
@@ -115,10 +118,11 @@ export class SharedItems<S extends StoredItem, To> {
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
     after();
-    if (changes.includes("position") && !this.rules.leavesComments) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
+    const [dx, dy] = [item.x - before.x, item.y - before.y];
+    if ((dx !== 0 || dy !== 0) && !this.rules.leavesComments?.(before, item)) await this.outlet.movePinned(item.canvasId, item.id, dx, dy);
     for (const c of changes) {
       const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
-      const type = this.rules.history[change];
+      const type = change === unsaid ? null : this.rules.history[change];
       if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt, said);
     }
     return true;

@@ -721,7 +721,7 @@ describe("shapes and frames", () => {
     const canvasId = await server.canvas("Olga");
     const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
     const item = await add(bo, "shape");
-    expect(itemIn("shape", await bo.ask(about("shape", "update", item.id, { shapeType: "ellipse", fill: "#FF0000" })))).toMatchObject({
+    expect(itemIn("shape", await bo.ask(about("shape", "update", item.id, { shapeType: "ellipse", fill: "#FF0000", strokeWidth: 0 })))).toMatchObject({
       type: "ellipse",
       fill: "#ff0000",
       text: "Box",
@@ -729,7 +729,7 @@ describe("shapes and frames", () => {
     await bo.settled();
     const from = bo.mark();
     await assistant.call("update_item", { canvasId, itemId: item.id, style: { shapeType: "line" } });
-    // A line without a colour or a thickness couldn't be seen.
+    // Without an outline, a line couldn't be seen.
     const line = itemIn("shape", await bo.sees("shape.upsert", undefined, from)) as unknown as { type: string; strokeWidth: number };
     expect(line.type).toBe("line");
     expect(line.strokeWidth).toBeGreaterThan(0);
@@ -751,6 +751,9 @@ describe("shapes and frames", () => {
     const layout = { direction: "row", gap: 10, padding: 20, align: "start" } as const;
     const laid = await bo.ask({ type: "frame.layout", shapeId: frame.id, layout });
     expect(itemIn("shape", laid)).toMatchObject({ id: frame.id, layout });
+    // Answered first, then laid out.
+    await eve.sees("note.upsert", ({ note: n }) => n.id === two.id && n.x === 230, from);
+    await eve.sees("shape.upsert", ({ shape }) => shape.w === 450, from);
     await eve.settled();
     const places = async () => (await opened(canvasId, "note")).map((n) => [n.id, n.x, n.y]);
     expect(await places()).toEqual([
