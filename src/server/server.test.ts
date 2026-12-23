@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage } from "../shared/protocol.js";
+import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage, type Shape } from "../shared/protocol.js";
+import { retypedFields } from "../shared/shapeLook.js";
 import { type Person, TestServer } from "./testkit.js";
 
 /**
@@ -54,7 +55,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
 let server: TestServer;
 let tokens: Record<string, string>;
 /** Signed-in people whose assistants may edit: one for each test that has one, since the rate limit is per person. */
-const EDITORS = Array.from({ length: 60 }, (_, i) => `Ada${i + 1}`);
+const EDITORS = Array.from({ length: 70 }, (_, i) => `Ada${i + 1}`);
 let editor = 0;
 const assistantThatEdits = () => server.assistant(tokens[EDITORS[editor++]!]!);
 
@@ -737,6 +738,51 @@ describe("shapes and frames", () => {
     await expect(assistant.call("update_item", { canvasId, itemId: item.id, title: "Hi" })).rejects.toThrow("A shape has no title.");
     await assistant.call("undo_last_change", { canvasId });
     expect((await opened(canvasId, "shape"))[0]).toMatchObject({ type: "ellipse", fill: "#ff0000", w: item.w, h: item.h });
+    await assistant.leave();
+  });
+
+  it.each([
+    ["rightwards", { x: 100, y: 100, w: 200, h: 0 }],
+    ["leftwards", { x: 300, y: 100, w: -200, h: 0 }],
+    ["up and to the left", { x: 300, y: 300, w: -200, h: -200 }],
+  ])("keep their comments where they are when a line drawn %s becomes a box, and back", async (_way, line) => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const made = itemIn("shape", await bo.ask({ type: "shape.create", shapeType: "line", ...line })) as unknown as Shape;
+    const middle = { x: line.x + line.w / 2, y: line.y + line.h / 2 };
+    const threadId = await pin(bo, made.id, { x: middle.x - 10, y: middle.y - 10 });
+    const pinned = async () => {
+      const visitor = await server.person("Visitor", canvasId);
+      const { anchor } = (await visitor.sees("snapshot")).threads.find((t) => t.id === threadId)!;
+      visitor.leave();
+      return { x: anchor.x, y: anchor.y };
+    };
+    // As the app sends it, and its undo.
+    const box = await bo.ask({ type: "shape.update", shapeId: made.id, shapeType: "rect", ...retypedFields(made, "rect") });
+    expect(itemIn("shape", box).w).toBe(200);
+    await bo.settled();
+    expect(await pinned()).toEqual(middle);
+    await bo.ask({ type: "shape.update", shapeId: made.id, shapeType: "line", ...line });
+    await bo.settled();
+    expect(await pinned()).toEqual(middle);
+    // Only resized from its far corner, it leaves them too.
+    await bo.ask({ type: "shape.update", shapeId: made.id, w: line.w * 2, h: line.h });
+    await bo.settled();
+    expect(await pinned()).toEqual(middle);
+    await bo.ask({ type: "shape.update", shapeId: made.id, w: line.w, h: line.h });
+    await bo.settled();
+    // By an assistant, and undone.
+    await assistant.call("update_item", { canvasId, itemId: made.id, style: { shapeType: "ellipse" } });
+    await bo.settled();
+    expect(await pinned()).toEqual(middle);
+    await assistant.call("undo_last_change", { canvasId });
+    await bo.settled();
+    expect(await pinned()).toEqual(middle);
+    // Moved as it becomes a box, it takes them along.
+    const { x, y } = { x: line.x + 1000, y: line.y + 500 };
+    await bo.ask({ type: "shape.update", shapeId: made.id, shapeType: "rect", ...retypedFields({ ...made, x, y }, "rect") });
+    await bo.settled();
+    expect(await pinned()).toEqual({ x: middle.x + 1000, y: middle.y + 500 });
     await assistant.leave();
   });
 
