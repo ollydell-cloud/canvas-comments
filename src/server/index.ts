@@ -120,7 +120,7 @@ import {
 } from "./checklists.js";
 import { STARTING_CHECKLISTS, checklistHeight } from "../shared/checklist.js";
 import {
-  type ModelChange,
+  MODEL_RULES,
   type StoredModel,
   cleanExtractParts,
   cleanModelFields,
@@ -130,7 +130,7 @@ import {
   extractModel,
   modelSubject,
   publicModel,
-  updateModel,
+  wholeLook,
 } from "./models.js";
 import { type StoredWidget, cleanWidgetFields, createWidget, publicWidget, WIDGET_RULES } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
@@ -152,7 +152,7 @@ import {
 } from "./notes.js";
 import { cleanDiagramFields, createDiagram, DIAGRAM_RULES, publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, VIDEO_RULES } from "./videos.js";
-import { EDIT_WINDOW_MS, type ItemOutlet, pairedSize, type SharedKind, SharedItems } from "./sharedItems.js";
+import { type AssistantChanges, EDIT_WINDOW_MS, type ItemOutlet, pairedSize, type SharedKind, SharedItems } from "./sharedItems.js";
 import {
   type AssistantChange,
   addMessage,
@@ -187,7 +187,6 @@ import {
   type McpData,
   type McpWrites,
   refuseLook,
-  wholeLook,
   type PinAt,
   readTools,
   threadView,
@@ -1331,7 +1330,7 @@ const WRITES: McpWrites = {
     const steps: BatchStep[] = [];
     const change = async (f: McpItem, to: ItemChanges) => {
       const before = snapshot(f);
-      if (await applyItemChanges(author, canvas.id, f, to)) steps.push({ before, after: snapshot(f) });
+      if (await applyItemChanges(author, f, to)) steps.push({ before, after: snapshot(f) });
     };
     try {
       await change(found, changes);
@@ -1366,7 +1365,7 @@ const WRITES: McpWrites = {
       for (const [i, m] of moves.entries()) {
         const f = found[i]!;
         const before = snapshot(f);
-        if (await applyItemChanges(author, canvas.id, f, { x: m.x, y: m.y, w: m.w, h: m.h })) steps.push({ before, after: snapshot(f) });
+        if (await applyItemChanges(author, f, { x: m.x, y: m.y, w: m.w, h: m.h })) steps.push({ before, after: snapshot(f) });
       }
     } finally {
       if (steps.length > 0) keepChange(canvas.id, author, steps);
@@ -1398,7 +1397,7 @@ const WRITES: McpWrites = {
     try {
       for (const [i, f] of found.entries()) {
         const before = snapshot(f);
-        if (await applyItemChanges(author, canvas.id, f, { z: base + i })) steps.push({ before, after: snapshot(f) });
+        if (await applyItemChanges(author, f, { z: base + i })) steps.push({ before, after: snapshot(f) });
       }
     } finally {
       if (steps.length > 0) keepChange(canvas.id, author, steps);
@@ -1444,7 +1443,7 @@ const WRITES: McpWrites = {
     const befores = (found as McpItem[]).map(snapshot);
     const deleted: { id: string; kind: McpItem["kind"] }[] = [];
     for (const f of found as McpItem[]) {
-      await softDelete(author, canvas.id, f);
+      await SHARED[f.kind].remove(f.item, author);
       deleted.push({ id: f.item.id, kind: f.kind });
     }
     keepChange(
@@ -1486,7 +1485,7 @@ const WRITES: McpWrites = {
     );
     back.forEach(() => limitWrite(author, "notes"));
     const befores = back.map(snapshot);
-    for (const f of back) await bringBack(author, canvas.id, f);
+    for (const f of back) await SHARED[f.kind].bringBack(f.item, author);
     if (back.length > 0)
       keepChange(
         canvas.id,
@@ -1629,7 +1628,7 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
   video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
   widget: { count: (c) => widgets.count(c), max: WIDGET_RULES.max, name: WIDGET_RULES.plural },
-  model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
+  model: { count: (c) => models.count(c), max: MODEL_RULES.max, name: MODEL_RULES.plural },
   stroke: { count: (c) => strokes.count(c), max: STROKE_RULES.max, name: STROKE_RULES.plural },
 };
 
@@ -1661,11 +1660,12 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
 };
 
 const sharedShapes = new SharedItems(SHAPE_RULES, shapes, ITEM_OUTLET);
+const sharedModels = new SharedItems(MODEL_RULES, models, ITEM_OUTLET);
 
-/** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
+/** Every kind of item, changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
 const SHARED: Record<
   SharedKind,
-  SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget | StoredStroke | StoredShape, Asker>
+  SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget | StoredStroke | StoredShape | StoredModel, Asker>
 > = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
@@ -1674,13 +1674,13 @@ const SHARED: Record<
   checklist: new SharedItems(CHECKLIST_RULES, checklists, ITEM_OUTLET),
   stroke: new SharedItems(STROKE_RULES, strokes, ITEM_OUTLET),
   shape: sharedShapes,
+  model: sharedModels,
   // Feeds only the changed widget showed stop, and ones new to the canvas start and are sent to everyone on it.
   widget: new SharedItems(WIDGET_RULES, widgets, ITEM_OUTLET, (canvasId) => {
     const before = feedsOn(canvasId);
     return () => widgetsChanged(canvasId, before);
   }),
 };
-const isShared = (f: McpItem): f is Extract<McpItem, { kind: SharedKind }> => f.kind in SHARED;
 
 /** An item as the MCP tools answer with it: as clients see it. */
 function mcpPublic(f: McpItem): ChangedItem {
@@ -1851,7 +1851,7 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
   if (made.length > 1) return record(canvasId, "items.added", author, { count: made.length }, made[0]!.item.createdAt);
   const f = made[0]!;
   if (f.kind === "stroke") return recordStroke(f.item, "stroke.added", author, f.item.createdAt); // lines drawn in a row are one entry
-  const subject = f.kind === "note" ? undefined : itemSubject(f);
+  const subject = f.kind === "note" ? undefined : SHARED[f.kind].rules.subject(f.item);
   await record(canvasId, `${f.kind}.added`, author, { [`${f.kind}Id`]: f.item.id, ...(subject !== undefined && { subject }) }, f.item.createdAt);
 }
 
@@ -1883,13 +1883,6 @@ function refuseFields(
         ? ": the tools only move, resize and layer it"
         : "";
   throw new UserError(`${KIND_NAMES[found.kind]} has no ${given.join(" or ")}${only}.`);
-}
-
-/** Fields applyItemChanges() takes besides the tools' own: the layer order, and a model's part and piece, which only undo brings back. */
-interface RestoredFields {
-  z?: number;
-  part?: string | null;
-  piece?: number | null;
 }
 
 /** A library model's id from an assistant, or an error that says where to find them. */
@@ -1945,58 +1938,10 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
  * Changes some of a live item's fields, as `author`, with the same rules, saving, broadcast,
  * pinned-comment moves and history as its WebSocket update. True if anything changed. For update_item, move_items, arrange_items and undo.
  */
-async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look });
-  if (isShared(found)) return SHARED[found.kind].change(found.item, changes, author);
-  /** Comments pinned to the item go with it, as when it's dragged. */
-  const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
-  switch (found.kind) {
-    case "model": {
-      const model = found.item;
-      const from = { x: model.x, y: model.y };
-      const done = updateModel(
-        model,
-        cleanModelFields({ assetId, part, piece, x, y, z, ...pairedSize(model, w, h, false), ...wholeLook(look, model) }),
-        author,
-      );
-      if (done.length === 0) return false;
-      await models.put(model);
-      broadcast({ type: "model.upsert", model: publicModel(model) }, canvasId);
-      if (done.includes("position")) await moveThreads(model.id, from, model);
-      for (const c of done) await recordModelChange(model, c, author);
-      return true;
-    }
-  }
-}
-
-/** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
-async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
-  if (isShared(f)) return SHARED[f.kind].remove(f.item, author);
-  const at = new Date().toISOString();
-  f.item.deletedAt = at;
-  f.item.deletedBy = author;
-  switch (f.kind) {
-    case "model":
-      await models.put(f.item);
-      broadcast({ type: "model.remove", modelId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "model.deleted", author, { modelId: f.item.id, subject: modelSubject(f.item) }, at);
-      break;
-  }
-}
-
-/** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
-async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
-  if (isShared(f)) return SHARED[f.kind].bringBack(f.item, author);
-  f.item.deletedAt = null;
-  f.item.deletedBy = null;
-  switch (f.kind) {
-    case "model":
-      await models.put(f.item);
-      broadcast({ type: "model.upsert", model: publicModel(f.item) }, canvasId);
-      await record(canvasId, "model.restored", author, { modelId: f.item.id, subject: modelSubject(f.item) });
-      break;
-  }
+async function applyItemChanges(author: string, found: McpItem, changes: AssistantChanges): Promise<boolean> {
+  const { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model, look } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model, look });
+  return SHARED[found.kind].change(found.item, changes, author);
 }
 
 /** One item in an assistant's last change: as it was before, and as the change left it. */
@@ -2063,7 +2008,7 @@ async function relayout(author: string, canvasId: string, before: LaidItem[] | n
     if (!found || found.item.deletedAt !== null) continue;
     const was = snapshot(found);
     const to = dx || dy ? { x: Math.round((found.item.x + dx) * 10) / 10, y: Math.round((found.item.y + dy) * 10) / 10 } : {};
-    if (await applyItemChanges(author, canvasId, found, { ...to, ...size })) moved.push({ before: was, after: snapshot(found) });
+    if (await applyItemChanges(author, found, { ...to, ...size })) moved.push({ before: was, after: snapshot(found) });
   }
   return moved;
 }
@@ -2121,7 +2066,7 @@ function agentAdded(canvasId: string, owner: string, made: readonly McpItem[]): 
 }
 
 /** The fields to put an item back as it was, for applyItemChanges(). */
-function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
+function fieldsOf(f: McpItem): AssistantChanges {
   switch (f.kind) {
     case "note":
       return { x: f.item.x, y: f.item.y, z: f.item.z, text: f.item.text, color: f.item.color };
@@ -2236,7 +2181,7 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
       if (kept || !fields) skipped.add(itemId);
       if (!fields) continue;
       try {
-        if (!(await applyItemChanges(owner, canvasId, current, fields))) continue;
+        if (!(await applyItemChanges(owner, current, fields))) continue;
       } catch (err) {
         if (!(err instanceof UserError)) throw err;
         if (!kept) skipped.add(itemId); // its old fields don't fit what others made of it since
@@ -2248,16 +2193,16 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
       skipped.add(itemId); // it was added, brought back or deleted, and someone has worked on it since
       continue;
     } else if (leftLive) {
-      await softDelete(owner, canvasId, current); // it was added or brought back
+      await SHARED[current.kind].remove(current.item, owner); // it was added or brought back
     } else {
       const full = ROOM[current.kind].count(canvasId) >= ROOM[current.kind].max;
       if (!wasLive || !restorable(current.item) || full) {
         skipped.add(itemId);
         continue;
       }
-      await bringBack(owner, canvasId, current); // it was deleted, maybe after other changes in the same answer
+      await SHARED[current.kind].bringBack(current.item, owner); // it was deleted, maybe after other changes in the same answer
       const { fields } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
-      if (fields) await applyItemChanges(owner, canvasId, current, fields);
+      if (fields) await applyItemChanges(owner, current, fields);
     }
     undone.add(itemId);
     boxes.push(boxOf(current));
@@ -2358,23 +2303,6 @@ function carriedWhileLocked(canvas: Canvas, changes: readonly ItemPlacementChang
     if (own && frames && Math.abs(own.dx - frames.dx) <= 0.2 && Math.abs(own.dy - frames.dy) <= 0.2) along.add(c.id);
   }
   return along;
-}
-
-/** An item's words or name, for the history. */
-function itemSubject(f: McpItem): string | undefined {
-  switch (f.kind) {
-    case "image":
-    case "video":
-    case "diagram":
-    case "note":
-    case "checklist":
-    case "widget":
-    case "stroke":
-    case "shape":
-      return SHARED[f.kind].rules.subject(f.item);
-    case "model":
-      return modelSubject(f.item);
-  }
 }
 
 /** Each item kind's store, to find an item of any kind by its id (items.update, items.delete, items.restore). */
@@ -2675,45 +2603,6 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
   } catch (err) {
     if (!(err instanceof UserError)) console.error("Posting a mention's reply failed:", err instanceof Error ? err.name : "unknown");
   }
-}
-
-/** Sends a model change to the canvas's clients; the sender's copy carries the request id. */
-function publishModel(ws: WebSocket, msg: Extract<ServerMessage, { type: "model.upsert" | "model.remove" | "models.change" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A 3D model on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
-function requireModel(ws: WebSocket, modelId: unknown) {
-  const canvas = currentCanvas(ws);
-  const model = typeof modelId === "string" ? models.find(canvas.id, modelId) : undefined;
-  if (!model || model.deletedAt !== null) throw new UserError("That model no longer exists.");
-  return model;
-}
-
-/**
- * Records a change to a model. A new layer order isn't recorded, as for notes. New looks or
- * reshapings by the same person to the same model within EDIT_WINDOW_MS of the last such
- * entry are one entry: trying colours, shapes or orientations is one change.
- */
-async function recordModelChange(model: StoredModel, change: ModelChange, author: string): Promise<void> {
-  if (change === "order") return;
-  const type =
-    change === "look"
-      ? "model.edited"
-      : change === "shape"
-        ? "model.reshaped"
-        : change === "orientation"
-          ? "model.turned"
-          : change === "position"
-            ? "model.moved"
-            : "model.resized";
-  if (type === "model.edited" || type === "model.reshaped" || type === "model.turned") {
-    const last = (await history.read(model.canvasId)).at(-1);
-    if (last?.type === type && last.modelId === model.id && last.by === author && Date.parse(model.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS) return;
-  }
-  await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
 }
 
 /** Records a stroke being drawn or erased, unless the last line in the history says the same of this person, less than EDIT_WINDOW_MS before. */
@@ -3388,8 +3277,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
       for (const { id, x, y } of msg.items === undefined || (Array.isArray(msg.items) && msg.items.length === 0) ? [] : cleanPlacementChanges(msg.items)) {
         const found = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
-        if (found && x !== undefined)
-          await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, frame.canvasId, found, { x, y }));
+        if (found && x !== undefined) await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, found, { x, y }));
       }
       // Its size goes with its layout: one line in the history.
       await sharedShapes.update(frame, { ...fields }, author, { ws, requestId: cleanRequestId(msg.requestId) }, "size");
@@ -3417,7 +3305,8 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       publish(ws, canvas.id, { type: "canvas.upsert", canvas }, cleanRequestId(msg.requestId));
       for (const type of types) {
         const ids = changed[type];
-        const subject = ids.length === 1 ? itemSubject(mcpItem(canvas.id, ids[0]!)!) : undefined;
+        const only = ids.length === 1 ? mcpItem(canvas.id, ids[0]!)! : undefined;
+        const subject = only && SHARED[only.kind].rules.subject(only.item);
         await record(canvas.id, type, author, { count: ids.length, ...(subject && { subject }) });
       }
       return;
@@ -3617,56 +3506,14 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "widget.delete":
     case "widget.restore":
       return SHARED.widget.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "model.update": {
-      const fields = cleanModelFields(msg);
-      await requireModelFile(fields.assetId);
-      const model = requireModel(ws, msg.modelId);
-      const from = { x: model.x, y: model.y };
-      const changes = updateModel(model, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "model.upsert", model: publicModel(model), requestId });
-        return;
-      }
-      await models.put(model);
-      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, requestId);
-      if (changes.includes("position")) {
-        // Comments pinned to the model go with it.
-        const moved = moveNoteThreads(store.list(model.canvasId), model.id, model.x - from.x, model.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, model.canvasId);
-      }
-      for (const change of changes) await recordModelChange(model, change, author);
-      return;
-    }
-    case "model.delete": {
-      const model = requireModel(ws, msg.modelId);
-      model.deletedAt = new Date().toISOString();
-      model.deletedBy = author;
-      await models.put(model);
-      publishModel(ws, { type: "model.remove", modelId: model.id, by: author }, cleanRequestId(msg.requestId));
-      await record(model.canvasId, "model.deleted", author, { modelId: model.id, subject: modelSubject(model) }, model.deletedAt);
-      return;
-    }
-    case "model.restore": {
-      const canvas = currentCanvas(ws);
-      const model = typeof msg.modelId === "string" ? models.find(canvas.id, msg.modelId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (model && model.deletedAt === null) {
-        if (requestId) send(ws, { type: "model.upsert", model: publicModel(model), requestId }); // already back
-        return;
-      }
-      if (!model || !restorable(model)) throw new UserError("That model was deleted too long ago to bring back.");
-      if (models.count(canvas.id) >= LIMITS.modelsMax) throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models.`);
-      model.deletedAt = null;
-      model.deletedBy = null;
-      await models.put(model);
-      publishModel(ws, { type: "model.upsert", model: publicModel(model) }, requestId);
-      await record(canvas.id, "model.restored", author, { modelId: model.id, subject: modelSubject(model) });
-      return;
-    }
+    case "model.update":
+      await requireModelFile(cleanModelFields(msg).assetId); // first: it waits, and the model may change meanwhile
+    // falls through
+    case "model.delete":
+    case "model.restore":
+      return SHARED.model.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "model.extract": {
-      const model = requireModel(ws, msg.modelId);
+      const model = sharedModels.require(currentCanvas(ws).id, msg.modelId);
       const parts = extractModel(model, cleanExtractParts(msg.parts), author);
       if (models.count(model.canvasId) - 1 + parts.length > LIMITS.modelsMax)
         throw new UserError(`A canvas can hold at most ${LIMITS.modelsMax} 3D models: there's no room for this one's parts.`);
@@ -3675,7 +3522,11 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       model.deletedAt = parts[0]!.createdAt;
       model.deletedBy = author;
       await models.putAll(model.canvasId, [model, ...parts]);
-      publishModel(ws, { type: "models.change", models: parts.map(publicModel), removed: [model.id], by: author }, cleanRequestId(msg.requestId));
+      ITEM_OUTLET.publish(
+        model.canvasId,
+        { type: "models.change", models: parts.map(publicModel), removed: [model.id], by: author },
+        { ws, requestId: cleanRequestId(msg.requestId) },
+      );
       await record(model.canvasId, "model.extracted", author, { modelId: model.id, subject: modelSubject(model) }, model.deletedAt);
       return;
     }
@@ -3704,7 +3555,11 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         m.deletedBy = author;
       }
       await models.putAll(canvas.id, []);
-      publishModel(ws, { type: "models.change", models: back.map(publicModel), removed: away.map((m) => m.id), by: author }, cleanRequestId(msg.requestId));
+      ITEM_OUTLET.publish(
+        canvas.id,
+        { type: "models.change", models: back.map(publicModel), removed: away.map((m) => m.id), by: author },
+        { ws, requestId: cleanRequestId(msg.requestId) },
+      );
       // Undoing an extraction brings the whole model back; redoing it takes the model apart again.
       // The model taken apart is the one nearest whole: a whole model, else a whole part, among what changed.
       const depth = (m: StoredModel) => (m.part === null ? 0 : m.piece === null ? 1 : 2);

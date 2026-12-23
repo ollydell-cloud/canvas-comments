@@ -18,7 +18,9 @@ import {
   modelPart,
   sameMaterials,
 } from "../shared/modelLibrary.js";
+import type { ModelLook } from "./mcp.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import { type ItemRules, pairedSize } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** A 3D model as saved: deleted ones are kept for LIMITS.trashTtlMs, for model.restore (undo). */
@@ -373,6 +375,54 @@ export function publicModel({ deletedAt: _deletedAt, deletedBy: _deletedBy, job:
 
 /** A model's name in the library, for History ("Torus knot", "Bar stool seat", "Bar stool legs, piece 2"). */
 export const modelSubject = (model: { assetId: string; part: string | null; piece: number | null; name?: string | null }) => modelName(model);
+
+/** The parts of a look, a shape or an orientation, that were given. */
+const onlyGiven = <T extends object>(value: T): Partial<T> => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as Partial<T>;
+
+/** An assistant's look with its shape and orientation whole, as cleanModelFields() wants them: what isn't given comes from `base`. */
+export function wholeLook(look: ModelLook | undefined, base: { shape: ModelShape; orientation: ModelOrientation }) {
+  if (!look) return {};
+  const { shape, orientation, ...rest } = look;
+  return {
+    ...rest,
+    ...(shape && { shape: { ...base.shape, ...onlyGiven(shape) } }),
+    ...(orientation && { orientation: { ...base.orientation, ...onlyGiven(orientation) } }),
+  };
+}
+
+/**
+ * What's particular to 3D models when one is changed, deleted or brought back (sharedItems.ts). That
+ * another's file is there is checked first, in index.ts (requireModelFile()), as it takes a moment.
+ */
+export const MODEL_RULES: ItemRules<StoredModel, ModelChange> = {
+  kind: "model",
+  name: "model",
+  plural: "3D models",
+  max: LIMITS.modelsMax,
+  update: (model, fields, author) => updateModel(model, cleanModelFields(fields), author),
+  // Given only a width or a height, the other stays as it is.
+  fromAssistant: (model, { x, y, w, h, z, model: assetId, part, piece, look }) => ({
+    assetId,
+    part,
+    piece,
+    x,
+    y,
+    z,
+    ...pairedSize(model, w, h, false),
+    ...wholeLook(look, model),
+  }),
+  toPublic: publicModel,
+  subject: modelSubject,
+  history: {
+    look: "model.edited",
+    shape: "model.reshaped",
+    orientation: "model.turned",
+    position: "model.moved",
+    size: "model.resized",
+    order: null,
+  },
+  folds: ["model.edited", "model.reshaped", "model.turned"], // colours, shapes and turns are tried out
+};
 
 /** Where one part, or one piece of a part, goes when a model is taken apart (model.extract): its frame, cleaned. */
 export interface ExtractedPart {

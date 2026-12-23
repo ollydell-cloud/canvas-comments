@@ -23,10 +23,9 @@ import {
   type McpWrites,
   refuseLook,
   threadView,
-  wholeLook,
   writeTools,
 } from "./mcp.js";
-import { createModel, publicModel } from "./models.js";
+import { createModel, publicModel, wholeLook } from "./models.js";
 import { UserError } from "./threads.js";
 
 const ORIGIN = "https://example.test";
