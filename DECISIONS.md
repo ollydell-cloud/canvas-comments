@@ -1712,9 +1712,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Then notes (23 Dec 2026),** the most used kind. They needed one: `subject()` is told which history line it's for, as a note's edits leave out its words.
 - **Then checklists (23 Dec 2026).** They needed two: `fromPerson`, for a message of their own (`checklist.tick`), and a change that carries words for the history, the task that was ticked. A tick is a change like any other, so an assistant's edit can hold several.
 - **Then widgets (23 Dec 2026).** They needed one, outside the rules: `around`, given where the kind is set up in `index.ts`, which starts and stops the feeds a change adds or leaves unused.
-- **Then highlighter strokes (23 Dec 2026).** They needed one: `leavesComments`, as comments don't go along with a line. Erasing changes several strokes at once and stays in `index.ts`.
+- **Then highlighter strokes (23 Dec 2026).** They needed one: `leavesComments`, as comments don't go along with a line. Erasing changes several strokes at once and stays apart (now in `itemMessages.ts`, decision 156).
 - **Then shapes and frames (23 Dec 2026),** after the pen tool. `leavesComments` became a question about the change, as comments stay on a freeform shape that's redrawn but follow one that's moved. A frame's layout is an update too, whose new size has no line of its own (`unsaid`). `leavesComments` is now `commentsMove`, how far they go: a line that becomes a box has another corner for its `x` and `y`, so its comments follow its middle instead.
-- **Then 3D models (23 Dec 2026),** the last. They needed nothing new. A change can wait for an uploaded file, but `index.ts` waits before it asks for the model, as it did before, so the shared path still changes an item in one go. Taking a model apart, and undoing that, changes several at once and stays in `index.ts`.
+- **Then 3D models (23 Dec 2026),** the last. They needed nothing new. A change can wait for an uploaded file, but `index.ts` waits before it asks for the model, as it did before, so the shared path still changes an item in one go. Taking a model apart, and undoing that, changes several at once and stays apart (now in `itemMessages.ts`).
 - **Tests of the whole server:** `index.ts` had none, and moving code without them would rely on trying everything by hand.
 
 **Cost:**
@@ -1791,7 +1791,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Then canvases (23 Dec 2026):** creating, copying, renaming, locking and deleting one, its look and its thumbnail are in `canvasMessages.ts`, with an interface of its own, `CanvasServer`. The two interfaces share only sending and recording, so they stay apart. `canvasMessages.test.ts` checks the data folder too: deleting a canvas must leave nothing of it, and touch nothing else. Telling everyone it's gone, and forgetting what's only in memory, stays in `index.ts` (`closed()`).
 
-**Not moved:** assistants' comments (`MCP_WRITES`), robots' and the built-in assistants' replies still save, send and record by themselves in `index.ts`.
+**Then items (23 Dec 2026):** `itemMessages.ts`, with `ItemServer`. Most of its messages are about one item and go to the kind's `SharedItems` (decision 152); what it does itself touches several at once: a selection, hiding and locking, the eraser, taking 3D models apart, a frame's layout. Each item of a selection still goes through `handle()`, so locks are checked in one place. Undoing an erase and undoing taking a model apart had the same code twice for choosing what comes back; that's one function now.
+
+**Not moved:** the assistant panel's messages (`assistant.*`), and assistants' comments (`MCP_WRITES`), robots' and the built-in assistants' replies still save, send and record by themselves in `index.ts`.
 
 **Revisit when:** a second area needs nearly the same interface: then share it.
 
