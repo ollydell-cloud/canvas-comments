@@ -423,7 +423,6 @@ sidebar_label: Project structure
 ├── browser-tests/             The app in Chrome, one or two people at once: comments, items, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
-├── railway.json               Railway build, start and health check
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)
 ├── REVIEWERS.md               A guide for reviewers: the submitted version, where to look first, what came after
 ├── DECISIONS.md               Product and technical decisions, with reasons

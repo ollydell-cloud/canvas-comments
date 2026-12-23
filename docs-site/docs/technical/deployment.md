@@ -10,7 +10,7 @@ sidebar_label: Deployment and CI
 1. A commit is pushed to `main`.
 2. **GitHub Actions CI** (`.github/workflows/ci.yml`) runs on every pull request and push. The repository's **CI** ruleset requires its `check` job before anything merges into `main`, so a pull request with auto-merge on merges once it passes, and one that fails stays open. Auto-merge has to be turned on before `check` passes, in little over a minute: GitHub refuses it on a pull request that's ready to merge, so it's turned on as the pull request is opened (see [Opening a pull request](#opening-a-pull-request)). It installs dependencies, then runs `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, and `npm run build`, which includes the docs and the website. A broken link in the docs fails the build. The build gets `GITHUB_TOKEN`, so the website's changelog can fetch the releases without GitHub's anonymous rate limit; on Railway it fetches without one, and if that fails the changelog links to GitHub instead.
 3. **Railway** is connected to the repository with **Wait for CI** on, so it deploys only once CI has passed.
-4. Railway runs the build command from `railway.json`, starts the server, and switches traffic over once `GET /healthz` responds. It then stops the previous version.
+4. Railway runs the [build command](#railway-configuration) from its settings, starts the server, and switches traffic over once `GET /healthz` responds. It then stops the previous version.
 
 Website: https://canvas-comments-production.up.railway.app. The app is at `/dashboard` and the documentation at `/docs/` on the same address.
 
@@ -38,16 +38,16 @@ For AI agents and anyone else shipping a finished change (when to, and when to a
 
 ## Railway configuration
 
-`railway.json`:
+Entered in the canvas service's **Settings** in Railway, as no file in the repository sets them:
 
 | Setting | Value |
 |---|---|
-| Build command | Installs the docs and website dependencies, then `npm run build` |
-| Start command | `node dist/node/server/index.js`: Node directly, not `npm start` (see below) |
-| Health check | `/healthz` |
-| Restart policy | On failure |
+| Custom Build Command | `npm ci --prefix docs-site && npm ci --prefix site && npm run build` |
+| Custom Start Command | `node dist/node/server/index.js`: Node directly, not `npm start` (see [Clean shutdown](#clean-shutdown)) |
+| Healthcheck Path | `/healthz` |
+| Restart Policy | On failure |
 
-**Before 1 January 2027:** `railway.json` is Railway's Config as Code, which is deprecated: Railway stops reading it after its cutoff, given as 1 January 2027 in its [Config as Code docs](https://docs.railway.com/deploy/config-as-code). Before then, enter the four settings above in the canvas service's **Settings** (or move them to Railway's Infrastructure as Code, `.railway/railway.ts`, with `railway config migrate`), clear its config file path, then delete `railway.json`. Until that's done, the file overrides those settings.
+They used to be in `railway.json`. Railway's [Config as Code](https://docs.railway.com/deploy/config-as-code) is deprecated, and it stops reading such files on 1 January 2027. Don't add one back: until then it would override these settings, even with the service's config file path empty, because Railway looks for a file with that name by itself.
 
 **Node version:** 26, the current LTS. Railway's builder, [Railpack](https://railpack.com/languages/node), takes it from `engines.node` in `package.json` (`^26`: the latest 26.x), which it reads before `.nvmrc`; CI and `nvm` read `.nvmrc` (`26`). So all three run the same major version and pick up its patch releases. Railpack skips releases less than two weeks old, so a new patch reaches Railway a little later. The build log shows the version it installed. A `RAILPACK_NODE_VERSION` variable in Railway would override both. To move to a new major version, change `.nvmrc` and `engines.node` in both `package.json` files together.
 
@@ -62,7 +62,7 @@ On the service:
 
 The live data feeds can run as a second service in the same Railway project, from the same repository (see [Live data](live-data.md#the-feeds-service)). Until it's set up, the canvas server runs them itself, so nothing breaks before or during the move.
 
-Railway no longer lets a new service read a config file such as `railway.json` (its Config as Code is deprecated, and new services can't opt in), so the feeds service's settings are entered in its **Settings** in Railway:
+The feeds service's settings are entered in its **Settings** in Railway too:
 
 | Setting | Value |
 |---|---|

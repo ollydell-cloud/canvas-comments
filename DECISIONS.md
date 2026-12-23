@@ -88,7 +88,7 @@ Each entry says what we chose, why, what it costs, and what would make us change
 
 ### 10. Railway, one instance, with a volume
 
-**Decision:** The app is hosted on Railway as a single instance, with a volume mounted at `/data`. The server finds the volume automatically from `RAILWAY_VOLUME_MOUNT_PATH`. `railway.json` sets the build command, start command and health check.
+**Decision:** The app is hosted on Railway as a single instance, with a volume mounted at `/data`. The server finds the volume automatically from `RAILWAY_VOLUME_MOUNT_PATH`. The build command, start command and health check are in the service's settings in Railway (in `railway.json` until December 2026, when Railway was about to stop reading it).
 
 **Why:** It is cheap and quick to set up, and the volume keeps comments across deploys. A single instance is a requirement of decision 9.
 
