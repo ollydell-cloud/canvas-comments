@@ -16,8 +16,8 @@ import { TokenStore } from "./tokens.js";
 
 const START_MS = 20_000;
 const WAIT_MS = 5_000;
-/** How long nothing must come for things to have settled(). */
-const QUIET_MS = 40;
+/** How long nothing must come for things to have settled(): longer than a save takes on a busy machine, such as CI's, where 40 was too short. */
+const QUIET_MS = 120;
 /** Signs the test server's sessions, for signedIn(). */
 const SESSION_SECRET = "a secret only the tests use, long enough";
 
