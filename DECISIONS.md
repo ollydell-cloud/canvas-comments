@@ -1777,6 +1777,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** SVG import is built (item 5 of "Found by using it"), or assistants need exact arcs.
 
+### 156. Messages are handled in a file per area, starting with comments and threads
+
+**Decision:** What the server does with people's messages about comments and threads is in `threadMessages.ts`, not in `handle()` in `index.ts`. `handle()` still says hello, checks who's asking and refuses changes to locked items, then passes these messages on. What the file needs from the rest of the server, such as sending and saving, is one interface, `ThreadServer`, filled in by `index.ts`.
+
+**Why:**
+- **`handle()` was one function of 750 lines,** and most features change it, so finding and changing one part meant reading around the others.
+- **Comments first:** they're the heart of the app, and they lean on the rest of the server in few places.
+- **An interface, not imports from `index.ts`:** `index.ts` starts the server when it's imported, and the list shows at a glance what an area can touch.
+- **Tests first:** `threadMessages.test.ts` was written before the move, on a real server, and passed on the code as it was.
+
+**Cost:** one more place to look, and an interface to extend when an area needs something new.
+
+**Not moved:** assistants' comments (`MCP_WRITES`), robots' and the built-in assistants' replies still save, send and record by themselves in `index.ts`.
+
+**Revisit when:** a second area needs nearly the same interface: then share it.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
