@@ -14,6 +14,8 @@ import {
   type FrameLayout,
   LAYOUT_ALIGNS,
   LAYOUT_DIRECTIONS,
+  LAYOUT_JUSTIFIES,
+  LAYOUT_LENGTHS,
   type Diagram,
   type Note,
   type NoteColor,
@@ -54,7 +56,7 @@ import {
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
-import { type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
+import { canStretch, type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { framesOf } from "../shared/frames.js";
 import { boxOfPoints, canvasPoints, cornersOf, smoothCurves } from "../shared/path.js";
 import { shapeBox } from "./shapes.js";
@@ -365,7 +367,7 @@ export function canvasBoxes(
   data: McpData,
   canvasId: string,
   template: CanvasSummary["template"],
-): (Box & Pick<LaidItem, "layout" | "loose"> & { id: string; kind: string; frame?: true })[] {
+): (Box & Pick<LaidItem, "layout" | "loose" | "own" | "stretchy"> & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   return [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
@@ -375,9 +377,11 @@ export function canvasBoxes(
     ...data.images(canvasId).map((i) => box("image", i)),
     ...data.widgets(canvasId).map((w) => box("widget", w)),
     ...data.models(canvasId).map((m) => box("model", m)),
-    ...data
-      .shapes(canvasId)
-      .map((s) => ({ ...box("shape", { id: s.id, ...shapeBox(s) }), ...(s.type === "frame" && { frame: true as const, layout: s.layout }) })),
+    ...data.shapes(canvasId).map((s) => ({
+      ...box("shape", { id: s.id, ...shapeBox(s) }),
+      stretchy: canStretch(s),
+      ...(s.type === "frame" && { frame: true as const, layout: s.layout, own: s.ownSizes }),
+    })),
     ...data.strokes(canvasId).map((s) => ({ ...box("stroke", s), loose: true })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
@@ -927,12 +931,34 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       direction: z.enum(LAYOUT_DIRECTIONS).optional().describe("row (left to right) or column (top to bottom)."),
       gap: z.number().min(0).max(LIMITS.layoutSpaceMax).optional().describe(`Between items. Default ${LAYOUT_DEFAULTS.gap}.`),
       padding: z.number().min(0).max(LIMITS.layoutSpaceMax).optional().describe(`Between the items and the frame's edges. Default ${LAYOUT_DEFAULTS.padding}.`),
-      align: z.enum(LAYOUT_ALIGNS).optional().describe("Across the row or column. Default start."),
+      align: z
+        .enum(LAYOUT_ALIGNS)
+        .optional()
+        .describe("Across the row or column. stretch makes boxes, text and frames in it as wide as a column, or as high as a row. Default start."),
+      length: z
+        .enum(LAYOUT_LENGTHS)
+        .optional()
+        .describe(
+          "Along it: fit (the default) makes the frame as long as its items need; fixed keeps the length you give it with w (a row) or h (a column), longer only if it must be.",
+        ),
+      justify: z
+        .enum(LAYOUT_JUSTIFIES)
+        .optional()
+        .describe(
+          "Along a fixed length: start (the default), center, end, between (the first and last at the ends, such as a header's logo and buttons), or stretch (boxes, text and frames share the length evenly, such as equal cards).",
+        ),
+      wrap: z
+        .boolean()
+        .optional()
+        .describe(
+          "true goes on in a new line when there's no more room, for a grid of cards; the frame is then as high as its lines need. The length is fixed.",
+        ),
     })
     .nullable()
     .describe(
-      "A frame's auto-layout: it keeps the items in it in a row or column, evenly spaced, and is as long as they need; null takes it away. " +
-        "The best way to build a page, a list or a set of cards: add items with frame, in order, without working out x and y. Frames with layouts can be in each other, such as a column of rows.",
+      "A frame's auto-layout: it keeps the items in it in a row or column, evenly spaced; null takes it away. " +
+        "The best way to build a page, a list or a set of cards: add items with frame, in order, without working out x and y. Frames with layouts can be in each other, such as a column of rows. A page: a column of a fixed width with align stretch, so its sections, themselves rows, are as wide as it is. " +
+        "A stretched item's size can't be changed on that side, and it gets its own back when it's taken out.",
     );
   const frame = z.string().max(100).describe("The id of a frame with a layout, to put the item in instead of giving x and y: the layout places it.");
   const index = z.number().int().min(0).max(5000).describe("The item's place in the frame's order, from 0. Default last.");

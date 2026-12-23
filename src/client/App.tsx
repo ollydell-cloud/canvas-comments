@@ -100,7 +100,7 @@ import { ConfirmDialog } from "./ConfirmDialog.js";
 import { ShapeEditor } from "./ShapeEditor.js";
 import { STARTER_DIAGRAM, looksLikeMermaid } from "./canvas/mermaid.js";
 import { DiagramEditor, downloadDiagram } from "./DiagramEditor.js";
-import { flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js";
+import { canStretch, flowOrders, type LaidItem, shiftToIndex } from "../shared/autoLayout.js";
 import { fewestPoints } from "../shared/path.js";
 import { curved, type Drawn, NOTHING_DRAWN, penTarget, pickedIn, type PointEdit, redrawn, withoutLast, withoutPoint, withPoint } from "./canvas/pen.js";
 import { PenPreview, type PenPreviewHandle, PointEditor } from "./canvas/Pen.js";
@@ -1009,8 +1009,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const { createShape, updateShape, deleteShape, createItems, updateItems, deleteItems } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
   const framed = useMemo((): LaidItem[] => {
-    const layouts = new Map(live.shapes.map((f) => [f.id, f.layout]));
-    return everyItem.map((i) => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: isFrameItem(i), layout: layouts.get(i.id), loose: i.kind === "stroke" }));
+    const shapes = new Map(live.shapes.map((s) => [s.id, s]));
+    return everyItem.map((i) => {
+      const shape = shapes.get(i.id);
+      return {
+        id: i.id,
+        x: i.x,
+        y: i.y,
+        w: i.w,
+        h: i.h,
+        frame: isFrameItem(i),
+        layout: shape?.layout,
+        own: shape?.ownSizes,
+        stretchy: shape !== undefined && canStretch(shape),
+        loose: i.kind === "stroke",
+      };
+    });
   }, [everyItem, live.shapes]);
   const contents = useMemo(() => frameContents(framed), [framed]);
   /** A frame being deleted that has something in it: asks what to do with that. */

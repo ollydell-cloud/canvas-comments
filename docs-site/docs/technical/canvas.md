@@ -283,17 +283,20 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 
 ### Auto-layout
 
-A frame's `layout` (`{ direction, gap, padding, align }`, or null) keeps what's in it in a row or a column. The server works out the places, so every browser and assistant sees the same.
+A frame's `layout` (`{ direction, gap, padding, align, length, justify, wrap }`, or null) keeps what's in it in a row or a column, or in several lines when it wraps. The server works out the places, so every browser and assistant sees the same.
 
 - **When:** every message that can change items (`CHANGES_ITEMS` in `index.ts`) and every item write of the tools (`MCP_WRITES`) runs in `withLayouts()`. It notes where the canvas's items are, makes the change, then `relayout()` applies what `layOut()` says with `applyItemChanges()`: saved and broadcast, pins moved, no line in the history. On a canvas without a laid out frame it does nothing.
-- **What `layOut(before, after, joins)` does** (`src/shared/autoLayout.ts`, pure): finds what's in each laid out frame, orders it, and places it, inner frames first, since their size decides the outer's.
-- **The order isn't stored.** Items that stayed keep the order they had `before`, whatever their new sizes. One that was moved, added or brought back goes where it would start nearest to where it is now, so putting it back where it was, as undo does, is exact.
+- **What `layOut(before, after, joins, homes)` does** (`src/shared/autoLayout.ts`, pure): finds what's in each laid out frame, orders it, works out sizes with `Solver`, and places everything from the outside in. `Solver.size()` says how big an item is on its own, or given a width or height by the frame round it, since an outer frame's size depends on the inner ones' and the other way round.
+- **The order isn't stored.** Items that stayed keep the order they had `before`, whatever their new sizes. One that was moved, added or brought back goes where it would start nearest to where it is now, so putting it back where it was is exact. In a frame with a fixed length, each place in the order is tried (`placeFor()`), since a new item moves the others.
+- **Homes:** something else may lie where undo puts an item back, such as an inner frame that moved up. `Homes`, one per canvas in the server's memory (`layoutHomes`), remembers the frame and place in the order of items that were moved or deleted, by the exact place they lay in.
 - **What's in it:** as for any frame, and also an item that outgrew it, one dropped where the next would go (just past the end), and one an assistant put in by name (`joins`).
-- **Size:** along the layout, the frame fits what's in it; across, it only grows. An empty frame keeps its size.
+- **Size:** along the layout, the frame fits what's in it (`length: "fit"`) or keeps its own (`"fixed"`), longer only if it must be; across, it only grows. A wrapping frame is always `fixed` along, and fits its lines across. An empty frame keeps its size. A new laid out frame an assistant gives no width or height starts as small as its padding (`newFrameSide()`).
+- **Stretching:** `align: "stretch"` across, and `justify: "stretch"` along a fixed length, in even shares. Only what `canStretch()` allows (boxes, text and frames that aren't turned), down to 40 units or what a frame needs for its contents. A frame grows once for a wider item that's put in it, and after that the item follows the frame.
+- **Own sizes:** the frame's `ownSizes` has the size each stretched item had, on that side only, set by `relayout()`. An item no longer stretched, for any reason, gets it back. A copied canvas has them too, a pasted frame doesn't. A section an assistant makes in the frame has none other, and keeps the size it's given.
 - **Highlighter strokes** are `loose`: they're in the frame, but not placed.
 - **Undo:** `frame.layout` moves everything in the frame, so its undo step (`layout` in `undo.ts`) has their places and the frame's size, which the server puts back first. For an assistant, what the layouts moved is part of its change (`keepLaid()`).
 - **Layers panel:** `flowOrders()` gives the order to list, and `shiftToIndex()` how far to move an item to another place in it.
-- **Tests:** `autoLayout.test.ts`.
+- **Tests:** `autoLayout.test.ts`, with hundreds of random pages that must settle at once and undo exactly.
 
 ### Layers panel
 

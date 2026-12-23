@@ -47,6 +47,14 @@
 }
 
 /* A pin's hover preview grows out of the pin, from its tip (CommentPins.tsx). */
+/* A bar that comes up under the finger that selected something: the same tap doesn't press what's in it. */
+@keyframes bar-in {
+  0%,
+  99% {
+    pointer-events: none;
+  }
+}
+
 @keyframes pin-preview {
   from {
     opacity: 0;

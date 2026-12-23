@@ -32,13 +32,17 @@ function holds(frame: Framed, item: Framed): boolean {
   return x >= frame.x && x < frame.x + frame.w && y >= frame.y && y < frame.y + frame.h;
 }
 
-/** Each item's frame: the smallest it's in, so one inside two belongs to the inner. Items in none are left out. */
-export function framesOf(items: readonly Framed[]): Map<string, string> {
+/**
+ * Each item's frame: the smallest it's in, so one inside two belongs to the inner. Items in none are left out. `held`: an item
+ * as it's told what it's in, if that isn't as it's drawn (auto-layout's stretched items).
+ */
+export function framesOf<T extends Framed>(items: readonly T[], held: (item: T) => Framed = (item) => item): Map<string, string> {
   const frames = items.filter((i) => i.frame).sort((a, b) => a.w * a.h - b.w * b.h || (a.id < b.id ? -1 : 1));
   const owner = new Map<string, string>();
   if (frames.length === 0) return owner;
   for (const item of items) {
-    const frame = frames.find((f) => holds(f, item));
+    const box = held(item);
+    const frame = frames.find((f) => holds(f, box));
     if (frame) owner.set(item.id, frame.id);
   }
   return owner;

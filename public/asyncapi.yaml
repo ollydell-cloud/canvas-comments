@@ -3440,7 +3440,7 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ownSizes, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3448,6 +3448,12 @@ components:
         points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
         curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
         closed: { type: boolean, description: "Whether a path goes back to its first point; false for other types." }
+        ownSizes:
+          description: "The items a frame's layout stretches, by id, with the width or height each gets back. Set by the server."
+          oneOf:
+            - type: object
+              additionalProperties: { type: object, properties: { w: { type: number }, h: { type: number } } }
+            - { type: "null" }
         x: { type: number }
         y: { type: number }
         w: { type: number }
@@ -3662,13 +3668,16 @@ components:
         events: { type: array, items: { $ref: "#/components/schemas/ThreadEvent" } }
     FrameLayout:
       type: object
-      description: How a frame arranges what's in it. When set, gap and padding default to 24 and align to start.
+      description: How a frame arranges what's in it. When set, gap and padding default to 24, align and justify to start, length to fit (fixed with wrap, or a justify other than start) and wrap to false.
       required: [direction]
       properties:
         direction: { type: string, enum: [row, column] }
         gap: { type: integer, minimum: 0, maximum: 1000 }
         padding: { type: integer, minimum: 0, maximum: 1000 }
-        align: { type: string, enum: [start, center, end] }
+        align: { type: string, enum: [start, center, end, stretch] }
+        length: { type: string, enum: [fit, fixed] }
+        justify: { type: string, enum: [start, center, end, between, stretch] }
+        wrap: { type: boolean }
     CanvasThumbnail:
       type: object
       required: [key, at, type]

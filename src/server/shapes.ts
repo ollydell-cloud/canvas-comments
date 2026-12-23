@@ -3,6 +3,8 @@ import {
   type FrameLayout,
   LAYOUT_ALIGNS,
   LAYOUT_DIRECTIONS,
+  LAYOUT_JUSTIFIES,
+  LAYOUT_LENGTHS,
   LIMITS,
   SHAPE_ALIGNS,
   SHAPE_COLOR,
@@ -11,7 +13,7 @@ import {
   type Shape,
   type ShapeType,
 } from "../shared/protocol.js";
-import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
+import { mergedLayout } from "../shared/autoLayout.js";
 import { fromCorner, keptCurves } from "../shared/path.js";
 import { SHAPE_DEFAULTS, pathLook, retypedFields } from "../shared/shapeLook.js";
 import { excerpt } from "./history.js";
@@ -32,7 +34,7 @@ export type StoredShape = Shape & { deletedAt: string | null; deletedBy: string 
 export type ShapeChange = "edited" | "position" | "size" | "order";
 
 /** The fields of a shape.create or shape.update, cleaned; only the ones given. */
-export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+export type ShapeFields = Partial<Omit<Shape, "id" | "canvasId" | "ownSizes" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
 
 export function cleanShapeType(value: unknown): ShapeType {
   if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text, frame or path.");
@@ -91,11 +93,15 @@ export function cleanShapeText(value: unknown): string {
 export function cleanLayout(value: unknown): FrameLayout | null {
   if (value === null) return null;
   if (typeof value !== "object") throw new UserError("A frame's layout has a direction, row or column.");
-  const { direction, gap, padding, align } = { ...LAYOUT_DEFAULTS, ...(value as Partial<FrameLayout>) };
+  const { direction, gap, padding, align, length, justify, wrap } = mergedLayout(null, value as Partial<FrameLayout>);
   if (!LAYOUT_DIRECTIONS.includes(direction as never)) throw new UserError("A frame's layout is a row or a column.");
-  if (!LAYOUT_ALIGNS.includes(align)) throw new UserError("A frame's layout aligns to the start, center or end.");
+  if (!LAYOUT_ALIGNS.includes(align as never)) throw new UserError("A frame's layout aligns to the start, center or end, or stretches.");
+  if (!LAYOUT_LENGTHS.includes(length as never)) throw new UserError("A frame's layout has a length that's fit or fixed.");
+  if (!LAYOUT_JUSTIFIES.includes(justify as never)) throw new UserError("A frame's layout justifies to the start, center, end, between or stretch.");
+  const given = (value as { wrap?: unknown }).wrap;
+  if (given !== undefined && typeof given !== "boolean") throw new UserError("A frame's layout wraps or not: true or false.");
   const space = (v: unknown, what: string) => inRange(v, 0, LIMITS.layoutSpaceMax, `layout's ${what}`);
-  return { direction: direction!, gap: space(gap, "gap"), padding: space(padding, "padding"), align };
+  return { direction: direction!, gap: space(gap, "gap"), padding: space(padding, "padding"), align: align!, length: length!, justify: justify!, wrap: wrap! };
 }
 
 /**
@@ -159,6 +165,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     canvasId,
     ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
     layout: null,
+    ownSizes: null,
     points: null,
     curves: null,
     closed: false,
@@ -266,7 +273,7 @@ export const SHAPE_RULES: ItemRules<StoredShape, ShapeChange> = {
   fromAssistant: (shape, { x, y, w, h, z, text, style, points, curves, closed, layout }) => {
     // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
     const needed = retypedFields(shape, cleanShapeType(style?.shapeType ?? shape.type));
-    const given = { ...style, x, y, w, h, z, text, points, curves, closed, layout: layout && { ...shape.layout, ...layout } };
+    const given = { ...style, x, y, w, h, z, text, points, curves, closed, layout: layout && mergedLayout(shape.layout, layout) };
     return { ...needed, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
   },
   toPublic: publicShape,

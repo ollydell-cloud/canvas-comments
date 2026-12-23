@@ -113,7 +113,7 @@ describe("a frame's layout", () => {
   it("is none to begin with, and takes defaults for what's left out", () => {
     expect(frame().layout).toBeNull();
     const fields = cleanShapeFields({ layout: { direction: "row" } }, "frame");
-    expect(fields).toEqual({ layout: { direction: "row", gap: 24, padding: 24, align: "start" } });
+    expect(fields).toEqual({ layout: { direction: "row", gap: 24, padding: 24, align: "start", length: "fit", justify: "start", wrap: false } });
     const f = frame();
     expect(updateShape(f, fields, "Bo", NOW)).toEqual(["edited"]);
     expect(updateShape(f, fields, "Bo", NOW)).toEqual([]);
@@ -122,7 +122,11 @@ describe("a frame's layout", () => {
   it("is only for frames, and within bounds", () => {
     expect(() => cleanShapeFields({ layout: { direction: "row" } }, "rect")).toThrow("Only a frame");
     expect(cleanShapeFields({ layout: null }, "rect")).toEqual({ layout: null });
+    expect(cleanShapeFields({ layout: { direction: "row", wrap: true } }, "frame").layout).toMatchObject({ length: "fixed", wrap: true });
     for (const layout of [
+      { direction: "row", length: "long" },
+      { direction: "row", justify: "around" },
+      { direction: "row", wrap: "yes" },
       "row",
       {},
       { direction: "grid" },

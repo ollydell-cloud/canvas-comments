@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { flowOrders, type Join, type LaidItem, layOut, shiftToIndex } from "./autoLayout.js";
-import type { FrameLayout } from "./protocol.js";
+import { canStretch, flowOrders, Homes, type Join, LAYOUT_DEFAULTS, type LaidItem, layOut, mergedLayout, shiftToIndex } from "./autoLayout.js";
+import { framesOf } from "./frames.js";
+import { type FrameLayout, LAYOUT_ALIGNS, LAYOUT_JUSTIFIES } from "./protocol.js";
 
-const column: FrameLayout = { direction: "column", gap: 10, padding: 20, align: "start" };
+const column: FrameLayout = { ...LAYOUT_DEFAULTS, direction: "column", gap: 10, padding: 20, align: "start" };
 const row: FrameLayout = { ...column, direction: "row" };
-const box = (id: string, x: number, y: number, w = 100, h = 50): LaidItem => ({ id, x, y, w, h, frame: false });
+const box = (id: string, x: number, y: number, w = 100, h = 50): LaidItem => ({ id, x, y, w, h, frame: false, stretchy: true });
 const frame = (id: string, x: number, y: number, w: number, h: number, layout: FrameLayout | null = column): LaidItem => ({
   id,
   x,
@@ -12,15 +13,16 @@ const frame = (id: string, x: number, y: number, w: number, h: number, layout: F
   w,
   h,
   frame: true,
+  stretchy: true,
   layout,
 });
 
 /** The items after the layouts have had their say. */
-function laid(before: LaidItem[] | null, after: LaidItem[], joins?: Map<string, Join>): LaidItem[] {
-  const by = layOut(before, after, joins);
+function laid(before: LaidItem[] | null, after: LaidItem[], joins?: Map<string, Join>, homes?: Homes): LaidItem[] {
+  const by = layOut(before, after, joins, homes);
   const done = after.map((i) => {
     const c = by.get(i.id);
-    return c ? { ...i, x: i.x + c.dx, y: i.y + c.dy, ...c.size } : i;
+    return c ? { ...i, x: i.x + c.dx, y: i.y + c.dy, ...c.size, ...(c.own !== undefined && { own: c.own }) } : i;
   });
   expect(layOut(done, done).size).toBe(0); // it stays put from then on
   return done;
@@ -220,5 +222,286 @@ describe("reordering from the layers panel", () => {
       expect(order(laid(three, set(three, { id, x: i.x + by.dx, y: i.y + by.dy })))).toBe(expected);
     }
     expect(shiftToIndex([box("a", 0, 0)], "a", 0)).toBeNull();
+  });
+});
+
+/** Nothing remembered about own sizes that's empty rather than not there. */
+const plain = (items: LaidItem[]) => items.map(({ own, ...i }) => ({ ...i, ...(own && { own }) }));
+
+describe("stretching across", () => {
+  const wide: FrameLayout = { ...column, align: "stretch" };
+  const s = laid(null, [frame("f", 0, 0, 300, 400, wide), box("a", 40, 30), box("b", 10, 120, 80, 30), { ...box("c", 90, 200), stretchy: false }]);
+  it("makes what can be as wide as the frame, and leaves the rest at the start", () => {
+    expect(["f", "a", "b", "c"].map((id) => at(s, id))).toEqual([
+      [0, 0, 300, 190],
+      [20, 20, 260, 50],
+      [20, 80, 260, 30],
+      [20, 120, 100, 50],
+    ]);
+  });
+  it("follows the frame narrower and wider, but not past what can't be stretched", () => {
+    expect(at(laid(s, set(s, { id: "f", w: 200 })), "a")).toEqual([20, 20, 160, 50]);
+    expect(at(laid(s, set(s, { id: "f", w: 700 })), "b")).toEqual([20, 80, 660, 30]);
+    const least = laid(s, set(s, { id: "f", w: 60 }));
+    expect([at(least, "f")[2], at(least, "a")[2]]).toEqual([140, 100]);
+  });
+  it("gives an item its own size back when it's taken out, and the frame its layout", () => {
+    const out = laid(s, set(s, { id: "a", x: 900, y: 0 }));
+    expect(at(out, "a")).toEqual([900, 0, 100, 50]);
+    const off = laid(s, set(s, { id: "f", layout: null }));
+    expect([at(off, "a")[2], at(off, "b")[2]]).toEqual([100, 80]);
+    expect(off.find((i) => i.id === "f")!.own).toBeNull();
+    const start = laid(s, set(s, { id: "f", layout: column }));
+    expect(at(start, "b")).toEqual([20, 80, 80, 30]);
+    const gone = laid(
+      s,
+      s.filter((i) => i.id !== "f"),
+    );
+    expect(at(gone, "b")).toEqual([20, 80, 80, 30]);
+  });
+  it("puts all back when dragging in or out, or deleting, is undone", () => {
+    const beside = [...s, box("n", -150, 60, 100, 40)]; // stretched, it would reach into the frame
+    const dropped = laid(beside, set(beside, { id: "n", x: 30, y: 75 }));
+    expect(order(dropped)).toBe("anbc");
+    expect(at(dropped, "n")[2]).toBe(260);
+    expect(plain(laid(dropped, set(dropped, { id: "n", x: -150, y: 60 })))).toEqual(plain(beside));
+    for (const id of ["a", "b", "c"]) {
+      const { x, y } = s.find((i) => i.id === id)!;
+      const out = laid(s, set(s, { id, x: 900 }));
+      expect(laid(out, set(out, { id, x, y }))).toEqual(s);
+      const deleted = laid(
+        s,
+        s.filter((i) => i.id !== id),
+      );
+      const back = laid(deleted, [...deleted, s.find((i) => i.id === id)!]);
+      expect(back.find((i) => i.id === id)).toEqual(s.find((i) => i.id === id));
+      expect(at(laid(back, set(back, { id: "f", layout: null })), "b")[2]).toBe(80);
+    }
+  });
+  it("undoes one that's resized on the side it's stretched, not on the other", () => {
+    expect(at(laid(s, set(s, { id: "a", w: 90, h: 70 })), "a")).toEqual([20, 20, 260, 70]);
+  });
+  it("widens for a new one that's put in, once", () => {
+    const more = laid(s, [...s, box("n", 0, 0, 500, 40)], new Map([["n", { frame: "f" }]]));
+    expect([at(more, "f")[2], at(more, "a")[2]]).toEqual([540, 500]);
+    expect(at(laid(more, set(more, { id: "f", w: 300 })), "n")[2]).toBe(260);
+  });
+});
+
+describe("a fixed length", () => {
+  const fixed: FrameLayout = { ...row, length: "fixed" };
+  const r = (justify: FrameLayout["justify"], w = 500) =>
+    laid(null, [frame("f", 0, 0, w, 90, { ...fixed, justify }), box("a", 30, 20), box("b", 140, 20, 60), box("c", 220, 20)]);
+  const xs = (items: LaidItem[]) => ["a", "b", "c"].map((id) => at(items, id)[0]);
+  it("is kept, with the items where they're told to stand", () => {
+    expect([at(r("start"), "f")[2], xs(r("start"))]).toEqual([500, [20, 130, 200]]);
+    expect(xs(r("center"))).toEqual([110, 220, 290]);
+    expect(xs(r("end"))).toEqual([200, 310, 380]);
+    expect(xs(r("between"))).toEqual([20, 220, 380]);
+  });
+  it("grows when it's too short", () => {
+    expect(at(laid(r("between"), set(r("between"), { id: "f", w: 210 })), "f")[2]).toBe(320);
+  });
+  it("is shared evenly when the items are stretched, whatever their own widths, and given back", () => {
+    const s = r("stretch", 501);
+    expect(["a", "b", "c"].map((id) => at(s, id).slice(0, 3))).toEqual([
+      [20, 20, 147],
+      [177, 20, 147],
+      [334, 20, 147],
+    ]);
+    const two = laid(s, set(s, { id: "c", x: 900 }));
+    expect([at(two, "a")[2], at(two, "b")[2], at(two, "c")[2]]).toEqual([226, 225, 100]);
+    expect(laid(two, set(two, { id: "c", x: 334 }))).toEqual(s);
+    expect(at(laid(s, set(s, { id: "f", layout: row })), "b")[2]).toBe(60);
+  });
+  it("puts a dragged item where it's dropped, and undo puts it back", () => {
+    for (const justify of ["start", "center", "end", "between", "stretch"] as const) {
+      const s = r(justify);
+      const moved = laid(s, set(s, { id: "a", x: at(s, "c")[0]! + 10 }));
+      expect(order(moved)).toBe("bca");
+      expect(laid(moved, set(moved, { id: "a", x: at(s, "a")[0]! }))).toEqual(s);
+    }
+  });
+});
+
+describe("wrapping", () => {
+  const grid: FrameLayout = { ...row, length: "fixed", wrap: true };
+  const cards = (layout = grid, n = 5) =>
+    laid(null, [
+      frame("f", 0, 0, 360, 900, layout),
+      ...Array.from({ length: n }, (_, i) => box("abcdefgh"[i]!, 20 + (i % 3) * 110, 20 + Math.floor(i / 3) * 60)),
+    ]);
+  it("goes on in a new line, and is as high as its lines", () => {
+    const g = cards();
+    expect(order(g)).toBe("abcde");
+    expect(["f", "c", "d", "e"].map((id) => at(g, id))).toEqual([
+      [0, 0, 360, 150],
+      [240, 20, 100, 50],
+      [20, 80, 100, 50],
+      [130, 80, 100, 50],
+    ]);
+  });
+  it("wraps again when the frame is made narrower, and gets lower when a line goes", () => {
+    const narrow = laid(cards(), set(cards(), { id: "f", w: 250 }));
+    expect(order(narrow)).toBe("abcde");
+    expect(at(narrow, "f")).toEqual([0, 0, 250, 210]);
+    const wide = laid(narrow, set(narrow, { id: "f", w: 700 }));
+    expect(at(wide, "f")).toEqual([0, 0, 700, 90]);
+    expect(at(laid(cards(), set(cards(), { id: "f", w: 50 })), "f")[2]).toBe(140);
+  });
+  it("puts a dragged item in the line it's dropped in, and undo puts it back", () => {
+    const g = cards();
+    for (const [id, x, y, expected] of [
+      ["a", 135, 85, "bcdea"],
+      ["a", 25, 85, "bcdae"],
+      ["e", 125, 15, "aebcd"],
+      ["c", 15, 25, "cabde"],
+    ] as const) {
+      const moved = laid(g, set(g, { id, x, y }));
+      expect(order(moved)).toBe(expected);
+      const [ox, oy] = at(g, id);
+      expect(laid(moved, set(moved, { id, x: ox, y: oy }))).toEqual(g);
+    }
+  });
+  it("takes back a line that was deleted", () => {
+    const g = cards();
+    const rest = laid(g, g.slice(0, 4));
+    expect(at(rest, "f")[3]).toBe(90);
+    expect(laid(rest, [...rest, ...g.slice(4)])).toEqual(g);
+  });
+  it("stretches cards to an even grid, the last line too, and to their line's height", () => {
+    const g = laid(cards(), set(cards(), { id: "f", w: 403, layout: { ...grid, justify: "stretch", align: "stretch" } }, { id: "b", h: 90 }));
+    expect(["a", "b", "c", "d", "e"].map((id) => at(g, id).slice(2))).toEqual([
+      [115, 90],
+      [114, 90],
+      [114, 90],
+      [115, 50],
+      [115, 50],
+    ]);
+    expect(at(g, "f")).toEqual([0, 0, 403, 190]);
+  });
+  it("moves an item to any place in the order from the layers panel", () => {
+    for (const layout of [grid, { ...grid, justify: "stretch", align: "stretch" } as FrameLayout]) {
+      const g = cards(layout);
+      for (let index = 0; index < 5; index++) {
+        const by = shiftToIndex(g, "b", index)!;
+        const { x, y } = g.find((i) => i.id === "b")!;
+        const expected = ["a", "c", "d", "e"];
+        expected.splice(index, 0, "b");
+        expect(order(laid(g, set(g, { id: "b", x: x + by.dx, y: y + by.dy })))).toBe(expected.join(""));
+      }
+    }
+  });
+});
+
+describe("a page of stretched frames", () => {
+  const line = (extra: Partial<FrameLayout>): FrameLayout => ({ ...row, gap: 10, padding: 10, ...extra });
+  const parts: [string, Join, LaidItem][] = [
+    ["h", { frame: "f" }, frame("h", 0, 0, 320, 40, line({ justify: "between" }))],
+    ["a", { frame: "h" }, box("a", 0, 0, 80, 30)],
+    ["b", { frame: "h" }, box("b", 0, 0, 60, 30)],
+    ["g", { frame: "f" }, frame("g", 0, 0, 320, 40, line({ wrap: true, length: "fixed", justify: "stretch", align: "stretch" }))],
+    ...["p", "q", "r", "s"].map((id): [string, Join, LaidItem] => [id, { frame: "g" }, box(id, 0, 0, 200, 100)]),
+  ];
+  const build = (w: number) =>
+    laid(
+      [],
+      [frame("f", 0, 0, w, 100, { ...column, length: "fixed", align: "stretch" }), ...parts.map(([, , i]) => i)],
+      new Map(parts.map(([id, join]) => [id, join])),
+    );
+  it("is as wide as it's made, its header's ends apart, its cards in a grid", () => {
+    const page = build(720);
+    expect(at(page, "h")).toEqual([20, 20, 680, 50]);
+    expect([at(page, "a"), at(page, "b")]).toEqual([
+      [30, 30, 80, 30],
+      [630, 30, 60, 30],
+    ]);
+    expect(at(page, "g")).toEqual([20, 80, 680, 230]);
+    expect([at(page, "p"), at(page, "s")]).toEqual([
+      [30, 90, 214, 100],
+      [30, 200, 214, 100],
+    ]);
+    expect(at(page, "f")).toEqual([0, 0, 720, 330]);
+  });
+  it("follows when it's made narrower, and back", () => {
+    const page = build(720);
+    const phone = laid(page, set(page, { id: "f", w: 300 }));
+    expect(at(phone, "g")).toEqual([20, 80, 260, 450]);
+    expect(at(phone, "f")).toEqual([0, 0, 300, 550]);
+    expect(at(laid(phone, set(phone, { id: "f", w: 720 })), "g")).toEqual([20, 80, 680, 230]);
+  });
+  it("gives a row its own width back when it's taken out, with what's in it", () => {
+    const page = build(720);
+    const out = laid(page, set(page, { id: "h", x: 1000, y: 0 }, { id: "a", x: 1010, y: 10 }, { id: "b", x: 1610, y: 10 }));
+    expect(order(out)).toBe("g");
+    expect(at(out, "h")).toEqual([1000, 0, 170, 50]);
+    expect(at(out, "b")).toEqual([1100, 10, 60, 30]);
+  });
+  it("doesn't let a frame without a layout get smaller than what's in it", () => {
+    const items = [frame("f", 0, 0, 400, 400, { ...column, align: "stretch" }), frame("g", 20, 20, 360, 100, null), box("a", 200, 40)];
+    const s = laid(null, items);
+    const small = laid(s, set(s, { id: "f", w: 100 }));
+    expect([at(small, "f")[2], at(small, "g")[2], order(small)]).toEqual([320, 280, "g"]);
+  });
+});
+
+describe("a layout's fields", () => {
+  it("bring a fixed length along when they need one", () => {
+    expect(mergedLayout(null, { direction: "row" })).toEqual({ ...LAYOUT_DEFAULTS, direction: "row" });
+    expect(mergedLayout(row, { wrap: true })).toMatchObject({ length: "fixed", wrap: true, gap: 10 });
+    expect(mergedLayout(row, { justify: "between" }).length).toBe("fixed");
+    expect(mergedLayout({ ...row, wrap: true, length: "fixed" }, { length: "fit" })).toMatchObject({ length: "fit", wrap: false });
+    expect(mergedLayout({ ...row, justify: "end", length: "fixed" }, { gap: 0 })).toMatchObject({ length: "fixed", justify: "end", gap: 0 });
+  });
+  it("stretch boxes, text and frames, not lines or turned shapes", () => {
+    expect((["rect", "text", "frame", "line", "path"] as const).map((type) => canStretch({ type, rotation: 0 }))).toEqual([true, true, true, false, false]);
+    expect(canStretch({ type: "rect", rotation: 10 })).toBe(false);
+  });
+});
+
+describe("random pages", () => {
+  /** The same pages every time. */
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const between = (a: number, b: number) => Math.round(a + random() * (b - a));
+  const one = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+  const anyLayout = (): FrameLayout => {
+    const length = one(["fit", "fixed"] as const);
+    const wrap = length === "fixed" && random() < 0.4;
+    return {
+      direction: one(["row", "column"] as const),
+      gap: one([0, 8, 24]),
+      padding: one([0, 10, 24]),
+      align: one(LAYOUT_ALIGNS),
+      length,
+      justify: one(LAYOUT_JUSTIFIES),
+      wrap,
+    };
+  };
+  it("settle at once, hold what was put in them, and undo dragging something out exactly", () => {
+    for (let t = 0; t < 500; t++) {
+      const items = [frame("f", 0, 0, between(200, 900), between(200, 700), anyLayout())];
+      const joins = new Map<string, Join>();
+      for (let n = between(1, 9); n > 0; n--) {
+        const [w, h] = [between(20, 250), between(20, 200)];
+        joins.set(`i${n}`, { frame: one(items.filter((i) => i.layout)).id });
+        items.push(random() < 0.25 ? frame(`i${n}`, 0, 0, w, h, anyLayout()) : { ...box(`i${n}`, 0, 0, w, h), stretchy: random() < 0.7 });
+      }
+      const page = laid([], items, joins);
+      const owner = framesOf(page);
+      for (const [id, { frame: f }] of joins) expect(owner.get(id)).toBe(f);
+
+      const dragged = one(page.filter((i) => !i.frame));
+      if (!dragged) continue;
+      const homes = new Homes();
+      const away = set(page, { id: dragged.id, x: dragged.x + 5000 });
+      homes.record(page, away);
+      const without = laid(page, away, undefined, homes);
+      expect(at(without, dragged.id).slice(2)).toEqual(at(items, dragged.id).slice(2)); // its own size again
+      const back = set(without, { id: dragged.id, x: dragged.x });
+      homes.record(without, back);
+      const again = laid(without, back, undefined, homes);
+      expect(again.map((i) => at(again, i.id))).toEqual(page.map((i) => at(page, i.id)));
+    }
   });
 });

@@ -54,7 +54,7 @@ import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } from "../shared/path.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
-import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
+import { Homes, type Join, layOut, newFrameSide, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
 import { canvasSummaries, requireUnlocked, wallpaperFiles } from "./canvases.js";
 import {
@@ -1747,8 +1747,9 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
         const own = boxOfPoints(clean.points, clean.curves);
         return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? own.w, h: item.h ?? own.h, text, points, curves, closed } as NewItemMessage;
       }
-      const size =
-        shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
+      const side = layout ? newFrameSide(layout) : 0;
+      const frameSize = layout ? { w: side, h: side } : FRAME_DEFAULT_SIZE;
+      const size = shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? frameSize : { w: 200, h: 120 };
       // Its look and layout are checked when it's made (cleanShapeFields()).
       return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout, points, closed } as NewItemMessage;
     }
@@ -2027,15 +2028,31 @@ async function withLayouts<T>(
   });
 }
 
+/** Where each canvas's items lay in laid out frames before they were moved or deleted, so undoing that is exact. In memory only: without it, they go by where they lie. */
+const layoutHomes = new Map<string, Homes>();
+
 /** Moves and resizes what the layouts say, without a line in the history for each. */
 async function relayout(author: string, canvasId: string, before: LaidItem[] | null, joins: ReadonlyMap<string, Join> | undefined): Promise<BatchStep[]> {
-  const after = laidItems(canvasId);
+  // Also when the last layout has just gone: what it stretched gets its own size back.
+  const after = laidItems(canvasId) ?? (before && framedItems(canvasId));
   if (!after) return [];
+  let homes = layoutHomes.get(canvasId);
+  if (!homes) layoutHomes.set(canvasId, (homes = new Homes()));
+  if (before) homes.record(before, after);
   const moved: BatchStep[] = [];
-  for (const [id, { dx, dy, size }] of layOut(before, after, joins)) {
+  for (const [id, { dx, dy, size, own }] of layOut(before, after, joins, homes)) {
     const found = mcpItem(canvasId, id);
     if (!found || found.item.deletedAt !== null) continue;
     const was = snapshot(found);
+    if (own !== undefined && found.kind === "shape") {
+      found.item.ownSizes = own;
+      // With its new place or size, if it has one; or else by itself.
+      if (!dx && !dy && !size) {
+        await shapes.put(found.item);
+        broadcast({ type: "shape.upsert", shape: publicShape(found.item) }, canvasId);
+        continue;
+      }
+    }
     const to = dx || dy ? { x: Math.round((found.item.x + dx) * 10) / 10, y: Math.round((found.item.y + dy) * 10) / 10 } : {};
     if (await applyItemChanges(author, found, { ...to, ...size })) moved.push({ before: was, after: snapshot(found) });
   }
@@ -3014,6 +3031,7 @@ const CANVAS_SERVER: CanvasServer<Asker> = {
     inbox.forget(canvasId);
     lastBatches.forget(canvasId);
     answerChanges.forget(canvasId);
+    layoutHomes.delete(canvasId);
     syncFeeds();
     broadcastCanvases();
   },

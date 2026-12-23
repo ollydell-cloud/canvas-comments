@@ -215,7 +215,12 @@ async function copyItems(items: ItemStores, from: string, canvasId: string): Pro
   for (const diagram of diagrams.live(from)) await diagrams.put({ ...diagram, ...own(diagram.id) });
   for (const video of videos.live(from)) await videos.put({ ...video, ...own(video.id) });
   for (const image of images.live(from)) await images.put({ ...image, ...own(image.id) });
-  for (const shape of shapes.live(from)) await shapes.put({ ...shape, ...own(shape.id) });
+  const copiedShapes = shapes.live(from).map((shape) => ({ ...shape, ...own(shape.id) }));
+  for (const shape of copiedShapes) {
+    // What a layout stretches is among the shapes, which all have their new ids by now.
+    const sizes = Object.entries(shape.ownSizes ?? {}).flatMap(([id, size]) => (ids.has(id) ? [[ids.get(id)!, size] as const] : []));
+    await shapes.put({ ...shape, ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
+  }
   for (const assistant of assistants.live(from)) {
     await assistants.put({ ...assistant, messages: [...assistant.messages], pending: null, ...own(assistant.id) });
   }

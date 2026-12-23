@@ -181,6 +181,35 @@ describe("a copy", () => {
     expect(await opened(canvas.id)).toEqual(later);
   }, 60_000);
 
+  it("knows what size its stretched items were", async () => {
+    const { canvasId, olga } = await together();
+    const shape = async (msg: object) => {
+      const answer = await olga.ask({ type: "shape.create", ...msg } as ClientMessage);
+      if (answer.type !== "shape.upsert") throw new Error(JSON.stringify(answer));
+      return answer.shape;
+    };
+    const frame = await shape({ shapeType: "frame", x: 0, y: 0, w: 600, h: 400 });
+    const box = await shape({ shapeType: "rect", x: 50, y: 50, w: 100, h: 80 });
+    await olga.ask({ type: "frame.layout", shapeId: frame.id, layout: { direction: "row", gap: 10, padding: 20, align: "stretch" } } as ClientMessage);
+    await olga.settled();
+    const sizes = (shapes: Message<"snapshot">["shapes"]) => {
+      const [f, b] = [shapes.find((s) => s.type === "frame")!, shapes.find((s) => s.type === "rect")!];
+      return { frame: f, box: b, own: f.ownSizes };
+    };
+    const original = sizes((await opened(canvasId)).shapes);
+    expect(original.box.h).toBeGreaterThan(80);
+    expect(Object.keys(original.own!)).toEqual([box.id]);
+
+    const canvas = await changed((await server.person("Bo")).ask({ type: "canvas.copy", canvasId }));
+    server.owns(canvas.id, "Bo");
+    const copy = sizes((await opened(canvas.id)).shapes);
+    expect(copy.own).toEqual({ [copy.box.id]: original.own![box.id] });
+    const bo = await server.person("Bo", canvas.id);
+    await bo.ask({ type: "frame.layout", shapeId: copy.frame.id, layout: null } as ClientMessage);
+    await bo.settled();
+    expect(sizes((await opened(canvas.id)).shapes).box.h).toBe(80);
+  });
+
   it("leaves out a 3D model that's still being made, and keeps what's hidden and locked after a restart", async () => {
     const { canvasId, olga } = await together();
     await olga.ask({ type: "model.create", ...at, assetId: "cube" });

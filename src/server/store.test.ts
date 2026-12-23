@@ -539,6 +539,14 @@ describe("ShapeStore", () => {
     await writeFile(path.join(dir, `${ID_A}.json`), JSON.stringify({ id: ID_A, shapes: [old] }));
     const store = new ShapeStore(dir);
     await store.load();
-    expect(store.live(ID_A)[0]).toMatchObject({ text: "Hero", layout: null, points: null, closed: false });
+    expect(store.live(ID_A)[0]).toMatchObject({ text: "Hero", layout: null, ownSizes: null, points: null, closed: false });
+  });
+  it("gives layouts saved before they stretched and wrapped the way they were", async () => {
+    const layout = { direction: "row", gap: 8, padding: 24, align: "center" };
+    const old = { id: ID_B, canvasId: ID_A, type: "frame", x: 0, y: 0, w: 400, h: 300, text: "", z: 1, deletedAt: null, deletedBy: null, layout };
+    await writeFile(path.join(dir, `${ID_A}.json`), JSON.stringify({ id: ID_A, shapes: [{ ...old, points: null, curves: null, closed: false }] }));
+    const store = new ShapeStore(dir);
+    await store.load();
+    expect(store.live(ID_A)[0]!.layout).toEqual({ ...layout, length: "fit", justify: "start", wrap: false });
   });
 });

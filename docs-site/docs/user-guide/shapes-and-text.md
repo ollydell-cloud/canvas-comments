@@ -64,9 +64,13 @@ A frame can keep what's in it lined up and evenly spaced. Select it and choose *
 - **Change the order:** drag an item to its new place. You can also drag it in the [Layers](layers.md) panel.
 - **Add or take away:** drop something in the frame, or just past its end, and the rest make room. Drag it out or delete it, and they close up.
 - **Gap** is the space between items, and **Padding** the space to the frame's edges.
-- **Line them up:** the last button puts items at the left, centre or right of a column, or at the top, middle or bottom of a row.
+- **Line them up:** the button after **Padding** puts items at the left, centre or right of a column, or at the top, middle or bottom of a row. Press it again for **Stretched to the frame's width** (or **height**): shapes, text and frames then reach from side to side.
 - **Size:** a column is as tall as its items need, and a row as wide. The other way, the frame keeps the size you give it, and grows if an item needs more.
-- **Both ways:** put rows in a column, or columns in a row.
+- **Fixed height** (a column) or **Fixed width** (a row) keeps the size you give it that way too. It still grows if its items don't fit. Another button then says where they stand: at one end, in the middle, spread out from end to end, or stretched to fill the frame evenly.
+- **Wrap** goes on in a new line when a row is full, for a grid of cards. Make the frame narrower or wider, and the cards move to fit. The frame is as high as its lines need.
+- **Both ways:** put rows in a column, or columns in a row. For a page, use a column stretched to its width with a row for each section: change the page's width, and everything in it follows.
+
+A stretched item follows the frame, so to change its width, change the frame's. It gets its own size back when you drag it out or stop stretching. Lines, freeform shapes, turned shapes, notes, pictures and other items aren't stretched.
 
 Highlighter lines are left where they are, and hidden items keep their place. A [locked](layers.md#lock) item still moves along when others make room. **No layout** lets you place things freely again.
 
