@@ -69,8 +69,8 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos, diagrams, notes and checklists, by people and assistants; ItemRules: what differs between the kinds
-│   │   ├── sharedItems.test.ts Tests for edits that share a history line, and sizes given by assistants
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos, diagrams, notes, checklists and widgets, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
@@ -81,7 +81,7 @@ sidebar_label: Project structure
 │   │   ├── uploadQuota.test.ts Tests for the upload quota
 │   │   ├── diagrams.ts        Mermaid diagram rules: cleaning the text, sizes, create, change, and DIAGRAM_RULES for sharedItems.ts
 │   │   ├── diagrams.test.ts   Tests for the diagram rules
-│   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject
+│   │   ├── widgets.ts         Widget rules: feed, view and key checks, sizes, create, change, History subject, and WIDGET_RULES for sharedItems.ts
 │   │   ├── widgets.test.ts    Tests for the widget rules
 │   │   ├── models.ts          3D model rules: library model, colour, finish and shape checks, sizes, create, change, History subject
 │   │   ├── models.test.ts     Tests for the 3D model rules

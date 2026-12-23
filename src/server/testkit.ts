@@ -24,6 +24,7 @@ export class TestServer {
   private port = 0;
   private output = "";
   private readonly people: Person[] = [];
+  private readonly made: { id: string; owner: string }[] = [];
 
   private constructor(private readonly dir: string) {}
 
@@ -106,7 +107,18 @@ export class TestServer {
     const answer = await person.ask({ type: "canvas.create", name: "Test canvas", template });
     person.leave();
     if (answer.type !== "canvas.upsert") throw new Error(`No canvas: ${JSON.stringify(answer)}`);
+    this.made.push({ id: answer.canvas.id, owner });
     return answer.canvas.id;
+  }
+
+  /** After each test: everyone leaves, and the canvases it made are deleted, since a server holds only so many. */
+  async clear(): Promise<void> {
+    for (const person of this.people.splice(0)) person.leave();
+    for (const { id, owner } of this.made.splice(0)) {
+      const person = await Person.connect(this.url, owner);
+      await person.ask({ type: "canvas.delete", canvasId: id } as ClientMessage);
+      person.leave();
+    }
   }
 
   /** Signed-in people with an access token each, made by restarting the server with their accounts saved. */

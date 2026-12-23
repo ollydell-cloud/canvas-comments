@@ -145,7 +145,7 @@ import {
   publicModel,
   updateModel,
 } from "./models.js";
-import { type StoredWidget, type WidgetChange, cleanWidgetFields, createWidget, publicWidget, updateWidget, widgetSubject } from "./widgets.js";
+import { type StoredWidget, cleanWidgetFields, createWidget, publicWidget, WIDGET_RULES } from "./widgets.js";
 import { FeedHub } from "./feeds/hub.js";
 import { feedSources, keyedFeeds } from "./feeds/sources.js";
 import { type FeedApiAnswer, FeedApis, isFeedApiPath } from "./feeds/apis.js";
@@ -1641,7 +1641,7 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   shape: { count: (c) => shapes.count(c), max: LIMITS.shapesMax, name: "shapes" },
   image: { count: (c) => images.count(c), max: IMAGE_RULES.max, name: IMAGE_RULES.plural },
   video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
-  widget: { count: (c) => widgets.count(c), max: LIMITS.widgetsMax, name: "widgets" },
+  widget: { count: (c) => widgets.count(c), max: WIDGET_RULES.max, name: WIDGET_RULES.plural },
   model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
   stroke: { count: (c) => strokes.count(c), max: LIMITS.strokesMax, name: "highlighter strokes" },
 };
@@ -1674,12 +1674,17 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
 };
 
 /** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
-const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist, Asker>> = {
+const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget, Asker>> = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
   diagram: new SharedItems(DIAGRAM_RULES, diagrams, ITEM_OUTLET),
   note: new SharedItems(NOTE_RULES, notes, ITEM_OUTLET),
   checklist: new SharedItems(CHECKLIST_RULES, checklists, ITEM_OUTLET),
+  // Feeds only the changed widget showed stop, and ones new to the canvas start and are sent to everyone on it.
+  widget: new SharedItems(WIDGET_RULES, widgets, ITEM_OUTLET, (canvasId) => {
+    const before = feedsOn(canvasId);
+    return () => widgetsChanged(canvasId, before);
+  }),
 };
 const isShared = (f: McpItem): f is Extract<McpItem, { kind: SharedKind }> => f.kind in SHARED;
 
@@ -1971,18 +1976,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordShapeChange(shape, c, author);
       return true;
     }
-    // Widgets and strokes only move, resize and change layer, with the same rules as their WebSocket updates.
-    case "widget": {
-      const widget = found.item;
-      const from = { x: widget.x, y: widget.y };
-      const done = updateWidget(widget, cleanWidgetFields({ x, y, z, ...pairedSize(widget, w, h, false) }), author);
-      if (done.length === 0) return false;
-      await widgets.put(widget);
-      broadcast({ type: "widget.upsert", widget: publicWidget(widget) }, canvasId);
-      if (done.includes("position")) await moveThreads(widget.id, from, widget);
-      for (const c of done) await recordWidgetChange(widget, c, author);
-      return true;
-    }
     case "model": {
       const model = found.item;
       const from = { x: model.x, y: model.y };
@@ -2014,7 +2007,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
 /** Deletes a live item as its WebSocket delete does: kept for a while, so it can be brought back. */
 async function softDelete(author: string, canvasId: string, f: McpItem): Promise<void> {
   if (isShared(f)) return SHARED[f.kind].remove(f.item, author);
-  const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   const at = new Date().toISOString();
   f.item.deletedAt = at;
   f.item.deletedBy = author;
@@ -2024,13 +2016,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "shape.remove", shapeId: f.item.id, by: author }, canvasId);
       await record(canvasId, "shape.deleted", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) }, at);
       break;
-    case "widget": {
-      await widgets.put(f.item);
-      broadcast({ type: "widget.remove", widgetId: f.item.id, by: author }, canvasId);
-      widgetsChanged(canvasId, feedsBefore!); // its feed stops if nothing else on the canvas shows it, as widget.delete
-      await record(canvasId, "widget.deleted", author, { widgetId: f.item.id, subject: excerpt(widgetSubject(f.item)) }, at);
-      break;
-    }
     case "model":
       await models.put(f.item);
       broadcast({ type: "model.remove", modelId: f.item.id, by: author }, canvasId);
@@ -2047,7 +2032,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
 /** Brings a deleted item back as its WebSocket restore does (the caller checks it may and that the canvas has room). */
 async function bringBack(author: string, canvasId: string, f: McpItem): Promise<void> {
   if (isShared(f)) return SHARED[f.kind].bringBack(f.item, author);
-  const feedsBefore = f.kind === "widget" ? feedsOn(canvasId) : null;
   f.item.deletedAt = null;
   f.item.deletedBy = null;
   switch (f.kind) {
@@ -2056,13 +2040,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       broadcast({ type: "shape.upsert", shape: publicShape(f.item) }, canvasId);
       await record(canvasId, "shape.restored", author, { shapeId: f.item.id, subject: excerpt(shapeSubject(f.item)) });
       break;
-    case "widget": {
-      await widgets.put(f.item);
-      broadcast({ type: "widget.upsert", widget: publicWidget(f.item) }, canvasId);
-      widgetsChanged(canvasId, feedsBefore!); // its feed starts again, as widget.restore
-      await record(canvasId, "widget.restored", author, { widgetId: f.item.id, subject: excerpt(widgetSubject(f.item)) });
-      break;
-    }
     case "model":
       await models.put(f.item);
       broadcast({ type: "model.upsert", model: publicModel(f.item) }, canvasId);
@@ -2455,9 +2432,8 @@ function itemSubject(f: McpItem): string | undefined {
     case "diagram":
     case "note":
     case "checklist":
-      return SHARED[f.kind].rules.subject(f.item);
     case "widget":
-      return excerpt(widgetSubject(f.item));
+      return SHARED[f.kind].rules.subject(f.item);
     case "model":
       return modelSubject(f.item);
     case "stroke":
@@ -2792,28 +2768,6 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
   } catch (err) {
     if (!(err instanceof UserError)) console.error("Posting a mention's reply failed:", err instanceof Error ? err.name : "unknown");
   }
-}
-
-/** Sends a widget change to the canvas's clients; the sender's copy carries the request id. */
-function publishWidget(ws: WebSocket, msg: Extract<ServerMessage, { type: "widget.upsert" | "widget.remove" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A widget on the connection's canvas, not deleted; the canvas must be unlocked unless the sender owns it. */
-function requireWidget(ws: WebSocket, widgetId: unknown) {
-  const canvas = currentCanvas(ws);
-  const widget = typeof widgetId === "string" ? widgets.find(canvas.id, widgetId) : undefined;
-  if (!widget || widget.deletedAt !== null) throw new UserError("That widget no longer exists.");
-  return widget;
-}
-
-/** Records a change to a widget. A new layer order isn't recorded, as for notes and diagrams. */
-async function recordWidgetChange(widget: StoredWidget, change: WidgetChange, author: string): Promise<void> {
-  if (change === "order") return;
-  const type = change === "setup" ? "widget.edited" : change === "position" ? "widget.moved" : "widget.resized";
-  await record(widget.canvasId, type, author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.updatedAt);
 }
 
 /** Sends a model change to the canvas's clients; the sender's copy carries the request id. */
@@ -3855,59 +3809,10 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "diagram.delete":
     case "diagram.restore":
       return SHARED.diagram.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "widget.update": {
-      const widget = requireWidget(ws, msg.widgetId);
-      const fields = cleanWidgetFields(msg);
-      const from = { x: widget.x, y: widget.y };
-      const before = feedsOn(widget.canvasId);
-      const changes = updateWidget(widget, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "widget.upsert", widget: publicWidget(widget), requestId });
-        return;
-      }
-      await widgets.put(widget);
-      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, requestId);
-      if (changes.includes("setup")) widgetsChanged(widget.canvasId, before);
-      if (changes.includes("position")) {
-        // Comments pinned to the widget go with it.
-        const moved = moveNoteThreads(store.list(widget.canvasId), widget.id, widget.x - from.x, widget.y - from.y);
-        await Promise.all(moved.map((t) => store.save(t)));
-        if (moved.length > 0) broadcast({ type: "threads.upsert", threads: moved }, widget.canvasId);
-      }
-      for (const change of changes) await recordWidgetChange(widget, change, author);
-      return;
-    }
-    case "widget.delete": {
-      const widget = requireWidget(ws, msg.widgetId);
-      const before = feedsOn(widget.canvasId);
-      widget.deletedAt = new Date().toISOString();
-      widget.deletedBy = author;
-      await widgets.put(widget);
-      publishWidget(ws, { type: "widget.remove", widgetId: widget.id, by: author }, cleanRequestId(msg.requestId));
-      widgetsChanged(widget.canvasId, before);
-      await record(widget.canvasId, "widget.deleted", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) }, widget.deletedAt);
-      return;
-    }
-    case "widget.restore": {
-      const canvas = currentCanvas(ws);
-      const widget = typeof msg.widgetId === "string" ? widgets.find(canvas.id, msg.widgetId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (widget && widget.deletedAt === null) {
-        if (requestId) send(ws, { type: "widget.upsert", widget: publicWidget(widget), requestId }); // already back
-        return;
-      }
-      if (!widget || !restorable(widget)) throw new UserError("That widget was deleted too long ago to bring back.");
-      if (widgets.count(canvas.id) >= LIMITS.widgetsMax) throw new UserError(`A canvas can hold at most ${LIMITS.widgetsMax} widgets.`);
-      const before = feedsOn(canvas.id);
-      widget.deletedAt = null;
-      widget.deletedBy = null;
-      await widgets.put(widget);
-      publishWidget(ws, { type: "widget.upsert", widget: publicWidget(widget) }, requestId);
-      widgetsChanged(canvas.id, before);
-      await record(canvas.id, "widget.restored", author, { widgetId: widget.id, subject: excerpt(widgetSubject(widget)) });
-      return;
-    }
+    case "widget.update":
+    case "widget.delete":
+    case "widget.restore":
+      return SHARED.widget.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "model.update": {
       const fields = cleanModelFields(msg);
       await requireModelFile(fields.assetId);
