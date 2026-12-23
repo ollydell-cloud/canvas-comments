@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts); what's the same for every kind is here.
- * Pictures, videos and diagrams so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts); what's the same for every kind is here.
+ * Pictures, videos, diagrams, notes, checklists and widgets so far; the other kinds still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram";
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -20,8 +20,6 @@ export interface StoredItem {
   canvasId: string;
   x: number;
   y: number;
-  w: number;
-  h: number;
   updatedAt: string;
   deletedAt: string | null;
   deletedBy: string | null;
@@ -36,6 +34,9 @@ export type AssistantChanges = ItemChanges & { z?: number };
 /** How long after a line in the history the same person's edits to the same item are still part of it. */
 export const EDIT_WINDOW_MS = 2 * 60_000;
 
+/** What an update changed: its name, or that with what to say of it in the history (`to`: the task that was ticked). */
+export type ItemChange<C extends string> = C | { change: C; to: string };
+
 /** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments). */
 export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly kind: SharedKind;
@@ -45,13 +46,15 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   /** The most a canvas can hold. */
   readonly max: number;
   /** Checks the fields that can change, applies them, and says what changed. Other fields are left out or refused. */
-  update(item: S, fields: ItemUpdate, author: string): C[];
+  update(item: S, fields: ItemUpdate, author: string): ItemChange<C>[];
+  /** A person's message about an item, by its action, as an update's fields: for a kind with more than "update", or that keeps some fields from it. */
+  readonly fromPerson?: Readonly<Record<string, (fields: ItemUpdate) => ItemUpdate>>;
   /** An assistant's change, in its tools' fields, as an update's (`mermaid` is a diagram's `source`). Only fields the kind has get here (refuseFields()). */
   fromAssistant(item: S, changes: AssistantChanges): ItemUpdate;
   /** The item as clients see it. */
   toPublic(item: S): object;
-  /** What the history calls it. */
-  subject(item: S): string;
+  /** What the history calls it, in a line of this type if one is given; undefined to leave it out. */
+  subject(item: S, type?: HistoryType): string | undefined;
   /** The history's line for each change; null for one that isn't recorded. */
   readonly history: Readonly<Record<C, HistoryType | null>>;
   /** The history's line that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
@@ -84,6 +87,11 @@ export class SharedItems<S extends StoredItem, To> {
     readonly rules: ItemRules<S>,
     private readonly store: ItemStore<S>,
     private readonly outlet: ItemOutlet<To>,
+    /**
+     * For a kind whose changes matter to something else on the server (a widget's feeds): called with
+     * the canvas before each change, and what it returns once the change is saved and sent.
+     */
+    private readonly around: (canvasId: string) => () => void = () => () => {},
   ) {}
 
   /** An item on the canvas that isn't deleted. */
@@ -96,6 +104,7 @@ export class SharedItems<S extends StoredItem, To> {
   /** Applies an update by the kind's rules. False if nothing changed: then only the one who asked is told. */
   async update(item: S, fields: ItemUpdate, author: string, to?: To): Promise<boolean> {
     const { x, y } = item;
+    const after = this.around(item.canvasId);
     const changes = this.rules.update(item, fields, author);
     if (changes.length === 0) {
       this.outlet.answer(this.upsert(item), to);
@@ -103,10 +112,12 @@ export class SharedItems<S extends StoredItem, To> {
     }
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
+    after();
     if (changes.includes("position")) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
-    for (const change of changes) {
+    for (const c of changes) {
+      const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
       const type = this.rules.history[change];
-      if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt);
+      if (type && !(await this.folded(item, type, author))) await this.record(item, type, author, item.updatedAt, said);
     }
     return true;
   }
@@ -118,10 +129,12 @@ export class SharedItems<S extends StoredItem, To> {
 
   /** Deletes an item: it's kept for a while (LIMITS.trashTtlMs), so it can be brought back. */
   async remove(item: S, author: string, to?: To): Promise<void> {
+    const after = this.around(item.canvasId);
     item.deletedAt = new Date().toISOString();
     item.deletedBy = author;
     await this.store.put(item);
     this.outlet.publish(item.canvasId, { type: `${this.rules.kind}.remove`, [this.idField]: item.id, by: author } as unknown as ServerMessage, to);
+    after();
     await this.record(item, `${this.rules.kind}.deleted`, author, item.deletedAt);
   }
 
@@ -137,19 +150,23 @@ export class SharedItems<S extends StoredItem, To> {
 
   /** Brings back a deleted item. The caller has checked that it can be, and that there's room. */
   async bringBack(item: S, author: string, to?: To): Promise<void> {
+    const after = this.around(item.canvasId);
     item.deletedAt = null;
     item.deletedBy = null;
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
+    after();
     await this.record(item, `${this.rules.kind}.restored`, author);
   }
 
   /** Does a person's message about one item of the kind. */
   async handle(canvasId: string, msg: { type: string }, author: string, to: To): Promise<void> {
     const { type, requestId: _requestId, [this.idField]: id, ...fields } = msg as ItemUpdate;
-    if (type === `${this.rules.kind}.update`) await this.update(this.require(canvasId, id), fields, author, to);
-    else if (type === `${this.rules.kind}.delete`) await this.remove(this.require(canvasId, id), author, to);
-    else await this.restore(canvasId, id, author, to);
+    const action = String(type).slice(this.rules.kind.length + 1);
+    if (action === "restore") return this.restore(canvasId, id, author, to);
+    const item = this.require(canvasId, id);
+    if (action === "delete") return this.remove(item, author, to);
+    await this.update(item, this.rules.fromPerson?.[action]?.(fields) ?? fields, author, to);
   }
 
   /** The field an item of the kind goes by in messages and the history: `imageId`. */
@@ -172,8 +189,14 @@ export class SharedItems<S extends StoredItem, To> {
     return last?.type === type && last[this.idField] === item.id && last.by === author && Date.parse(item.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS;
   }
 
-  private record(item: S, type: HistoryType, author: string, at?: string): Promise<void> {
-    return this.outlet.record(item.canvasId, type, author, { [this.idField]: item.id, subject: this.rules.subject(item) }, at);
+  private record(item: S, type: HistoryType, author: string, at?: string, to?: string): Promise<void> {
+    return this.outlet.record(
+      item.canvasId,
+      type,
+      author,
+      { [this.idField]: item.id, subject: this.rules.subject(item, type), ...(to !== undefined && { to }) },
+      at,
+    );
   }
 }
 

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LIMITS, NOTE_COLORS, type Note, type NoteColor, type Thread } from "../shared/protocol.js";
+import { excerpt } from "./history.js";
+import type { ItemRules } from "./sharedItems.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 import { Z_MAX } from "../shared/layers.js";
 
@@ -109,6 +111,21 @@ export function updateNote(note: StoredNote, fields: NoteFields, author: string,
 export function publicNote({ deletedAt: _deletedAt, deletedBy: _deletedBy, ...note }: StoredNote): Note {
   return note;
 }
+
+/** What's particular to notes when one is changed, deleted or brought back (sharedItems.ts). */
+export const NOTE_RULES: ItemRules<StoredNote, NoteChange> = {
+  kind: "note",
+  name: "note",
+  plural: "notes",
+  max: LIMITS.notesMax,
+  update: (note, fields, author) => updateNote(note, cleanNoteFields(fields), author),
+  fromAssistant: (_note, { x, y, z, text, color }) => ({ x, y, z, text, color }),
+  toPublic: publicNote,
+  // Its first words, empty for an empty note. Typing is saved as it goes, so an edit's would be half written: edits name none.
+  subject: (note, type) => (type === "note.edited" ? undefined : excerpt(note.text)),
+  history: { text: "note.edited", color: "note.recoloured", position: "note.moved", order: null },
+  folds: "note.edited", // typing saves a note's text about once a second
+};
 
 /** Whether a deleted note (or diagram) can still be restored. */
 export function restorable(note: { deletedAt: string | null }, now = Date.now()): boolean {
