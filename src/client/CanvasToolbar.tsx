@@ -7,6 +7,8 @@ import {
   type Checklist,
   type Diagram,
   type FrameLayout,
+  LAYOUT_ALIGNS,
+  LAYOUT_JUSTIFIES,
   ERASER_SIZES,
   feedInfo,
   HIGHLIGHTER_SIZES,
@@ -599,7 +601,7 @@ export function ContextToolbar({
     <div
       role="toolbar"
       aria-label={anySelected ? "Selected item" : "Tool options"}
-      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg"
+      className="flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[20px] border border-line bg-card p-1 shadow-lg pointer-coarse:animate-[bar-in_0.35s]"
     >
       {forPen ? (
         <PenOptions points={penPoints} onBack={onPenBack} onFinish={onPenFinish} disabled={disabled} />
@@ -888,18 +890,31 @@ export function DownloadFrameButton({ onDownload, busy }: { onDownload: () => vo
 
 /** The gaps and paddings offered, in world units. */
 const LAYOUT_SPACES = [0, 8, 12, 16, 24, 32, 48, 64, 96];
-const LAYOUT_ALIGN_NEXT = { start: "center", center: "end", end: "start" } as const;
 const LAYOUT_ALIGN_NAMES = {
-  row: { start: "at the top", center: "in the middle", end: "at the bottom" },
-  column: { start: "at the left", center: "in the centre", end: "at the right" },
+  row: { start: "Lined up at the top", center: "Lined up in the middle", end: "Lined up at the bottom", stretch: "Stretched to the frame's height" },
+  column: { start: "Lined up at the left", center: "Lined up in the centre", end: "Lined up at the right", stretch: "Stretched to the frame's width" },
 } as const;
-/** The align button's picture: two bars against, or about, a line. */
+/** The align button's picture: two bars against, or about, a line; or between two. */
 const LAYOUT_ALIGN_PATHS = {
-  row: { start: "M4 4h16M8 7v11M16 7v7", center: "M4 12h16M8 5v14M16 8v8", end: "M4 20h16M8 6v11M16 10v7" },
-  column: { start: "M4 4v16M7 8h11M7 16h7", center: "M12 4v16M5 8h14M8 16h8", end: "M20 4v16M6 8h11M10 16h7" },
+  row: { start: "M4 4h16M8 7v11M16 7v7", center: "M4 12h16M8 5v14M16 8v8", end: "M4 20h16M8 6v11M16 10v7", stretch: "M4 4h16M4 20h16M8 7v10M16 7v10" },
+  column: { start: "M4 4v16M7 8h11M7 16h7", center: "M12 4v16M5 8h14M8 16h8", end: "M20 4v16M6 8h11M10 16h7", stretch: "M4 4v16M20 4v16M7 8h10M7 16h10" },
 } as const;
+const LAYOUT_JUSTIFY_NAMES = {
+  row: { start: "At the left", center: "In the centre", end: "At the right", between: "Spread from side to side", stretch: "Stretched to fill the row" },
+  column: { start: "At the top", center: "In the middle", end: "At the bottom", between: "Spread from top to bottom", stretch: "Stretched to fill the column" },
+} as const;
+/** The justify button's picture, for a row: the frame's two ends, and what's in it. A column's is turned a quarter. */
+const LAYOUT_JUSTIFY_PATHS = {
+  start: "M3 5v14M21 5v14M6 9h3v6H6zM11 9h3v6h-3z",
+  center: "M3 5v14M21 5v14M8 9h3v6H8zM13 9h3v6h-3z",
+  end: "M3 5v14M21 5v14M10 9h3v6h-3zM15 9h3v6h-3z",
+  between: "M3 5v14M21 5v14M6 9h3v6H6zM15 9h3v6h-3z",
+  stretch: "M3 5v14M21 5v14M6 9h5v6H6zM13 9h5v6h-5z",
+} as const;
+/** The next of these after `now`, round and round. */
+const nextOf = <T,>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1) % list.length]!;
 
-/** A frame's auto-layout: none, a row or a column, and then its gap, padding and how it lines things up. */
+/** A frame's auto-layout: none, a row or a column, and then its gap, padding, how it lines things up, and its length. */
 function LayoutOptions({ layout, onChange, disabled }: { layout: FrameLayout | null; onChange: (layout: FrameLayout | null) => void; disabled: boolean }) {
   const choice = (direction: FrameLayout["direction"] | null, label: string, detail: string, path: string) => (
     <Tooltip label={label} detail={detail}>
@@ -914,6 +929,16 @@ function LayoutOptions({ layout, onChange, disabled }: { layout: FrameLayout | n
       >
         <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
           <path d={path} />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  /** A round button: `pressed` for one that's on or off, `turned` for a picture turned a quarter. */
+  const button = (label: string, detail: string, path: string, onClick: () => void, pressed?: boolean, turned = false) => (
+    <Tooltip label={label} detail={detail}>
+      <button className={BUTTON} aria-label={pressed === undefined ? `${label}; change` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+        <svg className={`size-[18px] ${turned ? "rotate-90" : ""}`} viewBox="0 0 24 24" aria-hidden="true">
+          <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
     </Tooltip>
@@ -948,20 +973,37 @@ function LayoutOptions({ layout, onChange, disabled }: { layout: FrameLayout | n
       </div>
       {space("gap", "Gap", "Between the items")}
       {space("padding", "Padding", "Between the items and the frame's edges")}
-      {layout && (
-        <Tooltip label={`Lined up ${LAYOUT_ALIGN_NAMES[layout.direction][layout.align]}`} detail="Click for the next way">
-          <button
-            className={BUTTON}
-            aria-label={`Items lined up ${LAYOUT_ALIGN_NAMES[layout.direction][layout.align]}; change`}
-            disabled={disabled}
-            onClick={() => onChange({ ...layout, align: LAYOUT_ALIGN_NEXT[layout.align] })}
-          >
-            <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-              <path d={LAYOUT_ALIGN_PATHS[layout.direction][layout.align]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-          </button>
-        </Tooltip>
-      )}
+      {layout &&
+        button(LAYOUT_ALIGN_NAMES[layout.direction][layout.align], "Click for the next way", LAYOUT_ALIGN_PATHS[layout.direction][layout.align], () =>
+          onChange({ ...layout, align: nextOf(LAYOUT_ALIGNS, layout.align) }),
+        )}
+      {layout &&
+        button(
+          layout.direction === "row" ? "Fixed width" : "Fixed height",
+          `Keeps the ${layout.direction === "row" ? "width" : "height"} you give the frame, instead of fitting what's in it`,
+          layout.direction === "row"
+            ? "M4 6v12M20 6v12M8 12h8M10 9.5L7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"
+            : "M6 4h12M6 20h12M12 8v8M9.5 10L12 7.5l2.5 2.5M9.5 14l2.5 2.5 2.5-2.5",
+          () => onChange({ ...layout, ...(layout.length === "fixed" ? { length: "fit", wrap: false } : { length: "fixed" }) }),
+          layout.length === "fixed",
+        )}
+      {layout?.length === "fixed" &&
+        button(
+          LAYOUT_JUSTIFY_NAMES[layout.direction][layout.justify],
+          "Click for the next way",
+          LAYOUT_JUSTIFY_PATHS[layout.justify],
+          () => onChange({ ...layout, justify: nextOf(LAYOUT_JUSTIFIES, layout.justify) }),
+          undefined,
+          layout.direction === "column",
+        )}
+      {layout &&
+        button(
+          "Wrap",
+          `Goes on in a new ${layout.direction === "row" ? "line" : "column"} when there's no more room`,
+          layout.direction === "row" ? "M4 6h16M4 12h13a3 3 0 010 6h-5M14 15.5L11.5 18l2.5 2.5" : "M6 4v16M12 4v13a3 3 0 006 0v-5M15.5 14L18 11.5l2.5 2.5",
+          () => onChange({ ...layout, wrap: !layout.wrap, length: "fixed" }),
+          layout.wrap,
+        )}
     </>
   );
 }

@@ -942,11 +942,21 @@ export interface FrameLayout {
   direction: (typeof LAYOUT_DIRECTIONS)[number];
   gap: number;
   padding: number;
-  /** Across the row or column: at its top or left, in its middle, or at its bottom or right. */
+  /** Across the row or column: at its top or left, in its middle, at its bottom or right, or stretched from one side to the other. */
   align: (typeof LAYOUT_ALIGNS)[number];
+  /** Along it: as long as what's in it needs (`fit`), or as long as the frame's been made, and longer only if it has to be (`fixed`). */
+  length: (typeof LAYOUT_LENGTHS)[number];
+  /** Along a fixed length: where the items stand, `between` with the room to spare shared between them, or `stretch`ed to fill it evenly. */
+  justify: (typeof LAYOUT_JUSTIFIES)[number];
+  /** Goes on in a new line when there's no more room; always with a fixed length. The frame is then as big across as its lines. */
+  wrap: boolean;
 }
+/** The size an item had before a frame's layout stretched it, by its id: only the side that's stretched. */
+export type OwnSizes = Record<string, { w?: number; h?: number }>;
 export const LAYOUT_DIRECTIONS = ["row", "column"] as const;
-export const LAYOUT_ALIGNS = ["start", "center", "end"] as const;
+export const LAYOUT_ALIGNS = ["start", "center", "end", "stretch"] as const;
+export const LAYOUT_LENGTHS = ["fit", "fixed"] as const;
+export const LAYOUT_JUSTIFIES = ["start", "center", "end", "between", "stretch"] as const;
 
 export interface Shape {
   id: string;
@@ -975,6 +985,8 @@ export interface Shape {
   textColor: string | null;
   /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
   layout: FrameLayout | null;
+  /** The items a frame's layout stretches, with the size each gets back when it's taken out. Worked out by the server; null for none. */
+  ownSizes: OwnSizes | null;
   /**
    * A path's points, x0, y0, x1, y1, …, the leftmost at x 0 and the topmost at y 0, drawn stretched to w × h
    * (shared/path.ts): resizing doesn't change them. Null for other types.
@@ -996,7 +1008,7 @@ export interface Shape {
 }
 
 /** The fields a shape.create or shape.update can set: everything but its id, canvas and who and when. */
-export type ShapeFieldsInput = Partial<Omit<Shape, "id" | "canvasId" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
+export type ShapeFieldsInput = Partial<Omit<Shape, "id" | "canvasId" | "ownSizes" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt">>;
 
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;

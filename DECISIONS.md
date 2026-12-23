@@ -1680,7 +1680,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **A dropped item** lands where it's let go, then moves to its place when the server answers.
 - **Each change to a canvas with a laid out frame** compares where all its items were and are. Fine for hundreds.
 - **An item moved by others' changes** counts as last updated by whoever made them, and a lock doesn't hold it back.
-- **No stretching, wrapping, or a fixed length along the layout** yet.
+- **No stretching, wrapping, or a fixed length along the layout** yet: they came with 156.
 
 **Revisit when:** those are added (part two), or components need an order that places don't give.
 
@@ -1776,6 +1776,25 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Still no holes** (153).
 
 **Revisit when:** SVG import is built (item 5 of "Found by using it"), or assistants need exact arcs.
+
+### 156. Stretched items remember their own size, and undo remembers where they were
+
+**Decision:** A frame's `layout` can also stretch what's in it (`align: "stretch"`, `justify: "stretch"`), keep a `fixed` length with the items spread along it, and `wrap`. The frame keeps the size each stretched item had (`ownSizes`), and the item gets it back when it's taken out or no longer stretched. The server also remembers, in memory, where items lay in laid out frames before they were moved or deleted (`Homes`), so undo puts them back in the same place in the same frame. This finishes step D of `spec-design-primitives.md`, and adds to 150.
+
+**Why:**
+- **Kept by the frame, not by each item:** nothing to add to nine kinds of item, and it's gone when the frame is.
+- **Always given back:** otherwise trying a layout, or dragging something in and out, would change sizes for good, and undo couldn't put them right.
+- **One switch for the whole frame,** not "fill" per item: two buttons cover a page, a header and a grid. Per item needs a field on every kind.
+- **A fixed length is a least length:** what doesn't fit would lie outside the frame, and so not be in it (146).
+- **Homes:** a test of thousands of random pages showed that an item put back by undo could land in an inner frame that had moved to its place. Its place alone can't tell the two apart.
+
+**Cost:**
+- **A stretched item can't be resized on that side:** it goes back to the frame's.
+- **Only boxes, text and frames stretch.** Notes have one size, pictures keep their shape, and lines would change their form.
+- **After a restart of the server,** undoing a move in nested frames goes by place again, as before.
+- **More buttons:** a frame's bar takes four rows on a phone.
+
+**Revisit when:** one item in a row should fill what's left and the others not, or components need sizes per instance.
 
 ## Not done yet
 
