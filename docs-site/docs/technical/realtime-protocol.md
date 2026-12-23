@@ -277,7 +277,7 @@ A tab can be in the background for days, a laptop can sleep, and Wi-Fi can drop 
 
 ## Rate limits
 
-The app is public with no sign-in, so `src/server/rateLimit.ts` limits each visitor, identified by IP address. Every tab from the same address shares the limits. Values are in `RATE_LIMITS`:
+The app is public and works without signing in, so `src/server/rateLimit.ts` limits each visitor, identified by IP address. Every tab from the same address shares the limits. Values are in `RATE_LIMITS`:
 
 | What | Limit | When exceeded |
 |---|---|---|

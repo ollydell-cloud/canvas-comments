@@ -5,7 +5,7 @@ import type { FrameLayout, OwnSizes, Shape } from "./protocol.js";
  * Auto-layout: a frame with a `layout` keeps what's in it in a row or a column, or in several when it wraps. The server
  * works out the places after every change (relayout() in index.ts), so everyone sees the same. Their order isn't
  * stored: it's where the items are, and an item that's moved goes where it was dropped. A stretched item's own size
- * is kept by its frame (`own`), and it gets it back when it's no longer stretched. Pure. See DECISIONS.md (150, 157).
+ * is kept by its frame (`own`), and it gets it back when it's no longer stretched. Pure. See DECISIONS.md (157, 161).
  */
 
 export interface LaidItem extends Framed {

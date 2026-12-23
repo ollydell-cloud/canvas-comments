@@ -1215,7 +1215,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** Losing or changing `KEYS_SECRET`, or restoring a backup, means everyone adds their key again. The server holds decrypted keys briefly, for each request, so a compromised server could use them: people are told to use a personal key with a spending limit. Each question sends the canvas's content to the provider, which people are told before they add a key. Answers come whole, not word by word. One question is answered at a time per assistant. Only signed-in people can ask, since a typed name could be anyone's.
 
-**Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request. When storage moves to Postgres (108), assistants go in `items` like the other canvas items, but keys need their own table, still encrypted under `KEYS_SECRET` and still left out of exports.
+**Revisit when:** people want to see answers as they're written (stream them), want other data services' keys (the store takes any provider), want an organisation to pay for everyone (a shared key with a budget), or ask about content too big for one request. When storage moves to Postgres (160), assistants go in `items` like the other canvas items, but keys need their own table, still encrypted under `KEYS_SECRET` and still left out of exports.
 
 ### 120. Uploaded pictures are kept once by their content, made small in the browser; background pictures are drawn for the app
 
@@ -1667,23 +1667,6 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to colour a `.glb` that has no materials, or only one part of a model.
 
-### 150. Rows and columns are worked out on the server, and their order isn't stored
-
-**Decision:** A frame can have a `layout`: a row or a column, with a gap, padding and alignment. After every change, the server places what's in it with one pure function, `layOut()`, and sends the items that moved. The order is where the items lie: one that's moved goes nearest to where it was dropped. The frame fits its items along the layout, and only grows across it. This is the first part of step D of the Canvas Comment project's `spec-design-primitives.md`.
-
-**Why:**
-- **On the server:** people and assistants get the same places, and an assistant can build a page by adding items in order, without coordinates.
-- **No stored order:** it follows 146, where a frame holds what lies in it. A list of ids would have to be kept right through every add, delete, undo, copy and move between frames. Places already are.
-- **Fitting its items:** an item outside the frame wouldn't be in it, so the frame has to reach round them all.
-
-**Cost:**
-- **A dropped item** lands where it's let go, then moves to its place when the server answers.
-- **Each change to a canvas with a laid out frame** compares where all its items were and are. Fine for hundreds.
-- **An item moved by others' changes** counts as last updated by whoever made them, and a lock doesn't hold it back.
-- **No stretching, wrapping, or a fixed length along the layout** yet: they came with 157.
-
-**Revisit when:** those are added (part two), or components need an order that places don't give.
-
 ### 151. Many items are added at once, all or none, and don't count against the rate limit
 
 **Decision:** `items.create`, and the tool `add_items` for assistants, add up to 500 items of any kinds in one change. If one is refused, none is added. It's one message to everyone (`items.added`), one line in the history and one undo step. The rate limit doesn't count it (decided by the owner, 22 Dec 2026): its size and each kind's most per canvas hold it back. People use it to copy and paste a selection, or a frame with what's in it.
@@ -1799,7 +1782,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 ### 157. Stretched items remember their own size, and undo remembers where they were
 
-**Decision:** A frame's `layout` can also stretch what's in it (`align: "stretch"`, `justify: "stretch"`), keep a `fixed` length with the items spread along it, and `wrap`. The frame keeps the size each stretched item had (`ownSizes`), and the item gets it back when it's taken out or no longer stretched. The server also remembers, in memory, where items lay in laid out frames before they were moved or deleted (`Homes`), so undo puts them back in the same place in the same frame. This finishes step D of `spec-design-primitives.md`, and adds to 150.
+**Decision:** A frame's `layout` can also stretch what's in it (`align: "stretch"`, `justify: "stretch"`), keep a `fixed` length with the items spread along it, and `wrap`. The frame keeps the size each stretched item had (`ownSizes`), and the item gets it back when it's taken out or no longer stretched. The server also remembers, in memory, where items lay in laid out frames before they were moved or deleted (`Homes`), so undo puts them back in the same place in the same frame. This finishes step D of `spec-design-primitives.md`, and adds to 161.
 
 **Why:**
 - **Kept by the frame, not by each item:** nothing to add to nine kinds of item, and it's gone when the frame is.
@@ -1835,18 +1818,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** they take more than a minute, or a bug in another browser reaches production.
 
-## Not done yet
+### 159. Tail drawings from Soaring Symbols where they exist
 
-These were left out deliberately for the demo. Each is the next step if its trigger happens.
-
-| Not done | Add when |
-|---|---|
-| Edit history | Readers need to see what an edited comment said before |
-| Pins that follow items | Items can be moved. Use the saved item ID. |
-| Moving, adding or saving canvas items | The canvas needs more content than sticky notes (decision 59). The template items are hard-coded in `src/client/canvas/items.tsx`. |
-| Resizing notes, and merging two people's typing in one note | People need bigger notes, or write in the same note at the same time |
-
-### 107. Tail drawings from Soaring Symbols where they exist
+*Numbered 107 until December 2026, like the other decision 107.*
 
 **Decision:** An airline with a `tail.svg` in the Soaring Symbols collection (28 so far) shows that drawing as its `TailFin`, copied to `public/tails/<ICAO>.svg` and listed in `TAIL_SVGS`. Other airlines keep the colour-band fin (decision 81).
 
@@ -1856,7 +1830,9 @@ These were left out deliberately for the demo. Each is the next step if its trig
 
 **Revisit when:** The collection adds more tails, or an owner asks for removal.
 
-### 108. Move storage from JSON files to Postgres, in steps
+### 160. Move storage from JSON files to Postgres, in steps
+
+*Numbered 108 until December 2026, like the other decision 108.*
 
 **Decision:** Stores save through a `Backend` (`src/server/persistence.ts`); the JSON files are the first implementation. A Postgres backend and a one-time import follow, behind `STORAGE=files|postgres`. The schema (`src/server/migrations.ts`) has real tables for canvases, threads, comments and events, and one `items` table with a `jsonb` `data` column for notes, diagrams, widgets, models, checklists, strokes and videos. Memory stays the read path.
 
@@ -1867,3 +1843,32 @@ These were left out deliberately for the demo. Each is the next step if its trig
 **Update:** Built. `STORAGE=postgres` with `DATABASE_URL` selects `PgBackend` (documents: threads, canvases, trash), `ItemsBackend` (the `items` table, per canvas and kind, including assistants; extra fields such as `seeded` in `canvas_meta`), the `thumbnails` and `history` tables, and `state` documents for accounts, avatars and tokens. People's encrypted API keys (`secrets/`, decision 119) go to their own `secrets` table, still encrypted under `KEYS_SECRET`. `/api/export` reads the database and builds the same bundle, so the nightly backup workflow needs no change; it leaves out `secrets`, as it left out the folder. `npm run migrate:postgres` copies a data folder in.
 
 **Revisit when:** More than one instance is needed (memory as the read path then breaks).
+
+### 161. Rows and columns are worked out on the server, and their order isn't stored
+
+*Numbered 150 until December 2026, like the other decision 150.*
+
+**Decision:** A frame can have a `layout`: a row or a column, with a gap, padding and alignment. After every change, the server places what's in it with one pure function, `layOut()`, and sends the items that moved. The order is where the items lie: one that's moved goes nearest to where it was dropped. The frame fits its items along the layout, and only grows across it. This is the first part of step D of the Canvas Comment project's `spec-design-primitives.md`.
+
+**Why:**
+- **On the server:** people and assistants get the same places, and an assistant can build a page by adding items in order, without coordinates.
+- **No stored order:** it follows 146, where a frame holds what lies in it. A list of ids would have to be kept right through every add, delete, undo, copy and move between frames. Places already are.
+- **Fitting its items:** an item outside the frame wouldn't be in it, so the frame has to reach round them all.
+
+**Cost:**
+- **A dropped item** lands where it's let go, then moves to its place when the server answers.
+- **Each change to a canvas with a laid out frame** compares where all its items were and are. Fine for hundreds.
+- **An item moved by others' changes** counts as last updated by whoever made them, and a lock doesn't hold it back.
+- **No stretching, wrapping, or a fixed length along the layout** yet: they came with 157.
+
+**Revisit when:** those are added (part two), or components need an order that places don't give.
+
+## Not done yet
+
+These were left out deliberately for the demo. Each is the next step if its trigger happens.
+
+| Not done | Add when |
+|---|---|
+| Edit history | Readers need to see what an edited comment said before |
+| Changing the items a type of canvas starts with | People want to move or delete those too. They are fixed, in `src/client/canvas/items.tsx`; the ones people add are stored (decision 59). |
+| Resizing notes, and merging two people's typing in one note | People need bigger notes, or write in the same note at the same time |
