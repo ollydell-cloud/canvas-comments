@@ -1403,9 +1403,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **An AI assistant can be moved or deleted by another:** one answering a question can't be deleted (it would lose the answer), but can be moved.
 - **Strokes now take space:** `find_space` steps around highlights, which sometimes marked something rather than sitting beside it.
 
-**Update:** Assistants can add, edit and replace 3D models too (139), and videos and widgets (165).
+**Update:** Assistants can add, edit and replace 3D models too (139), videos and widgets (165), and pictures (166).
 
-**Revisit when:** people ask an assistant to add pictures.
+**Revisit when:** people ask an assistant to draw with the highlighter.
 
 ### 135. Aircraft move on between polls by dead reckoning in the browser, and glide to each new position
 
@@ -1926,6 +1926,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **It can't read live data's values:** they come over the WebSocket while someone watches. It can show a price, not answer what it is.
 
 **Revisit when:** people ask assistants about the values in live data.
+
+### 166. Assistants add pictures by a link, which the server fetches only from public addresses
+
+**Decision:** `add_item` and `add_items` take pictures (`kind: image`) by an https link. The server fetches the file and keeps it like an upload, within the person's daily limit. `pictureFetch.ts` connects only to public addresses, checked as each connection is made, and to each redirect. It takes only the four picture types the app shows, to 8 MB and 4,096 pixels.
+
+**Why:**
+- **A copy, not the link:** pictures vanish from websites, and showing one from elsewhere would tell that site about everyone who opens the canvas.
+- **The server fetches, not a browser:** an assistant has none, and browsers can't read most pictures from other sites.
+- **The link is anyone's:** an assistant may take it from a canvas or a web page. Without the checks, someone could have the server read its own network.
+- **Checked while connecting:** a name can be public when it's looked up and private a moment later.
+- **Written here, in some 100 lines, rather than with a package:** Node has the parts, the rules are easy to read and test, and it's one dependency fewer.
+
+**Cost:**
+- **A large photo is refused,** as the server can't make it smaller. Doing so needs an image library, with native code.
+- **Some websites refuse,** since the request says it's from this app.
+- **An assistant could be talked into fetching a link that carries what it knows,** by text on a canvas. In the app, it knows only the canvas and the question. For others, the tools say that they reach outside.
+
+**Revisit when:** people run into the size limit often (then make pictures smaller on the server), or something else needs to fetch links.
 
 ## Not done yet
 

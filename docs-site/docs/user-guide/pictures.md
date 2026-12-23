@@ -30,6 +30,8 @@ There are three ways:
 - **Paste:** copy a picture, such as a screenshot or an image copied in another app or a web page, and paste it on the canvas with **⌘ + V** (Mac) or **Ctrl + V**. It's added in the centre of the view, called **Pasted picture**.
 - **Drop:** drag picture files from your computer onto the canvas. They're added where you drop them.
 
+You can also ask an [AI assistant](ai-assistants.md) to add one from its link.
+
 While a picture is uploading, **Adding a picture…** shows at the top of the canvas. When it's added, it's selected, and the **Select** tool is chosen.
 
 A new picture is at most 480 units on its longest side, about the size of a video, whatever its size in pixels: resize it to make it bigger. Its name is its file's name, without the ending such as `.png`.

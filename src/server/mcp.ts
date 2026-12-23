@@ -212,12 +212,12 @@ export interface ItemMove {
 }
 
 /** The kinds of item add_item can add, and update_item can change all of. */
-export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model", "video", "widget"] as const;
+export const ADD_KINDS = ["note", "checklist", "diagram", "shape", "model", "video", "widget", "image"] as const;
 /**
  * The kinds of item the tools can move, resize, layer, line up, delete and bring back, but not add or
- * change otherwise: a picture's file and a highlighter stroke's line stay as people made them.
+ * change otherwise: a highlighter stroke's line stays as people made it.
  */
-export const PLACE_KINDS = ["image", "stroke"] as const;
+export const PLACE_KINDS = ["stroke"] as const;
 /** Every kind of item the item tools work on. */
 export const ITEM_KINDS = [...ADD_KINDS, ...PLACE_KINDS] as const;
 export type AddKind = (typeof ADD_KINDS)[number];
@@ -266,6 +266,14 @@ export function refuseLook(assetId: string, look: ModelLook | undefined): void {
   throw new UserError(`This model is made of parts: set look.materials for them (${parts.map((p) => p.id).join(", ")}), not color or finish.`);
 }
 
+/** A picture the server keeps: its file, its size in pixels, and what its link calls it. */
+export interface ReadyPicture {
+  file: string;
+  width: number;
+  height: number;
+  name: string;
+}
+
 /** A new item for addItem: where it goes, and what it holds for its kind. */
 export type NewItem =
   | { kind: "note"; x: number; y: number; text?: string; color?: NoteColor }
@@ -286,6 +294,8 @@ export type NewItem =
     }
   | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook }
   | { kind: "video"; x: number; y: number; w?: number; h?: number; url: string }
+  /** `ready`: the picture at `url`, once the server has it (fetchPictures() in index.ts). */
+  | { kind: "image"; x: number; y: number; w?: number; h?: number; url: string; name?: string; ready?: ReadyPicture }
   /** `view`: left out, the feed's first (viewsFor()). */
   | { kind: "widget"; x: number; y: number; w?: number; h?: number; feed: string; view?: WidgetView; key?: string | null };
 
@@ -329,6 +339,8 @@ export interface ItemChanges {
 /** An item as it is after a change, with its kind. */
 export type ChangedItem = AddedItem;
 
+/** The most pictures add_items takes at once: each is fetched. */
+export const PICTURES_MAX = 20;
 /** The most items delete_items and restore_items take at once. */
 export const MAX_BATCH = 50;
 
@@ -646,6 +658,8 @@ export function listFeeds(keyed: readonly string[], query = "") {
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+/** For tools that fetch a link they're given: an app that asks before an assistant reaches outside can. */
+const REACHES_OUT = { ...WRITES, openWorldHint: true };
 const failed = (message: string) => ({ ...json({ error: message }), isError: true });
 
 /** Runs a change, turning a broken rule (UserError) into a tool error the assistant can read. */
@@ -1144,7 +1158,13 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     style: style.optional(),
     model: model.optional().describe("A 3D model's id in the library, from list_models."),
     look: look.optional(),
-    url: url.optional().describe("A video's link."),
+    url: url.optional().describe("A video's or picture's link."),
+    name: z
+      .string()
+      .min(1)
+      .max(LIMITS.imageNameMax)
+      .optional()
+      .describe("What a picture shows, in a few words: its label, and what screen readers say. Default its file's name."),
     feed: feed.optional().describe("A widget's feed: its id from list_feeds."),
     view: view.optional().describe("How a widget shows its feed. Default the first of the feed's views in list_feeds."),
     key: key.optional(),
@@ -1153,7 +1173,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   add(
     "add_item",
     {
-      title: "Add a note, checklist, diagram, shape, 3D model, video or live data",
+      title: "Add a note, checklist, diagram, shape, 3D model, video, picture or live data",
       description:
         `Adds an item to a canvas, as ${author}, with its top left corner at x, y (world coordinates), on top of the others. ` +
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
@@ -1165,13 +1185,15 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "kind video: url, a link to a video on YouTube, Vimeo, Loom or Google Drive, or to a video file; size w, h (480 × 302 by default). " +
         "Use a link you were given or that's on the canvas, never one from memory: a wrong one shows an empty player. " +
         "kind widget: live data that keeps itself up to date: feed (its id from list_feeds, required), view, key, and size w, h (at least 160 each). " +
-        "Pictures and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
+        "kind image: a picture, url: an https link to a PNG, JPEG, GIF or WebP file itself, not to a page that shows it, which the server fetches and keeps a copy of; name; size w, h " +
+        "(at most 480 on its longest side by default; given one, it keeps its shape). The url of a picture in get_canvas adds it again. Use a link you were given or found, never one from memory. " +
+        "Highlighter strokes can't be added here, only moved, layered and deleted. " +
         "Leave room between items: get_canvas shows where they are.",
       inputSchema: {
         canvasId,
         ...itemFields,
       },
-      annotations: { title: "Add a note, checklist, diagram, shape, 3D model, video or live data", ...WRITES },
+      annotations: { title: "Add a note, checklist, diagram, shape, 3D model, video, picture or live data", ...REACHES_OUT },
     },
     async (args) =>
       change(async () => {
@@ -1187,10 +1209,10 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     {
       title: "Add many items at once",
       description:
-        `Adds several notes, checklists, diagrams, shapes, 3D models, videos and widgets to a canvas at once, as ${author}: one change, which undo_last_change takes back whole. ` +
+        `Adds several notes, checklists, diagrams, shapes, 3D models, videos, pictures and widgets to a canvas at once, as ${author}: one change, which undo_last_change takes back whole. ` +
         "Use it instead of add_item for more than one item: a drawing, a page, a set of cards. Each has add_item's fields; later ones are drawn on top. " +
         "To build a page in one call, give a frame with a layout a ref, and later items that ref as their frame: frames can go in frames this way too. " +
-        `If one item is wrong, nothing is added, and the answer says which. At most ${LIMITS.batchMax} in a call; for a big drawing, make several calls. ` +
+        `If one item is wrong, nothing is added, and the answer says which. At most ${LIMITS.batchMax} in a call, ${PICTURES_MAX} of them pictures; for a big drawing, make several calls. ` +
         "Answers each item's id and place, in the order given.",
       inputSchema: {
         canvasId,
@@ -1205,7 +1227,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
           .max(LIMITS.batchMax)
           .describe("The items, lowest first."),
       },
-      annotations: { title: "Add many items at once", ...WRITES },
+      annotations: { title: "Add many items at once", ...REACHES_OUT },
     },
     async ({ canvasId, items }) =>
       change(async () => {
@@ -1605,8 +1627,10 @@ export function newItem(args: {
   feed?: string;
   view?: WidgetView;
   key?: string | null;
+  name?: string;
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners, url, feed, view, key } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners, url, feed, view, key, name } =
+    args;
   const others = (allowed: string[]) => {
     const given = Object.entries({
       w,
@@ -1628,6 +1652,7 @@ export function newItem(args: {
       feed,
       view,
       key,
+      name,
     })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
@@ -1658,6 +1683,10 @@ export function newItem(args: {
       others(["w", "h", "url"]);
       if (url === undefined) throw new UserError("A video needs its link, url.");
       return { kind, x, y, w, h, url };
+    case "image":
+      others(["w", "h", "url", "name"]);
+      if (url === undefined) throw new UserError("A picture needs its link, url.");
+      return { kind, x, y, w, h, url, name };
     case "widget":
       others(["w", "h", "feed", "view", "key"]);
       if (feed === undefined) throw new UserError("A widget needs feed, the id of what it shows: list_feeds has them.");

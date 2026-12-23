@@ -36,7 +36,7 @@ When two good options compete, these decide.
 
 | | Goal | Where it stands |
 |---|---|---|
-| 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work. They can't add pictures yet |
+| 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work |
 | 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread |
 | 3 | **Several assistants at once** | Partly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several isn't built |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** what people ask for once they use components |

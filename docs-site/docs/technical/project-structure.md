@@ -11,6 +11,7 @@ sidebar_label: Project structure
 │   ├── shared/
 │   │   ├── protocol.ts        Types, limits and the avatar palette, shared by client and server
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
+│   │   ├── pictures.ts        initialSize(): a new picture's size on the canvas
 │   │   ├── airportSearch.ts   searchAirports(): finding airports by city, name, code or country; countryName(). For the app and the assistants' tools
 │   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
@@ -84,6 +85,9 @@ sidebar_label: Project structure
 │   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
+│   │   ├── pictureFetch.ts    fetchPicture(): a picture from a link someone else chose, only from public addresses
+│   │   ├── pictureFetch.test.ts Tests that try to get round that, against a pretend website, and for imageInfo.ts
+│   │   ├── imageInfo.ts       imageSize(): a picture's size from its file's header
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
 │   │   ├── uploads.test.ts    Tests for the uploaded files
 │   │   ├── uploadQuota.ts     UploadQuota: how many MB of new files each person may upload a day (UPLOAD_QUOTA_MB), in memory
@@ -244,7 +248,7 @@ sidebar_label: Project structure
 │       ├── UsernameGate.tsx   First screen: choose a username and avatar colour
 │       ├── VideoLinkDialog.tsx  Asks for a video's link (Video tool, Change the video's link): says which site it is as it's typed
 │       ├── modelUpload.ts     3D models from files: which files are models, making one ready (canvas/modelConvert.ts), uploading it, its name
-│       ├── imageUpload.ts     Pictures from files: which files are pictures, preparing one (prepareImage(): as it is, or redrawn as WebP at most 2,560 px), uploading it, its first size and name
+│       ├── imageUpload.ts     Pictures from files: which files are pictures, preparing one (prepareImage(): as it is, or redrawn as WebP at most 2,560 px), uploading it, and its name
 │       ├── PlaybackBar.tsx    Comment playback controls and countdown ring
 │       ├── ShortcutsDialog.tsx Keyboard shortcuts dialog (native <dialog>)
 │       ├── playback.ts        Playback order and position (pure functions)
