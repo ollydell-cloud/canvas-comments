@@ -43,7 +43,7 @@ import { parseRange } from "./range.js";
 import { CACHE_DIR, MIN_TOKEN_LENGTH, exportAuthorized, exportData, exportDatabase } from "./backup.js";
 import { connectDatabase } from "./db.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
-import { HistoryStore, excerpt, historyOf, newEntry, personHistory, subjectOf } from "./history.js";
+import { HistoryStore, excerpt, historyOf, newEntry, personHistory } from "./history.js";
 import { AvatarStore } from "./avatars.js";
 import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
@@ -166,6 +166,7 @@ import {
   type StoredAssistant,
   updateAssistant,
 } from "./assistants.js";
+import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
@@ -206,15 +207,8 @@ import {
   cleanBody,
   cleanColor,
   cleanRequestId,
-  cleanThreadIds,
   createThread,
-  deleteCommentKeeping,
-  editComment,
-  moveThread,
-  resolveThreads,
-  restoreComment,
   setResolved,
-  toggleLike,
 } from "./threads.js";
 
 const PORT = Number(process.env.PORT ?? 3001);
@@ -1151,7 +1145,7 @@ const WRITES: McpWrites = {
     await store.save(thread);
     broadcast({ type: "thread.upsert", thread }, canvas.id);
     broadcastCanvases();
-    await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
+    await record(canvas.id, "thread.created", author, aboutThread(thread), thread.createdAt);
     agentActed(canvas.id, author, thread.anchor, "commenting");
     return thread;
   },
@@ -1163,7 +1157,7 @@ const WRITES: McpWrites = {
     broadcast({ type: "thread.upsert", thread }, thread.canvasId);
     broadcastCanvases();
     const comment = thread.comments.at(-1)!;
-    await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+    await record(thread.canvasId, "comment.added", author, { ...aboutThread(thread), to: excerpt(comment.body) }, comment.createdAt);
     agentActed(thread.canvasId, author, thread.anchor, "replying");
     for (const m of inbox.answered(author, thread.id)) mentionDone(m); // it answered a mention there
     return thread;
@@ -1224,7 +1218,7 @@ const WRITES: McpWrites = {
     await store.save(thread);
     broadcast({ type: "thread.upsert", thread }, thread.canvasId);
     broadcastCanvases();
-    await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+    await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, aboutThread(thread), thread.events.at(-1)!.at);
     agentActed(thread.canvasId, author, thread.anchor, thread.resolved ? "resolving a thread" : "reopening a thread");
     return thread;
   },
@@ -2567,7 +2561,7 @@ async function reopenForMention(ws: WebSocket, thread: Thread, author: string): 
   setResolved(thread, author, false);
   await store.save(thread);
   publish(ws, thread.canvasId, { type: "thread.upsert", thread });
-  await record(thread.canvasId, "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
+  await record(thread.canvasId, "thread.reopened", author, aboutThread(thread), thread.events.at(-1)!.at);
 }
 
 /** The item a thread is pinned to, in words for an assistant: as the MCP tools show it, or its kind and id. */
@@ -2667,7 +2661,7 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
     broadcastCanvases();
     const reply = thread.comments.at(-1)!;
     answerChanges.keep(reply.id, canvasId, author, changes); // also after an error: what it had changed stays
-    await record(canvasId, "comment.added", name, { ...about(thread), to: excerpt(reply.body) }, reply.createdAt);
+    await record(canvasId, "comment.added", name, { ...aboutThread(thread), to: excerpt(reply.body) }, reply.createdAt);
     if (next && !stopped.aborted) mentionTurns.handOver(turn, next, reply.id);
   } catch (err) {
     if (!(err instanceof UserError)) console.error("Posting a mention's reply failed:", err instanceof Error ? err.name : "unknown");
@@ -2840,9 +2834,6 @@ function widgetsChanged(canvasId: string, before: Set<string>): void {
   for (const [client, room] of rooms) if (room === canvasId) for (const feedId of added) sendFeedSnapshot(client, feedId);
 }
 
-/** History fields for a thread: its id and first words. */
-const about = (thread: Thread) => ({ threadId: thread.id, subject: subjectOf(thread) });
-
 function broadcastPresence(canvasId: string): void {
   // Presence changes when someone opens or leaves the canvas: start or stop its robots and feeds to match.
   syncRobots(canvasId);
@@ -2898,7 +2889,7 @@ async function robotReply(canvasId: string, author: string, threadId: string, bo
     broadcast({ type: "thread.upsert", thread }, canvasId);
     broadcastCanvases();
     const comment = thread.comments.at(-1)!;
-    await record(canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
+    await record(canvasId, "comment.added", author, { ...aboutThread(thread), to: excerpt(comment.body) }, comment.createdAt);
   } catch (err) {
     if (!(err instanceof UserError)) console.error("Robot reply failed:", err);
   }
@@ -3002,6 +2993,25 @@ function requireThread(ws: WebSocket, threadId: unknown): Thread {
   return thread;
 }
 
+/** What people's messages about comments and threads need of the server (threadMessages.ts). */
+const THREAD_SERVER: ThreadServer<Asker> = {
+  threads: store,
+  trash,
+  canvasOf: ({ ws }) => canvases.get(rooms.get(ws) ?? ""),
+  requireCanvas: ({ ws }) => currentCanvas(ws),
+  requireThread: ({ ws }, id) => requireThread(ws, id),
+  publish: (canvasId, change, { ws, requestId }) => publish(ws, canvasId, change, requestId),
+  answer: (change, { ws, requestId }) => {
+    if (requestId) send(ws, { ...change, requestId });
+  },
+  record,
+  setTyping: ({ ws }, threadId) => setTyping(ws, threadId),
+  async mentions({ ws }, thread, comment, author) {
+    await summonFromComment(ws, thread, comment, author);
+    await queueAgentMentions(ws, thread, comment, author);
+  },
+};
+
 /** Messages that can change what's in a laid out frame. */
 const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|items|strokes|models)\./;
 
@@ -3072,6 +3082,8 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
   const changing = itemsChangedBy(msg).filter((id) => !carried?.has(id));
   if (changing.length > 0) refuseLocked(currentCanvas(ws), changing);
 
+  if (isThreadMessage(msg))
+    return handleThreadMessage(THREAD_SERVER, msg, author, { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) });
   switch (msg.type) {
     case "canvas.create": {
       if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
@@ -3238,65 +3250,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
       canvas.thumbnail = { key, at: new Date().toISOString(), type };
       await canvases.save(canvas);
       publish(ws, canvas.id, { type: "canvas.upsert", canvas });
-      return;
-    }
-    case "thread.create": {
-      const canvas = currentCanvas(ws);
-      if (store.size >= LIMITS.threadsMax) throw new UserError("There are too many comments to add another. Resolve or delete some threads first.");
-      const thread = createThread(author, cleanBody(msg.body), cleanAnchor(msg.anchor), canvas);
-      await store.save(thread);
-      publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      await record(canvas.id, "thread.created", author, about(thread), thread.createdAt);
-      await summonFromComment(ws, thread, thread.comments[0]!, author);
-      await queueAgentMentions(ws, thread, thread.comments[0]!, author);
-      return;
-    }
-    case "comment.add": {
-      const thread = requireThread(ws, msg.threadId);
-      addComment(thread, author, cleanBody(msg.body), msg.parentId);
-      await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      setTyping(ws, null); // the comment has arrived, so stop showing "typing"
-      const comment = thread.comments.at(-1)!;
-      await record(thread.canvasId, "comment.added", author, { ...about(thread), to: excerpt(comment.body) }, comment.createdAt);
-      await summonFromComment(ws, thread, comment, author);
-      await queueAgentMentions(ws, thread, comment, author);
-      return;
-    }
-    case "comment.edit": {
-      const thread = requireThread(ws, msg.threadId);
-      const body = cleanBody(msg.body);
-      const comment = thread.comments.find((c) => c.id === msg.commentId);
-      const before = comment?.editedAt;
-      editComment(thread, author, msg.commentId, body);
-      if (!comment || comment.editedAt === before) return; // unchanged
-      await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      await record(thread.canvasId, "comment.edited", author, { ...about(thread), to: excerpt(body) }, comment.editedAt ?? undefined);
-      return;
-    }
-    case "thread.resolve": {
-      const thread = requireThread(ws, msg.threadId);
-      const was = thread.resolved;
-      setResolved(thread, author, msg.resolved);
-      if (thread.resolved === was) return; // already that way
-      await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      await record(thread.canvasId, thread.resolved ? "thread.resolved" : "thread.reopened", author, about(thread), thread.events.at(-1)!.at);
-      return;
-    }
-    case "thread.move": {
-      const thread = requireThread(ws, msg.threadId);
-      const canvas = requireCanvas(thread.canvasId);
-      const moved = moveThread(thread, canvas, author, cleanAnchor(msg.anchor));
-      const requestId = cleanRequestId(msg.requestId);
-      if (moved) {
-        await store.save(thread);
-        publish(ws, thread.canvasId, { type: "thread.upsert", thread }, requestId);
-        await record(thread.canvasId, "thread.moved", author, about(thread), thread.events.at(-1)!.at);
-      } else if (requestId) {
-        send(ws, { type: "thread.upsert", thread, requestId }); // nothing changed for the others
-      }
       return;
     }
     case "note.update":
@@ -3686,74 +3639,6 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         .filter((c) => here.get(c.id)?.includes(name))
         .map((c) => ({ id: c.id, name: c.name }));
       send(ws, { type: "person", name, online, entries: personHistory(name, sources), requestId: cleanRequestId(msg.requestId) });
-      return;
-    }
-    case "threads.resolve": {
-      // Only threads on this canvas; others are skipped like missing ones. All in memory
-      // first, in one go, so no other message lands between them; then saved.
-      const canvas = currentCanvas(ws);
-      const onCanvas = (id: string) => {
-        const thread = store.get(id);
-        return thread?.canvasId === canvas.id ? thread : undefined;
-      };
-      const resolved = msg.resolved !== false;
-      const changed = resolveThreads(cleanThreadIds(msg.threadIds).map(onCanvas), author, resolved);
-      await Promise.all(changed.map((thread) => store.save(thread)));
-      const requestId = cleanRequestId(msg.requestId);
-      if (changed.length > 0) {
-        publish(ws, canvas.id, { type: "threads.upsert", threads: changed }, requestId);
-        const at = changed[0]!.events.at(-1)!.at;
-        if (changed.length === 1) await record(canvas.id, resolved ? "thread.resolved" : "thread.reopened", author, about(changed[0]!), at);
-        else await record(canvas.id, resolved ? "threads.resolved" : "threads.reopened", author, { count: changed.length }, at);
-      } else if (requestId) send(ws, { type: "threads.upsert", threads: [], requestId }); // nothing to tell the others
-      return;
-    }
-    case "comment.like": {
-      const thread = requireThread(ws, msg.threadId);
-      toggleLike(thread, author, msg.commentId);
-      await store.save(thread);
-      publish(ws, thread.canvasId, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      return;
-    }
-    case "comment.delete": {
-      const thread = requireThread(ws, msg.threadId);
-      const fields = about(thread); // before the comment goes
-      const { remains, trash: kept } = deleteCommentKeeping(thread, author, msg.commentId);
-      if (!kept) return; // already deleted: nothing changed
-      await trash.save(kept); // so undo can bring it back
-      const requestId = cleanRequestId(msg.requestId);
-      if (remains) {
-        await store.save(thread);
-        publish(ws, thread.canvasId, { type: "thread.upsert", thread }, requestId);
-        await record(thread.canvasId, "comment.deleted", author, fields);
-      } else {
-        await store.remove(thread.id);
-        publish(ws, thread.canvasId, { type: "thread.remove", threadId: thread.id, by: author }, requestId);
-        await record(thread.canvasId, "thread.deleted", author, fields);
-      }
-      return;
-    }
-    case "comment.restore": {
-      // The thread is on this canvas, or was (the delete removed it): look it up in what was kept.
-      const canvas = currentCanvas(ws);
-      const kept = typeof msg.commentId === "string" ? trash.get(msg.commentId) : undefined;
-      if (kept && (kept.canvasId !== canvas.id || kept.threadId !== msg.threadId)) throw new UserError("That comment can no longer be brought back.");
-      const existing = kept ? store.get(kept.threadId) : undefined;
-      if (!existing && kept?.thread && store.size >= LIMITS.threadsMax) throw new UserError("There are too many comments to bring this thread back.");
-      const thread = restoreComment(existing, kept, author);
-      await store.save(thread);
-      await trash.remove(kept!.id);
-      publish(ws, canvas.id, { type: "thread.upsert", thread }, cleanRequestId(msg.requestId));
-      await record(canvas.id, existing ? "comment.restored" : "thread.restored", author, about(thread));
-      return;
-    }
-    case "typing": {
-      // Ignore threads that don't exist here (e.g. deleted while someone was typing) rather than show an error.
-      // On a locked canvas, only the owner can comment, so only they are shown typing.
-      const thread = typeof msg.threadId === "string" ? store.get(msg.threadId) : undefined;
-      const canvas = thread && thread.canvasId === rooms.get(ws) ? canvases.get(thread.canvasId) : undefined;
-      const canType = canvas && (!canvas.locked || canvas.createdBy === author);
-      setTyping(ws, canType ? thread!.id : null);
       return;
     }
     case "cursor":

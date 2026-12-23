@@ -1680,7 +1680,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **A dropped item** lands where it's let go, then moves to its place when the server answers.
 - **Each change to a canvas with a laid out frame** compares where all its items were and are. Fine for hundreds.
 - **An item moved by others' changes** counts as last updated by whoever made them, and a lock doesn't hold it back.
-- **No stretching, wrapping, or a fixed length along the layout** yet: they came with 156.
+- **No stretching, wrapping, or a fixed length along the layout** yet: they came with 157.
 
 **Revisit when:** those are added (part two), or components need an order that places don't give.
 
@@ -1777,7 +1777,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** SVG import is built (item 5 of "Found by using it"), or assistants need exact arcs.
 
-### 156. Stretched items remember their own size, and undo remembers where they were
+### 156. Messages are handled in a file per area, starting with comments and threads
+
+**Decision:** What the server does with people's messages about comments and threads is in `threadMessages.ts`, not in `handle()` in `index.ts`. `handle()` still says hello, checks who's asking and refuses changes to locked items, then passes these messages on. What the file needs from the rest of the server, such as sending and saving, is one interface, `ThreadServer`, filled in by `index.ts`.
+
+**Why:**
+- **`handle()` was one function of 750 lines,** and most features change it, so finding and changing one part meant reading around the others.
+- **Comments first:** they're the heart of the app, and they lean on the rest of the server in few places.
+- **An interface, not imports from `index.ts`:** `index.ts` starts the server when it's imported, and the list shows at a glance what an area can touch.
+- **Tests first:** `threadMessages.test.ts` was written before the move, on a real server, and passed on the code as it was.
+
+**Cost:** one more place to look, and an interface to extend when an area needs something new.
+
+**Not moved:** assistants' comments (`MCP_WRITES`), robots' and the built-in assistants' replies still save, send and record by themselves in `index.ts`.
+
+**Revisit when:** a second area needs nearly the same interface: then share it.
+
+### 157. Stretched items remember their own size, and undo remembers where they were
 
 **Decision:** A frame's `layout` can also stretch what's in it (`align: "stretch"`, `justify: "stretch"`), keep a `fixed` length with the items spread along it, and `wrap`. The frame keeps the size each stretched item had (`ownSizes`), and the item gets it back when it's taken out or no longer stretched. The server also remembers, in memory, where items lay in laid out frames before they were moved or deleted (`Homes`), so undo puts them back in the same place in the same frame. This finishes step D of `spec-design-primitives.md`, and adds to 150.
 

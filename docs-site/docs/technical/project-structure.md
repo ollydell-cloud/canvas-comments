@@ -45,6 +45,8 @@ sidebar_label: Project structure
 │   ├── server/
 │   │   ├── index.ts           HTTP server, static files, /docs, WebSocket handling, presence, heartbeat
 │   │   ├── threads.ts         Comment rules: validation, create, add, edit, like, delete, resolve
+│   │   ├── threadMessages.ts  What people's messages about comments and threads do: checked, saved, sent and recorded; ThreadServer: what they need from index.ts
+│   │   ├── threadMessages.test.ts Tests for them over real connections: who's told, what's saved and recorded, who's refused
 │   │   ├── threads.test.ts    Tests for the comment rules, including keeping and restoring deleted comments
 │   │   ├── canvases.ts        Canvas rules: names, templates, create, rename, the summaries for the index
 │   │   ├── canvases.test.ts   Tests for the canvas rules
@@ -72,7 +74,7 @@ sidebar_label: Project structure
 │   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
-│   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)
+│   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, and Assistant (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
