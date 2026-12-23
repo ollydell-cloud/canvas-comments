@@ -12,6 +12,14 @@ export interface CopyMoves {
   move: (copyId: string, x: number, y: number) => Promise<unknown> | null;
 }
 
+/** A component in the layers panel's list. */
+export interface ComponentEntry {
+  id: string;
+  name: string;
+  /** How many linked copies it has. */
+  copies: number;
+}
+
 /** What's linked to what on a canvas. */
 export interface Links {
   /** The linked copies that follow a component here, by the ids of their items; their frames too. */
@@ -33,6 +41,8 @@ interface Props {
   moveFrame: CopyMoves["move"];
   /** A free place beside a box, of the same size. */
   beside: (box: Shape) => { x: number; y: number };
+  /** A free place in the middle of the view for something this size, or to the right of there. */
+  inView: (box: Shape) => { x: number; y: number };
   /** Selects an item and shows it. */
   onShow: (id: string) => void;
 }
@@ -67,10 +77,14 @@ export function useLinks(shapes: readonly Shape[]): Links {
 }
 
 /** Components and linked copies on the canvas page: moving a copy by what's in it, and what the options bar does with the selected one. */
-export function useComponents({ links, shapes, contents, framed, selected, changes, moveFrame, beside, onShow }: Props): {
+export function useComponents({ links, shapes, contents, framed, selected, changes, moveFrame, beside, inView, onShow }: Props): {
   moves: CopyMoves;
   /** What the selected shape's options offer; null for none. */
   options: ComponentOptions | null;
+  /** The components, for the layers panel, by name. */
+  list: ComponentEntry[];
+  /** Adds a linked copy where the view is, or in the next free place to the right. */
+  addHere: (id: string) => void;
 } {
   const { parts, copies } = links;
 
@@ -125,7 +139,20 @@ export function useComponents({ links, shapes, contents, framed, selected, chang
     };
   })();
 
-  return { moves, options };
+  const list = useMemo(
+    () =>
+      shapes
+        .filter((s) => s.component)
+        .map((s) => ({ id: s.id, name: s.text.trim() || "Frame", copies: copies.get(s.id) ?? 0 }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [shapes, copies],
+  );
+  const addHere = (id: string) => {
+    const component = shapes.find((s) => s.id === id);
+    if (component) quiet(changes.addLinkedCopies([{ shapeId: id, ...inView(component) }])?.then((added) => added[0] && onShow(added[0].item.id)) ?? null);
+  };
+
+  return { moves, options, list, addHere };
 }
 
 /** What following changed, for the one whose change it was: "Added to 3 linked copies too." */

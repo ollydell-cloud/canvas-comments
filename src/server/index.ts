@@ -130,7 +130,7 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage } from "./canvasMessages.js";
-import { type ComponentServer, handleComponentMessage, isComponentMessage } from "./componentMessages.js";
+import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
 import { editsOf, isComponent, newPart, refuseTrespass } from "./components.js";
 import { type Edit, followed, insideOf, linkOf, ownAfter, sameValue, shapeBoxes } from "../shared/components.js";
 import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
@@ -1238,6 +1238,41 @@ const WRITES: McpWrites = {
     agentAdded(canvas.id, author, made);
     return { items: made.map(mcpPublic), joins };
   },
+  async makeComponent(author, canvasId, itemId) {
+    limitWrite(author, "notes");
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const found = liveItem(canvas.id, itemId);
+    if (found.kind !== "shape") throw new UserError("Only a frame can be a component. Put a frame round it first.");
+    refuseLocked(canvas, [itemId]);
+    claimToChange(canvas.id, author, [itemId]);
+    const before = snapshot(found);
+    if (await makeComponent(COMPONENT_SERVER, found.item, author)) {
+      keepChange(canvas.id, author, [{ before, after: snapshot(found) }]);
+      agentShowed(canvas.id, author, "editing", [found]);
+    }
+    const live = new Map(shapes.liveItems(canvas.id).map((s) => [s.id, s]));
+    const { shapes: inside, others } = insideOf(found.item, framedItems(canvas.id), live);
+    return { frame: publicShape(found.item), inside: inside.length, others };
+  },
+  async addCopies(author, canvasId, entries) {
+    limitWrite(author, "notes"); // one, as for a person: how many a component can have holds it back
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const joins = new Map<string, Join>();
+    const into = entries.map((entry) => {
+      const frame = entry.into && layoutFrame(canvas.id, entry.into);
+      if (frame) refuseInComponent(frame);
+      return frame;
+    });
+    const places = entries.map(({ component, at, own }, i) => ({ shapeId: component, ...(at ?? placeIn(into[i]!)), own }));
+    const { made, frames, first } = makeCopies({ shapes: sharedShapes, store: shapes }, canvas.id, places, author);
+    frames.forEach((f, i) => into[i] && joins.set(f.id, { frame: into[i].id, index: entries[i]!.into!.index }));
+    const items = made.map((item): McpItem => ({ kind: "shape", item }));
+    await addMade(canvas.id, author, items, { said: { type: "component.copied", fields: { shapeId: first.id, subject: SHAPE_RULES.subject(first) } } });
+    agentAdded(canvas.id, author, items);
+    return { copies: frames.map((f) => ({ frame: publicShape(f), items: partsList(f) })), joins };
+  },
   async createModel(author, canvasId, wanted) {
     limitWrite(author, "notes");
     const canvas = requireCanvas(canvasId);
@@ -1503,6 +1538,15 @@ const asLaid = (changed: ChangedItem): ChangedItem => {
 const joining = (into: Into | undefined, itemId: string, canvasId: string): ReadonlyMap<string, Join> | undefined =>
   into && new Map([[itemId, { frame: layoutFrame(canvasId, into, into.frame ? undefined : itemId).id, index: into.index }]]);
 const NO_JOINS: ReadonlyMap<string, Join> = new Map();
+/** A linked copy's items, and what each stands for, its frame left out. */
+const partsList = (copy: StoredShape) => Object.entries(copy.parts ?? {}).flatMap(([of, { id }]) => (id === copy.id ? [] : [{ id, of }]));
+/** Refuses to put a linked copy in a component: it would lie in it, but copies wouldn't get it. */
+function refuseInComponent(frame: StoredShape): void {
+  const owner = framesOf(framedItems(frame.canvasId));
+  for (let id: string | undefined = frame.id; id !== undefined; id = owner.get(id))
+    if (shapes.find(frame.canvasId, id)?.component)
+      throw new UserError("That frame is a component, or in one. A component can't have a linked copy in it yet.");
+}
 
 /** The writes that change items, each followed by the canvas's layouts (withLayouts()): a new one that does belongs here too. */
 const MCP_WRITES: McpWrites = {
@@ -1525,6 +1569,20 @@ const MCP_WRITES: McpWrites = {
       (added) => added.joins,
     );
     return { items: items.map(asLaid), joins: NO_JOINS };
+  },
+  makeComponent: (author, canvasId, itemId) => withLayouts(author, canvasId, () => WRITES.makeComponent(author, canvasId, itemId)),
+  addCopies: async (author, canvasId, entries) => {
+    const added = await withLayouts(
+      author,
+      canvasId,
+      () => WRITES.addCopies(author, canvasId, entries),
+      (result) => result.joins,
+    );
+    const now = added.copies.map(({ frame, items }) => ({
+      frame: publicShape(shapes.find(canvasId, frame.id) ?? { ...frame, deletedAt: null, deletedBy: null }),
+      items,
+    }));
+    return { copies: now, joins: NO_JOINS };
   },
   createModel: async (author, canvasId, wanted) => asLaid(await withLayouts(author, canvasId, () => WRITES.createModel(author, canvasId, wanted))),
   updateItem: async (author, canvasId, itemId, changes, into) =>
@@ -1850,7 +1908,7 @@ async function addMade(
   canvasId: string,
   author: string,
   made: readonly McpItem[],
-  to?: { ws: WebSocket; requestId?: string; batch?: boolean; said?: { type: HistoryType; fields: Partial<HistoryEntry> } },
+  to?: { ws?: WebSocket; requestId?: string; batch?: boolean; said?: { type: HistoryType; fields: Partial<HistoryEntry> } },
 ): Promise<void> {
   requireCanvas(canvasId); // making them may have waited
   const kinds = [...new Set(made.map((f) => f.kind))];
@@ -1873,7 +1931,7 @@ async function addMade(
     added.length === 1 && !to?.batch ? { type: `${first!.kind}.upsert`, [first!.kind]: first!.item } : { type: "items.added", items: added }
   ) as ServerMessage;
   broadcast(msg, canvasId, to?.requestId ? to.ws : undefined);
-  if (to?.requestId) send(to.ws, { ...msg, requestId: to.requestId } as ServerMessage);
+  if (to?.requestId && to.ws) send(to.ws, { ...msg, requestId: to.requestId } as ServerMessage);
   if (feedsBefore) widgetsChanged(canvasId, feedsBefore);
   if (to?.said) return record(canvasId, to.said.type, author, to.said.fields, made[0]!.item.createdAt);
   if (made.length > 1) return record(canvasId, "items.added", author, { count: made.length }, made[0]!.item.createdAt);
@@ -2371,6 +2429,28 @@ function followAgain({ before, after }: BatchStep, current: McpItem): void {
   layoutRun.getStore()?.links.add(link.copy);
 }
 
+/** The linked copies an assistant added in these steps, by their frames, and the items in them. */
+function addedCopies(steps: readonly BatchStep[]): { frames: ReadonlySet<string>; parts: ReadonlySet<string> } {
+  const added = steps.flatMap(({ before, after }) => (before === null && after.kind === "shape" && after.item.copyOf !== null ? [after.item] : []));
+  const frames = new Set(added.map((s) => s.id));
+  return { frames, parts: new Set(added.flatMap((s) => Object.values(s.parts ?? {}).flatMap(({ id }) => (frames.has(id) ? [] : [id])))) };
+}
+
+/**
+ * Whether nobody has worked on a linked copy since an assistant added it, so undoing that takes it all away, with what it
+ * has been given since: following its component isn't work on it. `placed`: a layout says where it is.
+ */
+function untouchedCopy(copy: StoredShape, steps: readonly BatchStep[], locked: ReadonlySet<string>, placed: boolean): boolean {
+  if (copy.deletedAt !== null || copy.copyOf === null) return false;
+  const left = new Map(steps.flatMap(({ after }) => (after.kind === "shape" ? [[after.item.id, after.item] as const] : [])));
+  const was = left.get(copy.id)!;
+  if (!placed && (copy.x !== was.x || copy.y !== was.y)) return false;
+  return Object.values(copy.parts!).every(({ id, own }) => {
+    const item = shapes.find(copy.canvasId, id);
+    return !item || (!locked.has(id) && own.every((key) => left.has(id) && sameValue(item[key], left.get(id)![key])));
+  });
+}
+
 async function putBack(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
   const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
   const undone = new Set<string>();
@@ -2385,8 +2465,25 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
     canvas,
     steps.flatMap((s) => (s.before ? [{ id: s.after.item.id, x: s.before.item.x, y: s.before.item.y }] : [])),
   );
+  const copies = addedCopies(steps);
   for (const step of [...steps].reverse()) {
     const itemId = step.after.item.id;
+    if (copies.parts.has(itemId) || (copies.frames.has(itemId) && undone.has(itemId))) continue; // goes, or went, with its linked copy
+    if (copies.frames.has(itemId)) {
+      const copy = shapes.find(canvasId, itemId);
+      const held = key && claims.heldByOther(canvasId, [itemId], key);
+      if (!copy || held || !untouchedCopy(copy, steps, locked, laidOut.has(itemId))) skipped.add(itemId);
+      else {
+        boxes.push(boxOf({ kind: "shape", item: copy }));
+        for (const { id } of Object.values(copy.parts!)) {
+          const item = shapes.find(canvasId, id);
+          if (!item || item.deletedAt !== null) continue;
+          await sharedShapes.remove(item, owner);
+          undone.add(id);
+        }
+      }
+      continue;
+    }
     if (locked.has(itemId) && !along.has(itemId)) {
       skipped.add(itemId);
       continue;
@@ -2401,6 +2498,21 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
       continue;
     }
     if (wasLive && leftLive) {
+      // It was made a component.
+      if (
+        step.before?.kind === "shape" &&
+        step.after.kind === "shape" &&
+        current.kind === "shape" &&
+        !step.before.item.component &&
+        step.after.item.component
+      ) {
+        if (current.item.component) {
+          await changeLink(COMPONENT_SERVER, current.item, { component: false }, "component.unmade", owner);
+          undone.add(itemId);
+          boxes.push(boxOf(current));
+        } else skipped.add(itemId);
+        if (sameValue(fieldsOf(step.before), fieldsOf(step.after))) continue; // and nothing else
+      }
       // It was changed: what it changed goes back, except what's been changed again since.
       const { fields, kept } = undoFields(fieldsOf(step.before!), fieldsOf(step.after), fieldsOf(current));
       if (kept || !fields) skipped.add(itemId);

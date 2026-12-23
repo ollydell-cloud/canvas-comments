@@ -1879,7 +1879,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **A change to a component sends every copy's changed items** to everyone, in one message.
 - **Moving a component over loose shapes** picks them up, as any frame does, and so do all its copies. A notice says so.
 - **Deleting a component** leaves its copies as they are. One that's then changed is detached for good.
-- **Not yet:** tools for assistants to make components and add copies, other kinds of item in one, one component in another, and copies with a width of their own.
+- **Not yet:** other kinds of item in one, one component in another, and copies with a width of their own.
 
 **Revisit when:** canvases need more items than real copies leave room for, or a copy needs more than words and colours of its own.
 

@@ -53,6 +53,10 @@ describe("components", () => {
     // Deleting the component says what happens to its copies; the layers panel says which is which.
     await bo.keyboard.press("p");
     await shows(layer(bo, "Card, linked copy"));
+    await press(bo, "Add a linked copy of Card");
+    await expect.poll(() => linked(eve).count(), polling).toBe(2);
+    await bo.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => linked(eve).count(), polling).toBe(1);
     await layer(bo, "Card, component").click();
     await bo.keyboard.press("Delete");
     await shows(bo.getByText(/linked copy of it stays as it is/));

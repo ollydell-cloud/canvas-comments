@@ -26,6 +26,7 @@ import {
   writeTools,
 } from "./mcp.js";
 import { createModel, publicModel, wholeLook } from "./models.js";
+import { createShape, publicShape } from "./shapes.js";
 import { UserError } from "./threads.js";
 
 const ORIGIN = "https://example.test";
@@ -69,6 +70,7 @@ function thread(id: string, canvasId: string, comments: Comment[], resolved = fa
   };
 }
 
+const someFrame = publicShape(createShape("a", "Ada", "frame", { x: 10, y: 20, w: 300, h: 200, text: "Card" }));
 const note: Note = {
   id: "n1",
   canvasId: "a",
@@ -551,6 +553,18 @@ function fakeWrites() {
       const items = entries.map(({ item }, i): ChangedItem => ({ kind: "note", item: { ...note, id: `new${i}`, x: item.x, y: item.y } }));
       return { items, joins: new Map() };
     },
+    async makeComponent(author, canvasId, itemId) {
+      calls.push(["makeComponent", author, canvasId, itemId]);
+      return { frame: { ...someFrame, canvasId, id: itemId, type: "frame", text: "Card" }, inside: 3, others: 1 };
+    },
+    async addCopies(author, canvasId, copies) {
+      calls.push(["addCopies", author, canvasId, copies]);
+      const added = copies.map((_, i) => ({
+        frame: { ...someFrame, canvasId, id: `copy${i}`, type: "frame" as const },
+        items: [{ id: `t${i}`, of: "title" }],
+      }));
+      return { copies: added, joins: new Map() };
+    },
     async createModel(author, canvasId, wanted) {
       calls.push(["createModel", author, canvasId, wanted]);
       const model = createModel(canvasId, author, { x: wanted.x, y: wanted.y, assetId: PENDING_ASSET, name: wanted.name });
@@ -701,6 +715,7 @@ describe("handleMcp over HTTP", () => {
       "add_comment",
       "add_item",
       "add_items",
+      "add_linked_copies",
       "add_note",
       "align_items",
       "arrange_items",
@@ -711,6 +726,7 @@ describe("handleMcp over HTTP", () => {
       "get_canvas",
       "list_canvases",
       "list_models",
+      "make_component",
       "move_items",
       "release_items",
       "reply",
@@ -859,6 +875,36 @@ describe("handleMcp over HTTP", () => {
       ["releaseItems", "Ada", "a", undefined],
     ]);
     await client.close();
+  });
+
+  it("makes components and adds linked copies, each at a place or in a frame", async () => {
+    const client = await connect(TOKEN);
+    const made = result(await client.callTool({ name: "make_component", arguments: { canvasId: "a", itemId: "card" } }));
+    expect(made).toMatchObject({ component: { id: "card", name: "Card", w: 300 }, shapesInside: 3, otherItemsNotCopied: 1 });
+    fake.calls.length = 0;
+    const copies = [
+      { component: "card", x: 1, y: 2, changes: [{ item: "title", text: "One", fill: null }] },
+      { component: "card", frame: "page", index: 0 },
+    ];
+    const answer = result(await client.callTool({ name: "add_linked_copies", arguments: { canvasId: "a", copies } }));
+    expect(answer).toMatchObject({ copies: [{ id: "copy0", items: [{ id: "t0", of: "title" }] }, { id: "copy1" }] });
+    expect(fake.calls).toEqual([
+      [
+        "addCopies",
+        "Ada",
+        "a",
+        [
+          { component: "card", at: { x: 1, y: 2 }, own: [{ of: "title", fields: { text: "One", fill: null } }] },
+          { component: "card", into: { frame: "page", index: 0 }, own: [] },
+        ],
+      ],
+    ]);
+    for (const place of [{}, { x: 1 }, { x: 1, y: 2, frame: "page" }, { x: 1, y: 2, index: 0 }]) {
+      const wrong = await client.callTool({ name: "add_linked_copies", arguments: { canvasId: "a", copies: [{ component: "card", ...place }] } });
+      expect(wrong.isError).toBe(true);
+    }
+    await client.close();
+    fake.calls.length = 0;
   });
 
   it("adds many items in one call, some in frames made in it", async () => {

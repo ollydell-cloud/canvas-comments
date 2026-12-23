@@ -118,6 +118,14 @@ export interface McpWrites {
    * the layouts (empty once they've placed them).
    */
   addItems(author: string, canvasId: string, entries: readonly NewEntry[]): Promise<{ items: ChangedItem[]; joins: ReadonlyMap<string, Join> }>;
+  /** Makes a frame a component, for linked copies that follow it. `inside`: how many shapes copies get; `others`: items in it that they don't. */
+  makeComponent(author: string, canvasId: string, itemId: string): Promise<{ frame: Shape; inside: number; others: number }>;
+  /** Adds linked copies of components in one change: all or none. Each with its items, by the component's item each stands for. `joins` as for addItems(). */
+  addCopies(
+    author: string,
+    canvasId: string,
+    copies: readonly CopyEntry[],
+  ): Promise<{ copies: { frame: Shape; items: { id: string; of: string }[] }[]; joins: ReadonlyMap<string, Join> }>;
   /**
    * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
    * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
@@ -152,6 +160,14 @@ export interface McpWrites {
 export interface Into {
   frame?: string;
   index?: number;
+}
+
+/** One linked copy to add: at a place, or in a frame with a layout; `own`: words and colours of its own, by the component's item they're for. */
+export interface CopyEntry {
+  component: string;
+  at?: { x: number; y: number };
+  into?: Into;
+  own: { of: string; fields: Partial<Pick<Shape, "text" | "fill" | "stroke" | "textColor">> }[];
 }
 
 /** One item of add_items: `ref` names it for the ones after it, whose `into.frame` may be a ref instead of an id. */
@@ -1143,6 +1159,84 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   );
 
   add(
+    "make_component",
+    {
+      title: "Make a frame a component",
+      description:
+        `Makes a frame a component, as ${author}: a design to reuse, such as a card or a button. add_linked_copies then adds copies that follow it, so changing the component later changes them all. ` +
+        "Make the frame and what's in it first (add_items). It holds shapes, text, lines, freeform shapes and frames; " +
+        `at most ${LIMITS.componentItemsMax} items with its frame, and no other component. Answers how many shapes copies get, and how many other items in it they don't.`,
+      inputSchema: { canvasId, itemId: z.string().max(100).describe("The frame's id.") },
+      annotations: { title: "Make a frame a component", ...WRITES, idempotentHint: true },
+    },
+    async ({ canvasId, itemId }) =>
+      change(async () => {
+        const { frame, inside, others } = await writes.makeComponent(author, canvasId, itemId);
+        return {
+          url: link(canvasId),
+          component: { id: frame.id, name: frame.text || "Frame", ...placeOf(frame) },
+          shapesInside: inside,
+          otherItemsNotCopied: others,
+        };
+      }),
+  );
+
+  const own = z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional();
+  add(
+    "add_linked_copies",
+    {
+      title: "Add linked copies of a component",
+      description:
+        `Adds copies that follow a component (make_component), as ${author}: several in one change, which undo_last_change takes back whole. ` +
+        "Use it for cards, buttons or rows that look alike, instead of adding each one's parts: give each copy its own words in changes, by the ids of the component's items. " +
+        "Put them at x, y, or in a frame with a layout, which places them in the order given. " +
+        "Afterwards, change the component to change them all; in a copy, update_item can change only text and colours. " +
+        `At most ${LIMITS.componentCopiesMax} copies of a component. If one is wrong, nothing is added. Answers each copy's id and place, and its items' ids by the component's item each is a copy of (of).`,
+      inputSchema: {
+        canvasId,
+        copies: z
+          .array(
+            z.object({
+              component: z.string().max(100).describe("The component's id: its frame."),
+              x: coordinate.optional().describe("Its left edge. Needed, with y, unless frame is given."),
+              y: coordinate.optional().describe("Its top edge."),
+              frame: frame.optional(),
+              index: index.optional(),
+              changes: z
+                .array(
+                  z.object({
+                    item: z.string().max(100).describe("The id of the component's item this is for, or of its frame, whose text is its name."),
+                    text: z.string().max(LIMITS.shapeTextMax).optional(),
+                    fill: own,
+                    stroke: own,
+                    textColor: own,
+                  }),
+                )
+                .max(LIMITS.componentItemsMax)
+                .optional()
+                .describe("Words and colours (#rrggbb, or null for none) of this copy's own. The rest follows the component."),
+            }),
+          )
+          .min(1)
+          .max(LIMITS.componentCopiesMax),
+      },
+      annotations: { title: "Add linked copies of a component", ...WRITES },
+    },
+    async ({ canvasId, copies }) =>
+      change(async () => {
+        const added = await writes.addCopies(author, canvasId, copies.map(copyEntry));
+        return {
+          url: link(canvasId),
+          copies: added.copies.map(({ frame: copy, items }) => ({ id: copy.id, ...placeOf(copy), items })),
+        };
+      }),
+  );
+
+  add(
     "create_3d_model",
     {
       title: "Make a new 3D model",
@@ -1468,6 +1562,19 @@ function newEntry(given: Omit<Parameters<typeof newItem>[0], "x" | "y"> & { x?: 
   if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
     throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
   return { item: newItem({ ...rest, x: x ?? 0, y: y ?? 0 }), into: frame === undefined ? undefined : { frame, index }, ref };
+}
+
+/** A linked copy as add_linked_copies is given it. */
+function copyEntry(
+  given: { component: string; x?: number; y?: number; frame?: string; index?: number; changes?: ({ item: string } & CopyEntry["own"][number]["fields"])[] },
+  i: number,
+): CopyEntry {
+  const { component, x, y, frame, index, changes = [] } = given;
+  const placed = x !== undefined && y !== undefined;
+  if (frame === undefined ? !placed || index !== undefined : x !== undefined || y !== undefined)
+    throw new UserError(`Nothing was added. Copy ${i + 1}: give x and y, or a frame with a layout to put it in (and index): one or the other.`);
+  const own = changes.map(({ item, ...fields }) => ({ of: item, fields }));
+  return { component, ...(placed ? { at: { x, y } } : { into: { frame, index } }), own };
 }
 
 /** Where an item is, and its size if it has one of its own. */
