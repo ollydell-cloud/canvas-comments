@@ -65,11 +65,11 @@ sidebar_label: Project structure
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change, and IMAGE_RULES for sharedItems.ts
 │   │   ├── images.test.ts     Tests for the picture rules
-│   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text, frame, path), its defaults, fields, create, change
+│   │   ├── shapes.ts          Shape and text box rules: one item kind with a type (rect, ellipse, line, text, frame, path), its defaults, fields, create, change, and SHAPE_RULES for sharedItems.ts
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item but shapes and 3D models, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item but 3D models, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)

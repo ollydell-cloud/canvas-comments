@@ -265,12 +265,13 @@ When you change a rule in `threads.ts`, change or add its test in the same commi
 
 ### Server tests
 
-`src/server/server.test.ts` starts `src/server/index.ts` in a process of its own, on a free port (`PORT=0`) with an empty data folder and none of your `.env` settings. People connect to `/ws` and an assistant to `/mcp`, as in production. It needs no network, and takes about ten seconds.
+`src/server/server.test.ts` starts `src/server/index.ts` in a process of its own, on a free port (`PORT=0`) with an empty data folder and none of your `.env` settings. People connect to `/ws` and an assistant to `/mcp`, as in production. It needs no network, and takes about fifteen seconds.
 
 For every kind of item it checks what they have in common: who's told of a change and who gets the answer, comments going along, the history, locked items and canvases, undoing an assistant's change, and that an assistant's change tells everyone the same as a person's. It also restarts the server and checks that everything is still there.
 
 - **A new item kind** needs an entry in `KINDS`.
-- **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, and `sees()`, which waits for a message, and `server.assistant(token)` with `call()`.
+- **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, `sees()`, which waits for a message, and `settled()`, and `server.assistant(token)` with `call()`.
+- **Answered isn't finished:** the server answers a change before it has written the history and laid out frames. Wait for what you check with `sees()`, or with `settled()` to check that something wasn't sent.
 - **Tidying up:** `server.clear()` runs after each test and deletes the canvases it made with `server.canvas()`, since a server holds only so many.
 - **Rate limits** are real: each person has an address of their own, and each test with an assistant a signed-in owner of its own.
 

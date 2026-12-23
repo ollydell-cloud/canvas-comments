@@ -177,5 +177,5 @@ export const STROKE_RULES: ItemRules<StoredStroke, StrokeChange> = {
   subject: (_stroke, type) => (type ? undefined : "Highlight"),
   history: { color: "stroke.recoloured", position: "stroke.moved", order: null },
   folds: ["stroke.recoloured", "stroke.moved"],
-  leavesComments: true,
+  leavesComments: () => true,
 };

@@ -27,7 +27,7 @@ const KINDS: Record<Kind, Example> = {
   note: { create: { type: "note.create", ...at, color: "yellow", text: "Buy milk" }, subject: "Buy milk" },
   checklist: { create: { type: "checklist.create", ...at, title: "Trip", tasks: [{ text: "Pack" }] }, subject: "Trip" },
   diagram: { create: { type: "diagram.create", ...at, source: "flowchart LR\n  A --> B" }, size: { w: 600, h: 400 }, subject: "flowchart LR" },
-  shape: { create: { type: "shape.create", shapeType: "rect", ...at, w: 200, h: 120, text: "Box" }, size: { w: 300, h: 200 } },
+  shape: { create: { type: "shape.create", shapeType: "rect", ...at, w: 200, h: 120, text: "Box" }, size: { w: 300, h: 200 }, subject: "Box" },
   image: { create: { type: "image.create", ...at, w: 300, h: 200, file: "", name: "Beach.png" }, size: { w: 600, h: 400 }, subject: "Beach.png" },
   video: {
     create: { type: "video.create", ...at, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
@@ -47,6 +47,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   note: ["note", "notes", LIMITS.notesMax],
   checklist: ["checklist", "checklists", LIMITS.checklistsMax],
   widget: ["widget", "widgets", LIMITS.widgetsMax],
+  shape: ["shape", "shapes", LIMITS.shapesMax],
   stroke: ["highlighter stroke", "highlighter strokes", LIMITS.strokesMax],
 };
 
@@ -301,7 +302,7 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
 });
 
 describe("every kind that is changed in one place", () => {
-  it.each(["image", "video", "diagram", "note", "checklist", "widget", "stroke"] as const)(
+  it.each(["image", "video", "diagram", "note", "checklist", "widget", "stroke", "shape"] as const)(
     "a canvas with as many of the kind %s as it can hold takes no more, added or brought back",
     async (kind) => {
       const [, many, max] = PLAIN[kind]!;
@@ -356,9 +357,10 @@ const TYPED = {
   diagram: (n: number) => ({ source: `flowchart LR\n  A --> B${n}` }),
   note: (n: number) => ({ text: `Buy milk ${n}` }),
   checklist: (n: number) => ({ title: `Trip ${n}` }),
+  shape: (n: number) => ({ text: `Box ${n}` }),
 };
 
-describe.each(["diagram", "note", "checklist"] as const)("typing in a %s", (kind) => {
+describe.each(["diagram", "note", "checklist", "shape"] as const)("typing in a %s", (kind) => {
   it("by one person in a while is one line in the history, until something else happens", async () => {
     const canvasId = await server.canvas("Olga");
     const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
@@ -683,6 +685,23 @@ describe("freeform shapes", () => {
     expect(moved.threads.find((t) => t.id === threadId)!.anchor.x).toBe(220);
   });
 
+  it("keep their comments in place when an assistant redraws them, and take them along when it moves them", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const made = await bo.ask({ type: "shape.create", shapeType: "path", x: 100, y: 200, w: 40, h: 30, points: island, closed: true });
+    const itemId = itemIn("shape", made).id;
+    await pin(bo, itemId, { x: 100, y: 200 });
+    await bo.settled();
+    const from = bo.mark();
+    await assistant.call("update_item", { canvasId, itemId, points: [60, 230, 120, 200, 140, 230] });
+    await bo.settled();
+    expect(lines(bo, from).map((l) => l.split(" ")[0])).toEqual(["shape.edited"]);
+    expect(bo.messages.slice(from).filter((m) => m.type === "threads.upsert")).toEqual([]);
+    await assistant.call("update_item", { canvasId, itemId, x: 160, y: 250 });
+    expect((await bo.sees("threads.upsert", undefined, from)).threads.map((t) => [t.anchor.x, t.anchor.y])).toEqual([[210, 260]]);
+    await assistant.leave();
+  });
+
   it("stay freeform, and aren't added in part", async () => {
     const canvasId = await server.canvas("Olga");
     const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
@@ -694,6 +713,85 @@ describe("freeform shapes", () => {
     expect(await opened(canvasId, "shape")).toEqual([]);
     const rect = await add(bo, "shape");
     expect(errorOf(await bo.ask(about("shape", "update", rect.id, { shapeType: "path" })))).toMatch(/can't become a path/);
+  });
+});
+
+describe("shapes and frames", () => {
+  it("become another type by a person or an assistant, with what they need to be seen, but not a frame", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const item = await add(bo, "shape");
+    expect(itemIn("shape", await bo.ask(about("shape", "update", item.id, { shapeType: "ellipse", fill: "#FF0000", strokeWidth: 0 })))).toMatchObject({
+      type: "ellipse",
+      fill: "#ff0000",
+      text: "Box",
+    });
+    await bo.settled();
+    const from = bo.mark();
+    await assistant.call("update_item", { canvasId, itemId: item.id, style: { shapeType: "line" } });
+    // Without an outline, a line couldn't be seen.
+    const line = itemIn("shape", await bo.sees("shape.upsert", undefined, from)) as unknown as { type: string; strokeWidth: number };
+    expect(line.type).toBe("line");
+    expect(line.strokeWidth).toBeGreaterThan(0);
+    expect(errorOf(await bo.ask(about("shape", "update", item.id, { shapeType: "frame" })))).toMatch(/can't become a frame/);
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, title: "Hi" })).rejects.toThrow("A shape has no title.");
+    await assistant.call("undo_last_change", { canvasId });
+    expect((await opened(canvasId, "shape"))[0]).toMatchObject({ type: "ellipse", fill: "#ff0000", w: item.w, h: item.h });
+    await assistant.leave();
+  });
+
+  it("lay out what a frame holds in one change, which undo puts back", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const frame = itemIn("shape", await bo.ask({ type: "shape.create", shapeType: "frame", x: 0, y: 0, w: 900, h: 600 }));
+    const note = async (x: number, y: number) => itemIn("note", await bo.ask({ type: "note.create", x, y, color: "yellow" }));
+    const [one, two] = [await note(50, 60), await note(400, 300)];
+    await eve.settled();
+    const from = eve.mark();
+    const layout = { direction: "row", gap: 10, padding: 20, align: "start" } as const;
+    const laid = await bo.ask({ type: "frame.layout", shapeId: frame.id, layout });
+    expect(itemIn("shape", laid)).toMatchObject({ id: frame.id, layout });
+    // Answered first, then laid out.
+    await eve.sees("note.upsert", ({ note: n }) => n.id === two.id && n.x === 230, from);
+    await eve.sees("shape.upsert", ({ shape }) => shape.w === 450, from);
+    await eve.settled();
+    const places = async () => (await opened(canvasId, "note")).map((n) => [n.id, n.x, n.y]);
+    expect(await places()).toEqual([
+      [one.id, 20, 20],
+      [two.id, 230, 20],
+    ]);
+    const shrunk = (await opened(canvasId, "shape"))[0]!;
+    expect(shrunk.w).toBe(450);
+    expect(lines(eve, from)).toEqual(["shape.edited by Bo"]);
+
+    const items = [one, two].map(({ id, x, y }) => ({ id, x, y }));
+    await bo.ask({ type: "frame.layout", shapeId: frame.id, layout: null, w: 900, h: 600, items });
+    expect(await places()).toEqual([
+      [one.id, 50, 60],
+      [two.id, 400, 300],
+    ]);
+    expect((await opened(canvasId, "shape"))[0]).toMatchObject({ layout: null, w: 900, h: 600 });
+    await eve.settled();
+    expect(lines(eve, from)).toEqual(["shape.edited by Bo"]); // a moment later, and its size isn't a line of its own
+
+    const box = await add(bo, "shape");
+    expect(errorOf(await bo.ask({ type: "frame.layout", shapeId: box.id, layout }))).toBe("Only a frame has a layout.");
+    expect(errorOf(await bo.ask({ type: "frame.layout", shapeId: frame.id } as unknown as ClientMessage))).toBe("Say which layout, or none.");
+    expect((await bo.ask({ type: "frame.layout", shapeId: frame.id, layout: null })).type).toBe("shape.upsert"); // already so
+  });
+
+  it("change part of a frame's layout for an assistant, and move what it holds with it", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const frame = itemIn("shape", await bo.ask({ type: "shape.create", shapeType: "frame", x: 0, y: 0, w: 900, h: 600 }));
+    const note = itemIn("note", await bo.ask({ type: "note.create", x: 50, y: 60, color: "yellow" }));
+    await assistant.call("update_item", { canvasId, itemId: frame.id, layout: { direction: "column", gap: 10, padding: 20 } });
+    await assistant.call("update_item", { canvasId, itemId: frame.id, layout: { padding: 40 } });
+    expect((await opened(canvasId, "shape"))[0]).toMatchObject({ layout: { direction: "column", gap: 10, padding: 40 } });
+    expect((await opened(canvasId, "note"))[0]).toMatchObject({ id: note.id, x: 40, y: 40 });
+    await assistant.call("move_items", { canvasId, moves: [{ itemId: frame.id, x: 100, y: 100 }] });
+    expect((await opened(canvasId, "note"))[0]).toMatchObject({ x: 140, y: 140 });
+    await assistant.leave();
   });
 });
 
