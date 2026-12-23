@@ -12,6 +12,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const TOGETHER = [
   ["x", "y"],
   ["w", "h"],
+  ["points", "curves"],
 ];
 /** Fields that hold others, each undone on its own: a shape's look, a 3D model's look. */
 const NESTED = ["style", "look"];

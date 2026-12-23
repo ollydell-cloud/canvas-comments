@@ -53,7 +53,7 @@ import { robotLines } from "./robotLines.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
-import { boxOfPoints } from "../shared/path.js";
+import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } from "../shared/path.js";
 import { FRAME_DEFAULT_SIZE, retypedFields } from "../shared/shapeLook.js";
 import { type Join, layOut, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
@@ -200,6 +200,7 @@ import {
   refuseLook,
   wholeLook,
   type PinAt,
+  pathCurves,
   readTools,
   threadView,
   writeTools,
@@ -1334,6 +1335,7 @@ const WRITES: McpWrites = {
     const found = liveItem(canvas.id, itemId);
     refuseLocked(canvas, [itemId]);
     if (into) layoutFrame(canvas.id, into, itemId);
+    if (found.kind === "shape") changes = repathed(found.item, changes, !!into);
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     // A frame that's moved, not resized, takes what's in it along.
     const { x, y, w, h } = changes;
@@ -1725,6 +1727,34 @@ function liveItem(canvasId: string, itemId: string): McpItem {
 const placeIn = ({ x, y, w, h, layout }: StoredShape): Point =>
   layout!.direction === "row" ? { x: x + w, y: y + layout!.padding } : { x: x + layout!.padding, y: y + h };
 
+/**
+ * An assistant's change to a freeform shape, as the fields that draw it: new points say where it goes, unless a place or
+ * size is given too (or it's `placed`, by a frame's layout), and it stays as smooth as it was unless it's told otherwise.
+ */
+function repathed(shape: StoredShape, changes: ItemChanges, placed: boolean): ItemChanges {
+  const { points, smooth, corners, ...rest } = changes;
+  if (shape.type !== "path") {
+    if (smooth !== undefined || corners) throw new UserError("Only a freeform shape is smooth.");
+    return changes;
+  }
+  const closed = rest.closed ?? shape.closed;
+  const box = (path: ItemChanges): ItemChanges => {
+    const { x, y, ...drawn } = path;
+    return { ...drawn, ...(!placed && rest.x === undefined && { x, y }), ...rest };
+  };
+  // With as many points as before, the same ones stay sharp.
+  const n = (points ?? shape.points!).length;
+  const sharp = corners ?? (smooth === undefined && shape.curves && n === shape.points!.length ? cornersOf(shape) : undefined);
+  const curved = smooth ?? (corners !== undefined || shape.curves !== null);
+  if (points) {
+    const curves = pathCurves(points, closed, curved, curved ? sharp : corners);
+    return box({ ...boxOfPoints(points, curves), points, curves });
+  }
+  if (smooth === undefined && corners === undefined) return closed === shape.closed ? rest : box(closedOutline(shape, closed));
+  const seen = seenOutline(shape);
+  return box(throughPoints({ points: seen.points, curves: pathCurves(seen.points, closed, curved, corners) }, shape.rotation));
+}
+
 /** The message that would add an assistant's new item from the app, with the defaults the item tools give what's left out. */
 async function createMessage(item: NewItem): Promise<NewItemMessage> {
   const { x, y } = item;
@@ -1736,12 +1766,13 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
     case "diagram":
       return { type: "diagram.create", x, y, w: item.w, h: item.h, source: item.mermaid };
     case "shape": {
-      const { style, text, layout, points, closed } = item;
+      const { style, text, layout, points, curves, closed } = item;
       const shapeType = cleanShapeType(style?.shapeType ?? (points ? "path" : "rect"));
       if (shapeType === "path") {
         if (!points) throw new UserError("A path needs points: where it goes on the canvas, as x0, y0, x1, y1 and so on.");
-        const own = boxOfPoints(cleanShapePoints(points));
-        return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? own.w, h: item.h ?? own.h, text, points, closed } as NewItemMessage;
+        const clean = cleanShapePoints(points, curves);
+        const own = boxOfPoints(clean.points, clean.curves);
+        return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? own.w, h: item.h ?? own.h, text, points, curves, closed } as NewItemMessage;
       }
       const size =
         shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? FRAME_DEFAULT_SIZE : { w: 200, h: 120 };
@@ -1863,14 +1894,34 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
 /** Refuses fields an item's kind doesn't have, so a mistake isn't silently ignored. */
 function refuseFields(
   found: McpItem,
-  fields: Partial<Record<"w" | "h" | "text" | "color" | "title" | "tasks" | "mermaid" | "style" | "layout" | "points" | "closed" | "model" | "look", unknown>>,
+  fields: Partial<
+    Record<
+      | "w"
+      | "h"
+      | "text"
+      | "color"
+      | "title"
+      | "tasks"
+      | "mermaid"
+      | "style"
+      | "layout"
+      | "points"
+      | "curves"
+      | "closed"
+      | "smooth"
+      | "corners"
+      | "model"
+      | "look",
+      unknown
+    >
+  >,
 ): void {
   const sized = ["w", "h"];
   const allowed = (<Record<McpItem["kind"], string[]>>{
     note: ["text", "color"],
     checklist: ["w", "title", "tasks"],
     diagram: ["w", "h", "mermaid"],
-    shape: ["w", "h", "text", "style", "layout", "points", "closed"],
+    shape: ["w", "h", "text", "style", "layout", "points", "curves", "closed", "smooth", "corners"],
     image: sized,
     video: sized,
     widget: sized,
@@ -1951,8 +2002,30 @@ const KIND_NAMES: Record<McpItem["kind"], string> = {
  * pinned-comment moves and history as its WebSocket update. True if anything changed. For update_item, move_items, arrange_items and undo.
  */
 async function applyItemChanges(author: string, canvasId: string, found: McpItem, changes: ItemChanges & RestoredFields): Promise<boolean> {
-  const { x, y, w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look, part, piece, z } = changes;
-  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, closed, model: assetId, look });
+  const {
+    x,
+    y,
+    w,
+    h,
+    text,
+    color,
+    title,
+    tasks,
+    mermaid,
+    style,
+    layout,
+    points,
+    curves,
+    closed,
+    smooth,
+    corners,
+    model: assetId,
+    look,
+    part,
+    piece,
+    z,
+  } = changes;
+  refuseFields(found, { w, h, text, color, title, tasks, mermaid, style, layout, points, curves, closed, smooth, corners, model: assetId, look });
   if (isShared(found)) return SHARED[found.kind].change(found.item, changes, author);
   /** Comments pinned to the item go with it, as when it's dragged. */
   const moveThreads = (id: string, from: Point, to: Point) => movePinned(canvasId, id, to.x - from.x, to.y - from.y);
@@ -1963,7 +2036,7 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       // Replaced by another type, it takes what it needs to be seen (a line's box, a fill), under what's given.
       const type = style?.shapeType ?? shape.type;
       const given = Object.fromEntries(
-        Object.entries({ ...style, x, y, w, h, text, z, points, closed, layout: layout && { ...shape.layout, ...layout } }).filter(
+        Object.entries({ ...style, x, y, w, h, text, z, points, curves, closed, layout: layout && { ...shape.layout, ...layout } }).filter(
           ([, value]) => value !== undefined,
         ),
       );
@@ -2175,6 +2248,7 @@ function fieldsOf(f: McpItem): ItemChanges & RestoredFields {
         style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor },
         layout: f.item.layout,
         points: f.item.points,
+        curves: f.item.curves,
         closed: f.item.closed,
       };
     }

@@ -1734,7 +1734,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Clicks and comments only where it's drawn:** a route's box covers the map it's on.
 
 **Cost:**
-- **Straight lines between points:** a smooth coast needs many. Curves can be a field later.
+- **Straight lines between points:** a smooth coast needs many. Curves came with 155.
 - **No holes:** a lake in an island is a shape on top of it.
 - **Long paths are shown to assistants by their number of points only** (over 60), so to change part of one they draw it all again.
 - **Stretching doesn't stretch the line's thickness.**
@@ -1757,6 +1757,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **The toolbar has 15 tools:** two columns on most phones now, and smaller buttons in low windows.
 
 **Revisit when:** curves are added (handles on a point), or another tool is: the toolbar will need groups.
+
+### 155. Curves are stored as handles, and made with one button or one word
+
+**Decision:** A freeform shape has `curves`: each point's two Bézier handles, as steps from the point, or null when every side is straight. People drag with the Pen, choose **Make smooth** for a whole shape or **Curved point** for one, and adjust a point's handles. Assistants don't see handles: they say `smooth`, and which points are `corners`. This finishes the freeform shapes of 153 and 154.
+
+**Why:**
+- **Handles, not a "smooth" flag:** they can draw any curve, stretch and turn with the shape exactly, and are what SVG files hold, for importing them later.
+- **Beside the points, not mixed in:** everything that reads only points still works, and shapes saved before need no change but a null.
+- **One word for assistants:** good handles are hard to write as numbers, and easy to work out from the points. A coast needs a few points, not hundreds.
+- **One button for people:** most want it rounder, not to learn about handles.
+
+**Cost:**
+- **Smoothing is done once:** move a point far afterwards and its neighbours keep their curves. Choose **Make straight** and **Make smooth** to work them out again.
+- **An assistant that changes the points of a shape curved by hand** gets smooth curves worked out again, not the ones made by hand.
+- **Dragging with the Pen now bends the line.** Before, it moved the point until it was let go.
+- **Still no holes** (153).
+
+**Revisit when:** SVG import is built (item 5 of "Found by using it"), or assistants need exact arcs.
 
 ## Not done yet
 

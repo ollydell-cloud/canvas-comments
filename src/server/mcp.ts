@@ -56,7 +56,7 @@ import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
 import { type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { framesOf } from "../shared/frames.js";
-import { boxOfPoints, canvasPoints } from "../shared/path.js";
+import { boxOfPoints, canvasPoints, cornersOf, smoothCurves } from "../shared/path.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
 
@@ -260,6 +260,7 @@ export type NewItem =
       style?: ShapeStyle;
       layout?: Partial<FrameLayout> | null;
       points?: number[] | null;
+      curves?: number[] | null;
       closed?: boolean;
     }
   | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook };
@@ -274,7 +275,12 @@ export interface ItemChanges {
   layout?: Partial<FrameLayout> | null;
   /** A path's points, with the box they're drawn in (x, y, w, h), and whether it's closed. */
   points?: number[] | null;
+  /** The points' handles, only with points: for undo. The tools give smooth and corners instead. */
+  curves?: number[] | null;
   closed?: boolean;
+  /** Whether a path goes smoothly through its points, and which stay sharp, by their place in the list (repathed() in index.ts). */
+  smooth?: boolean;
+  corners?: number[];
   /** Another library model in its place (modelAsset()). */
   model?: string;
   look?: ModelLook;
@@ -1005,6 +1011,16 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "They say where it goes and how big it is, so x, y, w and h can be left out. The best way to draw anything that isn't a box: an island, a street, a route, an icon.",
     );
   const closed = z.boolean().describe("With points: true joins the last point to the first, for a shape with a fill; false (the default) for a line.");
+  const smooth = z
+    .boolean()
+    .describe(
+      "With points: true curves the line smoothly through every point, false (the default) joins them with straight sides. " +
+        "Use it for coasts, rivers, routes, blobs and rounded icons, with few points: 4 make a near circle, and a coast needs one per bend, not per wiggle.",
+    );
+  const corners = z
+    .array(z.number().int().min(0))
+    .max(LIMITS.shapePointsMax)
+    .describe("With smooth: the points that stay sharp, by their place in points, from 0. The side between two of them in a row is straight.");
 
   /** What add_item takes for its item, and add_items for each of its. */
   const itemFields = {
@@ -1016,6 +1032,8 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     layout: layout.optional(),
     points: points.optional(),
     closed: closed.optional(),
+    smooth: smooth.optional(),
+    corners: corners.optional(),
     w: length.optional().describe("Its width (checklists, diagrams, shapes and 3D models)."),
     h: length.optional().describe("Its height (diagrams, shapes and 3D models)."),
     text: z.string().max(5000).optional().describe("A note's or shape's text. A path's is its name, not drawn: give one, so people can find it in the layers."),
@@ -1037,7 +1055,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         "kind note: text and color (notes are 200 units square). kind checklist: title, tasks and width w. " +
         "kind diagram: mermaid (Mermaid source, required) and size w, h. " +
         "kind shape: a rectangle, ellipse, line or text box (style.shapeType), size w, h (a line goes from x, y to x + w, y + h), text, and style; a frame also layout. " +
-        "For a freeform shape or line (an island, a street, a route), give points, closed, text (its name) and style, and no x, y, w or h. " +
+        "For a freeform shape or line (an island, a street, a route), give points, closed, smooth for curves, text (its name) and style, and no x, y, w or h. " +
         "To put it in a frame with a layout, give frame (and index) instead of x and y. " +
         "kind model: a 3D model from the library, model (its id from list_models, required), size w, h (280 square by default) and look. " +
         "Pictures, videos, widgets and highlighter strokes can't be added here, only moved, resized, layered and deleted. " +
@@ -1148,7 +1166,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       description:
         `Changes an item on a canvas, as ${author}: only the fields given. Move it with x and y together, resize it with w (and h for all but checklists). ` +
         "Notes: text, color. Checklists: title, tasks (the whole list, in order: keep a task's id to keep it, leave the id out for a new one; " +
-        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. Freeform shapes: also points (all of them, on the canvas) and closed. frame or index: moves it into a frame with a layout, or to another place in its order. " +
+        "tasks left out are removed). Diagrams: mermaid. Shapes: text, and style (any of its fields; style.shapeType replaces it with another type in the same place). Frames: also layout. Freeform shapes: also points (all of them, on the canvas), closed, smooth and corners. frame or index: moves it into a frame with a layout, or to another place in its order. " +
         "3D models: model replaces it with another from the library in the same place and size, keeping its look; look changes its look. " +
         "Pictures, videos and widgets: only x, y, w and h (a picture given only w or h keeps its shape; another keeps the size not given). " +
         "Highlighter strokes: only x and y. Comments pinned to an item move with it.",
@@ -1162,6 +1180,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         layout: layout.optional(),
         points: points.optional(),
         closed: closed.optional(),
+        smooth: smooth
+          .optional()
+          .describe(
+            "A freeform shape: true curves it smoothly through its points, false makes its sides straight. Left out, it stays as it is, also with new points.",
+          ),
+        corners: corners.optional(),
         w: length.optional().describe("Its new width (any item but a note or highlighter stroke)."),
         h: length.optional().describe("Its new height (any item but a note, checklist or highlighter stroke)."),
         text: z.string().max(5000).optional().describe("A note's or shape's new text."),
@@ -1179,11 +1203,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       change(async () => {
         const into = frame === undefined && index === undefined ? undefined : { frame, index };
         if (into && changes.x !== undefined) throw new UserError("Give an item x and y, or its place in a frame with a layout: one or the other.");
-        // New points say where they are, unless a place or size is given too.
-        const box = changes.points && boxOfPoints(changes.points);
-        const { x, y, w, h } = box ?? {};
-        const placed = into || changes.x !== undefined || changes.y !== undefined ? { w, h } : { x, y, w, h };
-        const changed = await writes.updateItem(author, canvasId, itemId, { ...withoutUndefined(placed), ...withoutUndefined(changes) }, into);
+        const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes), into);
         return { url: link(changed.item.canvasId), item: itemView(changed) };
       }),
   );
@@ -1377,10 +1397,12 @@ export function newItem(args: {
   layout?: Partial<FrameLayout> | null;
   points?: number[];
   closed?: boolean;
+  smooth?: boolean;
+  corners?: number[];
 }): NewItem {
-  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed } = args;
+  const { kind, x, y, w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners } = args;
   const others = (allowed: string[]) => {
-    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed })
+    const given = Object.entries({ w, h, text, color, title, tasks, mermaid, style, model, look, layout, points, closed, smooth, corners })
       .filter(([name, value]) => value !== undefined && !allowed.includes(name))
       .map(([name]) => name);
     if (given.length > 0) throw new UserError(`A ${kind} has no ${given.join(" or ")}.`);
@@ -1398,9 +1420,10 @@ export function newItem(args: {
       if (mermaid === undefined) throw new UserError("A diagram needs its Mermaid source, mermaid.");
       return { kind, x, y, w, h, mermaid };
     case "shape":
-      others(["w", "h", "text", "style", "layout", "points", "closed"]);
+      others(["w", "h", "text", "style", "layout", "points", "closed", "smooth", "corners"]);
       if (style?.fill && points && !closed) throw new UserError("An open line has no fill: set closed to true for a filled shape.");
-      return { kind, x, y, w, h, text, style, layout, points, closed };
+      if (!points && (smooth !== undefined || corners)) throw new UserError("Only a freeform shape is smooth: give its points.");
+      return { kind, x, y, w, h, text, style, layout, points, curves: points && pathCurves(points, closed, smooth, corners), closed };
     case "model":
       others(["w", "h", "model", "look"]);
       if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");
@@ -1408,12 +1431,21 @@ export function newItem(args: {
   }
 }
 
+/** The handles of a path through `points`, smooth but for its corners; giving corners says it's smooth. */
+export function pathCurves(points: readonly number[], closed = false, smooth?: boolean, corners?: readonly number[]): number[] | null {
+  if (corners?.length && smooth === false) throw new UserError("Only a smooth shape has corners to keep: leave out corners, or set smooth to true.");
+  const beyond = corners?.find((i) => i >= points.length / 2);
+  if (beyond !== undefined) throw new UserError(`There's no point ${beyond}: corners count the points from 0, and there are ${points.length / 2}.`);
+  return (smooth ?? corners !== undefined) ? smoothCurves(points, closed, corners) : null;
+}
+
 /** add_item's arguments, and one of add_items', as the item to add and the frame to put it in, or a UserError. */
 function newEntry(given: Omit<Parameters<typeof newItem>[0], "x" | "y"> & { x?: number; y?: number; frame?: string; index?: number; ref?: string }): NewEntry {
   const { frame, index, ref, ...rest } = given;
   let { x, y } = given;
   // A freeform shape's points say where it goes.
-  if (rest.points && frame === undefined) ({ x = x, y = y } = { ...boxOfPoints(rest.points), ...withoutUndefined({ x, y }) });
+  if (rest.points && frame === undefined)
+    ({ x = x, y = y } = { ...boxOfPoints(rest.points, pathCurves(rest.points, rest.closed, rest.smooth, rest.corners)), ...withoutUndefined({ x, y }) });
   if (frame === undefined && index !== undefined) throw new UserError("Give frame with index.");
   if (frame === undefined ? x === undefined || y === undefined : x !== undefined || y !== undefined)
     throw new UserError("Give an item x and y, or a frame with a layout to put it in: one or the other.");
@@ -1453,6 +1485,8 @@ function shapeView(s: Shape) {
     // Long ones only by how many there are: an assistant pays for every number.
     ...(s.type === "path" && {
       closed: s.closed,
+      // Which points are sharp only with the points: the list means nothing without them.
+      ...(s.curves && { smooth: true, ...(s.curves.length / 4 <= POINTS_SHOWN && { corners: cornersOf(s) }) }),
       ...(s.points && s.points.length / 2 <= POINTS_SHOWN ? { points: canvasPoints(s).map(round) } : { pointCount: (s.points?.length ?? 0) / 2 }),
     }),
   };

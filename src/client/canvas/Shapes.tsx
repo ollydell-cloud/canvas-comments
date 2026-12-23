@@ -4,7 +4,7 @@ import type { Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem, DrawnPath } from "./items.js";
-import { drawnPoints, pathData } from "../../shared/path.js";
+import { drawnOutline, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
 import { elementsOf, shiftElements } from "./Selection.js";
@@ -39,7 +39,15 @@ export function shapeBox(s: Pick<Shape, "x" | "y" | "w" | "h">) {
   return { x: Math.min(s.x, s.x + s.w), y: Math.min(s.y, s.y + s.h), w: Math.abs(s.w), h: Math.abs(s.h) };
 }
 
-const pathItem = ({ points, closed, stroke, strokeWidth, rotation }: Shape): DrawnPath => ({ points, closed, stroke, strokeWidth, rotation });
+// Curves only when it has some: the canvas's thumbnail is taken again when what's here changes.
+const pathItem = ({ points, curves, closed, stroke, strokeWidth, rotation }: Shape): DrawnPath => ({
+  points,
+  ...(curves && { curves }),
+  closed,
+  stroke,
+  strokeWidth,
+  rotation,
+});
 
 /** Shapes as items, for the map, the canvas's bounds, the thumbnail and pinning comments to them. */
 export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
@@ -406,9 +414,15 @@ const ShapeView = memo(function ShapeView({
 });
 
 /** A freeform shape or line: its outline, with a wide, invisible one under it so a thin line is easy to grab. */
-function PathDrawing({ shape, fallback }: { shape: Pick<Shape, "points" | "closed" | "w" | "h" | "fill" | "stroke" | "strokeWidth">; fallback: string }) {
-  const { points, closed, w, h, fill, stroke, strokeWidth } = shape;
-  const d = useMemo(() => pathData(drawnPoints({ points, w, h }), closed), [points, w, h, closed]);
+function PathDrawing({
+  shape,
+  fallback,
+}: {
+  shape: Pick<Shape, "points" | "curves" | "closed" | "w" | "h" | "fill" | "stroke" | "strokeWidth">;
+  fallback: string;
+}) {
+  const { points, curves, closed, w, h, fill, stroke, strokeWidth } = shape;
+  const d = useMemo(() => pathData(drawnOutline({ points, curves, w, h }), closed), [points, curves, w, h, closed]);
   const outline = stroke ?? (closed ? "none" : fallback);
   const filled = closed && fill !== null;
   return (

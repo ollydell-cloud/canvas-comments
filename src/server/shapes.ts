@@ -12,7 +12,7 @@ import {
   type ShapeType,
 } from "../shared/protocol.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
-import { fromCorner } from "../shared/path.js";
+import { fromCorner, keptCurves } from "../shared/path.js";
 import { SHAPE_DEFAULTS, pathLook } from "../shared/shapeLook.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
@@ -51,15 +51,23 @@ function inRange(value: unknown, min: number, max: number, what: string, step = 
   return Math.round(value / step) * step;
 }
 
-/** A path's points: a flat list of numbers, x0, y0, x1, y1, …, 2 to shapePointsMax points, kept from its corner (fromCorner()). */
-export function cleanShapePoints(value: unknown): number[] {
+/** A path's points: a flat list of numbers, x0, y0, x1, y1, …, 2 to shapePointsMax points, and their handles, 4 for each point, if it
+ * has curves: kept from its corner (fromCorner()). */
+export function cleanShapePoints(value: unknown, handles?: unknown): { points: number[]; curves: number[] | null } {
   if (!Array.isArray(value) || value.length % 2 !== 0) throw new UserError("A path's points are a list of numbers: x0, y0, x1, y1 and so on.");
   if (value.length < 4) throw new UserError("A path needs at least 2 points.");
   if (value.length / 2 > LIMITS.shapePointsMax)
     throw new UserError(`A path can have at most ${LIMITS.shapePointsMax} points, not ${value.length / 2}: leave out some that are close together.`);
   if (!value.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= LIMITS.noteRange))
     throw new UserError("A path's points must be places on the canvas.");
-  return fromCorner(value as number[]);
+  let curves: number[] | null = null;
+  if (handles !== undefined && handles !== null) {
+    if (!Array.isArray(handles) || handles.length !== value.length * 2) throw new UserError("A path's curves are a list of 4 numbers for each of its points.");
+    if (!handles.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= LIMITS.shapeSizeMax))
+      throw new UserError(`A path's curves reach at most ${LIMITS.shapeSizeMax} from their points.`);
+    curves = keptCurves(handles as number[]);
+  }
+  return { points: fromCorner(value as number[], curves), curves };
 }
 
 /** A width or height: a box's from 1 to shapeSizeMax; a line's from -shapeSizeMax to shapeSizeMax (it points either way). */
@@ -112,8 +120,9 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
   }
   if (msg.points !== undefined && msg.points !== null) {
     if (kind !== "path") throw new UserError("Only a path has points.");
-    fields.points = cleanShapePoints(msg.points);
-  }
+    // Curves belong to their points: new points without any are joined by straight sides.
+    Object.assign(fields, cleanShapePoints(msg.points, msg.curves));
+  } else if (msg.curves !== undefined && msg.curves !== null) throw new UserError("Give a path's curves with its points.");
   if (msg.closed !== undefined) {
     if (typeof msg.closed !== "boolean") throw new UserError("A path is closed or not: true or false.");
     if (msg.closed && kind !== "path") throw new UserError("Only a path is closed.");
@@ -149,6 +158,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
     layout: null,
     points: null,
+    curves: null,
     closed: false,
     ...fields,
     type,
@@ -189,9 +199,10 @@ export function updateShape(shape: StoredShape, fields: ShapeFields, author: str
     edited = true;
   }
   // Redrawn: its box follows its points, which is one change, not a move and a new size too.
-  const redrawn = fields.points !== undefined && JSON.stringify(fields.points) !== JSON.stringify(shape.points);
+  const redrawn = fields.points !== undefined && JSON.stringify([fields.points, fields.curves]) !== JSON.stringify([shape.points, shape.curves]);
   if (redrawn) {
     shape.points = fields.points!;
+    shape.curves = fields.curves!;
     edited = true;
   }
   if (edited) changes.push("edited");

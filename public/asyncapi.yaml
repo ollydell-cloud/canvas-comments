@@ -1991,6 +1991,7 @@ components:
           fill: { $ref: "#/components/schemas/ShapeColor" }
           layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
           points: { $ref: "#/components/schemas/ShapePoints" }
+          curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
@@ -2024,6 +2025,7 @@ components:
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
           points: { $ref: "#/components/schemas/ShapePoints" }
+          curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
@@ -3413,6 +3415,12 @@ components:
     ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
     ImageSize: { type: number, minimum: 24, maximum: 8000, description: World units, rounded. }
     ShapeType: { enum: [rect, ellipse, line, text, frame, path] }
+    ShapeCurves:
+      description: "Each point's two handles, as steps from it: in x, in y, out x, out y, 0, 0 for none. Four numbers for each point."
+      type: array
+      items: { type: number, minimum: -20000, maximum: 20000 }
+      minItems: 8
+      maxItems: 4000
     ShapePoints:
       type: array
       minItems: 4
@@ -3432,12 +3440,13 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, points, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ShapeType" }
         points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
+        curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
         closed: { type: boolean, description: "Whether a path goes back to its first point; false for other types." }
         x: { type: number }
         y: { type: number }

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage } from "../shared/protocol.js";
+import { type AddedItem, type ClientMessage, LIMITS, type NewItemMessage, type ServerMessage, type Shape } from "../shared/protocol.js";
 import { type Person, TestServer } from "./testkit.js";
 
 /**
@@ -661,6 +661,37 @@ describe("freeform shapes", () => {
     const undone = bo.mark();
     await assistant.call("undo_last_change", { canvasId });
     expect(itemIn("shape", await bo.sees("shape.upsert", undefined, undone))).toMatchObject(made);
+  });
+
+  it("are smooth for an assistant until it says otherwise, and undone with their curves", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const square = [0, 0, 60, 0, 60, 60, 0, 60];
+    await assistant.call("add_item", { canvasId, kind: "shape", points: square, closed: true, smooth: true, corners: [2] });
+    const made = itemIn("shape", await bo.sees("shape.upsert")) as unknown as Shape;
+    expect(made.curves!.slice(8, 12)).toEqual([0, 0, 0, 0]);
+    expect(made.x).toBeLessThan(0);
+    const read = async () => ((await assistant.call("get_canvas", { canvasId })) as { shapes: object[] }).shapes[0];
+    expect(await read()).toMatchObject({ smooth: true, corners: [2], points: square });
+
+    const change = async (args: object) => {
+      const from = bo.mark();
+      await assistant.call("update_item", { canvasId, itemId: made.id, ...args });
+      return itemIn("shape", await bo.sees("shape.upsert", undefined, from)) as unknown as Shape;
+    };
+    // New points: still smooth, the same corner.
+    const wider = await change({ points: [0, 0, 90, 0, 90, 60, 0, 60] });
+    expect(wider.curves!.slice(8, 12)).toEqual([0, 0, 0, 0]);
+    expect(wider.w).toBeGreaterThan(90);
+    // Opened: the side that's gone no longer counts for its box.
+    const opened = await change({ closed: false });
+    expect(opened).toMatchObject({ x: 0, closed: false });
+    expect(await read()).toMatchObject({ points: [0, 0, 90, 0, 90, 60, 0, 60] });
+    const straight = await change({ smooth: false });
+    expect(straight).toMatchObject({ x: 0, y: 0, w: 90, h: 60, curves: null });
+    const undone = bo.mark();
+    await assistant.call("undo_last_change", { canvasId });
+    expect(itemIn("shape", await bo.sees("shape.upsert", undefined, undone))).toMatchObject({ curves: opened.curves, points: opened.points, w: opened.w });
   });
 
   it("keep their comments in place when a point is moved, in one line of the history", async () => {

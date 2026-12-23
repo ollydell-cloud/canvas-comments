@@ -31,7 +31,7 @@ export type CanvasItem = Rect & { id: string; label: string } & (
   );
 
 /** What a freeform shape draws, for the map and for telling whether a point is on it (shared/path.ts). */
-export type DrawnPath = Pick<Shape, "points" | "closed" | "stroke" | "strokeWidth" | "rotation">;
+export type DrawnPath = Pick<Shape, "points" | "closed" | "stroke" | "strokeWidth" | "rotation"> & { curves?: number[] };
 
 /**
  * An item at a placement, with its fields between the id and the position: the order the items

@@ -24,7 +24,8 @@ import type { ShapeFields } from "./undo.js";
 import { SHAPE_NAMES, shapeName } from "./canvas/Shapes.js";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { retypedFields, closedFields } from "../shared/shapeLook.js";
-import { fewestPoints } from "../shared/path.js";
+import { closedOutline, fewestPoints } from "../shared/path.js";
+import { curvingOf } from "./canvas/pen.js";
 import { PENDING_ASSET, isGenerated, isUploaded, modelAsset, modelName } from "../shared/modelLibrary.js";
 import { SparkIcon } from "./SparkIcon.js";
 import { previewUrl } from "./ModelBrowser.js";
@@ -73,6 +74,9 @@ interface ContextProps {
   editingPoints: boolean;
   canDeletePoint: boolean;
   onDeletePoint: () => void;
+  /** The point picked in it, by its place in the list; and curves it, or the whole shape when none is, or makes it straight. */
+  pickedPoint: number | null;
+  onCurveShape: () => void;
   /** How many points the shape being drawn with the Pen tool has, and what its buttons do. */
   penPoints: number;
   onPenBack: () => void;
@@ -496,6 +500,8 @@ export function ContextToolbar({
   editingPoints,
   canDeletePoint,
   onDeletePoint,
+  pickedPoint,
+  onCurveShape,
   penPoints,
   onPenBack,
   onPenFinish,
@@ -691,6 +697,8 @@ export function ContextToolbar({
           editingPoints={editingPoints}
           canDeletePoint={canDeletePoint}
           onDeletePoint={onDeletePoint}
+          pickedPoint={pickedPoint}
+          onCurve={onCurveShape}
           onEditLook={onEditShapeLook}
           editingLook={editingShapeLook}
           disabled={disabled}
@@ -1002,6 +1010,8 @@ function ShapeOptions({
   editingPoints,
   canDeletePoint,
   onDeletePoint,
+  pickedPoint,
+  onCurve,
   onEditLook,
   editingLook,
   disabled,
@@ -1012,6 +1022,9 @@ function ShapeOptions({
   editingPoints: boolean;
   canDeletePoint: boolean;
   onDeletePoint: () => void;
+  /** The point picked, by its place in the list, and what the button that curves it, or the whole shape, does. */
+  pickedPoint: number | null;
+  onCurve: () => void;
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
@@ -1024,6 +1037,16 @@ function ShapeOptions({
 }) {
   const isPath = shape.type === "path";
   const isLine = shape.type === "line" || (isPath && !shape.closed);
+  /** The button that curves it: the picked point's, or the whole shape's. */
+  const curving = curvingOf(shape, pickedPoint);
+  const [curveLabel, curveDetail] =
+    pickedPoint === null
+      ? curving.straightens
+        ? ["Make straight", "Straight sides between all its points"]
+        : ["Make smooth", "Curve it through all its points"]
+      : curving.straightens
+        ? ["Sharp point", "Take away the curve at this point"]
+        : ["Curved point", "Curve the line through this point"];
   const isFrame = shape.type === "frame";
   const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
     <Tooltip key={c ?? "none"} label={label}>
@@ -1199,6 +1222,21 @@ function ShapeOptions({
               </button>
             </Tooltip>
           )}
+          <Tooltip label={curveLabel} detail={curveDetail}>
+            <button className={BUTTON} aria-label={curveLabel} disabled={disabled || !curving.can} onClick={onCurve}>
+              <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d={curving.straightens ? "M4 18L12 6l8 12" : "M4 18C7 18 7 6 12 6s5 12 8 12"}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+                <circle cx="12" cy="6" r="2.2" fill="currentColor" />
+              </svg>
+            </button>
+          </Tooltip>
           <Tooltip
             label={shape.closed ? "Open shape" : "Close shape"}
             detail={shape.closed ? "Take away the side from the last point to the first" : "Join the last point to the first, for a fill"}
@@ -1207,7 +1245,7 @@ function ShapeOptions({
               className={BUTTON}
               aria-label={shape.closed ? "Open shape" : "Close shape"}
               disabled={disabled || (!shape.closed && (shape.points?.length ?? 0) < 6)}
-              onClick={() => onChange(closedFields(shape, !shape.closed))}
+              onClick={() => onChange({ ...closedFields(shape, !shape.closed), ...closedOutline(shape, !shape.closed) })}
             >
               <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
                 <path
