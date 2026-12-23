@@ -47,6 +47,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
   note: ["note", "notes", LIMITS.notesMax],
   checklist: ["checklist", "checklists", LIMITS.checklistsMax],
   widget: ["widget", "widgets", LIMITS.widgetsMax],
+  stroke: ["highlighter stroke", "highlighter strokes", LIMITS.strokesMax],
 };
 
 let server: TestServer;
@@ -300,7 +301,7 @@ describe.each(names)("an assistant's change to a %s", (kind) => {
 });
 
 describe("every kind that is changed in one place", () => {
-  it.each(["image", "video", "diagram", "note", "checklist", "widget"] as const)(
+  it.each(["image", "video", "diagram", "note", "checklist", "widget", "stroke"] as const)(
     "a canvas with as many of the kind %s as it can hold takes no more, added or brought back",
     async (kind) => {
       const [, many, max] = PLAIN[kind]!;
@@ -309,7 +310,10 @@ describe("every kind that is changed in one place", () => {
       const first = await add(bo, kind);
       await bo.ask(about(kind, "delete", first.id));
       const { create } = KINDS[kind];
-      expect((await bo.ask({ type: "items.create", items: Array.from({ length: max }, () => create) })).type).toBe("items.added");
+      for (let left = max; left > 0; left -= LIMITS.batchMax) {
+        const items = Array.from({ length: Math.min(left, LIMITS.batchMax) }, () => create);
+        expect((await bo.ask({ type: "items.create", items })).type).toBe("items.added");
+      }
       const full = `A canvas can hold at most ${max} ${many}.`;
       expect(errorOf(await bo.ask(create as ClientMessage))).toBe(full);
       expect(errorOf(await bo.ask(about(kind, "restore", first.id)))).toBe(full);
@@ -461,6 +465,75 @@ describe("a widget's feed", () => {
     await assistant.call("update_item", { canvasId, itemId: item.id, w: 600 });
     expect((await opened(canvasId, "widget"))[0]).toMatchObject({ w: 600, h: item.h });
     await assistant.leave();
+  });
+});
+
+describe("highlighter strokes", () => {
+  const change = (person: Person, id: string, fields: object) => person.ask(about("stroke", "update", id, fields));
+
+  it("drawn, moved or recoloured again and again by one person are one line in the history each", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const from = bo.mark();
+    const [one, two] = [await add(bo, "stroke"), await add(bo, "stroke")];
+    const done = async (...asked: Promise<ServerMessage>[]) => {
+      for (const answer of asked) expect((await answer).type).toBe("stroke.upsert");
+      await bo.settled();
+    };
+    await done(change(bo, one.id, { x: 10, y: 10 }));
+    await done(change(bo, one.id, { x: 20, y: 20 }));
+    await done(change(bo, two.id, { x: 30, y: 30 })); // another stroke
+    await done(change(eve, two.id, { x: 40, y: 40 })); // someone else
+    await done(change(eve, two.id, { color: "pink" }));
+    await done(change(eve, two.id, { color: "green" }));
+    expect(lines(bo, from)).toEqual(["added by Bo", "moved by Bo", "moved by Bo", "moved by Eve", "recoloured by Eve"].map((line) => `stroke.${line}`));
+    const entries = bo.messages.slice(from).flatMap((m) => (m.type === "history.add" ? [m.entry] : []));
+    expect(entries.map((e) => e.strokeId)).toEqual([one.id, one.id, two.id, two.id, two.id]);
+    for (const entry of entries) expect(entry).not.toHaveProperty("subject"); // a line has no words
+    // Hiding or locking one has to call it something.
+    await bo.ask({ type: "items.flags", items: [{ id: one.id, locked: true }] });
+    expect((await bo.sees("history.add", ({ entry }) => entry.type === "items.locked")).entry.subject).toBe("Highlight");
+  });
+
+  it("don't take comments along", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, assistant] = [await server.person("Bo", canvasId), await assistantThatEdits()];
+    const item = await add(bo, "stroke");
+    await pin(bo, item.id, item);
+    const from = bo.mark();
+    await change(bo, item.id, { x: 10, y: 10 });
+    await assistant.call("move_items", { canvasId, moves: [{ itemId: item.id, x: 50, y: 50 }] });
+    await expect(assistant.call("update_item", { canvasId, itemId: item.id, w: 50 })).rejects.toThrow(
+      "A highlighter stroke has no w: the tools only move it and change its layer.",
+    );
+    await bo.settled();
+    expect(bo.messages.slice(from).filter((m) => m.type.startsWith("thread"))).toEqual([]);
+    await assistant.leave();
+  });
+
+  it("are cut by the eraser, except locked ones, and swapped back by undo", async () => {
+    const canvasId = await server.canvas("Olga");
+    const [bo, eve] = [await server.person("Bo", canvasId), await server.person("Eve", canvasId)];
+    const draw = async (y: number) => itemIn("stroke", await bo.ask({ type: "stroke.create", points: [0, y, 400, y], color: "yellow", width: 10 }));
+    const [cut, locked] = [await draw(0), await draw(50)];
+    await bo.ask({ type: "items.flags", items: [{ id: locked.id, locked: true }] });
+    await bo.settled();
+    const from = eve.mark();
+    const rub: ClientMessage = { type: "stroke.erase", path: [200, -50, 200, 100], radius: 10 };
+    const erased = await bo.ask(rub);
+    if (erased.type !== "strokes.change") throw new Error(JSON.stringify(erased));
+    expect(erased.removed).toEqual([cut.id]);
+    expect(erased.strokes).toHaveLength(2);
+    expect(await eve.sees("strokes.change", undefined, from)).toEqual({ ...erased, requestId: undefined });
+    expect((await bo.ask(rub)).type).toBe("ok"); // nothing left there to erase
+    const pieces = erased.strokes.map((s) => s.id);
+
+    const back = await bo.ask({ type: "strokes.swap", restore: [cut.id], remove: pieces });
+    expect(back).toMatchObject({ type: "strokes.change", removed: pieces, strokes: [{ id: cut.id }] });
+    expect((await opened(canvasId, "stroke")).map((s) => s.id)).toEqual([cut.id, locked.id]);
+    await bo.ask({ type: "strokes.swap", restore: [], remove: [cut.id] });
+    await eve.settled();
+    expect(lines(eve, from)).toEqual(["stroke.erased by Bo", "stroke.restored by Bo", "stroke.erased by Bo"]);
   });
 });
 
