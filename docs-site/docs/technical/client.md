@@ -52,6 +52,7 @@ The server and Vite's dev server both answer unknown paths with `index.html`, so
 |---|---|
 | `selectedId` | The thread open in the panel. Shown as the panel's thread view, and its pin is highlighted |
 | `useSelection()` | The selected items: one, or several. See [Several selected items](canvas.md#several-selected-items) |
+| `useLinks()`, `useComponents()` | Which linked copies follow which components, and what the options bar does with them. See [Components](canvas.md#components) |
 | `draft` | The new comment box: world point, item under it, and zoom at the time of the click |
 | `filter` | `open`, `resolved` or `all`. Applies to the list and to which pins are shown |
 | `showComments` | Panel visible. Defaults to open on screens at least 768 px wide (`wide`, from `useMediaQuery(WIDE)`). Narrower, the panel covers the canvas: see [Phones and touch screens](#phones-and-touch-screens) |

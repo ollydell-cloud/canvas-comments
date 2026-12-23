@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { ComponentMark } from "./ComponentButtons.js";
 import { CloseButton } from "./CloseButton.js";
 import { dropPlace, flagTargets, type LayerRow, layerRows, type TreeItem } from "./layerTree.js";
 import { Tooltip } from "./Tooltip.js";
@@ -60,7 +61,7 @@ export function LayersPanel({ items, frames, contents, orders, hidden, locked, s
   const nudge = (row: LayerRow, by: 1 | -1) => {
     const peers = rows.filter((r) => r.frame === row.frame && r.ordered === row.ordered && (r.ordered || !r.isFrame));
     const other = peers[peers.indexOf(row) + by];
-    if (other) onPlace(row.id, by < 0 ? "over" : "under", other.id);
+    if (other && !row.fixed) onPlace(row.id, by < 0 ? "over" : "under", other.id);
   };
 
   return (
@@ -162,9 +163,13 @@ function Row({ row, selected, readOnly, dragging, line, onFold, onSelect, onHide
         onClick={(e) => onSelect(e.shiftKey || e.metaKey || e.ctrlKey)}
         disabled={row.hidden}
         aria-pressed={selected}
-        aria-label={`${row.label}${row.hidden ? ", hidden" : ""}${row.locked ? ", locked" : ""}`}
+        aria-label={`${row.label}${row.mark ? `, ${row.mark === "copy" ? "linked copy" : "component"}` : ""}${row.hidden ? ", hidden" : ""}${row.locked ? ", locked" : ""}`}
       >
-        <KindIcon kind={row.type === "frame" || row.type === "text" ? row.type : row.kind} />
+        {row.mark ? (
+          <ComponentMark of={row.mark} className="size-4 shrink-0 text-accent" />
+        ) : (
+          <KindIcon kind={row.type === "frame" || row.type === "text" ? row.type : row.kind} />
+        )}
         <span className="truncate">{row.label}</span>
       </button>
       {(!readOnly || row.locked) && (
@@ -201,7 +206,7 @@ function Row({ row, selected, readOnly, dragging, line, onFold, onSelect, onHide
         </Tooltip>
       )}
       {!readOnly &&
-        ((row.ordered ? row.locked : row.isFrame) ? (
+        (row.fixed || (row.ordered ? row.locked : row.isFrame) ? (
           <span className="w-6 shrink-0" />
         ) : (
           <button

@@ -13,6 +13,8 @@ export interface Framed {
   w: number;
   h: number;
   frame: boolean;
+  /** The frame a linked copy's item is in, whatever it lies on (withLinks() in components.ts). Left out for others. */
+  holder?: string;
 }
 
 /** How far an item moves. */
@@ -41,6 +43,10 @@ export function framesOf<T extends Framed>(items: readonly T[], held: (item: T) 
   const owner = new Map<string, string>();
   if (frames.length === 0) return owner;
   for (const item of items) {
+    if (item.holder !== undefined) {
+      owner.set(item.id, item.holder);
+      continue;
+    }
     const box = held(item);
     const frame = frames.find((f) => holds(f, box));
     if (frame) owner.set(item.id, frame.id);

@@ -83,6 +83,41 @@ Select a frame and choose **Download as image**. You get a PNG named after the f
 - **Live data widgets** show what they show at that moment. A video shows its still picture.
 - **Very large frames** give a picture of at most about 16 million pixels.
 
+## Components
+
+A component is a frame you use more than once, such as a card or a button. You add **linked copies** of it, and when you change the component, every linked copy changes too, for everyone.
+
+1. Make the frame, with what should be in it.
+2. Select the frame and choose **Make component** (four diamonds) in the bar.
+3. Choose **Add a linked copy**. It lands beside the component. Add as many as you need, up to 50.
+
+![A component with two linked copies, one with a title of its own](./img/components.jpg)
+
+The frame's name shows which is which: a component has four diamonds, a linked copy has one. The [Layers](layers.md) panel shows them too.
+
+### Give a copy its own words and colours
+
+Double-click a text in a linked copy to write in it, or select something in it and choose a colour. That's then the copy's own, and stays when you change the component. Everything else in the copy still follows.
+
+**Reset** takes the component's words and colours again: for one item if that's selected, or for the whole copy if you select its frame.
+
+### What you can't do in a copy
+
+You can't move, resize, add or delete anything in a linked copy by itself. Change the component instead, or detach the copy. Dragging something in a copy moves the whole copy.
+
+You can still move, delete, hide, lock and comment on a copy. Comments on something in it stay with it when the component changes.
+
+- **Go to component** shows and selects what the copy follows.
+- **Detach** makes the copy an ordinary frame, as it looks now. It stops following.
+
+### Good to know
+
+- **What copies get:** shapes, text, lines, freeform shapes and frames. Sticky notes, pictures and other items lying on a component stay there, and aren't copied. A component can have up to 100 items, and can't have another component in it yet.
+- **Adding to it:** drop something in the component, and every copy gets it. A short message says how many. Drag it out, and the copies lose it.
+- **Rows and columns** work in a component. Copies follow its layout.
+- **Deleting a component** tells you how many linked copies will stop following. They stay on the canvas as they are. **Undo** brings the component back, and they follow it again, unless someone has moved or resized something in them since. Those copies are then ordinary frames.
+- **Copy and paste** a component, or a linked copy, and you get another linked copy. On another canvas you get an ordinary frame.
+
 ## Freeform shapes and lines
 
 Draw a shape or line of any form with the **Pen** tool: an island on a map, a route, an arrow or an icon.
@@ -140,5 +175,6 @@ With the **Select** tool, select it and press **⌘ + C** (Mac) or **Ctrl + C**,
 
 - **A shape** is pasted a little down and to the right of the last one.
 - **A frame** is copied with everything in it, and pasted beside the last one, in the next empty place. Its rows and columns come too. Hidden items in it are left out.
+- **A component** is pasted as a [linked copy](#components) on the same canvas.
 
 To copy, move or line up several shapes at once, see [Select several items](canvas.md#select-several-items).

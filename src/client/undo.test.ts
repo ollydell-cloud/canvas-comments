@@ -7,6 +7,7 @@ import {
   type Comment,
   type Diagram,
   type Note,
+  type OwnField,
   type Stroke,
   type Thread,
   type Video,
@@ -689,6 +690,9 @@ describe("shapes", () => {
     radius: 8,
     layout: null,
     ownSizes: null,
+    component: false,
+    copyOf: null,
+    parts: null,
     points: null,
     curves: null,
     closed: false,
@@ -741,6 +745,58 @@ describe("shapes", () => {
     expect(undoFor({ type: "shape.delete", shapeId: "s1" }, on(shape()))).toEqual({ step: { kind: "shapeRestore", shapeId: "s1" }, label: "delete shape" });
     expect(messageFor({ kind: "shapeRestore", shapeId: "s1" }, on(null))).toEqual({ type: "shape.restore", shapeId: "s1" });
     expect(inverse({ kind: "shapeRestore", shapeId: "s1" }, on(null))).toEqual({ kind: "shapeDelete", shapeId: "s1" });
+  });
+
+  /** A component, a linked copy of it with an item of its own words, and what stands for that in the component. */
+  const linked = (own: OwnField[], text = "Mine", component = true) => {
+    const frame = { type: "frame", layout: null } as const;
+    const parts = { card: { id: "copy", own: [] }, title: { id: "mine", own } };
+    const all = [
+      shape({ id: "card", ...frame, component }),
+      shape({ id: "title" }),
+      shape({ id: "copy", ...frame, copyOf: "card", parts }),
+      shape({ id: "mine", text }),
+    ];
+    return state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], all);
+  };
+
+  it("undoes the first words of a linked copy's own by following the component again, whatever it says by then", () => {
+    const undo = undoFor({ type: "shape.update", shapeId: "mine", text: "Mine" }, linked([], "Plan"))!;
+    expect(undo.step).toEqual({ kind: "own", copyId: "copy", parts: [{ id: "mine", own: {}, follow: ["text"], was: { text: "Plan" } }] });
+    const change = { type: "component.own", shapeId: "copy", parts: [{ id: "mine", own: {}, follow: ["text"] }] };
+    expect(messageFor(undo.step, linked(["text"]))).toEqual(change);
+    expect(messageFor(undo.step, linked([]))).toBe("unchanged"); // reset by someone since
+    // Redoing gives it its own again.
+    const redo = inverse(undo.step, linked(["text"]))!;
+    expect(messageFor(redo, linked([], "Plan"))).toMatchObject({ parts: [{ id: "mine", own: { text: "Mine" } }] });
+    // It doesn't follow any more, so the words go back themselves.
+    expect(messageFor(undo.step, linked(["text"], "Mine", false))).toEqual({ type: "shape.update", shapeId: "mine", text: "Plan" });
+  });
+
+  it("undoes later words of its own by the ones before, and a reset by giving them back", () => {
+    const undo = undoFor({ type: "shape.update", shapeId: "mine", text: "Newer" }, linked(["text"]))!;
+    expect(messageFor(undo.step, linked(["text"], "Newer"))).toMatchObject({ type: "component.own", parts: [{ id: "mine", own: { text: "Mine" } }] });
+    const reset = undoFor({ type: "component.own", shapeId: "copy", parts: [{ id: "mine", follow: ["text"] }] }, linked(["text"]))!;
+    expect(reset.label).toBe("reset");
+    expect(messageFor(reset.step, linked([], "Plan"))).toMatchObject({ parts: [{ id: "mine", own: { text: "Mine" } }] });
+  });
+
+  it("undoes adding a linked copy with all it has by then, and moves one like any frame", () => {
+    const step = { kind: "itemsDelete", itemIds: ["copy"] } as const;
+    expect(messageFor({ ...step, itemIds: ["copy"] }, linked([]))).toEqual({ type: "items.delete", itemIds: ["copy", "mine"] });
+    expect(inverse({ ...step, itemIds: ["copy"] }, linked([]))).toEqual({ kind: "itemsRestore", itemIds: ["copy", "mine"] });
+    expect(undoFor({ type: "shape.update", shapeId: "copy", x: 0, y: 0 }, linked([]))?.step).toMatchObject({ kind: "shape", fields: { x: 10, y: 20 } });
+  });
+
+  it("undoes making a component and detaching a copy, and redoes them", () => {
+    const made = undoFor({ type: "component.make", shapeId: "card" }, linked([], "Plan", false))!.step;
+    expect(messageFor(made, linked([]))).toEqual({ type: "component.unmake", shapeId: "card" });
+    expect(messageFor(made, linked([], "Plan", false))).toBe("unchanged");
+    expect(messageFor(inverse(made, linked([]))!, linked([], "Plan", false))).toEqual({ type: "component.make", shapeId: "card" });
+    const detached = undoFor({ type: "component.detach", shapeId: "copy" }, linked([]))!.step;
+    expect(messageFor(detached, linked([]))).toBe("unchanged");
+    expect(messageFor(detached, on(shape({ id: "copy", type: "frame" })))).toEqual({ type: "component.attach", shapeId: "copy" });
+    expect(messageFor(inverse(detached, linked([]))!, linked([]))).toEqual({ type: "component.detach", shapeId: "copy" });
   });
 });
 

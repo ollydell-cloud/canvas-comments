@@ -32,6 +32,8 @@ import {
   agentNameFor,
   type NewItemMessage,
   type Note,
+  OWN_FIELDS,
+  type OwnField,
 } from "../shared/protocol.js";
 import { handlesMentioned, mentionReplyName, mentionedProviders } from "../shared/mentions.js";
 import { HANDOVERS_MAX, MentionTurns, THREADS_PER_PERSON, type Turn } from "./mentionTurns.js";
@@ -128,6 +130,9 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage } from "./canvasMessages.js";
+import { type ComponentServer, handleComponentMessage, isComponentMessage } from "./componentMessages.js";
+import { editsOf, isComponent, newPart, refuseTrespass } from "./components.js";
+import { type Edit, followed, insideOf, linkOf, ownAfter, sameValue, shapeBoxes } from "../shared/components.js";
 import { handleItemMessage, isItemMessage, type ItemServer } from "./itemMessages.js";
 import { aboutThread, handleThreadMessage, isThreadMessage, type ThreadServer } from "./threadMessages.js";
 import { ModelJobs } from "./modelJobs.js";
@@ -801,6 +806,12 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "items.restore": "notes",
   "items.flags": "notes",
   "frame.layout": "notes",
+  "component.make": "notes",
+  "component.unmake": "notes",
+  "component.copy": "notes", // one, as items.create is one change; how many a component can have holds it back
+  "component.detach": "notes",
+  "component.attach": "notes",
+  "component.own": "notes",
   "assistant.create": "notes",
   "assistant.update": "notes",
   "assistant.delete": "notes",
@@ -1281,10 +1292,14 @@ const WRITES: McpWrites = {
     refuseLocked(canvas, [itemId]);
     if (into) layoutFrame(canvas.id, into, itemId);
     if (found.kind === "shape") changes = repathed(found.item, changes, !!into);
+    const asked: Edit = { id: itemId, ...(found.kind === "shape" && { fields: SHAPE_RULES.fromAssistant(found.item, changes) }), gone: into !== undefined };
     if (found.kind === "model") refuseLook(newModel ?? found.item.assetId, changes.look);
     // A frame that's moved, not resized, takes what's in it along.
     const { x, y, w, h } = changes;
     const inside = x === undefined || y === undefined || w !== undefined || h !== undefined ? [] : withContents(canvas.id, [{ itemId, x, y }]).slice(1);
+    const along = inside.map((m) => ({ id: m.itemId, fields: { x: m.x, y: m.y } }));
+    requireOwn(canvas.id, [asked, ...along]);
+    requireRoomToFollow(canvas.id, { moved: [{ id: itemId, x, y, w, h }, ...along.map((a) => ({ id: a.id, ...a.fields }))] });
     claimToChange(canvas.id, author, [itemId, ...inside.map((m) => m.itemId)]);
     const steps: BatchStep[] = [];
     const change = async (f: McpItem, to: ItemChanges) => {
@@ -1313,6 +1328,9 @@ const WRITES: McpWrites = {
     const found = moves.map((m) => liveItem(canvas.id, m.itemId));
     // Every move checked first, so a mistake doesn't leave half of them done.
     moves.forEach((m, i) => refuseFields(found[i]!, { w: m.w, h: m.h }));
+    const edits = moves.map(({ itemId: id, x, y, w, h }) => ({ id, fields: { x, y, w, h } }));
+    requireOwn(canvas.id, edits);
+    requireRoomToFollow(canvas.id, { moved: edits.map(({ id, fields }) => ({ id, ...fields })) });
     claimToChange(
       canvas.id,
       author,
@@ -1348,6 +1366,10 @@ const WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const ids = [...new Set(itemIds)];
     const found = ids.map((id) => liveItem(canvas.id, id));
+    requireOwn(
+      canvas.id,
+      ids.map((id) => ({ id, fields: { z: null } })), // any other layer
+    );
     claimToChange(canvas.id, author, ids);
     ids.forEach(() => limitWrite(author, "notes"));
     // In the order given: the first ends up lowest of them, the last on top.
@@ -1396,6 +1418,10 @@ const WRITES: McpWrites = {
     });
     if (missing.length > 0) throw new UserError(`Nothing was deleted: these aren't items on this canvas: ${missing.join(", ")}.`);
     refuseLocked(canvas, ids);
+    requireOwn(
+      canvas.id,
+      ids.map((id) => ({ id, gone: true })),
+    );
     claimToChange(canvas.id, author, ids);
     ids.forEach(() => limitWrite(author, "notes"));
     const boxes = (found as McpItem[]).map(boxOf); // where they were, for the outline
@@ -1437,6 +1463,7 @@ const WRITES: McpWrites = {
       const adding = back.filter((f) => f.kind === kind).length;
       if (adding > 0 && room.count(canvas.id) + adding > room.max) throw new UserError(`A canvas can hold at most ${room.max} ${room.name}.`);
     }
+    requireRoomToFollow(canvas.id, { back: back.map((f) => f.item.id) });
     claimToChange(
       canvas.id,
       author,
@@ -1512,6 +1539,7 @@ const MCP_WRITES: McpWrites = {
   deleteItems: (author, canvasId, ids) => withLayouts(author, canvasId, () => WRITES.deleteItems(author, canvasId, ids)),
   restoreItems: async (author, canvasId, ids) => (await withLayouts(author, canvasId, () => WRITES.restoreItems(author, canvasId, ids))).map(asLaid),
   moveItems: async (author, canvasId, moves) => (await withLayouts(author, canvasId, () => WRITES.moveItems(author, canvasId, moves))).map(asLaid),
+  arrangeItems: async (author, canvasId, ids, to) => (await withLayouts(author, canvasId, () => WRITES.arrangeItems(author, canvasId, ids, to))).map(asLaid),
 };
 
 /** An item of any kind as stored (deleted ones too), with its kind: what the MCP item tools change. */
@@ -1519,7 +1547,8 @@ type McpItem =
   | { kind: "note"; item: StoredNote }
   | { kind: "checklist"; item: StoredChecklist }
   | { kind: "diagram"; item: StoredDiagram }
-  | { kind: "shape"; item: StoredShape }
+  /** `own`, in a snapshot of an item of a linked copy: the words and colours that were its own. */
+  | { kind: "shape"; item: StoredShape; own?: readonly OwnField[] }
   | { kind: "image"; item: StoredImage }
   | { kind: "video"; item: StoredVideo }
   | { kind: "widget"; item: StoredWidget }
@@ -1618,7 +1647,7 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
   lastRecorded: async (canvasId) => (await history.read(canvasId)).at(-1),
 };
 
-const sharedShapes = new SharedItems(SHAPE_RULES, shapes, ITEM_OUTLET);
+const sharedShapes = new SharedItems(SHAPE_RULES, shapes, ITEM_OUTLET, undefined, { changed: keepOwn });
 const sharedModels = new SharedItems(MODEL_RULES, models, ITEM_OUTLET);
 
 /** Every kind of item, changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
@@ -1666,7 +1695,10 @@ function mcpPublic(f: McpItem): ChangedItem {
 }
 
 /** A copy of an item as it is now, for undoing an assistant's change (lastBatches). */
-const snapshot = (f: McpItem): McpItem => structuredClone(f);
+const snapshot = (f: McpItem): McpItem => {
+  const link = f.kind === "shape" && linkOf(shapes.all(f.item.canvasId), f.item.id);
+  return structuredClone(link ? { ...f, own: link.copy.parts![link.of]!.own } : f);
+};
 
 /** The live item with this id on the canvas, or a UserError the assistant can read. */
 function liveItem(canvasId: string, itemId: string): McpItem {
@@ -1814,7 +1846,12 @@ function saveItems(canvasId: string, kind: McpItem["kind"], made: readonly McpIt
  * everyone on it (`to`: whose request it answers, and whether that was items.create) and recorded. One is its kind's upsert; several are one
  * message, items.added, and one line in the history.
  */
-async function addMade(canvasId: string, author: string, made: readonly McpItem[], to?: { ws: WebSocket; requestId?: string; batch?: boolean }): Promise<void> {
+async function addMade(
+  canvasId: string,
+  author: string,
+  made: readonly McpItem[],
+  to?: { ws: WebSocket; requestId?: string; batch?: boolean; said?: { type: HistoryType; fields: Partial<HistoryEntry> } },
+): Promise<void> {
   requireCanvas(canvasId); // making them may have waited
   const kinds = [...new Set(made.map((f) => f.kind))];
   for (const kind of kinds) {
@@ -1824,6 +1861,7 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
     const room = made.length > 1 ? ` Nothing was added: there's room for ${Math.max(0, max - here)} more, not ${adding}.` : "";
     throw new UserError(`A canvas can hold at most ${max} ${name}.${room}`);
   }
+  if (!to?.said) requireRoomToFollow(canvasId, { added: made.flatMap((f) => (f.kind === "shape" ? [f.item] : [])) });
   const feedsBefore = kinds.includes("widget") ? feedsOn(canvasId) : null;
   const top = topZ(canvasId);
   made.forEach((f, i) => (f.item.z = top + i));
@@ -1837,6 +1875,7 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
   broadcast(msg, canvasId, to?.requestId ? to.ws : undefined);
   if (to?.requestId) send(to.ws, { ...msg, requestId: to.requestId } as ServerMessage);
   if (feedsBefore) widgetsChanged(canvasId, feedsBefore);
+  if (to?.said) return record(canvasId, to.said.type, author, to.said.fields, made[0]!.item.createdAt);
   if (made.length > 1) return record(canvasId, "items.added", author, { count: made.length }, made[0]!.item.createdAt);
   const f = made[0]!;
   if (f.kind === "stroke") return recordStroke(f.item, "stroke.added", author, f.item.createdAt); // lines drawn in a row are one entry
@@ -1972,7 +2011,14 @@ function keepChange(canvasId: string, owner: string, steps: BatchStep[]): void {
 // ---------- Auto-layout (shared/autoLayout.ts) ----------
 
 /** A change being made in withLayouts(), and what it kept for undo, if an assistant made it. */
-const layoutRun = new AsyncLocalStorage<{ steps: BatchStep[] | null; laying: boolean; shown: (() => void)[] }>();
+interface LayoutRun {
+  steps: BatchStep[] | null;
+  laying: boolean;
+  shown: (() => void)[];
+  /** Linked copies whose own words or link changed, sent with what follows. */
+  links: Set<StoredShape>;
+}
+const layoutRun = new AsyncLocalStorage<LayoutRun>();
 
 /** A canvas's items for its layouts, or null when no frame on it has one: then there's nothing to do. */
 const laidItems = (canvasId: string): LaidItem[] | null => (shapes.live(canvasId).some((s) => s.layout) ? framedItems(canvasId) : null);
@@ -1991,7 +2037,7 @@ async function withLayouts<T>(
 ): Promise<T> {
   if (layoutRun.getStore()) return run(); // part of a change that ends with it already
   const before = laidItems(canvasId);
-  const change: { steps: BatchStep[] | null; laying: boolean; shown: (() => void)[] } = { steps: null, laying: false, shown: [] };
+  const change: LayoutRun = { steps: null, laying: false, shown: [], links: new Set() };
   return layoutRun.run(change, async () => {
     let into: ReadonlyMap<string, Join> | undefined;
     try {
@@ -2001,6 +2047,13 @@ async function withLayouts<T>(
     } finally {
       change.laying = true;
       const moved = await relayout(author, canvasId, before, into);
+      // Linked copies follow once their components are laid out. A copy that got larger makes room for itself in a layout round it.
+      for (let n = 0; n < FOLLOW_ROUNDS; n++) {
+        const laid = laidItems(canvasId);
+        if (!(await followOriginals(author, canvasId, change.links))) break;
+        change.links.clear();
+        moved.push(...(await relayout(author, canvasId, laid, undefined)));
+      }
       if (moved.length > 0 && actingAs.getStore() && !undoing) keepLaid(canvasId, author, change.steps, moved);
       for (const show of change.shown) show();
     }
@@ -2038,6 +2091,139 @@ async function relayout(author: string, canvasId: string, before: LaidItem[] | n
   return moved;
 }
 
+// ---------- Components (shared/components.ts) ----------
+
+/** How often layouts and linked copies take turns after one change, at most: a copy in a row in a component's frame settles in two. */
+const FOLLOW_ROUNDS = 4;
+
+/**
+ * Makes every linked copy like its component again, without a line in the history: worked out and changed in memory at
+ * once, so nobody else's change comes in between, then saved and sent as one message. `links`: copies to send though
+ * nothing follows. True if anything on the canvas changed.
+ */
+async function followOriginals(author: string, canvasId: string, links: ReadonlySet<StoredShape>): Promise<boolean> {
+  const all = new Map(shapes.all(canvasId).map((s) => [s.id, s]));
+  const live = new Map([...all].filter(([, s]) => s.deletedAt === null));
+  const copies = [...live.values()].filter((s) => s.copyOf !== null && isComponent(live.get(s.copyOf)));
+  const put = new Set([...links].filter((s) => s.deletedAt === null));
+  const removed: string[] = [];
+  const shifts: { id: string; dx: number; dy: number }[] = [];
+  let changed = false;
+  if (copies.length > 0) {
+    const boxes = shapeBoxes([...live.values()]);
+    const insides = new Map([...new Set(copies.map((c) => c.copyOf!))].map((id) => [id, insideOf(live.get(id)!, boxes, live).shapes]));
+    const at = new Date();
+    let room = LIMITS.shapesMax - live.size;
+    let top = topZ(canvasId);
+    for (const copy of copies) {
+      const result = followed(live.get(copy.copyOf!)!, insides.get(copy.copyOf!)!, copy, {
+        find: (id) => {
+          const shape = all.get(id);
+          return shape && { shape, deleted: shape.deletedAt !== null };
+        },
+        newId: randomUUID,
+        top,
+        room,
+      });
+      for (const { id, of, fields, state } of result.changes) {
+        let item = all.get(id);
+        if (item) {
+          const before = { ...item };
+          Object.assign(item, fields, { updatedBy: author, updatedAt: at.toISOString(), deletedAt: null, deletedBy: null });
+          const { dx, dy } = SHAPE_RULES.commentsMove!(before, item);
+          if (dx !== 0 || dy !== 0) shifts.push({ id, dx, dy });
+        } else {
+          item = newPart(all.get(of)!, id, fields, author, at);
+          all.set(id, item);
+        }
+        if (state !== "changed") room--;
+        put.add(item);
+      }
+      for (const id of result.removed) {
+        Object.assign(all.get(id)!, { deletedAt: at.toISOString(), deletedBy: author });
+        put.delete(all.get(id)!);
+        removed.push(id);
+        room++;
+      }
+      if (result.parts) {
+        copy.parts = result.parts;
+        put.add(copy);
+      }
+      top += result.changes.length;
+      changed ||= result.changes.length > 0 || result.removed.length > 0;
+    }
+  }
+  if (put.size === 0 && removed.length === 0) return false;
+  await shapes.putAll(canvasId, [...put]);
+  broadcast({ type: "shapes.change", shapes: [...put].filter((s) => s.deletedAt === null).map(publicShape), removed, by: author }, canvasId);
+  for (const { id, dx, dy } of shifts) await movePinned(canvasId, id, dx, dy);
+  return changed;
+}
+
+/** Keeps what someone gave an item of a linked copy as its own: called as soon as it's changed (SharedItems). */
+function keepOwn(before: StoredShape, shape: StoredShape): void {
+  const run = layoutRun.getStore();
+  if (run?.laying) return;
+  const link = linkOf(shapes.all(shape.canvasId), shape.id);
+  if (!link) return;
+  const part = link.copy.parts![link.of]!;
+  const own = ownAfter(part.own, before, shape, shapes.find(shape.canvasId, link.of));
+  if (sameValue(own, part.own)) return;
+  part.own = own;
+  run?.links.add(link.copy);
+}
+
+/** Refuses changes to a linked copy that only its component can have. A copy whose component has gone is detached by them. */
+function requireOwn(canvasId: string, edits: readonly Edit[]): void {
+  for (const copy of refuseTrespass(shapes.all(canvasId), edits)) {
+    copy.copyOf = null;
+    copy.parts = null;
+    layoutRun.getStore()?.links.add(copy);
+  }
+}
+
+/**
+ * Refuses a change to a component beforehand when there's no room for what its copies would get, or it would have too
+ * many items. `moved`: shapes' new places and sizes; `added` and `back`: shapes that are new, or were deleted.
+ */
+function requireRoomToFollow(
+  canvasId: string,
+  change: { moved?: readonly { id: string; x?: unknown; y?: unknown; w?: unknown; h?: unknown }[]; added?: readonly StoredShape[]; back?: readonly string[] },
+): void {
+  const live = shapes.liveItems(canvasId);
+  const copies = live.filter((s) => s.copyOf !== null);
+  if (copies.length === 0) return;
+  const moved = new Map(change.moved?.map((m) => [m.id, m]));
+  const place = (s: StoredShape): StoredShape => {
+    const { x, y, w, h } = moved.get(s.id) ?? {};
+    const given = Object.fromEntries(Object.entries({ x, y, w, h }).filter(([, v]) => typeof v === "number"));
+    return { ...s, ...given };
+  };
+  const back = (change.back ?? []).flatMap((id) => shapes.find(canvasId, id) ?? []).filter((s) => s.deletedAt !== null);
+  const after = [...live.map(place), ...(change.added ?? []), ...back.map((s) => ({ ...s, deletedAt: null }))];
+  const [byId, afterById] = [new Map(live.map((s) => [s.id, s])), new Map(after.map((s) => [s.id, s]))];
+  const [boxes, afterBoxes] = [shapeBoxes(live), shapeBoxes(after)];
+  let more = 0;
+  for (const component of after.filter(isComponent)) {
+    const theirs = after.filter((s) => s.copyOf === component.id);
+    if (theirs.length === 0) continue;
+    const inside = insideOf(component, afterBoxes, afterById).shapes;
+    const before = byId.has(component.id) ? insideOf(byId.get(component.id)!, boxes, byId).shapes.length : 0;
+    if (inside.length + 1 > LIMITS.componentItemsMax && inside.length > before)
+      throw new UserError(`A component can have at most ${LIMITS.componentItemsMax} items, with its frame: this would make ${inside.length + 1}.`);
+    const wanted = new Set([component.id, ...inside.map((s) => s.id)]);
+    for (const copy of theirs) {
+      const has = Object.entries(copy.parts ?? {}).filter(([, { id }]) => afterById.has(id));
+      more += wanted.size - has.length;
+    }
+  }
+  const room = LIMITS.shapesMax - after.length;
+  if (more > 0 && more > room)
+    throw new UserError(
+      `A canvas can hold at most ${LIMITS.shapesMax} shapes: the linked copies would need ${more} more, and there's room for ${Math.max(0, room)}.`,
+    );
+}
+
 /** Makes what the layouts moved part of the assistant's change that made them, so undoing it puts all of it back. */
 function keepLaid(canvasId: string, author: string, kept: BatchStep[] | null, moved: BatchStep[]): void {
   if (!kept) return keepChange(canvasId, author, moved);
@@ -2061,6 +2247,8 @@ function layoutFrame(canvasId: string, into: Into, itemId?: string): StoredShape
     throw new UserError(
       "That frame has no layout, so its items have no order. Give it one with update_item's layout, or place the item with x and y (find_space finds room in a frame).",
     );
+  if (linkOf(shapes.liveItems(canvasId), frame.id))
+    throw new UserError("That frame is a linked copy, or in one: what's in it comes from its component. Put the item in the component instead.");
   if (itemId !== undefined && (itemId === frame.id || frameContents(items).get(itemId)?.includes(frame.id))) throw new UserError("A frame can't go in itself.");
   return frame;
 }
@@ -2172,6 +2360,17 @@ interface Undone {
 const undoSteps = (owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> =>
   savingOnce(() => withLayouts(owner, canvasId, () => putBack(owner, canvasId, steps), undefined, true));
 
+/** Undoing a change to an item of a linked copy: words and colours that weren't its own before follow the component again. */
+function followAgain({ before, after }: BatchStep, current: McpItem): void {
+  if (before?.kind !== "shape" || !before.own || current.kind !== "shape" || after.kind !== "shape") return;
+  const link = linkOf(shapes.all(current.item.canvasId), current.item.id);
+  if (!link) return;
+  const part = link.copy.parts![link.of]!;
+  const undone = OWN_FIELDS.filter((key) => !sameValue(before.item[key], after.item[key]) && sameValue(current.item[key], before.item[key]));
+  part.own = part.own.filter((key) => !undone.includes(key) || before.own!.includes(key));
+  layoutRun.getStore()?.links.add(link.copy);
+}
+
 async function putBack(owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> {
   const key = actingAs.getStore()?.key; // an assistant undoing its own; not set when a person does
   const undone = new Set<string>();
@@ -2207,7 +2406,9 @@ async function putBack(owner: string, canvasId: string, steps: readonly BatchSte
       if (kept || !fields) skipped.add(itemId);
       if (!fields) continue;
       try {
-        if (!(await applyItemChanges(owner, current, fields))) continue;
+        const changed = await applyItemChanges(owner, current, fields);
+        followAgain(step, current);
+        if (!changed) continue;
       } catch (err) {
         if (!(err instanceof UserError)) throw err;
         if (!kept) skipped.add(itemId); // its old fields don't fit what others made of it since
@@ -3033,13 +3234,14 @@ const ITEM_SERVER: ItemServer<Asker, McpItem> = {
   add: (canvasId, author, made, to, batch) => addMade(canvasId, author, made, { ...to, batch }),
   requireModelFile,
   topZ,
-  one: ({ ws }, msg, carried) => handle(ws, msg, carried),
+  one: ({ ws }, msg, carried = NONE_CARRIED) => handle(ws, msg, carried),
   carriedWhileLocked,
   async putBack(frame, places, author) {
     const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
     for (const { id, x, y } of places) {
       const found = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
-      if (found && x !== undefined) await layoutRun.run({ steps: null, laying: true, shown: [] }, () => applyItemChanges(author, found, { x, y }));
+      if (found && x !== undefined)
+        await layoutRun.run({ steps: null, laying: true, shown: [], links: new Set() }, () => applyItemChanges(author, found, { x, y }));
     }
   },
   publish(canvasId, change, to) {
@@ -3050,8 +3252,26 @@ const ITEM_SERVER: ItemServer<Asker, McpItem> = {
   recordErased: (stroke, author, at) => recordStroke(stroke, "stroke.erased", author, at),
 };
 
-/** Messages that can change what's in a laid out frame. */
-const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|items|strokes|models)\./;
+const NONE_CARRIED: ReadonlySet<string> = new Set();
+
+const COMPONENT_SERVER: ComponentServer<Asker> = {
+  requireCanvas: ({ ws }) => currentCanvas(ws),
+  shapes: sharedShapes,
+  store: shapes,
+  publish: (shape, to) => ITEM_OUTLET.publish(shape.canvasId, { type: "shape.upsert", shape: publicShape(shape) }, to),
+  sendAfter: (copy) => void layoutRun.getStore()?.links.add(copy),
+  add: (canvasId, author, made, to, said, about) =>
+    addMade(
+      canvasId,
+      author,
+      made.map((item) => ({ kind: "shape", item })),
+      { ...to, batch: true, said: { type: said, fields: { shapeId: about.id, subject: SHAPE_RULES.subject(about) } } },
+    ),
+  record: (shape, type, by) => record(shape.canvasId, type, by, { shapeId: shape.id, subject: SHAPE_RULES.subject(shape) }),
+};
+
+/** Messages that can change what's in a laid out frame, or a component. */
+const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|component|items|strokes|models)\./;
 
 /** `carried`: items moved by the frame they're in, which a lock on them doesn't stop (items.update). */
 async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<string>): Promise<void> {
@@ -3119,10 +3339,18 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
   if (!author) throw new UserError("Say hello with a username first.");
   const changing = itemsChangedBy(msg).filter((id) => !carried?.has(id));
   if (changing.length > 0) refuseLocked(currentCanvas(ws), changing);
+  const edits = carried ? [] : editsOf(msg); // a part of a larger change was looked at with it
+  if (edits.length > 0) requireOwn(currentCanvas(ws).id, edits);
+  const moved = edits.flatMap(({ id, fields }) =>
+    fields && (fields.x !== undefined || fields.w !== undefined || fields.h !== undefined) ? [{ id, ...fields }] : [],
+  );
+  const back = carried ? [] : msg.type === "shape.restore" ? [msg.shapeId] : msg.type === "items.restore" && Array.isArray(msg.itemIds) ? msg.itemIds : [];
+  if (moved.length > 0 || back.length > 0) requireRoomToFollow(currentCanvas(ws).id, { moved, back });
 
   const to: Asker = { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) };
   if (isThreadMessage(msg)) return handleThreadMessage(THREAD_SERVER, msg, author, to);
   if (isCanvasMessage(msg)) return handleCanvasMessage(CANVAS_SERVER, msg, author, to);
+  if (isComponentMessage(msg)) return handleComponentMessage(COMPONENT_SERVER, msg, author, to);
   if (isItemMessage(msg)) return handleItemMessage(ITEM_SERVER, msg, author, to);
   switch (msg.type) {
     case "assistant.create": {

@@ -93,6 +93,8 @@ export class SharedItems<S extends StoredItem, To> {
      * the canvas before each change, and what it returns once the change is saved and sent.
      */
     private readonly around: (canvasId: string) => () => void = () => () => {},
+    /** `changed` is called with an item as it was and as it is now, at once when it's changed: before it's saved, so before any other change. */
+    private readonly watching: { changed(before: S, item: S): void } = { changed() {} },
   ) {}
 
   /** An item on the canvas that isn't deleted. */
@@ -114,6 +116,7 @@ export class SharedItems<S extends StoredItem, To> {
       this.outlet.answer(this.upsert(item), to);
       return false;
     }
+    this.watching.changed(before, item);
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
     after();

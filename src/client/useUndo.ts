@@ -23,6 +23,7 @@ import {
   type ItemPlacementChange,
   type AddedItem,
   type NewItemMessage,
+  type OwnChange,
 } from "../shared/protocol.js";
 import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
 import {
@@ -92,8 +93,15 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "items.update",
   "items.flags",
   "frame.layout",
+  "component.make",
+  "component.copy",
+  "component.detach",
+  "component.own",
   "items.delete",
 ]);
+
+/** How long an undo's own notice stays before what follows from it may take its place (tell()). */
+const TELL_AFTER_MS = 2000;
 
 /** What happened at the last undo or redo, to show and announce. `id` changes each time. */
 export interface UndoNotice {
@@ -172,6 +180,16 @@ export interface Undo {
   setLayout: (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => void;
   /** Hides, shows, locks or unlocks items (the layers panel): one step, or one per LIMITS.batchMax. */
   setFlags: (items: ItemFlagChange[]) => void;
+  /** Makes a frame a component, for linked copies that follow it. */
+  makeComponent: (shapeId: string) => Promise<Answer> | null;
+  /** Adds linked copies of components, or like other linked copies; resolves with their shapes, each frame before what's in it. */
+  addLinkedCopies: (copies: { shapeId: string; x: number; y: number }[]) => Promise<AddedItem[]> | null;
+  /** Makes a linked copy an ordinary frame. */
+  detachCopy: (shapeId: string) => Promise<Answer> | null;
+  /** Has items of a linked copy follow its component again in words and colours of their own. */
+  resetCopy: (shapeId: string, parts: OwnChange[]) => Promise<Answer> | null;
+  /** Shows a notice where undo's go, unless one of those has only just come. */
+  tell: (text: string) => void;
   /** Deletes several items of any kinds at once: one undo step. */
   deleteItems: (itemIds: string[]) => boolean;
   /** Rubs the eraser along `path` (world coordinates, flat), `radius` either side. Resolves with what changed, or null if it touched nothing. */
@@ -241,7 +259,12 @@ export function useUndo(rt: Realtime, me: string): Undo {
     const { undo, redo } = lists.current;
     setLabels({ undo: undo.at(-1)?.label ?? null, redo: redo.at(-1)?.label ?? null });
   }, []);
-  const announce = useCallback((text: string) => setNotice({ text, id: ++noticeId.current }), []);
+  /** When the last undo or redo was announced. */
+  const told = useRef(0);
+  const announce = useCallback((text: string) => {
+    told.current = Date.now();
+    setNotice({ text, id: ++noticeId.current });
+  }, []);
   const state = useCallback((): State => ({ me, ...now() }), [me, now]);
 
   /** A new change of the person's own: it can be undone, and what was undone can't be redone any more. */
@@ -285,6 +308,9 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (isImage(answer)) record({ step: { kind: "imageDelete", imageId: answer.id }, label: "new picture" });
           } else if (msg.type === "shape.create") {
             if (isShape(answer)) record({ step: { kind: "shapeDelete", shapeId: answer.id }, label: "new shape" });
+          } else if (msg.type === "component.copy") {
+            const itemIds = Array.isArray(answer) ? (answer as AddedItem[]).map((a) => a.item.id) : [];
+            if (itemIds.length) record({ step: { kind: "itemsDelete", itemIds }, label: msg.copies.length === 1 ? "linked copy" : "linked copies" });
           } else if (msg.type === "items.create") {
             const itemIds = Array.isArray(answer) ? (answer as AddedItem[]).map((a) => a.item.id) : [];
             if (itemIds.length) record({ step: { kind: "itemsDelete", itemIds }, label: itemIds.length === 1 ? "paste" : "paste items" });
@@ -427,6 +453,14 @@ export function useUndo(rt: Realtime, me: string): Undo {
     },
     [change],
   );
+  const makeComponent = useCallback((shapeId: string) => change({ type: "component.make", shapeId }), [change]);
+  const addLinkedCopies = useCallback(
+    (copies: { shapeId: string; x: number; y: number }[]) => change({ type: "component.copy", copies }) as Promise<AddedItem[]> | null,
+    [change],
+  );
+  const detachCopy = useCallback((shapeId: string) => change({ type: "component.detach", shapeId }), [change]);
+  const resetCopy = useCallback((shapeId: string, parts: OwnChange[]) => change({ type: "component.own", shapeId, parts }), [change]);
+  const tell = useCallback((text: string) => Date.now() - told.current > TELL_AFTER_MS && announce(text), [announce]);
   const deleteItems = useCallback((itemIds: string[]) => change({ type: "items.delete", itemIds }) !== null, [change]);
   const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
   const resolveThreads = useCallback(
@@ -523,6 +557,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
     updateItems,
     setFlags,
     setLayout,
+    makeComponent,
+    addLinkedCopies,
+    detachCopy,
+    resetCopy,
+    tell,
     deleteItems,
     createStroke,
     updateStroke,

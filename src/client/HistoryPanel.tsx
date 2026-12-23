@@ -410,6 +410,18 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>deleted a shape{subject && <>:{subject}</>}</>;
     case "shape.restored":
       return <>brought back a shape{subject && <>:{subject}</>}</>;
+    case "component.made":
+      return <>made a component{subject && <>:{subject}</>}</>;
+    case "component.unmade":
+      return <>made a component an ordinary frame{subject && <>:{subject}</>}</>;
+    case "component.copied":
+      return <>added a linked copy{subject && <>:{subject}</>}</>;
+    case "component.reset":
+      return <>reset a linked copy{subject && <>:{subject}</>}</>;
+    case "component.detached":
+      return <>detached a linked copy{subject && <>:{subject}</>}</>;
+    case "component.attached":
+      return <>linked a copy again{subject && <>:{subject}</>}</>;
     case "assistant.added":
       return <>added an AI assistant{subject && <>:{subject}</>}</>;
     case "assistant.changed":

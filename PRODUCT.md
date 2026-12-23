@@ -39,7 +39,7 @@ When two good options compete, these decide.
 | 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work. They can't add pictures, videos or widgets yet |
 | 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread |
 | 3 | **Several assistants at once** | Partly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several isn't built |
-| 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen and layers are built. **Next: components,** a design that's reused and changes everywhere at once |
+| 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** components for assistants, and with more in them |
 | 5 | **A canvas as a file** | Not started: export and import a whole canvas as one file |
 | 6 | **Designs to and from code** | Waiting. It's the biggest step, and the furthest from comments: a frame as HTML or React, and a web page as editable items |
 | 7 | **Thousands of items** | Not started, and not needed until canvases get that big |
@@ -65,6 +65,8 @@ Use these in the interface, the docs and the code, with one meaning each.
 | **Item** | Anything placed on a canvas: a sticky note, checklist, diagram, shape, picture, video, widget, 3D model or highlighter stroke |
 | **Thread** | A comment and its replies. Its **pin** is where it sits on the canvas, or the item it's about |
 | **Frame** | A titled box that holds the items lying inside it, and can arrange them in a row or column |
+| **Component** | A frame that's reused: its linked copies change when it does |
+| **Linked copy** | A copy that follows its component, apart from words and colours of its own. Not "instance" |
 | **Widget** | An item that shows live data, from a **feed** |
 | **Assistant** | An AI that takes part. Claude, ChatGPT, Gemini and OpenRouter are built in, and answer with the asker's own key |
 | **Agent** | A person's own AI tool, such as Claude Code or Cursor, connected from outside with an access token |

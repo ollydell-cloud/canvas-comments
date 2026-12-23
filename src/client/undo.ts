@@ -17,8 +17,12 @@ import type {
   Widget,
   ItemFlagChange,
   ItemPlacementChange,
+  OwnChange,
+  OwnField,
 } from "../shared/protocol.js";
+import { OWN_FIELDS } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
+import { type Link, linkOf } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
 /**
@@ -71,6 +75,15 @@ export type Step =
   | { kind: "shape"; shapeId: string; fields: ShapeFields }
   /** A frame's layout, with its size and the places of what was in it, which a layout moved. */
   | { kind: "layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items: { id: string; x: number; y: number }[] }
+  /** A frame is a component, or not. */
+  | { kind: "component"; shapeId: string; on: boolean }
+  /** A linked copy follows its component, or is detached. */
+  | { kind: "linked"; shapeId: string; on: boolean }
+  /**
+   * What some items of a linked copy have of their own (component.own). `was`: how they looked, for when the copy
+   * doesn't follow its component any more, and so can't take that from it.
+   */
+  | { kind: "own"; copyId: string; parts: (OwnChange & { was: OwnValues })[] }
   | { kind: "shapeDelete"; shapeId: string }
   | { kind: "shapeRestore"; shapeId: string }
   /** Bring back the strokes `restore` and delete the strokes `remove`, together: undoing an erase, and redoing it. */
@@ -119,6 +132,42 @@ function flagsToSet(canvas: Canvas, items: readonly ItemFlagChange[]): ItemFlagC
     if (hides || locks) out.push({ id, ...(hides && { hidden }), ...(locks && { locked }) });
   }
   return out;
+}
+
+/** Words and colours an item of a linked copy can have of its own. */
+type OwnValues = Partial<Pick<Shape, OwnField>>;
+
+/** The linked copy an item is in, if it follows a component that's here. */
+export function followingLink(state: Pick<State, "shapes">, id: string): Link | null {
+  const link = linkOf(state.shapes.values(), id);
+  return link && state.shapes.get(link.copy.copyOf!)?.component ? link : null;
+}
+
+/** The fields a change to them names, whatever their values. */
+const ownValues = ({ own = {}, follow = [] }: OwnChange): OwnValues => ({ ...own, ...Object.fromEntries(follow.map((key) => [key, null])) });
+
+/** What takes an item's words and colours back to how they are now, its own or not. */
+function ownNow(link: Link, shape: Shape, keys: readonly OwnField[]): OwnChange & { was: OwnValues } {
+  const { own } = link.copy.parts![link.of]!;
+  const values = (list: readonly OwnField[]): OwnValues => Object.fromEntries(list.map((key) => [key, shape[key]]));
+  return { id: shape.id, own: values(keys.filter((k) => own.includes(k))), follow: keys.filter((k) => !own.includes(k)), was: values(keys) };
+}
+
+/** The step back from a change to words and colours in a linked copy, or null if it's another change. */
+function ownStep(state: State, shapeId: string, fields: object): Step | null {
+  const keys = Object.keys(fields);
+  const shape = state.shapes.get(shapeId);
+  const link = shape && keys.every((key) => (OWN_FIELDS as readonly string[]).includes(key)) ? followingLink(state, shapeId) : null;
+  return link && { kind: "own", copyId: link.copy.id, parts: [ownNow(link, shape!, keys as OwnField[])] };
+}
+
+/** These items, and all of each linked copy among them: it goes and comes back whole, with what it has been given since. */
+function wholeCopies(state: State, itemIds: readonly string[]): string[] {
+  const parts = itemIds.flatMap((id) => {
+    const shape = state.shapes.get(id);
+    return shape?.copyOf ? Object.values(shape.parts ?? {}).flatMap((p) => (state.shapes.has(p.id) ? [p.id] : [])) : [];
+  });
+  return [...new Set([...itemIds, ...parts])];
 }
 
 /** The parts of a sticky note a step can set. */
@@ -357,6 +406,32 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       const { shapeId, layout, w, h, items } = step;
       return { type: "frame.layout", shapeId, layout, w, h, items };
     }
+    case "component": {
+      if ((state.shapes.get(step.shapeId)?.component ?? !step.on) === step.on) return "unchanged";
+      return { type: step.on ? "component.make" : "component.unmake", shapeId: step.shapeId };
+    }
+    case "linked": {
+      const frame = state.shapes.get(step.shapeId);
+      if (frame && (frame.copyOf !== null) === step.on) return "unchanged";
+      return { type: step.on ? "component.attach" : "component.detach", shapeId: step.shapeId };
+    }
+    case "own": {
+      const parts = step.parts.flatMap(({ id, own = {}, follow = [], was }) => {
+        const shape = state.shapes.get(id);
+        const link = shape && followingLink(state, id);
+        if (!shape) return [];
+        const has: readonly OwnField[] = link ? link.copy.parts![link.of]!.own : [];
+        const [values, back] = [differing(shape, own), follow.filter((key) => has.includes(key))];
+        return Object.keys(values).length || back.length ? [{ id, own: values, ...(back.length && { follow: back }), was }] : [];
+      });
+      const [first] = step.parts;
+      if (step.parts.length === 1 && first && state.shapes.has(first.id) && !followingLink(state, first.id)) {
+        const fields = differing(state.shapes.get(first.id)!, first.was);
+        return Object.keys(fields).length ? { type: "shape.update", shapeId: first.id, ...fields } : "unchanged";
+      }
+      if (parts.length === 0) return "unchanged";
+      return { type: "component.own", shapeId: step.copyId, parts: parts.map(({ was: _was, ...change }) => change) };
+    }
     case "shapeDelete":
       if (!state.shapes.has(step.shapeId)) return "unchanged";
       return { type: "shape.delete", shapeId: step.shapeId };
@@ -441,7 +516,7 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       return items.length ? { type: "items.flags", items } : "unchanged";
     }
     case "itemsDelete": {
-      const itemIds = step.itemIds.filter((id) => itemIn(state, id));
+      const itemIds = wholeCopies(state, step.itemIds).filter((id) => itemIn(state, id));
       return itemIds.length ? { type: "items.delete", itemIds } : "unchanged";
     }
     case "itemsRestore": {
@@ -529,6 +604,19 @@ export function inverse(step: Step, state: State): Step | null {
       });
       return { kind: "layout", shapeId: frame.id, layout: frame.layout, w: frame.w, h: frame.h, items };
     }
+    case "component":
+    case "linked":
+      return { ...step, on: !step.on };
+    case "own": {
+      const parts = step.parts.flatMap(({ id, was }) => {
+        const shape = state.shapes.get(id);
+        const link = shape && linkOf(state.shapes.values(), id);
+        return link ? [ownNow(link, shape!, Object.keys(was) as OwnField[])] : [];
+      });
+      const [first] = step.parts;
+      if (parts.length === 0) return first ? inverse({ kind: "shape", shapeId: first.id, fields: first.was }, state) : null; // detached since
+      return { ...step, parts };
+    }
     case "shapeDelete":
       return { kind: "shapeRestore", shapeId: step.shapeId };
     case "shapeRestore":
@@ -594,7 +682,7 @@ export function inverse(step: Step, state: State): Step | null {
       return items.length ? { ...step, items } : null;
     }
     case "itemsDelete":
-      return { kind: "itemsRestore", itemIds: step.itemIds };
+      return { kind: "itemsRestore", itemIds: wholeCopies(state, step.itemIds) };
     case "itemsRestore":
       return { kind: "itemsDelete", itemIds: step.itemIds };
   }
@@ -680,7 +768,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
       return state.images.has(msg.imageId) ? { step: { kind: "imageRestore", imageId: msg.imageId }, label: "delete picture" } : null;
     case "shape.update": {
       const { type: _type, shapeId, ...fields } = msg;
-      const step = inverse({ kind: "shape", shapeId, fields }, state);
+      const step = ownStep(state, shapeId, fields) ?? inverse({ kind: "shape", shapeId, fields }, state);
       const label =
         "closed" in fields
           ? msg.closed
@@ -702,6 +790,14 @@ export function undoFor(msg: Change, state: State): Entry | null {
                         ? "layer order"
                         : "shape style";
       return step && { step, label };
+    }
+    case "component.make":
+      return { step: { kind: "component", shapeId: msg.shapeId, on: false }, label: "make component" };
+    case "component.detach":
+      return { step: { kind: "linked", shapeId: msg.shapeId, on: true }, label: "detach" };
+    case "component.own": {
+      const step = inverse({ kind: "own", copyId: msg.shapeId, parts: msg.parts.map((p) => ({ ...p, was: ownValues(p) })) }, state);
+      return step && { step, label: "reset" };
     }
     case "shape.delete":
       return state.shapes.has(msg.shapeId) ? { step: { kind: "shapeRestore", shapeId: msg.shapeId }, label: "delete shape" } : null;

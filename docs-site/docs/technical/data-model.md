@@ -195,6 +195,9 @@ interface Shape {
   textColor: string | null; // "#rrggbb", or null for the theme's text colour
   layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" | "stretch"; length: "fit" | "fixed"; justify: "start" | "center" | "end" | "between" | "stretch"; wrap: boolean } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000; wrap only with a fixed length
   ownSizes: Record<string, { w?: number; h?: number }> | null; // the items a frame's layout stretches, by id, with the size each gets back; set only by the server
+  component: boolean;      // a frame that linked copies follow; set only by the server, like the next two
+  copyOf: string | null;   // a linked copy's component, by its id, though that may be deleted; null for others
+  parts: Record<string, { id: string; own: ("text" | "fill" | "stroke" | "textColor")[] }> | null; // a linked copy's items by the component's item each stands for, both frames included, and what each has of its own; kept when it's detached
   curves: number[] | null; // a path's: 4 numbers a point, its handles as steps from it (in x, in y, out x, out y; 0, 0 for none); null when every side is straight
   points: number[] | null; // a path's: x0, y0, x1, y1, …, the leftmost of what they draw at x 0 and the topmost at y 0, rounded to 0.01; 2 to 1,000 points (LIMITS.shapePointsMax); null for other types
   closed: boolean;         // a path's: back to its first point, so it can have a fill; false for other types
@@ -217,7 +220,9 @@ Shapes and text boxes are one item kind with a `type`, so a new kind of shape is
 - **History:** `shape.added`, `shape.edited` (typing saves as it goes, so edits by one person within two minutes are one entry, like a note's), `shape.moved`, `shape.resized`, `shape.deleted` and `shape.restored`, with `shapeId` and the text's first words or the type's name as `subject` (`shapeSubject()`).
 - **Deleting** keeps the shape for a day for `shape.restore`, like notes.
 - **Limit:** 1,000 shapes a canvas (`LIMITS.shapesMax`), not counting deleted ones.
-- **Copies:** `canvas.copy` copies them with new ids.
+- **Components** (`src/shared/components.ts`, `src/server/components.ts`; [Canvas, Components](canvas.md#components)): `component`, `copyOf` and `parts` say what's linked to what. A linked copy's items are ordinary shapes. A change to one is refused by `refuseTrespass()` unless it's its words or colours, or the whole copy moves or goes. A component has at most 100 items with its frame (`LIMITS.componentItemsMax`) and 50 linked copies (`LIMITS.componentCopiesMax`), whose items count towards the 1,000 shapes. Shapes saved before components get `false` and nulls when loaded.
+- **Component history:** `component.made`, `component.unmade`, `component.copied`, `component.reset`, `component.detached` and `component.attached`, with the frame's `shapeId` and name. What follows from a change has no line.
+- **Copies:** `canvas.copy` copies them with new ids, and linked copies follow the component on their own canvas (`relinked()`).
 
 ## AI assistant
 
@@ -636,6 +641,7 @@ interface HistoryEntry {
                        // video.added, video.changed (a new link), video.moved, video.resized, video.deleted, video.restored,
                        // image.added, image.moved, image.resized, image.deleted, image.restored,
                        // shape.added, shape.edited (type, look or text), shape.moved, shape.resized, shape.deleted, shape.restored,
+                       // component.made, component.unmade, component.copied, component.reset, component.detached, component.attached,
                        // assistant.added, assistant.changed (a new provider), assistant.moved, assistant.resized, assistant.deleted,
                        // assistant.restored, assistant.asked, assistant.cleared
   at: string;

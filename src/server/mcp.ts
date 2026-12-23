@@ -57,6 +57,7 @@ import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
 import { type Box, boundsOf, findSpace, findSpaceIn, overlaps } from "./layout.js";
 import { canStretch, type Join, flowOrders, type LaidItem, LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
+import { withLinks } from "../shared/components.js";
 import { framesOf } from "../shared/frames.js";
 import { boxOfPoints, canvasPoints, cornersOf, smoothCurves } from "../shared/path.js";
 import { shapeBox } from "./shapes.js";
@@ -367,9 +368,9 @@ export function canvasBoxes(
   data: McpData,
   canvasId: string,
   template: CanvasSummary["template"],
-): (Box & Pick<LaidItem, "layout" | "loose" | "own" | "stretchy"> & { id: string; kind: string; frame?: true })[] {
+): (Box & Pick<LaidItem, "layout" | "follows" | "loose" | "own" | "stretchy" | "holder"> & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
-  return [
+  const boxes = [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
     ...data.checklists(canvasId).map((c) => box("checklist", { ...c, h: checklistHeight(c) })),
     ...data.diagrams(canvasId).map((d) => box("diagram", d)),
@@ -385,6 +386,7 @@ export function canvasBoxes(
     ...data.strokes(canvasId).map((s) => ({ ...box("stroke", s), loose: true })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
   ];
+  return withLinks<(typeof boxes)[number] & Pick<LaidItem, "holder" | "follows">>(boxes, data.shapes(canvasId));
 }
 
 /** One canvas: its threads with their comments, and the text and items on it, all or only those in `region`. Null if there's no such canvas. */
@@ -478,7 +480,8 @@ function framesView(data: McpData, canvasId: string, boxes: ReturnType<typeof ca
   return frames.map((f) => {
     const inside = [...owner].filter(([, frame]) => frame === f.id).map(([id]) => id);
     const order = orders.get(f.id) ?? [];
-    return { id: f.id, name: f.text || "Frame", layout: f.layout, items: [...order, ...inside.filter((id) => !order.includes(id))] };
+    const links = { ...(f.component && { component: true }), ...(f.copyOf !== null && { linkedCopyOf: f.copyOf }) };
+    return { id: f.id, name: f.text || "Frame", ...links, layout: f.layout, items: [...order, ...inside.filter((id) => !order.includes(id))] };
   });
 }
 
@@ -742,7 +745,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, which are then its own; a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, which are then its own; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),

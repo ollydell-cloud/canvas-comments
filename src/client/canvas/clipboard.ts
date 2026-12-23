@@ -1,6 +1,7 @@
 import { boundsOf } from "../../shared/arrange.js";
+import { insideOf, shapeBoxes } from "../../shared/components.js";
 import { PENDING_ASSET } from "../../shared/modelLibrary.js";
-import type { AddedItem, NewItemMessage } from "../../shared/protocol.js";
+import type { AddedItem, NewItemMessage, Shape } from "../../shared/protocol.js";
 
 /** What copying one selected item or several keeps, with what's in the frames among them: enough to add them again, with one items.create. */
 export interface Copied {
@@ -18,6 +19,12 @@ export interface Copied {
   beside: { w: number; h: number } | null;
   /** Their text, for other apps. */
   text: string;
+  canvasId: string;
+  /**
+   * The components and linked copies that were selected: pasted on the same canvas, each is a linked copy. `at`: its
+   * frame's place in `items`; `covers`: the places of what a linked copy brings itself.
+   */
+  links: { shapeId: string; componentId: string; at: number; covers: number[] }[];
 }
 
 /**
@@ -37,6 +44,7 @@ export function copyOf(
   const bounds = boundsOf(found.map(({ item }) => boxes.get(item.id) ?? { x: item.x, y: item.y, w: 0, h: 0 }));
   if (!bounds) return null;
   const [only] = found;
+  const shapes = new Map(all.flatMap(({ kind, item }) => (kind === "shape" ? [[item.id, item] as const] : [])));
   const hasFrame = found.some(({ kind, item }) => kind === "shape" && item.type === "frame");
   return {
     x: bounds.x,
@@ -44,10 +52,24 @@ export function copyOf(
     items: found.map(createMessageFor),
     picked: found.flatMap(({ item }, i) => (ids.includes(item.id) ? [i] : [])),
     beside: hasFrame ? { w: bounds.w, h: bounds.h } : null,
+    canvasId: only!.item.canvasId,
+    links: ids.flatMap((id) => {
+      const frame = shapes.get(id);
+      if (!frame || !(frame.component || frame.copyOf)) return [];
+      const theirs = new Set(brings(frame, shapes));
+      const covers = found.flatMap(({ item }, i) => (theirs.has(item.id) ? [i] : []));
+      return [{ shapeId: id, componentId: frame.copyOf ?? id, at: found.findIndex((f) => f.item.id === id), covers }];
+    }),
     // A widget or 3D model has no words of its own: on its own, other apps get its name.
     text: (found.length === 1 && (only!.kind === "widget" || only!.kind === "model") && boxes.get(only!.item.id)?.label) || wordsOf(found),
   };
 }
+
+/** The items a linked copy like this frame has: its own frame, and what's in the component, or what stands for that. */
+const brings = (frame: Shape, shapes: ReadonlyMap<string, Shape>): string[] =>
+  frame.copyOf === null
+    ? [frame.id, ...insideOf(frame, shapeBoxes([...shapes.values()]), shapes).shapes.map((s) => s.id)]
+    : Object.values(frame.parts ?? {}).map((p) => p.id);
 
 /** The message that adds an item like this one, in the same place. */
 export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
@@ -116,6 +138,16 @@ function wordsOf(items: readonly AddedItem[]): string {
 const BESIDE_GAP = 48;
 const BESIDE_TRIES = 200;
 
+/** The first free place to the right of a box, for one of the same size. */
+export function besideOf(box: Box, isFree: (box: Box) => boolean): { x: number; y: number } {
+  const { w, h, y } = box;
+  const step = Math.ceil(w) + BESIDE_GAP;
+  let { x } = box;
+  do x += step;
+  while (!isFree({ x, y, w, h }) && x < box.x + step * BESIDE_TRIES);
+  return { x, y };
+}
+
 interface Box {
   x: number;
   y: number;
@@ -159,11 +191,7 @@ export function copyToPaste(token: string, text: string, offset: number, isFree:
   if (token ? token !== latest.token : text === "" || text.replace(/\r\n/g, "\n") !== copy.text) return null;
   const { beside } = copy;
   if (beside) {
-    const step = Math.ceil(beside.w) + BESIDE_GAP;
-    let { x } = last;
-    do x += step;
-    while (!isFree({ x, y: last.y, ...beside }) && x < last.x + step * BESIDE_TRIES);
-    latest.last = { x, y: last.y };
+    latest.last = besideOf({ ...last, ...beside }, isFree);
   } else latest.last = { x: Math.round(last.x + offset), y: Math.round(last.y + offset) };
   const [dx, dy] = [latest.last.x - copy.x, latest.last.y - copy.y];
   return { ...copy, ...latest.last, items: copy.items.map((msg) => shifted(msg, dx, dy)) };

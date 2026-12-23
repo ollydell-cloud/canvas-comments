@@ -147,6 +147,12 @@ channels:
       itemsRestore: { $ref: "#/components/messages/itemsRestore" }
       itemsFlags: { $ref: "#/components/messages/itemsFlags" }
       frameLayout: { $ref: "#/components/messages/frameLayout" }
+      componentMake: { $ref: "#/components/messages/componentMake" }
+      componentUnmake: { $ref: "#/components/messages/componentUnmake" }
+      componentCopy: { $ref: "#/components/messages/componentCopy" }
+      componentDetach: { $ref: "#/components/messages/componentDetach" }
+      componentAttach: { $ref: "#/components/messages/componentAttach" }
+      componentOwn: { $ref: "#/components/messages/componentOwn" }
       assistantCreate: { $ref: "#/components/messages/assistantCreate" }
       assistantUpdate: { $ref: "#/components/messages/assistantUpdate" }
       assistantDelete: { $ref: "#/components/messages/assistantDelete" }
@@ -184,6 +190,7 @@ channels:
       strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
       strokeRemove: { $ref: "#/components/messages/strokeRemove" }
       strokesChange: { $ref: "#/components/messages/strokesChange" }
+      shapesChange: { $ref: "#/components/messages/shapesChange" }
       videoUpsert: { $ref: "#/components/messages/videoUpsert" }
       videoRemove: { $ref: "#/components/messages/videoRemove" }
       imageUpsert: { $ref: "#/components/messages/imageUpsert" }
@@ -704,7 +711,7 @@ operations:
     messages: [{ $ref: "#/channels/socket/messages/itemsCreate" }]
     reply:
       channel: { $ref: "#/channels/socket" }
-      messages:
+      messages: &itemsCreateAnswers
         - $ref: "#/channels/socket/messages/itemsAdded"
         - $ref: "#/channels/socket/messages/error"
   receiveItemsUpdate:
@@ -735,6 +742,42 @@ operations:
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/frameLayout" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveComponentMake:
+    action: receive
+    title: Make a frame a component
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentMake" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveComponentUnmake:
+    action: receive
+    title: Make a component an ordinary frame again (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentUnmake" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveComponentCopy:
+    action: receive
+    title: Add linked copies of components
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentCopy" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsCreateAnswers }
+  receiveComponentDetach:
+    action: receive
+    title: Make a linked copy an ordinary frame
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentDetach" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveComponentAttach:
+    action: receive
+    title: Link a detached copy to its component again (undo)
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentAttach" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveComponentOwn:
+    action: receive
+    title: Change what a linked copy's items have of their own
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/componentOwn" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *itemsAnswers }
   receiveItemsFlags:
     action: receive
     title: Hide, show, lock or unlock items of any kinds
@@ -966,6 +1009,11 @@ operations:
     title: A highlighter stroke was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokeRemove" }]
+  sendShapesChange:
+    action: send
+    title: Linked copies followed their component
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/shapesChange" }]
   sendStrokesChange:
     action: send
     title: Highlighter strokes were erased in part, or an erase was undone or redone
@@ -2170,6 +2218,107 @@ components:
                 x: { type: number }
                 y: { type: number }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    componentMake:
+      name: component.make
+      title: component.make
+      summary: Make a frame a component, for linked copies that follow it. Refused for a linked copy, inside or round another component, or with more than 100 items. Answered with shape.upsert, or ok if it is one already.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: component.make }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    componentUnmake:
+      name: component.unmake
+      title: component.unmake
+      summary: Make a component an ordinary frame again (undo). Its copies stop following until it is made one again. Answered with shape.upsert, or ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: component.unmake }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    componentCopy:
+      name: component.copy
+      title: component.copy
+      summary: Add linked copies of components, or like other linked copies with what those have of their own. All or none. Answered with items.added, each frame before its items.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, copies]
+        properties:
+          type: { const: component.copy }
+          copies:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items:
+              type: object
+              required: [shapeId, x, y]
+              properties:
+                shapeId: { $ref: "#/components/schemas/Id" }
+                x: { type: number }
+                y: { type: number }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    componentDetach:
+      name: component.detach
+      title: component.detach
+      summary: Make a linked copy an ordinary frame, as it looks now. Answered with shape.upsert, or ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: component.detach }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    componentAttach:
+      name: component.attach
+      title: component.attach
+      summary: Link a detached copy to its component again (undo). Refused if someone else has changed what's in it since. Answered with shape.upsert, or ok.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId]
+        properties:
+          type: { const: component.attach }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    componentOwn:
+      name: component.own
+      title: component.own
+      summary: Change what a linked copy's items have of their own (Reset, and undo). Answered with ok; the changes come as shapes.change.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId, parts]
+        properties:
+          type: { const: component.own }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          parts:
+            type: array
+            minItems: 1
+            maxItems: 500
+            items:
+              type: object
+              required: [id]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                own:
+                  type: object
+                  description: Values to have of its own.
+                  additionalProperties: false
+                  properties:
+                    text: { type: string }
+                    fill: { $ref: "#/components/schemas/ShapeColor" }
+                    stroke: { $ref: "#/components/schemas/ShapeColor" }
+                    textColor: { $ref: "#/components/schemas/ShapeColor" }
+                follow: { type: array, items: { $ref: "#/components/schemas/OwnField" }, description: What to take from the component again. }
+          requestId: { $ref: "#/components/schemas/RequestId" }
     itemsFlags:
       name: items.flags
       title: items.flags
@@ -2820,6 +2969,18 @@ components:
           assistantId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
+    shapesChange:
+      name: shapes.change
+      title: shapes.change
+      summary: Linked copies followed their components after a change by. The shapes removed go; the shapes given are added, changed or back. Never answers a request.
+      payload:
+        type: object
+        required: [type, shapes, removed, by]
+        properties:
+          type: { const: shapes.change }
+          shapes: { type: array, items: { $ref: "#/components/schemas/Shape" } }
+          removed: { type: array, items: { $ref: "#/components/schemas/Id" } }
+          by: { $ref: "#/components/schemas/Author" }
     strokesChange:
       name: strokes.change
       title: strokes.change
@@ -3437,10 +3598,13 @@ components:
       minimum: -20000
       maximum: 20000
       description: A width or height in world units; a box's from 1, a line's may be 0 or negative.
+    OwnField:
+      enum: [text, fill, stroke, textColor]
+      description: What an item of a linked copy can have of its own.
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ownSizes, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3453,6 +3617,19 @@ components:
           oneOf:
             - type: object
               additionalProperties: { type: object, properties: { w: { type: number }, h: { type: number } } }
+            - { type: "null" }
+        component: { type: boolean, description: "A frame that linked copies follow. Set by the server, like copyOf and parts." }
+        copyOf: { oneOf: [{ $ref: "#/components/schemas/Id" }, { type: "null" }], description: "A linked copy's component, though that may be deleted." }
+        parts:
+          description: "A linked copy's items by the component's item each stands for, both frames included, and what each has of its own."
+          oneOf:
+            - type: object
+              additionalProperties:
+                type: object
+                required: [id, own]
+                properties:
+                  id: { $ref: "#/components/schemas/Id" }
+                  own: { type: array, items: { $ref: "#/components/schemas/OwnField" } }
             - { type: "null" }
         x: { type: number }
         y: { type: number }
@@ -3836,6 +4013,18 @@ components:
         - image.resized
         - image.deleted
         - image.restored
+        - shape.added
+        - shape.edited
+        - shape.moved
+        - shape.resized
+        - shape.deleted
+        - shape.restored
+        - component.made
+        - component.unmade
+        - component.copied
+        - component.reset
+        - component.detached
+        - component.attached
         - assistant.added
         - assistant.changed
         - assistant.moved

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { relinked } from "../shared/components.js";
 import { PENDING_ASSET } from "../shared/modelLibrary.js";
 import {
   type Canvas,
@@ -219,7 +220,7 @@ async function copyItems(items: ItemStores, from: string, canvasId: string): Pro
   for (const shape of copiedShapes) {
     // What a layout stretches is among the shapes, which all have their new ids by now.
     const sizes = Object.entries(shape.ownSizes ?? {}).flatMap(([id, size]) => (ids.has(id) ? [[ids.get(id)!, size] as const] : []));
-    await shapes.put({ ...shape, ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
+    await shapes.put({ ...relinked(shape, ids), ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
   }
   for (const assistant of assistants.live(from)) {
     await assistants.put({ ...assistant, messages: [...assistant.messages], pending: null, ...own(assistant.id) });

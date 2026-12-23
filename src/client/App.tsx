@@ -64,7 +64,7 @@ import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagram
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
 import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
-import { type ShapePreview, ShapesLayer, isFrameItem, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
+import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import type { ShapeFields } from "./undo.js";
 import { imageName, initialSize, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
@@ -94,9 +94,11 @@ import { canStretch, flowOrders, type LaidItem, shiftToIndex } from "../shared/a
 import { curved, pickedIn, type PointEdit, withoutPoint } from "./canvas/pen.js";
 import { PenPreview, PointEditor } from "./canvas/Pen.js";
 import { carried, frameContents, framesOf } from "../shared/frames.js";
+import { withLinks } from "../shared/components.js";
+import { followedText, useComponents, useLinks } from "./useComponents.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
-import type { Copied } from "./canvas/clipboard.js";
+import { besideOf, type Copied } from "./canvas/clipboard.js";
 
 const VIEW_KEY = "canvas-comments:view";
 /** Where an open thread is shown: in the side panel, or in a card beside its pin. */
@@ -886,7 +888,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
   const framed = useMemo((): LaidItem[] => {
     const shapes = new Map(live.shapes.map((s) => [s.id, s]));
-    return everyItem.map((i) => {
+    const boxes = everyItem.map((i): LaidItem => {
       const shape = shapes.get(i.id);
       return {
         id: i.id,
@@ -901,9 +903,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         loose: i.kind === "stroke",
       };
     });
+    return withLinks(boxes, live.shapes);
   }, [everyItem, live.shapes]);
   const contents = useMemo(() => frameContents(framed), [framed]);
-  /** A frame being deleted that has something in it: asks what to do with that. */
+  const links = useLinks(live.shapes);
+  /** A frame being deleted that has something in it, or linked copies: asks what to do with that. */
   const [deletingFrame, setDeletingFrame] = useState<string | null>(null);
   /** Adds a rectangle (Shape tool), a text box (Text tool, then writing in it) or a frame centred on a world point. */
   const addShape = useCallback(
@@ -929,13 +933,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Moves each of these items by its own shift, and what the frames among them hold: one change, one undo step. */
   const shiftItems = useCallback(
     (shifts: ReadonlyMap<string, { dx: number; dy: number }>) => {
-      const changes = [...carried(framed, shifts)].flatMap(([id, { dx, dy }]) => {
+      const changes = [...carried(framed, links.whole(shifts))].flatMap(([id, { dx, dy }]) => {
         const item = stored.get(id);
         return item ? [{ id, x: Math.round((item.x + dx) * 10) / 10, y: Math.round((item.y + dy) * 10) / 10 }] : [];
       });
       return changes.length ? updateItems(changes) : null;
     },
-    [framed, stored, updateItems],
+    [framed, links, stored, updateItems],
   );
   /** A frame that's dragged takes what's in it along. */
   const moveFrame = useCallback(
@@ -969,12 +973,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       if (id && notesReadOnly) return;
       if (id) selectShape(id);
       if (id && now().shapes.get(id)?.type === "path") {
+        if (links.parts.has(id)) return; // its points come from the component
         setPointEdit((was) => (was?.id === id ? null : { id, index: null }));
         return;
       }
       setWriting(id);
     },
-    [notesReadOnly, now, selectShape, setWriting],
+    [notesReadOnly, now, selectShape, setWriting, links],
   );
   /** The selected freeform shape, while its points are being changed. */
   const reshaping =
@@ -991,8 +996,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** Curves the selected freeform shape through its points or makes it straight; only the picked point while one is. */
   const curveShape = () => selectedShape?.type === "path" && void updateShape(selectedShape.id, curved(asShown(selectedShape), picked.index))?.catch(() => {});
   const removeShape = (id: string) => {
-    if (deletable(id).length) return setDeletingFrame(id);
-    deleteShape(id);
+    const copy = links.parts.get(id);
+    if (copy && copy.id !== id) return void deleteShape(id); // refused, saying why; it stays selected
+    const inside = deletable(id);
+    if (copy && inside.every((i) => links.parts.has(i)))
+      deleteItems([id, ...inside]); // a linked copy goes as a whole
+    else if (inside.length || links.copies.get(id)) return setDeletingFrame(id);
+    else deleteShape(id);
     selectShape(null);
     setWriting(null);
   };
@@ -1072,8 +1082,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The one selected item is locked: it can only be unlocked, or change layer. */
   const selectedLocked = !!selectedItemId && lockedIds.has(selectedItemId);
   const arrangeable = useMemo(
-    () => (selectedItemId && !notesReadOnly ? arrangeOptions(stacked, selectedItemId) : null),
-    [selectedItemId, notesReadOnly, stacked],
+    () => (selectedItemId && !notesReadOnly && !links.parts.has(selectedItemId) ? arrangeOptions(stacked, selectedItemId) : null),
+    [selectedItemId, notesReadOnly, stacked, links],
   );
   const arrangeSelected = (to: Arrange) => {
     if (!selectedItem || notesReadOnly) return;
@@ -1136,11 +1146,19 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     );
   };
   // ---------- Layers panel ----------
+  const linkedFrames = useMemo(() => new Set(live.shapes.flatMap((s) => (s.copyOf === null ? [] : [s.id]))), [live.shapes]);
   /** The panel's items: a note by its words, which its label leaves to its text. */
   const treeItems = useMemo((): TreeItem[] => {
     if (!showLayers) return [];
-    return everyItem.map((i) => ({ id: i.id, kind: i.kind, label: i.kind === "note" ? i.text : i.label, ...(i.kind === "shape" && { type: i.type }) }));
-  }, [showLayers, everyItem]);
+    return everyItem.map((i) => ({
+      id: i.id,
+      kind: i.kind,
+      label: i.kind === "note" ? i.text : i.label,
+      ...(i.kind === "shape" && { type: i.type }),
+      ...(links.copies.has(i.id) ? { mark: "component" as const } : linkedFrames.has(i.id) && { mark: "copy" as const }),
+      fixed: links.parts.has(i.id),
+    }));
+  }, [showLayers, everyItem, links, linkedFrames]);
   const frameOf = useMemo(() => (showLayers ? framesOf(framed) : new Map<string, string>()), [showLayers, framed]);
   const orders = useMemo(() => (showLayers ? flowOrders(framed) : new Map<string, string[]>()), [showLayers, framed]);
   const pickLayer = (id: string, add: boolean) => {
@@ -1172,10 +1190,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         : selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id
           ? "shape"
           : null;
-  const removeGroup = () => {
-    deleteItems(group);
+  /** Linked copies outside a selection that stop following when it's deleted. */
+  const leftBehind = (ids: readonly string[]) =>
+    live.shapes.filter((s) => s.copyOf !== null && links.parts.has(s.id) && ids.includes(s.copyOf) && !ids.includes(s.id)).length;
+  /** Components among several items being deleted have linked copies: asks first. */
+  const [deletingGroup, setDeletingGroup] = useState<readonly string[] | null>(null);
+  const removeAll = (ids: readonly string[]) => {
+    // Linked copies go as a whole.
+    deleteItems([...new Set(ids.flatMap((id) => [id, ...(links.parts.get(id)?.id === id ? deletable(id).filter((i) => links.parts.has(i)) : [])]))]);
     deselectAll();
   };
+  const removeGroup = () => (leftBehind(group) > 0 ? setDeletingGroup(group) : removeAll(group));
 
   const onCanvasClick = useCallback(
     ({ x, y, zoom }: { x: number; y: number; zoom: number }) => {
@@ -1289,7 +1314,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const onToolKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as Element;
-    if (target.closest?.("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
+    if (target.closest?.("input, textarea, select, [contenteditable], dialog, [role=dialog], [role=menu]")) return;
     if (playback || !rt.canvas) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (key === "a") {
@@ -1411,7 +1436,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ⌘/Ctrl + ] or [: bring forward or send backward; with ⌥ (Mac) or Shift, all the way. By code: ⌥ changes the character.
   const onArrangeKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || (e.code !== "BracketRight" && e.code !== "BracketLeft")) return;
-    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], dialog, [role=dialog]")) return;
     if (playback) return;
     if (grouped) {
       arrangeGroup(e.code === "BracketRight" ? "front" : "back");
@@ -1432,7 +1457,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ⌘/Ctrl + A with the Select tool: every item on the canvas (up to LIMITS.batchMax).
   const onSelectAllKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "a") return;
-    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], [role=dialog]")) return;
+    if ((e.target as Element).closest?.("input, textarea, select, [contenteditable], dialog, [role=dialog]")) return;
     if (!selectHandler) return;
     selectIds(stacked.map((i) => i.id)); // not the locked ones
     e.preventDefault();
@@ -1443,10 +1468,37 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     return () => window.removeEventListener("keydown", key, true);
   }, []);
 
+  // ---------- Components ----------
+  /** Whether nothing lies in a box. A frame it's wholly inside doesn't count. */
+  const isFree = (box: { x: number; y: number; w: number; h: number }) => !framed.some((i) => touches(i, box) && !(i.frame && encloses(i, box)));
+  const components = useComponents({
+    links,
+    shapes: live.shapes,
+    contents,
+    framed,
+    selected: selectedShape,
+    changes,
+    moveFrame,
+    beside: (box) => besideOf(box, isFree),
+    onShow: (id) => {
+      const shape = now().shapes.get(id);
+      if (!shape) return;
+      selectOne("shape", id);
+      canvas.current?.reveal(shapeBox(shape));
+    },
+  });
+  const { tell } = changes;
+  useEffect(() => {
+    if (rt.followed) tell(followedText(rt.followed));
+  }, [rt.followed, tell]);
+
   // ---------- Copy and paste ----------
   /** Adds a copy as one undo step, and selects what was selected in it. */
   const pasteCopy = (copy: Copied) => {
     chooseTool("select");
+    // Here, components and linked copies are pasted as linked copies.
+    const linked = copy.canvasId === canvasId ? copy.links.filter((l) => links.copies.has(l.componentId) && live.shapes.some((s) => s.id === l.shapeId)) : [];
+    if (linked.length > 0) return pasteLinked(copy, linked);
     createItems(copy.items)?.then(
       (added) => {
         const picked = copy.picked.flatMap((i) => (added[i] ? [added[i]] : []));
@@ -1457,14 +1509,29 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       () => {},
     );
   };
+  const pasteLinked = (copy: Copied, linked: Copied["links"]) => {
+    const covered = new Set(linked.flatMap((l) => l.covers));
+    const rest = copy.items.filter((_, i) => !covered.has(i));
+    const places = linked
+      .map(({ shapeId, at }) => ({ shapeId, ...(copy.items[at] as { x: number; y: number }) }))
+      .map(({ shapeId, x, y }) => ({ shapeId, x, y }));
+    void Promise.all([rest.length > 0 ? createItems(rest) : [], changes.addLinkedCopies(places)]).then(
+      ([others, added]) => {
+        if (copy.beside) canvas.current?.reveal({ x: copy.x, y: copy.y, ...copy.beside });
+        const frames = (added ?? []).flatMap(({ item }) => ("copyOf" in item && item.copyOf !== null ? [item.id] : []));
+        if (frames.length === 1 && !others?.length) return selectOne("shape", frames[0]!);
+        selecting.selectAdded([...frames, ...(others ?? []).map((a) => a.item.id)]);
+      },
+      () => {},
+    );
+  };
   const canAdd = !readOnly && !playback && connected;
   useClipboard({
     items: rt,
     selectedIds,
     contents,
     boxes,
-    // A frame it's wholly inside doesn't count.
-    isFree: (box) => !framed.some((i) => touches(i, box) && !(i.frame && encloses(i, box))),
+    isFree,
     centre: () => (canAdd && canvas.current?.centre()) || null,
     under: (x, y) => (canAdd && overCanvas(x, y) && canvas.current?.pointAt(x, y)) || null,
     onPaste: pasteCopy,
@@ -1756,6 +1823,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             pointsId={reshaping?.id ?? null}
                             contents={contents}
                             onMoveFrame={moveFrame}
+                            parts={links.parts}
+                            moves={components.moves}
                             onEdit={editShape}
                             preview={shapePreview}
                             layers={layers}
@@ -2091,6 +2160,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onDownloadDiagram={downloadDiagram}
                             onDownloadFrame={() => void downloadFrame()}
                             downloadingFrame={downloadingFrame}
+                            component={components.options}
                             onFrameLayout={(layout) => selectedShape && changes.setLayout(selectedShape.id, layout, contents.get(selectedShape.id) ?? NO_IDS)}
                             disabled={!connected}
                           />
@@ -2144,6 +2214,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       <ShapeEditor
                         key={selectedShape.id}
                         shape={selectedShape}
+                        onlyColours={links.parts.has(selectedShape.id)}
                         onPreview={setShapePreview}
                         onChange={updateShape}
                         onClose={() => setShapeLookId(null)}
@@ -2151,17 +2222,21 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                     </div>
                   )}
                   <ConfirmDialog
-                    open={deletable(deletingFrame).length > 0}
+                    open={deletingFrame !== null && (deletable(deletingFrame).length > 0 || (links.copies.get(deletingFrame) ?? 0) > 0)}
                     title={`Delete “${rt.shapes.find((s) => s.id === deletingFrame)?.text || "Frame"}”?`}
-                    confirmLabel={`Delete all ${deletable(deletingFrame).length + 1}`}
-                    other={{
-                      label: "Frame only",
-                      onClick: () => {
-                        deleteShape(deletingFrame!);
-                        setDeletingFrame(null);
-                        deselectAll();
-                      },
-                    }}
+                    confirmLabel={deletable(deletingFrame).length > 0 ? `Delete all ${deletable(deletingFrame).length + 1}` : "Delete"}
+                    other={
+                      deletable(deletingFrame).length === 0
+                        ? undefined
+                        : {
+                            label: "Frame only",
+                            onClick: () => {
+                              deleteShape(deletingFrame!);
+                              setDeletingFrame(null);
+                              deselectAll();
+                            },
+                          }
+                    }
                     onCancel={() => setDeletingFrame(null)}
                     onConfirm={() => {
                       deleteItems([deletingFrame!, ...deletable(deletingFrame)]);
@@ -2169,14 +2244,29 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       deselectAll();
                     }}
                   >
-                    <p>
-                      It has {countItems(contents.get(deletingFrame ?? "") ?? NO_IDS)} in it
-                      {frameNote(
-                        deletable(deletingFrame).filter((id) => hidden.has(id)).length,
-                        (contents.get(deletingFrame ?? "")?.length ?? 0) - deletable(deletingFrame).length,
-                      )}
-                      . You can delete them too, or only the frame and leave them on the canvas. <b>Undo</b> brings back what you delete.
-                    </p>
+                    {(links.copies.get(deletingFrame ?? "") ?? 0) > 0 && <p>{copiesNote(links.copies.get(deletingFrame ?? "")!)}</p>}
+                    {deletable(deletingFrame).length > 0 && (
+                      <p>
+                        It has {countItems(contents.get(deletingFrame ?? "") ?? NO_IDS)} in it
+                        {frameNote(
+                          deletable(deletingFrame).filter((id) => hidden.has(id)).length,
+                          (contents.get(deletingFrame ?? "")?.length ?? 0) - deletable(deletingFrame).length,
+                        )}
+                        . You can delete them too, or only the frame and leave them on the canvas. <b>Undo</b> brings back what you delete.
+                      </p>
+                    )}
+                  </ConfirmDialog>
+                  <ConfirmDialog
+                    open={deletingGroup !== null}
+                    title={`Delete ${deletingGroup?.length ?? 0} items?`}
+                    confirmLabel="Delete"
+                    onCancel={() => setDeletingGroup(null)}
+                    onConfirm={() => {
+                      removeAll(deletingGroup!);
+                      setDeletingGroup(null);
+                    }}
+                  >
+                    <p>{copiesNote(leftBehind(deletingGroup ?? NO_IDS), "a component among them")}</p>
                   </ConfirmDialog>
                   {playback && (
                     // While playing, the playback controls take the toolbar's place at the bottom centre.
@@ -2328,6 +2418,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 }
 
 const countItems = (ids: readonly string[]) => (ids.length === 1 ? "1 item" : `${ids.length} items`);
+/** What happens to a component's linked copies when it's deleted. */
+const copiesNote = (copies: number, of = "it") =>
+  `${copies === 1 ? `A linked copy of ${of} stays as it is, and stops` : `${copies} linked copies of ${of} stay as they are, and stop`} following it. Undo makes ${copies === 1 ? "it" : "them"} follow again.`;
 /** What else to know about a frame's items before deleting them. */
 const frameNote = (hidden: number, locked: number) => {
   const notes = [hidden > 0 && `${hidden} hidden`, locked > 0 && `${locked} locked, which ${locked === 1 ? "stays" : "stay"}`].filter(Boolean);
