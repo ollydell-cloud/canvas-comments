@@ -9,6 +9,11 @@ const KINDS = ["note", "diagram", "widget", "model", "checklist", "stroke", "vid
 /** The elements of these items, whatever their kinds. */
 export const elementsOf = (ids: readonly string[]) =>
   ids.length ? [...document.querySelectorAll<HTMLElement>(ids.flatMap((id) => KINDS.map((k) => `[data-${k}="${CSS.escape(id)}"]`)).join(", "))] : [];
+/** The id of the item an element is in; null for none. */
+export function idOf(element: Element): string | null {
+  const item = element.closest<HTMLElement>(KINDS.map((k) => `[data-${k}]`).join(", "));
+  return item ? KINDS.map((k) => item.dataset[k]).find((id) => id !== undefined)! : null;
+}
 /** Moves elements by (dx, dy) world units, on top of their own transform, or back with null. */
 export function shiftElements(elements: readonly HTMLElement[], by: { dx: number; dy: number } | null) {
   for (const el of elements) el.style.translate = by ? `${by.dx}px ${by.dy}px` : "";

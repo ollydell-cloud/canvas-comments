@@ -788,6 +788,48 @@ describe("shapes", () => {
     expect(undoFor({ type: "shape.update", shapeId: "copy", x: 0, y: 0 }, linked([]))?.step).toMatchObject({ kind: "shape", fields: { x: 10, y: 20 } });
   });
 
+  it("undoes what other kinds of item, and the copy's width, have of their own", () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const who = { canvasId: "c1", z: 0, createdBy: "Ann", createdAt: at, updatedBy: "Ann", updatedAt: at };
+    const withNote = (own: OwnField[], color: Note["color"], done: boolean, ownTasks: OwnField[] = [], component = true, w?: number) => {
+      const root = { id: "copy", own: w === undefined ? [] : (["w"] as OwnField[]), ...(w !== undefined && { w }) };
+      const parts = { card: root, sticky: { id: "mine", own }, list: { id: "tasks", own: ownTasks } };
+      const frames = [
+        shape({ id: "card", type: "frame", component }),
+        shape({ id: "copy", type: "frame", copyOf: "card", parts, ...(w !== undefined && { w }) }),
+      ];
+      const note: Note = { ...who, id: "mine", x: 0, y: 0, text: "Hi", color };
+      const list: Checklist = { ...who, id: "tasks", x: 0, y: 0, w: 240, title: "", tasks: [{ id: "t", text: "One", done }] };
+      return state([], CANVAS, "Ann", [note], [], [], [], [list], [], [], [], frames);
+    };
+    const colour = undoFor({ type: "note.update", noteId: "mine", color: "blue" }, withNote([], "yellow", false))!;
+    expect(colour.label).toBe("note colour");
+    expect(messageFor(colour.step, withNote(["color"], "blue", false))).toEqual({
+      type: "component.own",
+      shapeId: "copy",
+      parts: [{ id: "mine", own: {}, follow: ["color"] }],
+    });
+    // Detached, or the component's gone: the note itself goes back, and can be redone.
+    const left = withNote(["color"], "blue", false, [], false);
+    expect(messageFor(colour.step, left)).toEqual({ type: "note.update", noteId: "mine", color: "yellow" });
+    expect(undoFor({ type: "note.update", noteId: "mine", x: 5, y: 5 }, withNote([], "yellow", false))!.step).toMatchObject({ kind: "note" });
+
+    const tick = undoFor({ type: "checklist.tick", checklistId: "tasks", taskId: "t", done: true }, withNote([], "yellow", false))!;
+    expect(messageFor(tick.step, withNote([], "yellow", true, ["tasks"]))).toMatchObject({ parts: [{ id: "tasks", follow: ["tasks"] }] });
+    const redo = inverse(tick.step, withNote([], "yellow", true, ["tasks"]))!;
+    expect(messageFor(redo, withNote([], "yellow", false))).toMatchObject({ parts: [{ id: "tasks", own: { tasks: [{ id: "t", text: "One", done: true }] } }] });
+
+    const wider = undoFor({ type: "shape.update", shapeId: "copy", w: 500 }, withNote([], "yellow", false))!;
+    expect(messageFor(wider.step, withNote([], "yellow", false, [], true, 500))).toMatchObject({ parts: [{ id: "copy", follow: ["w"] }] });
+    const wider2 = undoFor({ type: "shape.update", shapeId: "copy", w: 700 }, withNote([], "yellow", false, [], true, 500))!;
+    expect(messageFor(wider2.step, withNote([], "yellow", false, [], true, 700))).toMatchObject({ parts: [{ id: "copy", own: { w: 500 } }] });
+    // Adding a copy is undone with everything in it.
+    expect(messageFor({ kind: "itemsDelete", itemIds: ["copy"] }, withNote([], "yellow", false))).toEqual({
+      type: "items.delete",
+      itemIds: ["copy", "mine", "tasks"],
+    });
+  });
+
   it("undoes making a component and detaching a copy, and redoes them", () => {
     const made = undoFor({ type: "component.make", shapeId: "card" }, linked([], "Plan", false))!.step;
     expect(messageFor(made, linked([]))).toEqual({ type: "component.unmake", shapeId: "card" });

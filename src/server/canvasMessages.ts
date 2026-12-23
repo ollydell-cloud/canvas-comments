@@ -216,12 +216,6 @@ async function copyItems(items: ItemStores, from: string, canvasId: string): Pro
   for (const diagram of diagrams.live(from)) await diagrams.put({ ...diagram, ...own(diagram.id) });
   for (const video of videos.live(from)) await videos.put({ ...video, ...own(video.id) });
   for (const image of images.live(from)) await images.put({ ...image, ...own(image.id) });
-  const copiedShapes = shapes.live(from).map((shape) => ({ ...shape, ...own(shape.id) }));
-  for (const shape of copiedShapes) {
-    // What a layout stretches is among the shapes, which all have their new ids by now.
-    const sizes = Object.entries(shape.ownSizes ?? {}).flatMap(([id, size]) => (ids.has(id) ? [[ids.get(id)!, size] as const] : []));
-    await shapes.put({ ...relinked(shape, ids), ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
-  }
   for (const assistant of assistants.live(from)) {
     await assistants.put({ ...assistant, messages: [...assistant.messages], pending: null, ...own(assistant.id) });
   }
@@ -230,6 +224,12 @@ async function copyItems(items: ItemStores, from: string, canvasId: string): Pro
     if (model.assetId === PENDING_ASSET) continue; // still being made, for the original
     const { shape, orientation, materials } = model;
     await models.put({ ...model, job: null, shape: { ...shape }, orientation: { ...orientation }, materials: { ...materials }, ...own(model.id) });
+  }
+  // Last: what a layout stretches, or a linked copy has, can be of any kind, and all have their new ids by now.
+  const copiedShapes = shapes.live(from).map((shape) => ({ ...shape, ...own(shape.id) }));
+  for (const shape of copiedShapes) {
+    const sizes = Object.entries(shape.ownSizes ?? {}).flatMap(([id, size]) => (ids.has(id) ? [[ids.get(id)!, size] as const] : []));
+    await shapes.put({ ...relinked(shape, ids), ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
   }
   return ids;
 }

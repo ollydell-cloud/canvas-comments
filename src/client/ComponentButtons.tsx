@@ -84,7 +84,7 @@ export function ComponentButtons({ options, button, disabled }: Props) {
           )}
           {make(
             "Reset",
-            options.is === "copy" ? "Gives all of it the component's words and colours again" : "Gives it the component's words and colours again",
+            options.is === "copy" ? "Gives all of it the component's words, colours and width again" : "Gives it the component's words and colours again",
             options.onReset,
             line("M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4"),
             !options.hasOwn,

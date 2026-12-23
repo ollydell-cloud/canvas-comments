@@ -956,13 +956,34 @@ export interface FrameLayout {
 }
 /** The size an item had before a frame's layout stretched it, by its id: only the side that's stretched. */
 export type OwnSizes = Record<string, { w?: number; h?: number }>;
-/** What an item of a linked copy can have of its own: its words and colours. The rest comes from the component. */
-export const OWN_FIELDS = ["text", "fill", "stroke", "textColor"] as const;
-export type OwnField = (typeof OWN_FIELDS)[number];
-/** A linked copy's items by the component's item each stands for, both frames included, and what each has of its own. */
-export type CopyParts = Record<string, { id: string; own: OwnField[] }>;
+/**
+ * What an item of a linked copy can have of its own, by its kind: its words and colours. The rest comes from the
+ * component. Pictures, videos, widgets and 3D models have nothing of their own.
+ */
+export const OWN_FIELDS = {
+  shape: ["text", "fill", "stroke", "textColor"],
+  note: ["text", "color"],
+  checklist: ["title", "tasks"],
+  diagram: ["source"],
+  stroke: ["color"],
+  image: [],
+  video: [],
+  widget: [],
+  model: [],
+} as const satisfies Record<AddedItem["kind"], readonly string[]>;
+/** `w`: the copy itself can have a width of its own, if its component is laid out so that it can. */
+export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w";
+/** Values for some of them. */
+export type OwnValues = Partial<
+  Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "w"> & Pick<Checklist, "title" | "tasks"> & Pick<Diagram, "source"> & { color: string }
+>;
+/**
+ * A linked copy's items by the component's item each stands for, both frames included, and what each has of its own. `w`: on the
+ * copy's frame, the width it was given, though what's in it may need more.
+ */
+export type CopyParts = Record<string, { id: string; own: OwnField[]; w?: number }>;
 /** Changes to what some of a linked copy's items have of their own: values to have, and fields to follow the component in again. */
-export type OwnChange = { id: string; own?: Partial<Pick<Shape, OwnField>>; follow?: OwnField[] };
+export type OwnChange = { id: string; own?: OwnValues; follow?: OwnField[] };
 export const LAYOUT_DIRECTIONS = ["row", "column"] as const;
 export const LAYOUT_ALIGNS = ["start", "center", "end", "stretch"] as const;
 export const LAYOUT_LENGTHS = ["fit", "fixed"] as const;
@@ -1994,10 +2015,10 @@ export type ServerMessage =
   /** Several items were added at once (items.create, add_items), in the order given. To the canvas's clients; the sender's copy carries `requestId`. */
   | { type: "items.added"; items: AddedItem[]; requestId?: string }
   /**
-   * Linked copies followed their components (shared/components.ts) after a change by `by`: the shapes added, changed or
+   * Linked copies followed their components (shared/components.ts) after a change by `by`: the items added, changed or
    * back, and the ids removed, together. Never answers a request: that change's own message does.
    */
-  | { type: "shapes.change"; shapes: Shape[]; removed: string[]; by: string }
+  | { type: "items.change"; items: AddedItem[]; removed: string[]; by: string }
   /** A diagram was deleted, by `by`. */
   | { type: "diagram.remove"; diagramId: string; by: string; requestId?: string }
   /** A sticky note was added, changed or restored. To the canvas's clients; the sender's copy carries `requestId`. */

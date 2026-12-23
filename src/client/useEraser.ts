@@ -5,16 +5,16 @@ import type { DrawHandler } from "./canvas/InfiniteCanvas.js";
 import { absolutePoints, eraserCursor, simplifyStroke } from "./canvas/Strokes.js";
 
 interface Options {
-  /** The highlighter strokes on the canvas, and which items are locked. */
+  /** The highlighter strokes on the canvas, and which it leaves whole, as the server does: locked ones, and those in linked copies. */
   strokes: Stroke[];
-  locked: ReadonlySet<string>;
+  isKept: (id: string) => boolean;
   eraseStrokes: (path: number[], radius: number) => Promise<unknown> | null;
   /** Rubbing starts. */
   onStart: () => void;
 }
 
 /** The Eraser tool: its size (an index into ERASER_SIZES), and rubbing out highlighter strokes with it. */
-export function useEraser({ strokes, locked, eraseStrokes, onStart }: Options) {
+export function useEraser({ strokes, isKept, eraseStrokes, onStart }: Options) {
   const [size, setSizeState] = useState(1);
   const setSize = useCallback((next: number) => setSizeState(Math.min(ERASER_SIZES.length - 1, Math.max(0, next))), []);
   /** What's left of each stroke the eraser has touched, shown while it rubs and until the server answers. */
@@ -24,8 +24,7 @@ export function useEraser({ strokes, locked, eraseStrokes, onStart }: Options) {
   /** The latest of what the handler needs, which stays the same object. */
   const latest = useRef({ strokes, size, onStart });
   useEffect(() => {
-    // Not locked ones, which the server keeps whole too.
-    latest.current = { strokes: strokes.filter((s) => !locked.has(s.id)), size, onStart };
+    latest.current = { strokes: strokes.filter((s) => !isKept(s.id)), size, onStart };
   });
   const erase = useMemo<DrawHandler>(() => {
     // Once a frame: finds the strokes near the path's new part, then cuts every stroke touched with the whole path.

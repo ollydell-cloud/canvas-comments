@@ -37,7 +37,7 @@ sidebar_label: Project structure
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
-│   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), insideOf(), withLinks(), trespasses(), relinked()
+│   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
 │   │   ├── components.test.ts Tests for them, with random changes and undos
 │   │   ├── frames.ts          What's in a frame, and what moves with it: framesOf(), frameContents(), carried()
 │   │   ├── frames.test.ts     Tests for it
@@ -295,7 +295,7 @@ sidebar_label: Project structure
 │   │   ├── itemMessages.ts    What people's messages about items do: one goes to its kind's SharedItems; a selection, hiding and locking, the eraser, taking models apart and frames' layouts are here; ItemServer: what they need from index.ts
 │   │   ├── itemMessages.test.ts Tests for messages that touch several items at once, over real connections
 │   │   ├── componentMessages.ts What people's messages about components and linked copies do; ComponentServer: what they need from the server
-│   │   ├── componentMessages.test.ts Tests for components on the running server: following, refusing, limits, undo by assistants, restarts, copied canvases, people changing things at once
+│   │   ├── componentMessages.test.ts Tests for components on the running server: following, refusing, every kind of item, one in another, own widths, limits, undo by assistants, restarts, copied canvases, people changing things at once
 │   │   ├── components.ts      Rules for components: refuseTrespass() (what a linked copy refuses), cleaning, newPart()
 │           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)
 │           ├── Models.tsx          3D models from the library on the canvas: frame, dragging, resizing, selecting
@@ -333,6 +333,7 @@ sidebar_label: Project structure
 │           ├── Shapes.tsx          Shapes and text boxes on the canvas: drawing each type, dragging, the eight handles (a line's two), writing in them (ShapeText)
 │           ├── shapeGeometry.ts    Resizing and turning a box by its handles and moving a line's end: resizeTurned(), turnedTo(), moveLineEnd()
 │           ├── shapeGeometry.test.ts Tests for the resizing and turning maths
+│           ├── CopyDrag.tsx        Dragging anything in a linked copy moves the copy: round all the items' layers
 │           ├── Selection.tsx       Several selected items: an outline round each, the box round them all, dragging them together (SelectionGroup)
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)
 │           ├── wheelScroll.ts      useWheelScroll(): lets the wheel scroll a list inside an item instead of zooming (widgets)

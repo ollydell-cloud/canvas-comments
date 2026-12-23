@@ -1,4 +1,5 @@
 import type {
+  AddedItem,
   Anchor,
   Canvas,
   CanvasImage,
@@ -19,10 +20,10 @@ import type {
   ItemPlacementChange,
   OwnChange,
   OwnField,
+  OwnValues,
 } from "../shared/protocol.js";
-import { OWN_FIELDS } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
-import { type Link, linkOf } from "../shared/components.js";
+import { type Kind, type Link, linkOf, ownFieldsOf, sameValue } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
 /**
@@ -95,20 +96,34 @@ export type Step =
   | { kind: "itemsDelete"; itemIds: string[] }
   | { kind: "itemsRestore"; itemIds: string[] };
 
-/** Any item on the canvas by its id, whatever its kind: for steps on a selection. */
-export function itemIn(state: State, id: string): { x: number; y: number; z: number } | undefined {
-  return (
-    state.notes.get(id) ??
-    state.diagrams.get(id) ??
-    state.widgets.get(id) ??
-    state.models.get(id) ??
-    state.checklists.get(id) ??
-    state.strokes.get(id) ??
-    state.videos.get(id) ??
-    state.images.get(id) ??
-    state.shapes.get(id)
-  );
+/** Where each kind of item is among the canvas's. */
+export const LISTS = {
+  note: "notes",
+  checklist: "checklists",
+  diagram: "diagrams",
+  shape: "shapes",
+  image: "images",
+  video: "videos",
+  widget: "widgets",
+  model: "models",
+  stroke: "strokes",
+} as const satisfies Record<Kind, keyof State>;
+type Items = Pick<State, (typeof LISTS)[Kind]>;
+const KINDS = Object.keys(LISTS) as Kind[];
+
+/** Any item on the canvas by its id, with its kind. */
+export function foundIn(state: Items, id: string): AddedItem | undefined {
+  for (const kind of KINDS) {
+    const item = state[LISTS[kind]].get(id);
+    if (item) return { kind, item } as AddedItem;
+  }
+  return undefined;
 }
+/** Every item on the canvas, by its id. */
+export const allIn = (state: Items): Map<string, AddedItem> =>
+  new Map(KINDS.flatMap((kind) => [...state[LISTS[kind]]].map(([id, item]) => [id, { kind, item } as AddedItem] as const)));
+/** Any item on the canvas by its id, whatever its kind: for steps on a selection. */
+export const itemIn = (state: Items, id: string): { x: number; y: number; z: number } | undefined => foundIn(state, id)?.item;
 
 /** Each change's fields that differ from its item now; items gone are left out. */
 function placementsToMake(state: State, items: readonly ItemPlacementChange[]): ItemPlacementChange[] {
@@ -134,9 +149,6 @@ function flagsToSet(canvas: Canvas, items: readonly ItemFlagChange[]): ItemFlagC
   return out;
 }
 
-/** Words and colours an item of a linked copy can have of its own. */
-type OwnValues = Partial<Pick<Shape, OwnField>>;
-
 /** The linked copy an item is in, if it follows a component that's here. */
 export function followingLink(state: Pick<State, "shapes">, id: string): Link | null {
   const link = linkOf(state.shapes.values(), id);
@@ -145,27 +157,32 @@ export function followingLink(state: Pick<State, "shapes">, id: string): Link | 
 
 /** The fields a change to them names, whatever their values. */
 const ownValues = ({ own = {}, follow = [] }: OwnChange): OwnValues => ({ ...own, ...Object.fromEntries(follow.map((key) => [key, null])) });
+const valueOf = ({ item }: AddedItem, key: OwnField): unknown => (item as unknown as Record<string, unknown>)[key];
+/** Those of these values that an item doesn't have now. */
+const ownDiffering = (found: AddedItem, values: OwnValues): OwnValues =>
+  Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameValue(valueOf(found, key as OwnField), value)));
 
-/** What takes an item's words and colours back to how they are now, its own or not. */
-function ownNow(link: Link, shape: Shape, keys: readonly OwnField[]): OwnChange & { was: OwnValues } {
+/** What takes an item's words, colours and width back to how they are now, its own or not. */
+function ownNow(link: Link, found: AddedItem, keys: readonly OwnField[]): OwnChange & { was: OwnValues } {
   const { own } = link.copy.parts![link.of]!;
-  const values = (list: readonly OwnField[]): OwnValues => Object.fromEntries(list.map((key) => [key, shape[key]]));
-  return { id: shape.id, own: values(keys.filter((k) => own.includes(k))), follow: keys.filter((k) => !own.includes(k)), was: values(keys) };
+  const values = (list: readonly OwnField[]): OwnValues => Object.fromEntries(list.map((key) => [key, valueOf(found, key)]));
+  return { id: found.item.id, own: values(keys.filter((k) => own.includes(k))), follow: keys.filter((k) => !own.includes(k)), was: values(keys) };
 }
 
-/** The step back from a change to words and colours in a linked copy, or null if it's another change. */
-function ownStep(state: State, shapeId: string, fields: object): Step | null {
+/** The step back from a change to what a linked copy can have of its own, or null if it's another change. */
+function ownStep(state: State, id: string, fields: object): Step | null {
   const keys = Object.keys(fields);
-  const shape = state.shapes.get(shapeId);
-  const link = shape && keys.every((key) => (OWN_FIELDS as readonly string[]).includes(key)) ? followingLink(state, shapeId) : null;
-  return link && { kind: "own", copyId: link.copy.id, parts: [ownNow(link, shape!, keys as OwnField[])] };
+  const found = foundIn(state, id);
+  const link = found && followingLink(state, id);
+  if (!link || !keys.every((key) => ownFieldsOf(found.kind, link.copy.id === id).includes(key as OwnField))) return null;
+  return { kind: "own", copyId: link.copy.id, parts: [ownNow(link, found, keys as OwnField[])] };
 }
 
 /** These items, and all of each linked copy among them: it goes and comes back whole, with what it has been given since. */
 function wholeCopies(state: State, itemIds: readonly string[]): string[] {
   const parts = itemIds.flatMap((id) => {
     const shape = state.shapes.get(id);
-    return shape?.copyOf ? Object.values(shape.parts ?? {}).flatMap((p) => (state.shapes.has(p.id) ? [p.id] : [])) : [];
+    return shape?.copyOf ? Object.values(shape.parts ?? {}).flatMap((p) => (itemIn(state, p.id) ? [p.id] : [])) : [];
   });
   return [...new Set([...itemIds, ...parts])];
 }
@@ -417,17 +434,19 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
     }
     case "own": {
       const parts = step.parts.flatMap(({ id, own = {}, follow = [], was }) => {
-        const shape = state.shapes.get(id);
-        const link = shape && followingLink(state, id);
-        if (!shape) return [];
+        const found = foundIn(state, id);
+        const link = found && followingLink(state, id);
+        if (!found) return [];
         const has: readonly OwnField[] = link ? link.copy.parts![link.of]!.own : [];
-        const [values, back] = [differing(shape, own), follow.filter((key) => has.includes(key))];
+        const [values, back] = [ownDiffering(found, own), follow.filter((key) => has.includes(key))];
         return Object.keys(values).length || back.length ? [{ id, own: values, ...(back.length && { follow: back }), was }] : [];
       });
       const [first] = step.parts;
-      if (step.parts.length === 1 && first && state.shapes.has(first.id) && !followingLink(state, first.id)) {
-        const fields = differing(state.shapes.get(first.id)!, first.was);
-        return Object.keys(fields).length ? { type: "shape.update", shapeId: first.id, ...fields } : "unchanged";
+      const alone = step.parts.length === 1 && first ? foundIn(state, first.id) : undefined;
+      if (alone && !followingLink(state, first!.id)) {
+        const fields = ownDiffering(alone, first!.was);
+        const { kind } = alone;
+        return Object.keys(fields).length ? ({ type: `${kind}.update`, [`${kind}Id`]: first!.id, ...fields } as WithoutId<Request>) : "unchanged";
       }
       if (parts.length === 0) return "unchanged";
       return { type: "component.own", shapeId: step.copyId, parts: parts.map(({ was: _was, ...change }) => change) };
@@ -609,12 +628,15 @@ export function inverse(step: Step, state: State): Step | null {
       return { ...step, on: !step.on };
     case "own": {
       const parts = step.parts.flatMap(({ id, was }) => {
-        const shape = state.shapes.get(id);
-        const link = shape && linkOf(state.shapes.values(), id);
-        return link ? [ownNow(link, shape!, Object.keys(was) as OwnField[])] : [];
+        const found = foundIn(state, id);
+        const link = found && linkOf(state.shapes.values(), id);
+        return link ? [ownNow(link, found, Object.keys(was) as OwnField[])] : [];
       });
       const [first] = step.parts;
-      if (parts.length === 0) return first ? inverse({ kind: "shape", shapeId: first.id, fields: first.was }, state) : null; // detached since
+      const alone = parts.length === 0 && first ? foundIn(state, first.id) : undefined; // detached since
+      if (alone)
+        return { ...step, parts: [{ id: first!.id, was: Object.fromEntries(Object.keys(first!.was).map((key) => [key, valueOf(alone, key as OwnField)])) }] };
+      if (parts.length === 0) return null;
       return { ...step, parts };
     }
     case "shapeDelete":
@@ -736,7 +758,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
     }
     case "note.update": {
       const { type: _type, noteId, ...fields } = msg;
-      const step = inverse({ kind: "note", noteId, fields }, state);
+      const step = ownStep(state, noteId, fields) ?? inverse({ kind: "note", noteId, fields }, state);
       const label = "text" in fields ? "note text" : "color" in fields ? "note colour" : "z" in fields ? "layer order" : "move note";
       return step && { step, label };
     }
@@ -744,7 +766,7 @@ export function undoFor(msg: Change, state: State): Entry | null {
       return state.notes.has(msg.noteId) ? { step: { kind: "noteRestore", noteId: msg.noteId }, label: "delete note" } : null;
     case "diagram.update": {
       const { type: _type, diagramId, ...fields } = msg;
-      const step = inverse({ kind: "diagram", diagramId, fields }, state);
+      const step = ownStep(state, diagramId, fields) ?? inverse({ kind: "diagram", diagramId, fields }, state);
       const label = "source" in fields ? "diagram text" : "x" in fields ? "move diagram" : "z" in fields ? "layer order" : "resize diagram";
       return step && { step, label };
     }
@@ -864,20 +886,22 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const { type: _type, checklistId, ...rest } = msg;
       const fields: ChecklistFields = { ...rest, tasks: rest.tasks?.map((t) => ({ id: t.id, text: t.text, done: t.done ?? false })) };
       if (!rest.tasks) delete fields.tasks;
-      const step = inverse({ kind: "checklist", checklistId, fields }, state);
+      const step = ownStep(state, checklistId, fields) ?? inverse({ kind: "checklist", checklistId, fields }, state);
       const label =
         "tasks" in fields || "title" in fields ? "checklist text" : "x" in fields ? "move checklist" : "z" in fields ? "layer order" : "resize checklist";
       return step && { step, label };
     }
     case "checklist.tick": {
-      const step = inverse({ kind: "checklistTick", checklistId: msg.checklistId, taskId: msg.taskId, done: msg.done }, state);
+      const step =
+        ownStep(state, msg.checklistId, { tasks: [] }) ??
+        inverse({ kind: "checklistTick", checklistId: msg.checklistId, taskId: msg.taskId, done: msg.done }, state);
       return step && { step, label: msg.done ? "tick" : "untick" };
     }
     case "checklist.delete":
       return state.checklists.has(msg.checklistId) ? { step: { kind: "checklistRestore", checklistId: msg.checklistId }, label: "delete checklist" } : null;
     case "stroke.update": {
       const { type: _type, strokeId, ...fields } = msg;
-      const step = inverse({ kind: "stroke", strokeId, fields }, state);
+      const step = ownStep(state, strokeId, fields) ?? inverse({ kind: "stroke", strokeId, fields }, state);
       const label = "color" in fields ? "highlight colour" : "z" in fields ? "layer order" : "move highlight";
       return step && { step, label };
     }

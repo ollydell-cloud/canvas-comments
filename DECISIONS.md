@@ -1879,7 +1879,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **A change to a component sends every copy's changed items** to everyone, in one message.
 - **Moving a component over loose shapes** picks them up, as any frame does, and so do all its copies. A notice says so.
 - **Deleting a component** leaves its copies as they are. One that's then changed is detached for good.
-- **Not yet:** other kinds of item in one, one component in another, and copies with a width of their own.
+- **Not yet:** other kinds of item in one, one component in another, and copies with a width of their own (since then: decision 164).
 
 **Revisit when:** canvases need more items than real copies leave room for, or a copy needs more than words and colours of its own.
 
@@ -1892,6 +1892,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** many changes at the same moment on one canvas queue up, for as long as a save takes each.
 
 **Revisit when:** saves get slow enough for people to notice the queue. Then change everything in memory first, and save after.
+
+### 164. A component can hold anything, and what's in a copy inside one is flattened
+
+**Decision:** Copies get every kind of item that lies in their component. A component can have linked copies of others in it, but no component itself. The items of such an inner copy are part of the outer component, so the outer one's copies get ordinary items for them. A copy of a row or column can have a width of its own, laid out by the component's own layouts.
+
+**Why:**
+- **Every kind by one rule:** `followed()` compares fields by a list for each kind (`LOOK`), and words and colours of its own by another (`OWN_FIELDS`). A new kind of item needs a line in each.
+- **Flattened, not nested:** each item stands for one item of one component, whatever's inside what, so refusing, undo, resetting and layers work as before. The inner component's copies follow first (`inOrderOfUse()`), and then the outer one's.
+- **Ticks are a copy's own:** a list used in several places is most often ticked in each.
+- **Only a width:** a row's or column's height comes from what's in it. Without a layout, there's nothing that says what a wider copy should look like.
+- **Dragging, in one place:** `CopyDrag.tsx` catches a drag in a copy before the item does. The nine kinds of item don't know about copies.
+
+**Cost:**
+- **In an outer copy, Reset takes what the outer component's inner copy has,** not the inner component's own words. Change the inner copy in the outer component to change them all.
+- **What already lay on a component** when this came, such as a note, is in its copies from the next change on that canvas.
+- **Live data and 3D models in many copies** cost each browser as much as that many ordinary ones.
+
+**Revisit when:** people want to swap which component an inner copy follows in one copy of the outer one, or a height of its own.
 
 ## Not done yet
 

@@ -91,7 +91,7 @@ A component is a frame you use more than once, such as a card or a button. You a
 2. Select the frame and choose **Make component** (four diamonds) in the bar.
 3. Choose **Add a linked copy**. It lands beside the component. Add as many as you need, up to 50.
 
-![A component with two linked copies, one with a title of its own](./img/components.jpg)
+![A component with two linked copies: one with a title of its own, one wider and with a task ticked. The button in each follows a component too](./img/components.jpg)
 
 The frame's name shows which is which: a component has four diamonds, a linked copy has one. The [Layers](layers.md) panel shows them too.
 
@@ -101,13 +101,21 @@ AI assistants can make components and add linked copies too, for example to fill
 
 ### Give a copy its own words and colours
 
-Double-click a text in a linked copy to write in it, or select something in it and choose a colour. That's then the copy's own, and stays when you change the component. Everything else in the copy still follows.
+Double-click a text in a linked copy to write in it, or select something in it and choose a colour. That's then the copy's own, and stays when you change the component. So are a sticky note's words, a diagram's text, and what you tick or write in a checklist. Everything else in the copy still follows.
 
-**Reset** takes the component's words and colours again: for one item if that's selected, or for the whole copy if you select its frame.
+**Reset** takes the component's words and colours again: for one item if that's selected, or for the whole copy, with its width, if you select its frame.
+
+### Make a copy wider or narrower
+
+If the component is a [column](#rows-and-columns), or a row with a **Fixed width**, its copies can each have a width of their own. Select the copy by its name and drag the handle on its right side. What's in it is laid out again to fit, and it keeps that width when the component changes.
+
+### Use one component in another
+
+Put a linked copy of a button in a card, and make the card a component. Change the button, and it changes in the card and in every copy of the card. A component can't have a copy of itself in it.
 
 ### What you can't do in a copy
 
-You can't move, resize, add or delete anything in a linked copy by itself. Change the component instead, or detach the copy. Dragging something in a copy moves the whole copy.
+You can't move, resize, add or delete anything in a linked copy by itself, or choose another picture, video, 3D model or live data in it. Change the component instead, or detach the copy. Dragging something in a copy moves the whole copy.
 
 You can still move, delete, hide, lock and comment on a copy. Comments on something in it stay with it when the component changes.
 
@@ -116,7 +124,7 @@ You can still move, delete, hide, lock and comment on a copy. Comments on someth
 
 ### Good to know
 
-- **What copies get:** shapes, text, lines, freeform shapes and frames. Sticky notes, pictures and other items lying on a component stay there, and aren't copied. A component can have up to 100 items, and can't have another component in it yet.
+- **What copies get:** everything that lies in the component, up to 100 items. A 3D model that's still being made comes once it's ready. A component itself can't be in another: use a linked copy of it there.
 - **Adding to it:** drop something in the component, and every copy gets it. A short message says how many. Drag it out, and the copies lose it.
 - **Rows and columns** work in a component. Copies follow its layout.
 - **Deleting a component** tells you how many linked copies will stop following. They stay on the canvas as they are. **Undo** brings the component back, and they follow it again, unless someone has moved or resized something in them since. Those copies are then ordinary frames.

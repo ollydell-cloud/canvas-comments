@@ -190,7 +190,7 @@ channels:
       strokeUpsert: { $ref: "#/components/messages/strokeUpsert" }
       strokeRemove: { $ref: "#/components/messages/strokeRemove" }
       strokesChange: { $ref: "#/components/messages/strokesChange" }
-      shapesChange: { $ref: "#/components/messages/shapesChange" }
+      itemsChange: { $ref: "#/components/messages/itemsChange" }
       videoUpsert: { $ref: "#/components/messages/videoUpsert" }
       videoRemove: { $ref: "#/components/messages/videoRemove" }
       imageUpsert: { $ref: "#/components/messages/imageUpsert" }
@@ -1009,11 +1009,11 @@ operations:
     title: A highlighter stroke was deleted
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/strokeRemove" }]
-  sendShapesChange:
+  sendItemsChange:
     action: send
     title: Linked copies followed their component
     channel: { $ref: "#/channels/socket" }
-    messages: [{ $ref: "#/channels/socket/messages/shapesChange" }]
+    messages: [{ $ref: "#/channels/socket/messages/itemsChange" }]
   sendStrokesChange:
     action: send
     title: Highlighter strokes were erased in part, or an erase was undone or redone
@@ -2291,7 +2291,7 @@ components:
     componentOwn:
       name: component.own
       title: component.own
-      summary: Change what a linked copy's items have of their own (Reset, and undo). Answered with ok; the changes come as shapes.change.
+      summary: Change what a linked copy's items have of their own (Reset, and undo). Answered with ok; the changes come as items.change.
       payload:
         type: object
         additionalProperties: false
@@ -2317,6 +2317,11 @@ components:
                     fill: { $ref: "#/components/schemas/ShapeColor" }
                     stroke: { $ref: "#/components/schemas/ShapeColor" }
                     textColor: { $ref: "#/components/schemas/ShapeColor" }
+                    color: { type: string, description: A note's or highlight's colour. }
+                    title: { type: string }
+                    tasks: { $ref: "#/components/schemas/Checklist/properties/tasks" }
+                    source: { type: string }
+                    w: { type: number, description: "Only for the copy's own frame." }
                 follow: { type: array, items: { $ref: "#/components/schemas/OwnField" }, description: What to take from the component again. }
           requestId: { $ref: "#/components/schemas/RequestId" }
     itemsFlags:
@@ -2969,16 +2974,16 @@ components:
           assistantId: { $ref: "#/components/schemas/Id" }
           by: { $ref: "#/components/schemas/Author" }
           requestId: { $ref: "#/components/schemas/RequestId" }
-    shapesChange:
-      name: shapes.change
-      title: shapes.change
-      summary: Linked copies followed their components after a change by. The shapes removed go; the shapes given are added, changed or back. Never answers a request.
+    itemsChange:
+      name: items.change
+      title: items.change
+      summary: Linked copies followed their components after a change by. The items removed go; the items given, of any kinds, are added, changed or back. Never answers a request.
       payload:
         type: object
-        required: [type, shapes, removed, by]
+        required: [type, items, removed, by]
         properties:
-          type: { const: shapes.change }
-          shapes: { type: array, items: { $ref: "#/components/schemas/Shape" } }
+          type: { const: items.change }
+          items: { type: array, items: { $ref: "#/components/messages/itemsAdded/payload/properties/items/items" } }
           removed: { type: array, items: { $ref: "#/components/schemas/Id" } }
           by: { $ref: "#/components/schemas/Author" }
     strokesChange:
@@ -3599,8 +3604,8 @@ components:
       maximum: 20000
       description: A width or height in world units; a box's from 1, a line's may be 0 or negative.
     OwnField:
-      enum: [text, fill, stroke, textColor]
-      description: What an item of a linked copy can have of its own.
+      enum: [text, fill, stroke, textColor, color, title, tasks, source, w]
+      description: "What an item of a linked copy can have of its own, by its kind: a shape's text, fill, stroke and textColor; a note's text and color; a checklist's title and tasks; a diagram's source; a highlight's color. The copy's own frame can also have a width (w)."
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
@@ -3630,6 +3635,7 @@ components:
                 properties:
                   id: { $ref: "#/components/schemas/Id" }
                   own: { type: array, items: { $ref: "#/components/schemas/OwnField" } }
+                  w: { type: number, description: "The copy's own width, when own has w." }
             - { type: "null" }
         x: { type: number }
         y: { type: number }
