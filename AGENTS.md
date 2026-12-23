@@ -7,6 +7,7 @@ Guidance for AI coding agents and contributors. It's short on purpose, as agents
 Canvas Comments: realtime threaded comments, and items such as notes, shapes and live data, on a shared pan-and-zoom canvas that people and AI assistants change together. One Node service serves the website at `/`, the React client (`/dashboard`, `/c/<id>`, `/widgets`), a WebSocket API at `/ws`, an MCP endpoint at `/mcp` and the docs at `/docs/`. It runs on Railway as a single instance: state is in memory and saved to a volume, or to Postgres. The live data feeds can run as a second service.
 
 - Live: https://canvas-comments-production.up.railway.app (the app is at `/dashboard`, the docs at `/docs/`)
+- Who it's for, what matters now, what it won't do, and the words to use: `PRODUCT.md`. Read it before deciding what to build.
 - How it fits together: `technical/index.md`. What each file is for: `technical/project-structure.md`
 - Why things are the way they are: `DECISIONS.md`. Search it before changing anything structural.
 
@@ -99,6 +100,7 @@ npm run seed         # test users, threads and replies in ./data; --help for opt
 | Scripts, settings or setup | `technical/local-development.md` |
 | Build, hosting, CI or releases | `technical/deployment.md` |
 | The website | `technical/website.md` |
+| A goal, or a new word in the interface | `PRODUCT.md` |
 | A significant decision | A new entry in `DECISIONS.md`, with the next number |
 | A rule or starting point in this file | This file. Keep it short: details go in the docs |
 

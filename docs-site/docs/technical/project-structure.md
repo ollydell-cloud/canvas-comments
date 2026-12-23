@@ -426,6 +426,7 @@ sidebar_label: Project structure
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)
 ├── REVIEWERS.md               A guide for reviewers: the submitted version, where to look first, what came after
 ├── DECISIONS.md               Product and technical decisions, with reasons
+├── PRODUCT.md                 Who the app is for, what matters now, what it won't do, and the words it uses
 ├── AGENTS.md                  Notes for coding agents and contributors
 ├── index.html                 Vite HTML entry
 ├── vite.config.ts             Vite: React, Tailwind, dev proxy
