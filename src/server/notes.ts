@@ -124,7 +124,7 @@ export const NOTE_RULES: ItemRules<StoredNote, NoteChange> = {
   // Its first words, empty for an empty note. Typing is saved as it goes, so an edit's would be half written: edits name none.
   subject: (note, type) => (type === "note.edited" ? undefined : excerpt(note.text)),
   history: { text: "note.edited", color: "note.recoloured", position: "note.moved", order: null },
-  folds: "note.edited", // typing saves a note's text about once a second
+  folds: ["note.edited"], // typing saves a note's text about once a second
 };
 
 /** Whether a deleted note (or diagram) can still be restored. */

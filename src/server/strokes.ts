@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { HIGHLIGHTER_COLORS, type HighlighterColor, LIMITS, type Stroke } from "../shared/protocol.js";
 import { eraseStroke } from "../shared/stroke.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import type { ItemRules } from "./sharedItems.js";
 import { UserError } from "./threads.js";
 
 /** A highlighter stroke as saved: deleted ones are kept for LIMITS.trashTtlMs, for stroke.restore (undo). */
@@ -162,3 +163,19 @@ export function cleanStrokeIds(value: unknown): string[] {
   }
   return [...new Set(value as string[])];
 }
+
+/** What's particular to highlighter strokes when one is changed, deleted or brought back (sharedItems.ts). Erasing, which changes several at once, is in index.ts. */
+export const STROKE_RULES: ItemRules<StoredStroke, StrokeChange> = {
+  kind: "stroke",
+  name: "highlighter stroke",
+  plural: "highlighter strokes",
+  max: LIMITS.strokesMax,
+  update: (stroke, fields, author) => updateStroke(stroke, cleanStrokeFields(fields), author),
+  fromAssistant: (_stroke, { x, y, z }) => ({ x, y, z }),
+  toPublic: publicStroke,
+  // A line has no words, so its own lines in the history leave them out.
+  subject: (_stroke, type) => (type ? undefined : "Highlight"),
+  history: { color: "stroke.recoloured", position: "stroke.moved", order: null },
+  folds: ["stroke.recoloured", "stroke.moved"],
+  leavesComments: true,
+};

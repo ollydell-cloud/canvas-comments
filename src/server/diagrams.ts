@@ -124,5 +124,5 @@ export const DIAGRAM_RULES: ItemRules<StoredDiagram, DiagramChange> = {
   toPublic: publicDiagram,
   subject: (diagram) => excerpt(diagramTitle(diagram.source)),
   history: { source: "diagram.edited", position: "diagram.moved", size: null, order: null },
-  folds: "diagram.edited", // the editor saves the source about once a second
+  folds: ["diagram.edited"], // the editor saves the source about once a second
 };

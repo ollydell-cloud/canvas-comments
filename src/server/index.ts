@@ -109,7 +109,6 @@ import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js"
 import { UploadQuota, waitWords } from "./uploadQuota.js";
 import {
   cleanStrokeColor,
-  cleanStrokeFields,
   cleanStrokeIds,
   cleanStrokePoints,
   cleanStrokeWidth,
@@ -117,8 +116,7 @@ import {
   eraseStrokes,
   publicStroke,
   type StoredStroke,
-  type StrokeChange,
-  updateStroke,
+  STROKE_RULES,
 } from "./strokes.js";
 import {
   CHECKLIST_RULES,
@@ -1643,7 +1641,7 @@ const ROOM: Record<McpItem["kind"], { count(canvasId: string): number; max: numb
   video: { count: (c) => videos.count(c), max: VIDEO_RULES.max, name: VIDEO_RULES.plural },
   widget: { count: (c) => widgets.count(c), max: WIDGET_RULES.max, name: WIDGET_RULES.plural },
   model: { count: (c) => models.count(c), max: LIMITS.modelsMax, name: "3D models" },
-  stroke: { count: (c) => strokes.count(c), max: LIMITS.strokesMax, name: "highlighter strokes" },
+  stroke: { count: (c) => strokes.count(c), max: STROKE_RULES.max, name: STROKE_RULES.plural },
 };
 
 /** Whose request a change answers. */
@@ -1674,12 +1672,13 @@ const ITEM_OUTLET: ItemOutlet<Asker> = {
 };
 
 /** The kinds changed, deleted and brought back in one place, by people and assistants alike (sharedItems.ts). */
-const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget, Asker>> = {
+const SHARED: Record<SharedKind, SharedItems<StoredImage | StoredVideo | StoredDiagram | StoredNote | StoredChecklist | StoredWidget | StoredStroke, Asker>> = {
   image: new SharedItems(IMAGE_RULES, images, ITEM_OUTLET),
   video: new SharedItems(VIDEO_RULES, videos, ITEM_OUTLET),
   diagram: new SharedItems(DIAGRAM_RULES, diagrams, ITEM_OUTLET),
   note: new SharedItems(NOTE_RULES, notes, ITEM_OUTLET),
   checklist: new SharedItems(CHECKLIST_RULES, checklists, ITEM_OUTLET),
+  stroke: new SharedItems(STROKE_RULES, strokes, ITEM_OUTLET),
   // Feeds only the changed widget showed stop, and ones new to the canvas start and are sent to everyone on it.
   widget: new SharedItems(WIDGET_RULES, widgets, ITEM_OUTLET, (canvasId) => {
     const before = feedsOn(canvasId);
@@ -1856,7 +1855,7 @@ async function addMade(canvasId: string, author: string, made: readonly McpItem[
   if (feedsBefore) widgetsChanged(canvasId, feedsBefore);
   if (made.length > 1) return record(canvasId, "items.added", author, { count: made.length }, made[0]!.item.createdAt);
   const f = made[0]!;
-  if (f.kind === "stroke") return recordStrokeChange(f.item, "added", author); // lines drawn in a row are one entry
+  if (f.kind === "stroke") return recordStroke(f.item, "stroke.added", author, f.item.createdAt); // lines drawn in a row are one entry
   const subject = f.kind === "note" ? undefined : itemSubject(f);
   await record(canvasId, `${f.kind}.added`, author, { [`${f.kind}Id`]: f.item.id, ...(subject !== undefined && { subject }) }, f.item.createdAt);
 }
@@ -1992,16 +1991,6 @@ async function applyItemChanges(author: string, canvasId: string, found: McpItem
       for (const c of done) await recordModelChange(model, c, author);
       return true;
     }
-    case "stroke": {
-      // As stroke.update: a stroke carries no pinned comments.
-      const stroke = found.item;
-      const done = updateStroke(stroke, cleanStrokeFields({ x, y, z }), author);
-      if (done.length === 0) return false;
-      await strokes.put(stroke);
-      broadcast({ type: "stroke.upsert", stroke: publicStroke(stroke) }, canvasId);
-      for (const c of done) await recordStrokeChange(stroke, c, author);
-      return true;
-    }
   }
 }
 
@@ -2022,11 +2011,6 @@ async function softDelete(author: string, canvasId: string, f: McpItem): Promise
       broadcast({ type: "model.remove", modelId: f.item.id, by: author }, canvasId);
       await record(canvasId, "model.deleted", author, { modelId: f.item.id, subject: modelSubject(f.item) }, at);
       break;
-    case "stroke":
-      await strokes.put(f.item);
-      broadcast({ type: "stroke.remove", strokeId: f.item.id, by: author }, canvasId);
-      await record(canvasId, "stroke.deleted", author, { strokeId: f.item.id }, at);
-      break;
   }
 }
 
@@ -2045,11 +2029,6 @@ async function bringBack(author: string, canvasId: string, f: McpItem): Promise<
       await models.put(f.item);
       broadcast({ type: "model.upsert", model: publicModel(f.item) }, canvasId);
       await record(canvasId, "model.restored", author, { modelId: f.item.id, subject: modelSubject(f.item) });
-      break;
-    case "stroke":
-      await strokes.put(f.item);
-      broadcast({ type: "stroke.upsert", stroke: publicStroke(f.item) }, canvasId);
-      await record(canvasId, "stroke.restored", author, { strokeId: f.item.id });
       break;
   }
 }
@@ -2434,11 +2413,10 @@ function itemSubject(f: McpItem): string | undefined {
     case "note":
     case "checklist":
     case "widget":
+    case "stroke":
       return SHARED[f.kind].rules.subject(f.item);
     case "model":
       return modelSubject(f.item);
-    case "stroke":
-      return "Highlight";
   }
 }
 
@@ -2810,38 +2788,10 @@ async function recordModelChange(model: StoredModel, change: ModelChange, author
   await record(model.canvasId, type, author, { modelId: model.id, subject: modelSubject(model) }, model.updatedAt);
 }
 
-/** Sends a stroke change to the canvas's clients; the sender's copy carries the request id. */
-function publishStroke(ws: WebSocket, msg: Extract<ServerMessage, { type: "stroke.upsert" | "stroke.remove" | "strokes.change" }>, requestId?: string): void {
-  const canvasId = rooms.get(ws)!;
-  broadcast(msg, canvasId, requestId ? ws : undefined);
-  if (requestId) send(ws, { ...msg, requestId });
-}
-
-/** A highlighter stroke on the connection's canvas, not deleted. */
-function requireStroke(ws: WebSocket, strokeId: unknown) {
-  const canvas = currentCanvas(ws);
-  const stroke = typeof strokeId === "string" ? strokes.find(canvas.id, strokeId) : undefined;
-  if (!stroke || stroke.deletedAt !== null) throw new UserError("That highlighter stroke no longer exists.");
-  return stroke;
-}
-
-/**
- * Records a stroke being drawn or changed. Strokes the same person draws within EDIT_WINDOW_MS
- * of the last entry are one entry, as are recolourings and moves of the same stroke; a new layer order isn't recorded.
- */
-async function recordStrokeChange(stroke: StoredStroke, change: StrokeChange | "added" | "erased", author: string, when?: string): Promise<void> {
-  if (change === "order") return;
-  const type = change === "added" ? "stroke.added" : change === "erased" ? "stroke.erased" : change === "color" ? "stroke.recoloured" : "stroke.moved";
-  const at = when ?? (change === "added" ? stroke.createdAt : stroke.updatedAt);
+/** Records a stroke being drawn or erased, unless the last line in the history says the same of this person, less than EDIT_WINDOW_MS before. */
+async function recordStroke(stroke: StoredStroke, type: "stroke.added" | "stroke.erased", author: string, at: string): Promise<void> {
   const last = (await history.read(stroke.canvasId)).at(-1);
-  if (
-    last?.type === type &&
-    last.by === author &&
-    (type === "stroke.added" || type === "stroke.erased" || last.strokeId === stroke.id) &&
-    Date.parse(at) - Date.parse(last.at) < EDIT_WINDOW_MS
-  ) {
-    return;
-  }
+  if (last?.type === type && last.by === author && Date.parse(at) - Date.parse(last.at) < EDIT_WINDOW_MS) return;
   await record(stroke.canvasId, type, author, { strokeId: stroke.id }, at);
 }
 
@@ -3466,46 +3416,10 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "checklist.delete":
     case "checklist.restore":
       return SHARED.checklist.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
-    case "stroke.update": {
-      const stroke = requireStroke(ws, msg.strokeId);
-      const fields = cleanStrokeFields(msg);
-      const changes = updateStroke(stroke, fields, author);
-      const requestId = cleanRequestId(msg.requestId);
-      if (changes.length === 0) {
-        if (requestId) send(ws, { type: "stroke.upsert", stroke: publicStroke(stroke), requestId });
-        return;
-      }
-      await strokes.put(stroke);
-      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
-      for (const change of changes) await recordStrokeChange(stroke, change, author);
-      return;
-    }
-    case "stroke.delete": {
-      const stroke = requireStroke(ws, msg.strokeId);
-      stroke.deletedAt = new Date().toISOString();
-      stroke.deletedBy = author;
-      await strokes.put(stroke);
-      publishStroke(ws, { type: "stroke.remove", strokeId: stroke.id, by: author }, cleanRequestId(msg.requestId));
-      await record(stroke.canvasId, "stroke.deleted", author, { strokeId: stroke.id }, stroke.deletedAt);
-      return;
-    }
-    case "stroke.restore": {
-      const canvas = currentCanvas(ws);
-      const stroke = typeof msg.strokeId === "string" ? strokes.find(canvas.id, msg.strokeId) : undefined;
-      const requestId = cleanRequestId(msg.requestId);
-      if (stroke && stroke.deletedAt === null) {
-        if (requestId) send(ws, { type: "stroke.upsert", stroke: publicStroke(stroke), requestId }); // already back
-        return;
-      }
-      if (!stroke || !restorable(stroke)) throw new UserError("That highlighter stroke was deleted too long ago to bring back.");
-      if (strokes.count(canvas.id) >= LIMITS.strokesMax) throw new UserError(`A canvas can hold at most ${LIMITS.strokesMax} highlighter strokes.`);
-      stroke.deletedAt = null;
-      stroke.deletedBy = null;
-      await strokes.put(stroke);
-      publishStroke(ws, { type: "stroke.upsert", stroke: publicStroke(stroke) }, requestId);
-      await record(canvas.id, "stroke.restored", author, { strokeId: stroke.id });
-      return;
-    }
+    case "stroke.update":
+    case "stroke.delete":
+    case "stroke.restore":
+      return SHARED.stroke.handle(currentCanvas(ws).id, msg, author, { ws, requestId: cleanRequestId(msg.requestId) });
     case "image.update":
     case "image.delete":
     case "image.restore":
@@ -3771,8 +3685,12 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         stroke.deletedBy = author;
       }
       await strokes.putAll(canvas.id, added);
-      publishStroke(ws, { type: "strokes.change", strokes: added.map(publicStroke), removed: [...gone], by: author }, cleanRequestId(msg.requestId));
-      await recordStrokeChange(cut[0]!, "erased", author, now.toISOString());
+      ITEM_OUTLET.publish(
+        canvas.id,
+        { type: "strokes.change", strokes: added.map(publicStroke), removed: [...gone], by: author },
+        { ws, requestId: cleanRequestId(msg.requestId) },
+      );
+      await recordStroke(cut[0]!, "stroke.erased", author, now.toISOString());
       return;
     }
     case "strokes.swap": {
@@ -3800,10 +3718,14 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         s.deletedBy = author;
       }
       await strokes.putAll(canvas.id, []);
-      publishStroke(ws, { type: "strokes.change", strokes: back.map(publicStroke), removed: away.map((s) => s.id), by: author }, cleanRequestId(msg.requestId));
+      ITEM_OUTLET.publish(
+        canvas.id,
+        { type: "strokes.change", strokes: back.map(publicStroke), removed: away.map((s) => s.id), by: author },
+        { ws, requestId: cleanRequestId(msg.requestId) },
+      );
       // Undoing an erase brings strokes back; redoing it erases again.
       if (back.length > 0) await record(canvas.id, "stroke.restored", author, { strokeId: back[0]!.id }, at);
-      else await recordStrokeChange(away[0]!, "erased", author, at);
+      else await recordStroke(away[0]!, "stroke.erased", author, at);
       return;
     }
     case "diagram.update":

@@ -221,7 +221,7 @@ export const CHECKLIST_RULES: ItemRules<StoredChecklist, ChecklistChange> = {
     ticked: "checklist.ticked",
     unticked: "checklist.unticked",
   },
-  folds: "checklist.edited", // typing in a checklist saves it about once a second
+  folds: ["checklist.edited"], // typing in a checklist saves it about once a second
 };
 
 /**

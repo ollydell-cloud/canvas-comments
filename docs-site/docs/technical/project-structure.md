@@ -52,7 +52,7 @@ sidebar_label: Project structure
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists, and CHECKLIST_RULES for sharedItems.ts
 │   │   ├── checklists.test.ts Tests for the checklist rules
-│   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change
+│   │   ├── strokes.ts         Highlighter stroke rules: cleaning its points, colour and thickness, fitting its box, erasing, change, and STROKE_RULES for sharedItems.ts
 │   │   ├── savingOnce.test.ts  Tests for writing each file once when many items change
 │   │   ├── strokes.test.ts    Tests for the highlighter stroke rules
 │   │   ├── videos.ts          Video rules: a link only from YouTube, Vimeo, Loom, Google Drive or a video file, in its canonical form; sizes, create, change, and VIDEO_RULES for sharedItems.ts
@@ -69,7 +69,7 @@ sidebar_label: Project structure
 │   │   ├── shapes.test.ts     Tests for the shape rules
 │   │   ├── items.ts           Several items of any kinds at once (items.create, items.update, items.delete, items.restore): cleaning the lists, each kind's own message, carrying on past one that fails
 │   │   ├── items.test.ts      Tests for them
-│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back pictures, videos, diagrams, notes, checklists and widgets, by people and assistants; ItemRules: what differs between the kinds
+│   │   ├── sharedItems.ts     SharedItems: one path for changing, deleting and bringing back every kind of item but shapes and 3D models, by people and assistants; ItemRules: what differs between the kinds
 │   │   ├── sharedItems.test.ts Tests for the order a change is done in, edits that share a history line, and sizes given by assistants
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
 │   │   ├── testkit.ts         Test helpers for it: TestServer (index.ts in its own process), Person and Assistant (not built)

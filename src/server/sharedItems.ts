@@ -6,13 +6,13 @@ import { UserError } from "./threads.js";
 /**
  * One path for changing, deleting and bringing back an item, whoever does it: a person's message or
  * an assistant's tool. What differs between kinds is its ItemRules, in the kind's own file
- * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts); what's the same for every kind is here.
- * Pictures, videos, diagrams, notes, checklists and widgets so far; the other kinds still have a copy for each in index.ts. See
+ * (IMAGE_RULES in images.ts, VIDEO_RULES in videos.ts, DIAGRAM_RULES in diagrams.ts, NOTE_RULES in notes.ts, CHECKLIST_RULES in checklists.ts, WIDGET_RULES in widgets.ts, STROKE_RULES in strokes.ts); what's the same for every kind is here.
+ * Every kind but shapes and 3D models, which still have a copy for each in index.ts. See
  * DECISIONS.md (152).
  */
 
 /** The kinds that work this way. */
-export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget";
+export type SharedKind = "image" | "video" | "diagram" | "note" | "checklist" | "widget" | "stroke";
 
 /** What every stored item has. */
 export interface StoredItem {
@@ -37,7 +37,7 @@ export const EDIT_WINDOW_MS = 2 * 60_000;
 /** What an update changed: its name, or that with what to say of it in the history (`to`: the task that was ticked). */
 export type ItemChange<C extends string> = C | { change: C; to: string };
 
-/** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments). */
+/** What's particular to a kind of item. `S`: as it's stored; `C`: what an update can change ("position" moves its comments, unless `leavesComments`). */
 export interface ItemRules<S extends StoredItem, C extends string = string> {
   readonly kind: SharedKind;
   /** What people call one, and several: "picture", "pictures". */
@@ -57,8 +57,10 @@ export interface ItemRules<S extends StoredItem, C extends string = string> {
   subject(item: S, type?: HistoryType): string | undefined;
   /** The history's line for each change; null for one that isn't recorded. */
   readonly history: Readonly<Record<C, HistoryType | null>>;
-  /** The history's line that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
-  readonly folds?: HistoryType;
+  /** The history's lines that several edits share: one person's to one item, each within EDIT_WINDOW_MS of the line. For what's saved as it's typed. */
+  readonly folds?: readonly HistoryType[];
+  /** Whether comments pinned to an item stay where they are when it's moved: only highlighter strokes'. */
+  readonly leavesComments?: boolean;
 }
 
 /** Where the items are kept: a CanvasItemStore (store.ts). */
@@ -113,7 +115,7 @@ export class SharedItems<S extends StoredItem, To> {
     await this.store.put(item);
     this.outlet.publish(item.canvasId, this.upsert(item), to);
     after();
-    if (changes.includes("position")) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
+    if (changes.includes("position") && !this.rules.leavesComments) await this.outlet.movePinned(item.canvasId, item.id, item.x - x, item.y - y);
     for (const c of changes) {
       const { change, to: said } = typeof c === "string" ? { change: c, to: undefined } : c;
       const type = this.rules.history[change];
@@ -184,7 +186,7 @@ export class SharedItems<S extends StoredItem, To> {
 
   /** Whether a change belongs to the history's last line: the same edit, by the same person, a moment ago. */
   private async folded(item: S, type: HistoryType, author: string): Promise<boolean> {
-    if (type !== this.rules.folds) return false;
+    if (!this.rules.folds?.includes(type)) return false;
     const last = await this.outlet.lastRecorded(item.canvasId);
     return last?.type === type && last[this.idField] === item.id && last.by === author && Date.parse(item.updatedAt) - Date.parse(last.at) < EDIT_WINDOW_MS;
   }
