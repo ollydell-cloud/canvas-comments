@@ -104,6 +104,29 @@ describe("selecting", () => {
     await shows(layer(bo, "Box"));
   });
 
+  it("a note's and a shape's text box has the keyboard as soon as it's there, so no letter is a shortcut", async () => {
+    const { bo, ids } = await bosCanvas("Box");
+    // Each text box as it comes, and whether it has the keyboard. (In the page, whose types the tests don't have.)
+    await bo.evaluate(`
+      seen = [];
+      const known = new WeakSet();
+      new MutationObserver(() => {
+        for (const box of document.querySelectorAll("textarea[aria-label$=' text']")) {
+          if (!known.has(box)) seen.push(box.getAttribute("aria-label") + ": " + (document.activeElement === box));
+          known.add(box);
+        }
+      }).observe(document.body, { subtree: true, childList: true });
+    `);
+    const box = await boxOf(bo, ids.Box);
+    await bo.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await shows(bo.getByLabel("Rectangle text"));
+    await bo.keyboard.press("Escape");
+    await bo.keyboard.press("n");
+    await bo.keyboard.press("n");
+    await shows(bo.getByLabel("Sticky note text"));
+    expect(await bo.evaluate("seen")).toEqual(["Rectangle text: true", "Sticky note text: true"]);
+  });
+
   it("several, by Shift, a rectangle or all of them, leaves out what's locked", async () => {
     const { bo, olga, ids } = await bosCanvas("Milk", "Checklist", "Box", "Riders");
     await click(bo, ids.Milk);

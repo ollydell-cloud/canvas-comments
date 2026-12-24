@@ -1,4 +1,4 @@
-import { memo, use, useEffect, useRef, useState } from "react";
+import { memo, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LIMITS, NOTE_COLORS, NOTE_SIZE, type Note, type NoteColor } from "../../shared/protocol.js";
 import type { CanvasItem } from "./items.js";
 import { WorldContext } from "./world.js";
@@ -234,13 +234,14 @@ function NoteEditor({ note, session, onText, onStopEdit }: { note: Note; session
     flushRef.current = flush;
   });
 
-  useEffect(() => {
+  // Before it's drawn: a letter typed sooner would be a shortcut, and N adds another note.
+  useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
     box.focus({ preventScroll: true });
     box.setSelectionRange(box.value.length, box.value.length);
-    return () => flushRef.current(); // leaving with unsaved typing: save it
   }, []);
+  useEffect(() => () => flushRef.current(), []); // leaving with unsaved typing: save it
 
   const change = (value: string) => {
     setText(value);
