@@ -20,6 +20,7 @@ import { type ConnectionStatus, useRealtime } from "./useRealtime.js";
 import { CloseButton } from "./CloseButton.js";
 import { ShareDialog, shareCanvas } from "./Share.js";
 import { CanvasOptionsDialog } from "./CanvasOptions.js";
+import { OpenFileButton, useCanvasDownload } from "./CanvasFiles.js";
 
 const STATUS_DOT = { open: "text-[#2f9e44]", connecting: "text-[#e8a317]", closed: "text-danger", offline: "text-danger" } as const;
 const STATUS_TEXT = { open: "Live", connecting: "Connecting…", closed: "Reconnecting…", offline: "Offline" } as const;
@@ -183,9 +184,12 @@ export function CanvasIndex({ author, color, onChange, signedIn }: User) {
                   <h2 id="canvases-heading" className="text-xl font-semibold">
                     Canvases{rt.canvases && <span className="ml-2 text-base font-normal text-muted">{shown.length}</span>}
                   </h2>
-                  <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
-                    <span aria-hidden="true">+ </span>Create new
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <OpenFileButton disabled={rt.status !== "open"} openCanvas={rt.openCanvas} onOpened={(canvas) => navigate(canvasPath(canvas.id))} />
+                    <button className={btn} onClick={() => setCreating("blank")} aria-haspopup="dialog">
+                      <span aria-hidden="true">+ </span>Create new
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
@@ -706,7 +710,8 @@ interface CanvasMenuProps {
 
 /**
  * The ⋯ menu on a canvas, on the dashboard and next to the name on the canvas's page: open it in
- * a new tab (dashboard), rename it, its background and grid (its page), share it, copy its link (dashboard), and for its owner, lock
+ * a new tab (dashboard), rename it, its background and grid (its page), share it, copy its link (dashboard), copy it, download it as
+ * a file, and for its owner, lock
  * or unlock and delete it. On the dashboard it sits above the stretched link, so clicking it
  * doesn't open the canvas.
  */
@@ -719,6 +724,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
   // Back to ⋯ once the dialog has closed: closing a modal returns focus to what had it before,
   // the menu item, which is gone by then.
   const refocus = () => requestAnimationFrame(() => button.current?.focus());
+  const { download, notice } = useCanvasDownload(canvas);
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const owner = canvas.createdBy === actions.me;
@@ -782,10 +788,12 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
           {item("Share…", () => shareCanvas(canvas.name, url, () => setDialog("share")))}
           {actions.onCopyLink && item("Copy link", () => actions.onCopyLink?.(canvas))}
           {item("Copy this canvas", () => actions.onCopy(canvas.id), false, actions.disabled)}
+          {item("Download as a file", download, false, actions.disabled)}
           {owner && item(canvas.locked ? "Unlock" : "Lock", () => actions.onLock(canvas.id, !canvas.locked), false, actions.disabled)}
           {owner && item("Delete…", () => setDialog("delete"), true, actions.disabled)}
         </span>
       )}
+      {notice}
       <RenameDialog
         open={dialog === "rename"}
         name={canvas.name}

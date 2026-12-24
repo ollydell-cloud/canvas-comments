@@ -51,4 +51,28 @@ describe("the dashboard", () => {
     await gone(bo.getByRole("button", { name: "Actions for Plans", exact: true }));
     await expect.poll(() => bo.getByRole("button", { name: "Actions for Copy of Plans" }).count(), polling).toBe(1);
   });
+
+  it("downloads a canvas as a file, and opens it as another canvas, which someone else sees too", async () => {
+    const address = `/c/${await app.server.canvas("Olga")}`;
+    const bo = await app.open("Bo", address);
+    await isLive(bo);
+    await addNote(bo, 300, 250, "Buy milk");
+    await bo.getByRole("button", { name: "Actions for Test canvas" }).click();
+    const [download] = await Promise.all([bo.waitForEvent("download"), bo.getByRole("menuitem", { name: "Download as a file" }).click()]);
+    expect(download.suggestedFilename()).toBe("Test canvas.canvas.json");
+    const file = await download.path();
+
+    const eve = await app.open("Eve", "/dashboard");
+    await isLive(eve);
+    const picker = eve.getByLabel("Canvas file");
+    await picker.setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from("[]") });
+    await shows(eve.getByRole("alert").getByText("That isn't a canvas file."));
+    await picker.setInputFiles(file);
+    await eve.waitForURL((url) => url.pathname.startsWith("/c/") && url.pathname !== address);
+    const made = new URL(eve.url()).pathname;
+    app.server.owns(made.slice("/c/".length), "Eve");
+    await shows(noteWith(eve, "Buy milk"));
+    await bo.goto(`${app.server.url}${made}`);
+    await shows(noteWith(bo, "Buy milk"));
+  });
 });

@@ -40,7 +40,7 @@ When two good options compete, these decide.
 | 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread |
 | 3 | **Several assistants at once** | Partly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several isn't built |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** what people ask for once they use components |
-| 5 | **A canvas as a file** | Not started: export and import a whole canvas as one file |
+| 5 | **A canvas as a file** | Partly: download a whole canvas as one file, and open it as a new one. **Next:** assistants doing the same |
 | 6 | **Designs to and from code** | Waiting. It's the biggest step, and the furthest from comments: a frame as HTML or React, and a web page as editable items |
 | 7 | **Thousands of items** | Not started, and not needed until canvases get that big |
 

@@ -44,6 +44,7 @@ Each canvas has a **⋯** button, on the dashboard and next to its name at the t
 - **Share…**: its link and the code to embed it. See [Share a canvas](#share-a-canvas).
 - **Copy link** (dashboard only): copies the canvas's address, to send to someone.
 - **Copy this canvas**: makes your own copy. See [Copy a canvas](#copy-a-canvas).
+- **Download as a file**: saves the whole canvas on your device. See [Save a canvas as a file](#save-a-canvas-as-a-file).
 - **Lock** or **Unlock**, and **Delete…**: only on your own canvases. See [Your own canvases](#your-own-canvases).
 
 ## Create a canvas
@@ -110,6 +111,26 @@ Select **Copy this canvas** in a canvas's **⋯** menu, on the canvas or on the 
 
 The copy has the same items, sticky notes, diagrams, pictures, background and robot users as the original, but none of its comments, and its history starts when you made it. You can copy any canvas, even a locked one; the copy isn't locked. Changing the copy doesn't change the original.
 
+## Save a canvas as a file
+
+A canvas can be one file, to keep as a copy of your own, to send to someone, or to open in another copy of the app.
+
+![The ⋯ menu open on a canvas, with Download as a file](img/download-canvas.jpg)
+
+**To save one,** select **Download as a file** in the canvas's **⋯** menu, on the canvas or on the dashboard. The file is named after the canvas and ends in `.canvas.json`. You can do this with any canvas that you can open.
+
+**To open one,** select **Open a file…** on the dashboard, and choose the file. It opens as a new canvas, which is yours. It never changes a canvas that's there already.
+
+**In the file:** everything on the canvas, with its pictures and 3D models, its frames, components and linked copies, what's hidden or locked, and the background and grid. Videos stay links, and live data starts again when the canvas opens.
+
+**Not in it:** comments, history, conversations with assistants, who made what, and robot users. The new canvas isn't locked, even if the first one was.
+
+- A file can be at most 100 MB. If a canvas has more pictures and 3D models than that, the app says so.
+- Pictures and 3D models that the app doesn't have yet count towards [what you can add in a day](pictures.md#which-pictures-work).
+- If something is wrong with a file, no canvas is made, and a message says what it is.
+
+Anyone you give the file to can read what's in it.
+
 ## Your own canvases
 
 The person who creates a canvas is its owner. The owner can lock and delete it from its **⋯** menu, on the canvas or on the dashboard. **Demo canvas** has no owner, so it can't be locked or deleted.
@@ -137,7 +158,7 @@ Select **History** at the top of a canvas. A panel opens on the right with every
 
 ![The History panel beside the canvas, listing who started and replied to each thread](img/history.jpg)
 
-- the canvas being created, renamed, locked and unlocked, and its background, grid and snap to grid being changed;
+- the canvas being created, copied or opened from a file, renamed, locked and unlocked, and its background, grid and snap to grid being changed;
 - threads being started, moved, resolved, reopened and deleted, including **Resolve all**;
 - replies, edits and deleted comments.
 

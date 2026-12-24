@@ -60,6 +60,8 @@ import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } fro
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { canStretch, Homes, type Join, layOut, newFrameSide, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
+import { canvasFileName } from "../shared/canvasFile.js";
+import { ReadFiles, readCanvasFile, writeCanvasFile } from "./canvasFiles.js";
 import { canvasSummaries, requireUnlocked, wallpaperFiles } from "./canvases.js";
 import {
   AssistantStore,
@@ -474,6 +476,105 @@ const MODEL_UPLOAD: UploadKind = {
 const quotaUsed = (retryAfterS: number) =>
   `added ${UPLOAD_QUOTA_MB} MB of files in the last day, the most one person can. Try again in ${waitWords(retryAfterS)}.`;
 
+/** A request's whole body, or null once it has been answered: it's over `bytesMax`, or the browser went away. */
+async function bodyOf(req: http.IncomingMessage, res: http.ServerResponse, bytesMax: number, tooBig: string): Promise<Buffer | null> {
+  if (Number(req.headers["content-length"]) > bytesMax) {
+    res.setHeader("connection", "close");
+    sendJson(res, 413, { error: tooBig });
+    return null;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    for await (const chunk of req as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > bytesMax) {
+        res.setHeader("connection", "close");
+        sendJson(res, 413, { error: tooBig });
+        req.destroy();
+        return null;
+      }
+      chunks.push(chunk);
+    }
+  } catch {
+    return null;
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Whether they may: if not, it's answered. */
+function mayUseCanvasFiles(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "canvasFiles");
+  if (allowed.ok) return true;
+  res.setHeader("retry-after", String(allowed.retryAfterS));
+  sendJson(res, 429, { error: `Too many canvas files at once. Try again in ${allowed.retryAfterS} s.` });
+  return false;
+}
+
+/** Files that have been read, waiting for canvas.open. */
+const readFiles = new ReadFiles();
+
+/**
+ * Reads a canvas file without its pictures and 3D models, and answers { openId } for canvas.open. Only that makes the
+ * canvas: a connection knows who someone is who only typed a name, and a request doesn't.
+ */
+async function takeCanvasFile(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const origin = originOf(req.headers);
+  if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
+  if (!mayUseCanvasFiles(req, res)) return;
+  const data = await bodyOf(req, res, LIMITS.canvasDocumentBytesMax, "That file has too much in it.");
+  if (!data) return;
+  try {
+    let value: unknown;
+    try {
+      value = JSON.parse(data.toString("utf8"));
+    } catch {
+      throw new UserError("That isn't a canvas file, or it's damaged.");
+    }
+    const opened = await readCanvasFile(value, {
+      make: (msg) => makeItem("", "", msg),
+      boxes: (items) => boxesWith(items as McpItem[]),
+      most: ROOM,
+      hasUpload: (name) => uploads.has(name),
+    });
+    sendJson(res, 200, { openId: readFiles.add(opened, data.length) });
+  } catch (err) {
+    if (err instanceof UserError) return sendJson(res, 422, { error: err.message });
+    console.error("Couldn't read a canvas file:", err);
+    sendJson(res, 500, { error: "The file couldn't be read. Try again." });
+  }
+}
+
+/** Sends a canvas as a file: as it is now, whatever happens to it meanwhile. */
+async function sendCanvasFile(req: http.IncomingMessage, res: http.ServerResponse, canvasId: string): Promise<void> {
+  if (!canvases.get(canvasId)) return sendJson(res, 404, { error: "That canvas no longer exists." });
+  if (!mayUseCanvasFiles(req, res)) return;
+  try {
+    // Between two changes: a layout's items move together.
+    const now = await itemTurns.run(canvasId, async () => {
+      const canvas = canvases.get(canvasId);
+      return canvas && structuredClone({ canvas, items: liveItems(canvasId) });
+    });
+    if (!now) return sendJson(res, 404, { error: "That canvas no longer exists." });
+    const file = await writeCanvasFile(now.canvas, now.items, uploads);
+    res.writeHead(200, {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": file.length,
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(canvasFileName(now.canvas.name)).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    });
+    if (req.method === "HEAD") return void res.end();
+    await file.writeTo(res);
+    res.end();
+  } catch (err) {
+    if (res.headersSent) return void res.destroy(); // cut off, so the browser knows it isn't whole
+    if (err instanceof UserError) return sendJson(res, 422, { error: err.message });
+    console.error("Couldn't write a canvas file:", err);
+    sendJson(res, 500, { error: "The file couldn't be made. Try again." });
+  }
+}
+
 /**
  * Keeps an uploaded file (UploadStore) and answers { file: <its name> }. From this site's pages
  * only, at most the kind's size, and only what its check takes. Anyone can upload, as anyone can
@@ -482,35 +583,17 @@ const quotaUsed = (retryAfterS: number) =>
  * Each person (a signed-in account, or else the visitor's address) may add UPLOAD_QUOTA_MB of new
  * files a day (uploadQuota); a file the server already has costs nothing.
  */
-async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, kind: UploadKind): Promise<void> {
+async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, kind: UploadKind, limit: "uploads" | "fileUploads"): Promise<void> {
   const origin = originOf(req.headers);
   if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
-  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "uploads");
+  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), limit);
   if (!allowed.ok) {
     res.setHeader("retry-after", String(allowed.retryAfterS));
     return sendJson(res, 429, { error: `Too many ${kind.one}s at once. Try again in ${allowed.retryAfterS} s.` });
   }
   const tooBig = `${kind.many} can be at most ${kind.bytesMax / 1024 / 1024} MB.`;
-  if (Number(req.headers["content-length"]) > kind.bytesMax) {
-    res.setHeader("connection", "close");
-    return sendJson(res, 413, { error: tooBig });
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  try {
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > kind.bytesMax) {
-        res.setHeader("connection", "close");
-        sendJson(res, 413, { error: tooBig });
-        return void req.destroy();
-      }
-      chunks.push(chunk);
-    }
-  } catch {
-    return; // the browser went away
-  }
-  const data = Buffer.concat(chunks);
+  const data = await bodyOf(req, res, kind.bytesMax, tooBig);
+  if (!data) return;
   const checked = kind.check(data);
   if ("problem" in checked) return sendJson(res, 415, { error: checked.problem });
   const { type } = checked;
@@ -624,8 +707,12 @@ const server = http.createServer(async (req, res) => {
   }
   // An image file for a picture on a canvas: its bytes, as the body. Kept by its content and answered
   // with its name, { file }, for image.create, which checks who may add it where.
-  if (url.pathname === "/api/images" && req.method === "POST") return takeUpload(req, res, IMAGE_UPLOAD);
-  if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD);
+  // Those of a canvas opened from a file come one after another, so they have a limit of their own.
+  const uploadLimit = url.searchParams.get("for") === "canvas-file" ? "fileUploads" : "uploads";
+  if (url.pathname === "/api/images" && req.method === "POST") return takeUpload(req, res, IMAGE_UPLOAD, uploadLimit);
+  if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD, uploadLimit);
+  // A canvas's file without its pictures and 3D models, which were sent before it: read, and kept for canvas.open.
+  if (url.pathname === "/api/canvas-files" && req.method === "POST") return takeCanvasFile(req, res);
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
   // An uploaded image file. Its name is its content's hash, so it can be cached for good.
@@ -668,6 +755,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: "No such model" });
     }
   }
+
+  // A canvas as one file, to keep or open elsewhere (canvasFiles.ts). Anyone who can open the canvas can have it.
+  const canvasFile = /^\/api\/canvases\/([\w-]+)\/file$/.exec(url.pathname);
+  if (canvasFile) return sendCanvasFile(req, res, canvasFile[1]!);
 
   // A canvas's thumbnail. Its address carries ?v=<when it was saved>, so it can be cached for good.
   const thumbnail = /^\/thumbnails\/([\w-]+)$/.exec(url.pathname);
@@ -769,6 +860,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "agent.undo": "actions",
   "canvas.create": "canvases",
   "canvas.copy": "canvases",
+  "canvas.open": "canvases",
   "canvas.rename": "actions",
   "canvas.lock": "actions",
   "canvas.options": "actions",
@@ -3530,6 +3622,11 @@ const CANVAS_SERVER: CanvasServer<Asker> = {
   history,
   thumbnails,
   hasUpload: (file) => uploads.has(file),
+  takeFile: (id) => readFiles.take(id),
+  fill: (canvasId, author, items) =>
+    withLayouts(author, canvasId, async () => {
+      for (const kind of new Set(items.map((f) => f.kind))) await saveItems(canvasId, kind, items as McpItem[]);
+    }),
   requireCanvas,
   isOn: ({ ws }, canvasId) => rooms.get(ws) === canvasId,
   addTemplateThumbnail,
@@ -3955,7 +4052,7 @@ const heartbeat = setInterval(() => {
   if (Date.now() - uploadsPrunedAt > UPLOAD_PRUNE_EVERY_MS) {
     uploadsPrunedAt = Date.now();
     uploads
-      .prune(new Set([...images.files(), ...models.files(), ...wallpaperFiles(canvases.list())]), UPLOAD_GRACE_MS)
+      .prune(new Set([...images.files(), ...models.files(), ...wallpaperFiles(canvases.list()), ...readFiles.uploads()]), UPLOAD_GRACE_MS)
       .catch((err) => console.error("Couldn't prune uploaded pictures:", err));
   }
 }, 30_000);

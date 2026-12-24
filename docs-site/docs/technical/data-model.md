@@ -626,7 +626,7 @@ Every change to a canvas is recorded, for its **History** panel:
 ```ts
 interface HistoryEntry {
   id: string;
-  type: HistoryType;   // canvas.created, canvas.copied (from: the original's name), canvas.renamed, canvas.locked, canvas.unlocked,
+  type: HistoryType;   // canvas.created, canvas.copied (from: the original's name), canvas.opened (from a file), canvas.renamed, canvas.locked, canvas.unlocked,
                        // canvas.background, canvas.wallpaper and canvas.grid (from, to: the names, "Default" → "Sky", "None" → "Aurora", "Dots" → "Lines"), canvas.snap (to: "on" or "off"), thread.created,
                        // thread.moved, thread.resolved, thread.reopened, threads.resolved, threads.reopened,
                        // thread.deleted, thread.restored, comment.added, comment.edited, comment.deleted,

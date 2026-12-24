@@ -37,7 +37,7 @@ info:
     ## Rate limits
 
     Per visitor (IP address): 10 open connections; `thread.create` bursts of 5 then 5 a minute;
-    `canvas.create` and `canvas.copy` bursts of 3 then 3 a minute (together); `hello` and other changes bursts of 30 then 30 a
+    `canvas.create`, `canvas.copy` and `canvas.open` bursts of 3 then 3 a minute (together); `hello` and other changes bursts of 30 then 30 a
     minute (a `threads.resolve` counts once); `cursor` 60 a second, dropped silently beyond that;
     `typing` unlimited. Exceeding a limit returns `error` ("… Try again in N s."), except too many
     connections, which closes the socket with code 1008.
@@ -86,6 +86,7 @@ channels:
       hello: { $ref: "#/components/messages/hello" }
       canvasCreate: { $ref: "#/components/messages/canvasCreate" }
       canvasCopy: { $ref: "#/components/messages/canvasCopy" }
+      canvasOpen: { $ref: "#/components/messages/canvasOpen" }
       canvasRename: { $ref: "#/components/messages/canvasRename" }
       canvasLock: { $ref: "#/components/messages/canvasLock" }
       canvasOptions: { $ref: "#/components/messages/canvasOptions" }
@@ -249,6 +250,16 @@ operations:
     title: Copy a canvas
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/canvasCopy" }]
+    reply:
+      channel: { $ref: "#/channels/socket" }
+      messages:
+        - $ref: "#/channels/socket/messages/canvasUpsert"
+        - $ref: "#/channels/socket/messages/error"
+  receiveCanvasOpen:
+    action: receive
+    title: Make a canvas from a file
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/canvasOpen" }]
     reply:
       channel: { $ref: "#/channels/socket" }
       messages:
@@ -1210,6 +1221,23 @@ components:
           requestId: { $ref: "#/components/schemas/RequestId" }
       examples:
         - payload: { type: canvas.copy, canvasId: demo, requestId: r1 }
+    canvasOpen:
+      name: canvas.open
+      title: canvas.open
+      summary: Make a canvas from a file. The sender owns it.
+      description: >-
+        The file is sent first, with POST /api/canvas-files, which checks it and answers the openId. It works once, within 5
+        minutes. Answered with canvas.upsert for the new canvas; its history starts with canvas.opened.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, openId]
+        properties:
+          type: { const: canvas.open }
+          openId: { type: string, format: uuid }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+      examples:
+        - payload: { type: canvas.open, openId: 7c9e6679-7425-40de-944b-e07fc1f90ae7, requestId: r1 }
     canvasRename:
       name: canvas.rename
       title: canvas.rename
@@ -3944,6 +3972,7 @@ components:
       enum:
         - canvas.created
         - canvas.copied
+        - canvas.opened
         - canvas.renamed
         - canvas.locked
         - canvas.unlocked

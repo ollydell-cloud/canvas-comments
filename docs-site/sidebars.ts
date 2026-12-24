@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
     "technical/mcp",
     "technical/ai-assistant",
     "technical/canvas",
+    "technical/canvas-file",
     "technical/live-data",
     "technical/client",
     "technical/deployment",
