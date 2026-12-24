@@ -1159,7 +1159,12 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
             "path: a freeform shape or line through points. Default rect, or path when points are given.",
         ),
       rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
-      fill: z.string().max(7).nullable().optional().describe("The fill of a box or closed path, like #dbeafe, or null for none."),
+      fill: z
+        .string()
+        .max(7)
+        .nullable()
+        .optional()
+        .describe("The fill of a box or closed path, like #dbeafe, or null for none. A new one given a fill has no outline unless you give that too."),
       stroke: z
         .string()
         .max(7)
@@ -1699,6 +1704,13 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
   return tools;
 }
 
+/**
+ * A new shape's style without the default outline, when an assistant chose the fill and said nothing of an outline: the
+ * default is the blue that goes with the default fill, and looks like a mistake around any other.
+ */
+const withoutDefaultOutline = (style: ShapeStyle): ShapeStyle =>
+  style.fill && style.stroke === undefined && style.strokeWidth === undefined ? { ...style, stroke: null } : style;
+
 /** add_item's arguments as the item for its kind: fields of other kinds are refused, so a mistake isn't silently ignored. */
 export function newItem(args: {
   kind: AddKind;
@@ -1770,7 +1782,19 @@ export function newItem(args: {
       others(["w", "h", "text", "style", "layout", "points", "closed", "smooth", "corners"]);
       if (style?.fill && points && !closed) throw new UserError("An open line has no fill: set closed to true for a filled shape.");
       if (!points && (smooth !== undefined || corners)) throw new UserError("Only a freeform shape is smooth: give its points.");
-      return { kind, x, y, w, h, text, style, layout, points, curves: points && pathCurves(points, closed, smooth, corners), closed };
+      return {
+        kind,
+        x,
+        y,
+        w,
+        h,
+        text,
+        style: style && withoutDefaultOutline(style),
+        layout,
+        points,
+        curves: points && pathCurves(points, closed, smooth, corners),
+        closed,
+      };
     case "model":
       others(["w", "h", "model", "look"]);
       if (model === undefined) throw new UserError("A 3D model needs model, its id in the library: list_models has them.");

@@ -1992,7 +1992,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **One kind of assistant:** a mix spends on services the person didn't name.
 
 **Cost:**
-- **Not measured with a real AI service yet.** Speed is the reason for it, and that's unproven. The server logs each job's requests and time for this.
+- **Speed is the reason for it, and that's unproven.** In the first trial with a real key (24 Dec 2026, one bakery page each way), one assistant took 15 s for 10 items, and a split job 24 s for 21. That's one run of each, and the pages differ too much to settle it. The server logs each job's requests and time.
 - **Parts can clash in looks:** helpers don't see each other's work. The lead gives them a common look, and evens it out after.
 - **Every new tool that changes items must check the frame,** as `claimToChange()` and `requireInFrame()` do.
 - **Lost on restart,** like every turn.

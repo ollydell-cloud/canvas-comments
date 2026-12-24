@@ -365,6 +365,17 @@ describe("newItem", () => {
     });
   });
 
+  it("gives a shape with a fill of its own no outline, unless it's given one", () => {
+    const style = (given: NonNullable<Parameters<typeof newItem>[0]["style"]>) => {
+      const item = newItem({ kind: "shape", x: 0, y: 0, style: given });
+      return item.kind === "shape" ? item.style : null;
+    };
+    expect(style({ fill: "#d97706", radius: 4 })).toEqual({ fill: "#d97706", radius: 4, stroke: null });
+    expect(style({ shapeType: "ellipse", fill: "#d97706" })).toEqual({ shapeType: "ellipse", fill: "#d97706", stroke: null });
+    for (const kept of [{ fill: "#d97706", stroke: "#000000" }, { fill: "#d97706", strokeWidth: 4 }, { fill: null }, { radius: 4 }])
+      expect(style(kept)).toEqual(kept);
+  });
+
   it("refuses fields of another kind, a diagram without its source, and ids on a new checklist's tasks", () => {
     expect(() => newItem({ kind: "note", x: 0, y: 0, mermaid: "graph TD" })).toThrow("A note has no mermaid.");
     expect(() => newItem({ kind: "note", x: 0, y: 0, style: { fill: null } })).toThrow("A note has no style.");

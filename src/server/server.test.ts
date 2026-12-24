@@ -471,6 +471,21 @@ describe("a widget's feed", () => {
   });
 });
 
+describe("shapes from assistants", () => {
+  it("have no outline when only a fill is given, one at a time or several", async () => {
+    const [canvasId, assistant] = [await server.canvas("Olga"), await assistantThatEdits()];
+    const button = { kind: "shape", x: 0, y: 0, text: "Order", style: { fill: "#d97706" } };
+    await assistant.call("add_item", { canvasId, ...button });
+    await assistant.call("add_items", {
+      canvasId,
+      items: [button, { ...button, style: { fill: "#d97706", stroke: "#000000" } }, { kind: "shape", x: 0, y: 0 }],
+    });
+    const { shapes } = (await assistant.call("get_canvas", { canvasId })) as { shapes: { style: { stroke: string | null } }[] };
+    expect(shapes.map((s) => s.style.stroke).sort()).toEqual(["#000000", "#3b82f6", null, null]);
+    await assistant.leave();
+  });
+});
+
 describe("videos and live data from assistants", () => {
   const link = "https://youtu.be/aqz-KE-bpKQ?t=5";
   const seen = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=5s";

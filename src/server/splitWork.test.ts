@@ -298,6 +298,26 @@ describe("splitting a job", () => {
     return results;
   }
 
+  it("isn't offered in the assistant's own panel, which is told to say where to ask instead", async () => {
+    await start();
+    script(
+      () => ({ text: "" }),
+      () => ({ text: "Made it alone." }),
+    );
+    const added = await ada.ask({ type: "assistant.create", x: 0, y: 0, provider: "openrouter" });
+    if (added.type !== "assistant.upsert") throw new Error(JSON.stringify(added));
+    const answered = async (question: string, answers: number) => {
+      await ada.ask({ type: "assistant.ask", assistantId: added.assistant.id, question });
+      await ada.sees("assistant.upsert", (m) => m.assistant.messages.filter((x) => x.role === "answer").length === answers);
+      return ai.asked.at(-1)!;
+    };
+    const split = await answered("Make a page. Split it up.", 1);
+    expect(split.tools).toContain("add_items");
+    expect(split.tools).not.toContain("split_work");
+    expect(split.system).toContain("it only works from a comment");
+    expect((await answered("Make it blue", 2)).system).not.toContain("it only works from a comment");
+  });
+
   it("keeps a helper inside its frame, whatever tool it uses", async () => {
     await start();
     let before: Shape[] = [];
