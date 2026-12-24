@@ -149,20 +149,8 @@ export async function handleCanvasMessage<To>(server: CanvasServer<To>, msg: Can
       return server.record(canvas.id, "canvas.copied", author, { from: from.name }, canvas.createdAt);
     }
     case "canvas.open": {
-      if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
-      const opened = server.takeFile(msg.openId);
-      const canvas = createCanvas(author, opened.name, opened.template, 0, { ...DEFAULT_CANVAS_OPTIONS, ...opened.options });
-      canvas.hiddenItems = opened.hidden;
-      canvas.lockedItems = opened.locked;
-      await server.addTemplateThumbnail(canvas);
-      await canvases.save(canvas);
-      try {
-        await server.items.checklists.seed(canvas.id, []); // the file has its type's starting ones, or they were deleted
-        await server.fill(canvas.id, author, itemsFor(opened, canvas.id, author, new Date(canvas.createdAt)));
-      } catch (err) {
-        await deleteCanvas(server, canvas); // all or nothing
-        throw err;
-      }
+      requireRoomForCanvas(server);
+      const canvas = await openCanvas(server, server.takeFile(msg.openId), author);
       server.publish(canvas.id, { type: "canvas.upsert", canvas }, to);
       return server.record(canvas.id, "canvas.opened", author, {}, canvas.createdAt);
     }
@@ -257,6 +245,28 @@ async function copyItems(items: ItemStores, from: string, canvasId: string): Pro
     await shapes.put({ ...relinked(shape, ids), ownSizes: sizes.length > 0 ? Object.fromEntries(sizes) : null });
   }
   return ids;
+}
+
+function requireRoomForCanvas<To>({ canvases }: CanvasServer<To>): void {
+  if (canvases.size >= LIMITS.canvasesMax) throw new UserError("There are too many canvases to add another.");
+}
+
+/** Makes the canvas of a file that has been read, as `author`'s: all of it, or none. Telling people and the history is left. */
+export async function openCanvas<To>(server: CanvasServer<To>, opened: OpenedCanvas, author: string): Promise<Canvas> {
+  requireRoomForCanvas(server);
+  const canvas = createCanvas(author, opened.name, opened.template, 0, { ...DEFAULT_CANVAS_OPTIONS, ...opened.options });
+  canvas.hiddenItems = opened.hidden;
+  canvas.lockedItems = opened.locked;
+  await server.addTemplateThumbnail(canvas);
+  await server.canvases.save(canvas);
+  try {
+    await server.items.checklists.seed(canvas.id, []); // the file has its type's starting ones, or they were deleted
+    await server.fill(canvas.id, author, itemsFor(opened, canvas.id, author, new Date(canvas.createdAt)));
+  } catch (err) {
+    await deleteCanvas(server, canvas);
+    throw err;
+  }
+  return canvas;
 }
 
 /** Deletes everything saved of a canvas, and last the canvas itself, so one that's half deleted can be deleted again. Uploaded files go with the next prune, unless another canvas shows them. */

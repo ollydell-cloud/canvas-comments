@@ -39,6 +39,7 @@ Annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`
 | `list_models` | `query?`, `category?` (`MODEL_CATEGORIES`) | The 3D model library (`listModels()`): `models` matching (`searchModels()`), each `id`, `name`, `category`, `about`, and its starting `color` and `finish`, or for furniture its `parts` (`id`, `name`, starting `material`); all `materials` (`id`, `name`, `group`); and `finishes` |
 | `list_feeds` | `query?` | The live data a widget can show here (`listFeeds()`): `feeds`, each `id`, `name`, `about`, `views` and `keys` if they're always the same (`FeedInfo.keys`). Feeds whose service has no key on this server are left out. With `query`, those matching all its words, and aircraft near up to 10 matching airports (`searchAirports()`) |
 | `search_comments` | `query` (1 to 200 characters), `canvasId` (optional), `limit` (1 to `MAX_RESULTS`, 50; default 20) | Comments whose text or author contains the query, case ignored, newest first: `canvasId`, `canvasName`, `url`, `threadId`, `threadResolved`, `commentId`, `replyTo`, `author`, `text`, `createdAt` |
+| `get_canvas_file` | `canvasId`, `contents?` (default false) | The canvas as [a file](canvas-file.md): `name` (safe to put in a command), `items`, `filesInIt`, `bytes` (about), `url` to download it, and a `command` that does. With `contents`, `file` instead of `command`: the file itself, its `files` as links, at most `FILE_IN_ANSWER_MAX` characters. See [Canvas files](#canvas-files) |
 
 ### Layout
 
@@ -152,6 +153,23 @@ An assistant changes a component with the same tools as any frame, and its linke
 **Undo** takes a linked copy away whole, with what it was given since by following (`addedCopies()` and `untouchedCopy()` in `index.ts`). One that someone moved, or gave words of its own, stays whole. Undoing `make_component` makes it an ordinary frame again, and copies people have added stop following.
 
 There are no tools for detaching or resetting a copy, or for undoing `make_component` later than as its last change.
+
+### Canvas files
+
+`fileTools()`: `get_canvas_file` for anyone, and `create_canvas_from_file` for a token that can edit. Only through the endpoint: the canvas's own assistant has nowhere to put a file, and works on its canvas alone.
+
+**A file goes past the assistant, not through it.** Reading or writing one costs it a lot, and with pictures it's far too long. So it's given addresses, and a `curl` command for each:
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `create_canvas_from_file` | none | Answers `sendTo`, an address to send one file to, `worksForSeconds` and a `command` |
+| | `file` (the JSON) | Makes the canvas at once, within the endpoint's 1 MB. Its `files` can be links, as `get_canvas_file` gives them, for what this server has already. Answers `{ canvas: { id, name, url } }` |
+
+- **An address** is `POST /api/canvas-files/<id>` (`takeWholeFile()` in `index.ts`), with 24 random bytes for an id: knowing it is enough to use it. `FileAddresses` in `canvasFiles.ts` keeps them in memory. It works until a canvas is made with it, for 10 minutes at most, so a refused file can be put right and sent again. A person has at most 5: their oldest goes. It stops if the token is revoked.
+- **At most 25 MB** (`LIMITS.canvasFileWholeBytesMax`): the server reads it in one go, where the app sends a file in parts. A person can open a larger one with **Open a file…**.
+- **The same checks** as in the app (`readCanvasFile()`), and its pictures and 3D models count towards what the token's owner can add in a day. At most 3 canvases a minute.
+- **Never a canvas's own name in a command:** anyone can name a canvas, so `fileNameForCommand()` keeps only letters, digits, spaces, dots, `-` and `_`.
+- **No undo:** `undo_last_change` is for changes on a canvas, and there's no tool for deleting one. The tool's description says to use it only when asked.
 
 ### Not included
 

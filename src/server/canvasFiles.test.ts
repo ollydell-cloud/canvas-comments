@@ -1,10 +1,15 @@
-import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { LAYOUT_DEFAULTS } from "../shared/autoLayout.js";
 import { CANVAS_FILE_VERSION, type CanvasFile, FILE_FIELDS, type FileKind } from "../shared/canvasFile.js";
 import { type Canvas, type ClientMessage, HIGHLIGHTER_COLORS, LIMITS, type NewItemMessage, NOTE_COLORS, type ServerMessage } from "../shared/protocol.js";
-import { type OpenedCanvas, ReadFiles } from "./canvasFiles.js";
-import { type Person, TestServer } from "./testkit.js";
+import { FileAddresses, type OpenedCanvas, ReadFiles } from "./canvasFiles.js";
+import { fileNameForCommand } from "./mcp.js";
+import { type Assistant, type Person, sessionOf, TestServer } from "./testkit.js";
 
 /** Canvases as files: downloaded and opened over real connections to the whole server. */
 
@@ -16,8 +21,12 @@ let server: TestServer;
 let other: TestServer;
 let picture: string;
 let model: string;
+let tokens: Record<string, string>;
+let otherTokens: Record<string, string>;
 beforeAll(async () => {
   [server, other] = await Promise.all([TestServer.start(), TestServer.start()]);
+  tokens = await server.tokens({ Ada: "edit", Ben: "edit", Cleo: "comment", Dan: "edit" });
+  otherTokens = await other.tokens({ Ada: "edit" });
   picture = await upload(server, PNG, "images");
   model = await upload(server, await readFile("public/models/cube.glb"), "models");
 }, 60_000);
@@ -454,6 +463,201 @@ describe("a file that can't be opened", () => {
     const all = [];
     for (let i = 0; i < 7; i++) all.push((await fetch(`${server.url}/api/canvases/${made.canvas.id}/file`, { headers })).status);
     expect(all).toEqual([200, 200, 200, 200, 200, 200, 429]);
+  });
+});
+
+describe("an assistant with canvas files", () => {
+  const run = promisify(execFile);
+  interface FileAnswer {
+    name: string;
+    url: string;
+    command: string;
+    items: number;
+    filesInIt: number;
+    bytes: number;
+    file: CanvasFile;
+  }
+  interface Made {
+    canvas: { id: string; name: string; url: string };
+  }
+  const fileOf = async (assistant: Assistant, canvasId: string, contents = false) =>
+    (await assistant.call("get_canvas_file", { canvasId, contents })) as FileAnswer;
+  const addressFrom = async (assistant: Assistant) => (await assistant.call("create_canvas_from_file", {})) as { sendTo: string; command: string };
+  /** What an address answers to a file sent to it. */
+  async function sendTo(address: string, body: string, to = server): Promise<{ status: number; body: Made & { error: string } }> {
+    const answer = await fetch(address, { method: "POST", body, headers: { "x-forwarded-for": headersFor(to)["x-forwarded-for"] } });
+    return { status: answer.status, body: (await answer.json()) as Made & { error: string } };
+  }
+  /** Takes canvases away again that signed-in people own. */
+  async function remove(owner: string, id: string, from = server) {
+    await does(await from.signedIn(owner), { type: "canvas.delete", canvasId: id });
+  }
+  const small = (items: object[]) => ({ format: "canvas-comments-canvas", version: 1, name: "From a file", canvas: { template: "blank" }, items, files: {} });
+  const NOTE = { id: "a", kind: "note", x: 0, y: 0, color: "yellow", text: "Hi" };
+
+  it("saves one with the command it's given, and makes a canvas from it on another server, with its pictures", { timeout: 60_000 }, async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    await does(bo, { type: "image.create", x: 0, y: 0, w: 100, h: 100, file: picture, name: "Dot" });
+    await does(bo, { type: "model.create", x: 200, y: 0, assetId: `uploaded-${model.replace(".glb", "")}` });
+    await addComponents(bo, 1000);
+    // A canvas can have any name, and anyone can give it one: it mustn't get into the command.
+    const olga = await server.person("Olga", canvasId);
+    await does(olga, { type: "canvas.rename", canvasId, name: '-o "$(touch oops)`touch oops`"; touch oops #' });
+
+    const reader = await server.assistant();
+    const { command, name, bytes, items, filesInIt } = await fileOf(reader, canvasId);
+    const dir = await mkdtemp(path.join(tmpdir(), "canvas-file-"));
+    try {
+      await run("sh", ["-c", command], { cwd: dir });
+      expect(await readdir(dir)).toEqual([name]);
+      const text = await readFile(path.join(dir, name), "utf8");
+      expect(text).toBe(await download(canvasId));
+      const file = JSON.parse(text) as CanvasFile;
+      expect([items, filesInIt]).toEqual([file.items.length, 2]);
+      expect(Math.abs(bytes - Buffer.byteLength(text))).toBeLessThan(500);
+
+      const ada = await other.assistant(otherTokens.Ada);
+      const watcher = await other.person("Wim");
+      const { command: send } = await addressFrom(ada);
+      const { stdout } = await run("sh", ["-c", send.replace("FILE", name)], { cwd: dir });
+      const { canvas } = JSON.parse(stdout) as Made;
+      expect(canvas.url).toBe(`${other.url}/c/${canvas.id}`);
+      expect(numbered(await download(canvas.id, other))).toEqual(numbered(text));
+      await watcher.settled();
+      expect(JSON.stringify(watcher.messages.filter((m) => m.type === "canvases").at(-1))).toContain(canvas.id); // on the dashboard at once
+      const eve = await other.person("Eve", canvas.id);
+      expect((await eve.sees("snapshot")).canvas).toMatchObject({ createdBy: "Ada", locked: false });
+      expect(await eve.ask({ type: "history.get" })).toMatchObject({ entries: [{ type: "canvas.opened", by: "Ada" }] });
+      await remove("Ada", canvas.id, other);
+      await ada.leave();
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+    await reader.leave();
+  });
+
+  it("gets one in the answer, with links for its pictures, and can give that back", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    await does(bo, { type: "image.create", x: 0, y: 0, w: 100, h: 100, file: picture, name: "Dot" });
+    const ada = await server.assistant(tokens.Ada);
+    const { file } = await fileOf(ada, canvasId, true);
+    expect(file.files).toEqual({ [picture]: `${server.url}/api/images/${picture}` });
+    expect((await fetch(file.files[picture]!)).status).toBe(200);
+    const { canvas } = (await ada.call("create_canvas_from_file", { file })) as Made;
+    expect(numbered(await download(canvas.id))).toEqual(numbered(await download(canvasId)));
+
+    // One whose layout has to move something as it opens: that isn't the assistant's to undo either.
+    const row = { id: "f", kind: "shape", type: "frame", x: 0, y: 0, w: 300, h: 200, layout: { ...LAYOUT_DEFAULTS, direction: "row" } };
+    const moved = (await ada.call("create_canvas_from_file", { file: small([row, { ...NOTE, x: 50, y: 50 }]) })) as Made;
+    expect((JSON.parse(await download(moved.canvas.id)) as CanvasFile).items.find((i) => i.kind === "note")).toMatchObject({ x: 24, y: 24 });
+    await expect(ada.call("undo_last_change", { canvasId: moved.canvas.id })).rejects.toThrow("nothing");
+    await remove("Ada", moved.canvas.id);
+
+    const missing = { ...file, files: {}, items: file.items.map((i) => ({ ...i, file: `${"0".repeat(64)}.png` })) };
+    await expect(ada.call("create_canvas_from_file", { file: missing })).rejects.toThrow("Item 1 in the file (image)");
+    await expect(ada.call("create_canvas_from_file", { file: { nodes: [] } })).rejects.toThrow("That isn't a canvas file.");
+    await expect(ada.call("get_canvas_file", { canvasId: "nowhere" })).rejects.toThrow("No canvas with id");
+    await remove("Ada", canvas.id);
+    await ada.leave();
+  });
+
+  it("is told to download one that's too long to read", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    await add(
+      bo,
+      Array.from({ length: 60 }, () => ({ type: "shape.create", shapeType: "text", x: 0, y: 0, w: 200, h: 50, text: "word ".repeat(900) }) as NewItemMessage),
+    );
+    const reader = await server.assistant();
+    await expect(fileOf(reader, canvasId, true)).rejects.toThrow(`Download it from ${server.url}/api/canvases/${canvasId}/file`);
+    expect((await fileOf(reader, canvasId)).items).toBe(60);
+    await reader.leave();
+  });
+
+  it("can only make one with a token that can edit", async () => {
+    for (const token of [undefined, tokens.Cleo]) {
+      const assistant = await server.assistant(token);
+      const tools = await assistant.tools();
+      expect(tools).toContain("get_canvas_file");
+      expect(tools).not.toContain("create_canvas_from_file");
+      await assistant.leave();
+    }
+    expect((await sendTo(`${server.url}/api/canvas-files/${"x".repeat(32)}`, JSON.stringify(small([NOTE])))).status).toBe(404);
+  });
+
+  it("can put a refused file right and send it again, and use an address once", async () => {
+    const ben = await server.assistant(tokens.Ben);
+    const { sendTo: address } = await addressFrom(ben);
+    const summaries = async () => ((await (await fetch(`${server.url}/api/canvases`)).json()) as unknown[]).length;
+    const before = await summaries();
+    const bad = await sendTo(address, JSON.stringify(small([NOTE, { ...NOTE, id: "b", x: "left" }])));
+    expect(bad).toEqual({ status: 422, body: { error: "Item 2 in the file (note): That's not a place on the canvas." } });
+    expect(await sendTo(address, "{")).toMatchObject({ status: 422, body: { error: expect.stringContaining("damaged") as string } });
+    const changed = {
+      ...small([NOTE, { id: "i", kind: "image", x: 0, y: 0, w: 90, h: 90, file: `${"1".repeat(64)}.png` }]),
+      files: { [`${"1".repeat(64)}.png`]: PNG.toString("base64") },
+    };
+    expect((await sendTo(address, JSON.stringify(changed))).body.error).toContain("isn't what its name says");
+    const web = { ...changed, files: { [`${"1".repeat(64)}.png`]: Buffer.from("<script>").toString("base64") } };
+    expect((await sendTo(address, JSON.stringify(web))).body.error).toContain("isn't a picture this app can show");
+    expect((await sendTo(address, JSON.stringify({ ...small([NOTE]), files: { "../x.png": "AAAA" } }))).body.error).toContain("isn't a picture or 3D model");
+    expect(await summaries()).toBe(before);
+
+    // Two at once: only one of them makes a canvas.
+    const both = await Promise.all([sendTo(address, JSON.stringify(small([NOTE]))), sendTo(address, JSON.stringify(small([NOTE])))]);
+    expect(both.map((b) => b.status).sort()).toEqual([200, 404]);
+    expect((await sendTo(address, JSON.stringify(small([NOTE])))).status).toBe(404);
+    await remove("Ben", both.find((b) => b.status === 200)!.body.canvas.id);
+    await ben.leave();
+  });
+
+  it("can't send one that's too large, or with a token that has been revoked", async () => {
+    const dan = await server.assistant(tokens.Dan);
+    const { sendTo: address } = await addressFrom(dan);
+    const large = await sendTo(address, " ".repeat(LIMITS.canvasFileWholeBytesMax + 1)).then(
+      (r) => r.status,
+      () => 413, // it can hang up before all is sent
+    );
+    expect(large).toBe(413);
+    const headers = { cookie: sessionOf("Dan"), ...headersFor(server) };
+    const again = await fetch(`${server.url}/api/tokens`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ name: "Another", scope: "edit" }),
+    });
+    expect(again.ok).toBe(true); // which the address wasn't made with
+    const { tokens: mine } = (await (await fetch(`${server.url}/api/tokens`, { headers })).json()) as { tokens: { id: string; name: string }[] };
+    expect((await fetch(`${server.url}/api/tokens/${mine.find((t) => t.name === "Test")!.id}`, { method: "DELETE", headers })).ok).toBe(true);
+    expect((await sendTo(address, JSON.stringify(small([NOTE])))).status).toBe(401);
+    await dan.leave();
+  });
+
+  it("gets names that are safe in a command", () => {
+    expect(fileNameForCommand("Plan: Q1/Q2 “åäö” 🎈")).toBe("Plan Q1 Q2 åäö.canvas.json");
+    expect(fileNameForCommand("--output=/etc/x")).toBe("output etc x.canvas.json");
+    expect(fileNameForCommand("../..")).toBe("Canvas.canvas.json");
+  });
+});
+
+describe("addresses to send a file to", () => {
+  const ada = { accountId: "a", tokenId: "t" };
+  const opens = async () => ({ opened: true, answer: "made" });
+
+  it("stop working after 10 minutes, and a person's oldest when they have too many", async () => {
+    let now = 0;
+    const addresses = new FileAddresses(() => now);
+    const first = addresses.add(ada).id;
+    now = 10 * 60_000 - 1;
+    expect(await addresses.use(first, async () => ({ opened: false, answer: "refused" }))).toBe("refused");
+    now++;
+    expect(await addresses.use(first, opens)).toBeNull();
+    const someoneElse = addresses.add({ accountId: "b", tokenId: "u" }).id;
+    const ids = Array.from({ length: 6 }, () => addresses.add(ada).id);
+    expect(await addresses.use(ids[0]!, opens)).toBeNull();
+    expect(await addresses.use(ids[1]!, opens)).toBe("made");
+    expect(await addresses.use(someoneElse, opens)).toBe("made");
   });
 });
 

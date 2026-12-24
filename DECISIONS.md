@@ -1964,6 +1964,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people keep canvases in Git: then opening a file into the canvas it came from, with the same ids, is worth its care with undo and with others on the canvas.
 
+### 168. An assistant gets a canvas's file, and sends one, by an address
+
+**Decision:** `get_canvas_file` answers where to download a canvas's file, and `create_canvas_from_file` an address to send one to, each with a `curl` command. The address works for one canvas, for 10 minutes. The file itself can go in a tool's answer or arguments, for assistants that can't run commands.
+
+**Why:**
+- **A file through an assistant is slow and costly,** as it reads and writes every character, and a picture as text can't be written without mistakes.
+- **An address, not the token:** agents keep the token in their settings and often can't read it, and a command with it in would leave it in logs. An address in a log is worth little: it's used up, or gone in 10 minutes.
+- **Only a token that can edit,** and nothing for the canvas's own assistant, which works on one canvas and has nowhere to put a file.
+
+**Cost:**
+- **At most 25 MB this way,** since the server reads the file whole. The app takes 100 MB, in parts.
+- **An assistant can add canvases but not delete them.** At most 3 a minute, and 100 in all, as for people.
+
+**Revisit when:** people keep canvases in Git, as in 167.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -69,6 +69,8 @@ Someone may have changed the file, or made it to cause harm, so nothing in it is
 
 The new canvas belongs to whoever opened it. It starts with `canvas.opened` in its history, and its layouts and linked copies are put right as after any change (`withLayouts()`), in case the file was changed by hand.
 
+**An assistant** sends a file whole, to an address made for it, and the canvas belongs to the person it acts for: [MCP endpoint, Canvas files](mcp.md#canvas-files). The same checks apply.
+
 ## Changing the format
 
 - **A new field or kind of item** goes in `FILE_FIELDS`, and is written from then on. A test fails for a field that's neither there nor left out on purpose.

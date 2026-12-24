@@ -60,8 +60,8 @@ import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } fro
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { canStretch, Homes, type Join, layOut, newFrameSide, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
-import { canvasFileName } from "../shared/canvasFile.js";
-import { ReadFiles, readCanvasFile, writeCanvasFile } from "./canvasFiles.js";
+import { canvasFileName, canvasFileProblem } from "../shared/canvasFile.js";
+import { type AddressOwner, FileAddresses, type OpenedCanvas, ReadFiles, readCanvasFile, wholeDocument, writeCanvasFile } from "./canvasFiles.js";
 import { canvasSummaries, requireUnlocked, wallpaperFiles } from "./canvases.js";
 import {
   AssistantStore,
@@ -135,7 +135,7 @@ import {
   type StoredAssistant,
   updateAssistant,
 } from "./assistants.js";
-import { type CanvasServer, handleCanvasMessage, isCanvasMessage } from "./canvasMessages.js";
+import { type CanvasServer, handleCanvasMessage, isCanvasMessage, openCanvas } from "./canvasMessages.js";
 import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
 import { editsOf, newPart, refuseTrespass, restoredBy } from "./components.js";
 import {
@@ -472,6 +472,12 @@ const MODEL_UPLOAD: UploadKind = {
   },
 };
 
+/** Who an assistant's upload counts for, by the name it acts for. */
+function uploaderOf(author: string): string {
+  const account = accounts.byName(author);
+  return account ? `account:${account.id}` : `name:${author}`;
+}
+
 /** What someone hears whose files for the day are used up, after "You've" or their name and "has". */
 const quotaUsed = (retryAfterS: number) =>
   `added ${UPLOAD_QUOTA_MB} MB of files in the last day, the most one person can. Try again in ${waitWords(retryAfterS)}.`;
@@ -531,13 +537,7 @@ async function takeCanvasFile(req: http.IncomingMessage, res: http.ServerRespons
     } catch {
       throw new UserError("That isn't a canvas file, or it's damaged.");
     }
-    const opened = await readCanvasFile(value, {
-      make: (msg) => makeItem("", "", msg),
-      boxes: (items) => boxesWith(items as McpItem[]),
-      most: ROOM,
-      hasUpload: (name) => uploads.has(name),
-    });
-    sendJson(res, 200, { openId: readFiles.add(opened, data.length) });
+    sendJson(res, 200, { openId: readFiles.add(await readDocument(value), data.length) });
   } catch (err) {
     if (err instanceof UserError) return sendJson(res, 422, { error: err.message });
     console.error("Couldn't read a canvas file:", err);
@@ -545,16 +545,100 @@ async function takeCanvasFile(req: http.IncomingMessage, res: http.ServerRespons
   }
 }
 
+/** Reads a canvas file without its `files`, which must be here already. */
+const readDocument = (value: unknown): Promise<OpenedCanvas> =>
+  readCanvasFile(value, {
+    make: (msg) => makeItem("", "", msg),
+    boxes: (items) => boxesWith(items as McpItem[]),
+    most: ROOM,
+    hasUpload: (name) => uploads.has(name),
+  });
+
+/** Addresses that people's assistants can send a canvas file to (create_canvas_from_file). */
+const fileAddresses = new FileAddresses();
+
+/**
+ * Makes a canvas from a whole file, as an assistant sends it for `author`: its pictures and 3D models are kept first, as any
+ * upload is. Ones that are only links are left out: the server must have those.
+ */
+async function openWholeFile(value: unknown, author: string): Promise<Canvas> {
+  const problem = canvasFileProblem(value);
+  if (problem) throw new UserError(problem);
+  const { files = {}, ...document } = value as Record<string, unknown>;
+  if (typeof files !== "object" || files === null || Array.isArray(files)) throw new UserError("The file's files are its pictures and 3D models, by name.");
+  const text = JSON.stringify(document);
+  for (const [name, data] of Object.entries(files)) {
+    const known = IMAGE_FILE.test(name) || GLB_FILE.test(name);
+    if (!known || typeof data !== "string") throw new UserError(`"${name.slice(0, 80)}" in the file isn't a picture or 3D model.`);
+    if (/^(https?:)?\//.test(data) || !text.includes(name.slice(0, name.indexOf("."))) || (await uploads.has(name))) continue;
+    await keepFilePart(author, name, Buffer.from(data, "base64"));
+  }
+  const opened = await readDocument(document);
+  limitWrite(author, "canvases"); // not for a file that was refused: it can be put right and sent again
+  // Not part of what the assistant can undo: that's for changes on a canvas.
+  const canvas = await actingAs.exit(() => openCanvas(CANVAS_SERVER, opened, author));
+  broadcast({ type: "canvas.upsert", canvas }, canvas.id);
+  broadcastCanvases();
+  await record(canvas.id, "canvas.opened", author, {}, canvas.createdAt);
+  return canvas;
+}
+
+/** Keeps one picture or 3D model of a file, which must be what its name says. */
+async function keepFilePart(author: string, name: string, data: Buffer): Promise<void> {
+  const kind = GLB_FILE.test(name) ? MODEL_UPLOAD : IMAGE_UPLOAD;
+  const checked = data.length <= kind.bytesMax ? kind.check(data) : { problem: `${kind.many} can be at most ${kind.bytesMax / 1024 / 1024} MB.` };
+  if ("problem" in checked) throw new UserError(`${name} in the file: ${checked.problem}`);
+  if (UploadStore.nameOf(data, checked.type) !== name) throw new UserError(`${name} in the file isn't what its name says: it was changed or damaged.`);
+  const kept = await keepWithin(uploadQuota, uploads, uploaderOf(author), data, checked.type);
+  if (!kept.ok) throw new UserError(`${author} has ${quotaUsed(kept.retryAfterS)}`);
+}
+
+/** Takes a whole canvas file sent to an address made for a person's assistant, and answers the canvas made from it. */
+async function takeWholeFile(req: http.IncomingMessage, res: http.ServerResponse, addressId: string): Promise<void> {
+  if (!mayUseCanvasFiles(req, res)) return;
+  const known = await fileAddresses.use(addressId, async ({ accountId, tokenId }: AddressOwner) => {
+    const reply = (status: number, body: unknown) => {
+      sendJson(res, status, body);
+      return { opened: status === 200, answer: true };
+    };
+    const tooBig = `A file sent this way can be at most ${LIMITS.canvasFileWholeBytesMax / 1024 / 1024} MB. A person can open a larger one with Open a file… on the dashboard.`;
+    const data = await bodyOf(req, res, LIMITS.canvasFileWholeBytesMax, tooBig);
+    if (!data) return { opened: false, answer: true };
+    // The token may have been revoked since.
+    const author = tokens.list(accountId).some((t) => t.id === tokenId && t.scope === "edit") ? accounts.get(accountId)?.name : undefined;
+    if (!author) return reply(401, { error: "The access token this address was made with doesn't work any more." });
+    try {
+      let value: unknown;
+      try {
+        value = JSON.parse(data.toString("utf8"));
+      } catch {
+        throw new UserError("That isn't a canvas file, or it's damaged. Send the file itself, unchanged, as the request's body.");
+      }
+      const { id, name } = await openWholeFile(value, author);
+      return reply(200, { canvas: { id, name, url: `${originOf(req.headers) ?? ""}/c/${encodeURIComponent(id)}` } });
+    } catch (err) {
+      if (err instanceof UserError) return reply(422, { error: err.message });
+      console.error("Couldn't open an assistant's canvas file:", err);
+      return reply(500, { error: "The file couldn't be opened. Try again." });
+    }
+  });
+  if (!known)
+    sendJson(res, 404, { error: "This address doesn't work any more, or a file is being sent to it now. Ask create_canvas_from_file for a new one." });
+}
+
+/** A canvas and copies of its items, between two changes: a layout's items move together. Null if it's gone. */
+const canvasNow = (canvasId: string) =>
+  itemTurns.run(canvasId, async () => {
+    const canvas = canvases.get(canvasId);
+    return canvas ? structuredClone({ canvas, items: liveItems(canvasId) }) : null;
+  });
+
 /** Sends a canvas as a file: as it is now, whatever happens to it meanwhile. */
 async function sendCanvasFile(req: http.IncomingMessage, res: http.ServerResponse, canvasId: string): Promise<void> {
   if (!canvases.get(canvasId)) return sendJson(res, 404, { error: "That canvas no longer exists." });
   if (!mayUseCanvasFiles(req, res)) return;
   try {
-    // Between two changes: a layout's items move together.
-    const now = await itemTurns.run(canvasId, async () => {
-      const canvas = canvases.get(canvasId);
-      return canvas && structuredClone({ canvas, items: liveItems(canvasId) });
-    });
+    const now = await canvasNow(canvasId);
     if (!now) return sendJson(res, 404, { error: "That canvas no longer exists." });
     const file = await writeCanvasFile(now.canvas, now.items, uploads);
     res.writeHead(200, {
@@ -713,6 +797,9 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD, uploadLimit);
   // A canvas's file without its pictures and 3D models, which were sent before it: read, and kept for canvas.open.
   if (url.pathname === "/api/canvas-files" && req.method === "POST") return takeCanvasFile(req, res);
+  // A whole one, from someone's assistant.
+  const fileAddress = /^\/api\/canvas-files\/([\w-]{1,64})$/.exec(url.pathname);
+  if (fileAddress && req.method === "POST") return takeWholeFile(req, res, fileAddress[1]!);
   if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "Method not allowed" });
 
   // An uploaded image file. Its name is its content's hash, so it can be cached for good.
@@ -1274,6 +1361,12 @@ const WRITES: McpWrites = {
     if (m) mentionDone(m);
     return m !== null;
   },
+  openCanvasFile: (author, file) => openWholeFile(file, author),
+  canvasFileAddress(author, tokenId) {
+    const account = accounts.byName(author);
+    if (!account) throw new UserError("Only a signed-in person's assistant can do this.");
+    return fileAddresses.add({ accountId: account.id, tokenId });
+  },
   async claimItems(author, canvasId, itemIds) {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
@@ -1729,9 +1822,7 @@ async function pictureHere(canvasId: string, link: string): Promise<ReadyPicture
 /** Fetches a picture and keeps it, counted against its author's uploads for the day unless it's here already. */
 async function keepPicture(author: string, link: string): Promise<ReadyPicture> {
   const { data, type, width, height } = await fetchPicture(link);
-  const account = accounts.byName(author);
-  const person = account ? `account:${account.id}` : `name:${author}`;
-  const kept = await keepWithin(uploadQuota, uploads, person, data, type);
+  const kept = await keepWithin(uploadQuota, uploads, uploaderOf(author), data, type);
   if (!kept.ok) throw new UserError(`${author} has ${quotaUsed(kept.retryAfterS)}`);
   return { file: kept.file, width, height, name: cleanImageName(nameFromLink(cleanPictureLink(link))) };
 }
@@ -2903,6 +2994,10 @@ const MCP_DATA: McpData = {
   models: (id) => models.live(id),
   shapes: (id) => shapes.live(id),
   strokes: (id) => strokes.live(id),
+  canvasFile: async (id) => {
+    const now = await canvasNow(id);
+    return now && wholeDocument(now.canvas, now.items, uploads);
+  },
   keyedFeeds: () => CLIENT_CONFIG.keyedFeeds,
   claims: (id) => claims.on(id),
   flags: (id) => {
