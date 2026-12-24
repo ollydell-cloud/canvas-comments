@@ -173,8 +173,7 @@ sidebar_label: Project structure
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
 │   │   ├── mentionTurns.ts    MentionTurns: whose turn it is in each thread where assistants were mentioned, handovers and stopping (memory only)
 │   │   ├── mentionTurns.test.ts Tests for the order, limits, handovers and stopping
-│   │   ├── splitWork.ts       Splitting a job: when it's offered, the split_work tool, and what helpers may do and are told
-│   │   ├── splitWork.test.ts  Tests with whole split jobs on a real server: together, kept to frames, stopped, undone
+│   │   ├── mentionAnswers.test.ts Tests for whole answers to a mention on a real server: the canvas changed, undone and stopped
 │   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
 │   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens

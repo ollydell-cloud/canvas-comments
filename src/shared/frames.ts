@@ -27,7 +27,7 @@ export interface Shift {
  * Whether `item` can be in `frame`: its middle is inside, and it's no bigger either way, so a picture a small
  * frame lies on isn't in it. A frame is only in a larger one, so two are never in each other.
  */
-export function holds(frame: Framed, item: Framed): boolean {
+function holds(frame: Framed, item: Framed): boolean {
   if (frame.id === item.id || item.w > frame.w || item.h > frame.h) return false;
   if (item.frame && item.w * item.h >= frame.w * frame.h) return false;
   const [x, y] = [item.x + item.w / 2, item.y + item.h / 2];

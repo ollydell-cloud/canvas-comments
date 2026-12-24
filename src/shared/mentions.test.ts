@@ -52,6 +52,11 @@ describe("mentionReplyName", () => {
     expect(mentionReplyOwner("claude (for ada)")).toBe("ada");
   });
 
+  it("still knows the helpers of a split job, whose names canvases have saved", () => {
+    expect(mentionReplyOwner("Claude 2 (for Ada)")).toBe("Ada");
+    expect(mentionReplyOwner("Claude 22 (for Ada)")).toBeNull();
+  });
+
   it("reads nothing from other names", () => {
     expect(mentionReplyOwner("Ada")).toBeNull();
     expect(mentionReplyOwner("Claude")).toBeNull();

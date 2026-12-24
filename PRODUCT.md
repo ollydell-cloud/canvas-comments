@@ -38,7 +38,7 @@ When two good options compete, these decide.
 |---|---|---|
 | 1 | **Assistants that change the canvas** | Built: they add, change, arrange and delete items, and show while they work |
 | 2 | **Comments as the way to steer them** | Built: mention an assistant, or your own agent, in a thread |
-| 3 | **Several assistants at once** | Mostly: they take turns in a thread, hand over, claim the items they're working on, and split one job between them when asked. **Next:** measure if splitting is faster with real AI services, and then let different assistants share a job |
+| 3 | **Several assistants at once** | Mostly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several was built, tried and taken out: it wasn't faster (`DECISIONS.md`, 169) |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** what people ask for once they use components |
 | 5 | **A canvas as a file** | Mostly: people and their assistants can save a whole canvas as one file, and make a new one from it. **Next,** if people keep canvases in Git: opening a file into the canvas it came from |
 | 6 | **Designs to and from code** | Waiting. It's the biggest step, and the furthest from comments: a frame as HTML or React, and a web page as editable items |

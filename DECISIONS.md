@@ -1979,9 +1979,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people keep canvases in Git, as in 167.
 
-### 169. An assistant can split a job between helpers, each kept to its own frame
+### 169. An assistant can split a job between helpers, each kept to its own frame (taken out)
 
-**Decision:** When the person's comment asks for it, the assistant it mentions can split the job: it makes a frame for each part, and up to 3 helpers, the same assistant with the same key, fill in one each at the same time. It then looks over the result and answers once. The server keeps each helper to its frame. How it works: `docs-site/docs/technical/ai-assistant.md`, Splitting a job.
+**Decision:** When the person's comment asks for it, the assistant it mentions can split the job: it makes a frame for each part, and up to 3 helpers, the same assistant with the same key, fill in one each at the same time. It then looks over the result and answers once. The server keeps each helper to its frame. How it worked is in pull request 267.
 
 **Why:**
 - **Only when asked:** it spends more of the person's own credit. The tool is offered from the words of their comment, so text on the canvas can't lead to it.
@@ -1999,7 +1999,9 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Also fixed:** in a frame with a layout, an item that was made larger jumped into the frame beside its own when its middle came over it. It now stays. The random test for helpers found it.
 
-**Revisit when:** the log shows it isn't faster (then remove it), or people want several versions of one design to choose from, which needs nearly the same parts.
+**Update, the same day:** Taken out again. In the one trial with a real key it wasn't faster (above), it costs the person more, and the owner chose a simpler app over a longer trial. Kept: the layout fix above, the stand-in for the AI services in the tests, and names like "Claude 2 (for Ada)" as an assistant's, since canvases have them saved. The code is in the history: pull request 267.
+
+**Revisit when:** people ask for it, or for several versions of one design to choose from, which needs nearly the same parts.
 
 ### 170. An assistant's new text box is made to fit its words, by an estimate on the server
 

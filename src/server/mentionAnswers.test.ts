@@ -1,0 +1,89 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Comment, Shape } from "../shared/protocol.js";
+import { FakeAi, type Person, TestServer } from "./testkit.js";
+
+/** Whole answers of an assistant mentioned in a comment, on a real server with a stand-in for the AI service. */
+describe("an assistant asked in a comment", () => {
+  let ai: FakeAi;
+  let server: TestServer;
+  let canvasId: string;
+  let ada: Person;
+  beforeAll(async () => {
+    ai = await FakeAi.start();
+    server = await TestServer.start({ ai });
+    await server.tokens({ Ada: "edit" });
+  }, 60_000);
+  afterEach(async () => {
+    ai.answer = () => ({ text: "Done." });
+    await server.clear();
+    ai.asked.length = 0;
+  });
+  afterAll(async () => {
+    await server?.stop();
+    await ai?.stop();
+  });
+
+  const LAYOUT = { direction: "column", gap: 8, padding: 16 };
+  const page = [
+    { kind: "shape", ref: "page", text: "Page", style: { shapeType: "frame" }, layout: LAYOUT, x: 0, y: 0, w: 400 },
+    { kind: "shape", frame: "page", text: "Fresh bread", style: { shapeType: "text" } },
+  ];
+
+  async function ask(body: string): Promise<string> {
+    canvasId = await server.canvas("Olga");
+    ada = await server.signedIn("Ada", canvasId);
+    const answer = await ada.ask({ type: "thread.create", body, anchor: { x: 0, y: 0, objectId: null, zoom: 1 } });
+    if (answer.type !== "thread.upsert") throw new Error(JSON.stringify(answer));
+    return answer.thread.id;
+  }
+  const now = async (): Promise<{ shapes: Shape[]; comments: Comment[] }> => {
+    const fresh = await server.person("Zoe", canvasId);
+    const { shapes, threads } = await fresh.sees("snapshot");
+    fresh.leave();
+    return { shapes, comments: threads.flatMap((t) => t.comments) };
+  };
+
+  it("changes the canvas and replies once, and one Undo takes all of it back", async () => {
+    ai.answer = (a) => (a.results.length === 0 ? { calls: [{ name: "add_items", args: { items: page } }] } : { text: "The page is made." });
+    // Splitting a job was taken out (DECISIONS.md, 169): asked to, it does the job by itself.
+    const thread = await ask("@OpenRouter make a page. Split it up.");
+    const reply = (await ada.sees("thread.upsert", (m) => m.thread.id === thread && m.thread.comments.length > 1)).thread.comments[1]!;
+    expect(reply).toMatchObject({ author: "OpenRouter (for Ada)", body: expect.stringContaining("The page is made.") as string });
+    expect(ai.asked).toHaveLength(2);
+    expect(ai.asked[0]!.tools).not.toContain("split_work");
+    expect((await now()).shapes.map((s) => s.text).sort()).toEqual(["Fresh bread", "Page"]);
+
+    expect(await ada.ask({ type: "agent.undo", commentId: reply.id })).toMatchObject({ type: "agent.undone", skipped: 0 });
+    expect((await now()).shapes).toEqual([]);
+  });
+
+  it("changes nothing more once it's stopped, and doesn't reply", async () => {
+    let answered = false;
+    ai.answer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      answered = true;
+      return { calls: [{ name: "add_items", args: { items: page } }] };
+    };
+    const thread = await ask("@OpenRouter make a page");
+    await expect.poll(() => ai.asked.length).toBe(1);
+    expect((await ada.ask({ type: "mention.stop", threadId: thread })).type).toBe("ok");
+    await expect.poll(() => answered, { timeout: 3000 }).toBe(true);
+    await ada.settled();
+    const { shapes, comments } = await now();
+    expect(shapes).toEqual([]);
+    expect(comments).toHaveLength(1);
+  });
+
+  it("stops between the changes it sent together", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ name: "add_items", args: { items: page.map((p) => ({ ...p, ...("x" in p && { x: i * 1000 }) })) } }));
+    ai.answer = () => ({ calls: many });
+    const thread = await ask("@OpenRouter make twenty pages");
+    await ada.sees("shape.upsert");
+    expect((await ada.ask({ type: "mention.stop", threadId: thread })).type).toBe("ok");
+    await ada.settled();
+    const { shapes, comments } = await now();
+    expect(shapes.length).toBeGreaterThan(0);
+    expect(shapes.length).toBeLessThan(2 * many.length);
+    expect(comments).toHaveLength(1);
+  });
+});
