@@ -18,7 +18,6 @@ import {
 import { parseVideoLink, videoName } from "../shared/video.js";
 import type { Conversation } from "./aiProviders.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
-import { asksToSplit, NO_SPLIT_INSTRUCTIONS } from "./splitWork.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /**
@@ -275,12 +274,10 @@ Only change the canvas when the question asks you to. Use get_canvas for items' 
 
 /**
  * What a provider is sent: the instructions with the canvas, then the conversation so far, ending
- * with the question. `withTools`: the assistant may change the canvas (TOOL_INSTRUCTIONS), but not split the work, and is
- * told to say so if the question asks for that (NO_SPLIT_INSTRUCTIONS).
+ * with the question. `withTools`: the assistant may change the canvas (TOOL_INSTRUCTIONS).
  */
 export function conversationFor(assistant: Assistant, content: CanvasContent, withTools = false): Conversation {
-  const question = assistant.messages.at(-1)?.text ?? "";
-  const instructions = [INSTRUCTIONS, ...(withTools ? [TOOL_INSTRUCTIONS, ...(asksToSplit(question) ? [NO_SPLIT_INSTRUCTIONS] : [])] : [])].join("\n\n");
+  const instructions = withTools ? `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}` : INSTRUCTIONS;
   const system = `${instructions}\n\n<canvas_content>\n${canvasText(content)}\n</canvas_content>`;
   const turns: Conversation["turns"] = [];
   for (const m of assistant.messages) {
@@ -315,8 +312,6 @@ export interface TurnInfo {
   canHandTo: string[];
   /** The reply that handed over to it, unless a person mentioned it. */
   handover?: { author: string; body: string };
-  /** What it's told about splitting the job with helpers (SPLIT_INSTRUCTIONS), when it can. */
-  splitting?: string;
 }
 
 /** The part of a mention's instructions about taking turns. */
@@ -363,7 +358,7 @@ export function mentionConversation(
   turn: TurnInfo,
 ): Conversation {
   const system = [
-    `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}\n\n${MENTION_INSTRUCTIONS}\n\n${turnInstructions(turn)}${turn.splitting ? `\n\n${turn.splitting}` : ""}`,
+    `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}\n\n${MENTION_INSTRUCTIONS}\n\n${turnInstructions(turn)}`,
     `<canvas_content>\n${canvasText(content)}\n</canvas_content>`,
     `<thread>\n${safe(threadText(thread, pinned)).replace(/<\/?thread>/gi, "‹thread")}\n</thread>`,
   ].join("\n\n");

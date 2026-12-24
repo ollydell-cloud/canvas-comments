@@ -100,11 +100,6 @@ You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT*
 - **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
 - **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply, and any other assistants of yours waiting in that thread are dropped too. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
 - **Ask several at once:** they take turns, in the order you name them, and each reads the replies before its own. For example, "@Claude suggest a title, @ChatGPT check the spelling". While one works, the thread shows who comes after it: **Next: ChatGPT**. A mention in a thread where an assistant is already working waits its turn too. Your assistants can work in two threads at once.
-- **Split a bigger job:** ask for it in your comment, for example "@Claude make a landing page with a hero, three prices and a footer. Split it up." Your assistant makes a frame for each part, and two or three helpers fill them in at the same time, each named, such as "Claude 2 (for *your name*)". Then it looks everything over and replies once. **Stop** stops them all, and **Undo changes** takes back the whole job.
-  - It uses more of your AI credit than one assistant does, so it only happens when you ask.
-  - It only works from a comment. If you ask for it in the assistant's panel, one assistant does all the work and tells you so.
-  - You can have one split job at a time.
-  - It suits work with parts that don't depend on each other, such as the sections of a page. Small jobs aren't split.
 - **They can pass work on:** ask for it, as in "@Claude draft this, then ask Gemini what's missing", and the first one mentions the other in its reply, which then takes a turn with your key for it. This can happen at most three times in a row.
 - Mentions of the three names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Editing a comment doesn't ask again.
 

@@ -342,7 +342,7 @@ export class Assistant {
 
 /** One request that an assistant's AI service got. */
 export interface Asked {
-  /** What it was told, and the message it answers: the person's comment, or a helper's part. */
+  /** What it was told, and the message it answers: the person's comment or question. */
   system: string;
   message: string;
   tools: string[];
