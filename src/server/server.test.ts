@@ -58,7 +58,7 @@ const PLAIN: Partial<Record<Kind, [one: string, many: string, max: number]>> = {
 let server: TestServer;
 let tokens: Record<string, string>;
 /** Signed-in people whose assistants may edit: one for each test that has one, since the rate limit is per person. */
-const EDITORS = Array.from({ length: 75 }, (_, i) => `Ada${i + 1}`);
+const EDITORS = Array.from({ length: 90 }, (_, i) => `Ada${i + 1}`);
 let editor = 0;
 const assistantThatEdits = () => server.assistant(tokens[EDITORS[editor++]!]!);
 
@@ -483,6 +483,129 @@ describe("shapes from assistants", () => {
     const { shapes } = (await assistant.call("get_canvas", { canvasId })) as { shapes: { style: { stroke: string | null } }[] };
     expect(shapes.map((s) => s.style.stroke).sort()).toEqual(["#000000", "#3b82f6", null, null]);
     await assistant.leave();
+  });
+});
+
+describe("text boxes from assistants without a size", () => {
+  interface Box {
+    text: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }
+  const heading = "Fresh bread, baked every morning";
+  const big = { shapeType: "text", fontSize: 44, fontWeight: 700 };
+  const text = (words: string, more: object = {}, style: object = {}) => ({ kind: "shape", text: words, style: { ...big, ...style }, ...more });
+  const frame = (ref: string, layout: object | undefined, more: object) => ({ kind: "shape", text: ref, ref, style: { shapeType: "frame" }, layout, ...more });
+
+  /** Adds these to an empty canvas, at once or one by one, and gives what's there by its text. */
+  async function added(items: object[], atOnce = true): Promise<Record<string, Box>> {
+    const [canvasId, assistant] = [await server.canvas("Olga"), await assistantThatEdits()];
+    if (atOnce) await assistant.call("add_items", { canvasId, items });
+    else {
+      const ids = new Map<string, string>();
+      for (const { ref, ...item } of items as { ref?: string; frame?: string }[]) {
+        const answer = await assistant.call("add_item", { canvasId, ...item, ...(item.frame && { frame: ids.get(item.frame) }) });
+        if (ref) ids.set(ref, (answer as { item: { id: string } }).item.id);
+      }
+    }
+    const { shapes } = (await assistant.call("get_canvas", { canvasId })) as { shapes: Box[] };
+    await assistant.leave();
+    return Object.fromEntries(shapes.map((s) => [s.text, s]));
+  }
+
+  it.each([true, false])("fit their words in a column, in the frame's width, at once: %s", async (atOnce) => {
+    const inPage = { frame: "Page" };
+    const all = await added(
+      [
+        frame("Page", { direction: "column", gap: 16, padding: 32 }, { x: 0, y: 0, w: 672 }),
+        text(heading, inPage),
+        text("Short", inPage),
+        text("Handmade bread, buns and cakes, baked in our own small kitchen, six days a week.", { ...inPage, w: 200 }, { fontSize: 20 }),
+        text("As it is", { ...inPage, w: 90, h: 30 }),
+      ],
+      atOnce,
+    );
+    expect(all.Page!.w).toBe(672);
+    expect(all[heading]).toMatchObject({ w: 608, h: 110 }); // two lines
+    expect(all.Short).toMatchObject({ w: 240, h: 55 });
+    const line = Object.values(all).find((s) => s.w === 200)!;
+    expect(line.h).toBeGreaterThanOrEqual(100);
+    expect(all["As it is"]).toMatchObject({ w: 90, h: 30 });
+    // Below each other, with the gap between.
+    const column = Object.values(all)
+      .filter((s) => s.text !== "Page")
+      .sort((a, b) => a.y - b.y);
+    column.slice(1).forEach((s, i) => expect(s.y).toBe(column[i]!.y + column[i]!.h + 16));
+  });
+
+  it("are as high as the width that their frame stretches them to needs", async () => {
+    const all = await added([
+      frame("Page", { direction: "column", gap: 0, padding: 0, align: "stretch" }, { x: 0, y: 0, w: 1000 }),
+      frame("Hero", { direction: "column", gap: 16, padding: 50, align: "stretch" }, { frame: "Page" }),
+      frame("Prices", { direction: "column", gap: 16, padding: 50, align: "stretch" }, { frame: "Page" }),
+      frame("Footer", { direction: "column", gap: 16, padding: 50, align: "stretch" }, { frame: "Page" }),
+      text(heading, { frame: "Hero" }),
+      text("Bread, cakes and buns for every day", { frame: "Prices" }),
+      text("Open every day but the first of May", { frame: "Footer" }),
+    ]);
+    expect(all.Page!.w).toBe(1000);
+    for (const section of ["Hero", "Prices", "Footer"]) expect(all[section]).toMatchObject({ w: 1000, h: 155 });
+    expect(all.Hero).toMatchObject({ w: 1000, h: 155 });
+    expect(all[heading]).toMatchObject({ w: 900, h: 55 }); // one line
+  });
+
+  it("keep a width or height they're given, and fit the other", async () => {
+    const all = await added([
+      frame("Page", { direction: "column", gap: 0, padding: 0, align: "stretch" }, { x: 0, y: 0, w: 1000 }),
+      frame("Hero", { direction: "column", gap: 0, padding: 0, align: "stretch" }, { frame: "Page" }),
+      text(heading, { frame: "Hero", w: 100 }),
+      text("Handmade every single morning", { x: 2000, y: 0, h: 30 }),
+    ]);
+    expect(all[heading]).toMatchObject({ w: 1000, h: 55 }); // the frame's width, whatever its own
+    expect(all["Handmade every single morning"]!.h).toBe(30);
+    expect(all["Handmade every single morning"]!.w).toBeGreaterThan(600);
+  });
+
+  it("fit the cards of a row that shares out its width", async () => {
+    const cards = ["Bread", "Cake", "Buns"];
+    const all = await added([
+      frame("Page", { direction: "column", gap: 0, padding: 0, align: "stretch" }, { x: 0, y: 0, w: 1200 }),
+      text("Our prices", { frame: "Page" }),
+      frame("Row", { direction: "row", gap: 0, padding: 0, align: "stretch", length: "fixed", justify: "stretch" }, { frame: "Page" }),
+      ...cards.flatMap((c) => [
+        frame(c, { direction: "column", gap: 0, padding: 20, align: "stretch" }, { frame: "Row" }),
+        text(`${c} baked every day`, { frame: c }, { fontSize: 30 }),
+      ]),
+    ]);
+    for (const c of cards) {
+      expect(all[c]).toMatchObject({ w: 400, h: all.Bread!.h });
+      expect(all[`${c} baked every day`]).toMatchObject({ w: 360, h: 48 });
+    }
+  });
+
+  it("keep their width in a row, but for a long word, and grow in height", async () => {
+    const all = await added([
+      frame("Row", { direction: "row", gap: 10, padding: 10 }, { x: 0, y: 0 }),
+      text(heading, { frame: "Row" }),
+      text("Incomprehensibilities", { frame: "Row" }),
+    ]);
+    expect(all[heading]!.w).toBe(240);
+    expect(all[heading]!.h).toBeGreaterThanOrEqual(165);
+    expect(all.Incomprehensibilities!.w).toBeGreaterThan(400);
+    expect(all.Incomprehensibilities!.h).toBe(55);
+    expect(all.Row!.h).toBe(all[heading]!.h + 20);
+  });
+
+  it("stay inside a frame without a layout, and elsewhere get a line that can be read", async () => {
+    const all = await added([
+      frame("Plain", undefined, { x: 0, y: 0, w: 500, h: 400 }),
+      text(heading, { x: 100, y: 20 }),
+      text(`${heading} and ${heading}`, { x: 2000, y: 0 }),
+    ]);
+    expect(all[heading]).toMatchObject({ w: 400, h: 165 });
+    expect(all[`${heading} and ${heading}`]).toMatchObject({ w: 880, h: 110 });
   });
 });
 
