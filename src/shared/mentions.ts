@@ -18,16 +18,21 @@ const mentions = () => new RegExp(SOURCE, "giu");
 
 /**
  * The name an assistant's reply to a mention is posted under: "Claude (for Ada)", naming the model and
- * the person it acts for. Nobody can choose a name like it (cleanAuthor() in src/server/threads.ts).
+ * the person it acts for. `helper`: the number of one it split its work with, "Claude 2 (for Ada)". Nobody can choose a name like it (cleanAuthor() in src/server/threads.ts).
  */
-export const mentionReplyName = (provider: AiProvider, owner: string) => `${AI_PROVIDER_INFO[provider].assistant} (for ${owner})`;
+export const mentionReplyName = (provider: AiProvider, owner: string, helper?: number) =>
+  `${AI_PROVIDER_INFO[provider].assistant}${helper === undefined ? "" : ` ${helper}`} (for ${owner})`;
 
-const REPLY_NAME = new RegExp(`^(?:${[...NAMES.keys()].join("|")}) \\(for (.+)\\)$`, "iu");
+const REPLY_NAME = new RegExp(`^(?:${[...NAMES.keys()].join("|")})(?: [2-9])? \\(for (.+)\\)$`, "iu");
 
 /** Whose assistant a name like "Claude (for Ada)" is: "Ada", or null for any other name. */
 export function mentionReplyOwner(author: string): string | null {
   return REPLY_NAME.exec(author)?.[1] ?? null;
 }
+
+/** The assistant that split its work with this one: "Claude (for Ada)" for "Claude 2 (for Ada)". Null for any other name. */
+export const helperOf = (author: string): string | null =>
+  mentionReplyOwner(author) !== null && / [2-9] \(for /u.test(author) ? author.replace(/ [2-9] \(for /u, " (for ") : null;
 
 /** The model in a name like "Claude (for Ada)": "Claude". */
 export const mentionReplyModel = (author: string) => author.replace(/ \(for .+\)$/u, "");

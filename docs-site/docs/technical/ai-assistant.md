@@ -94,6 +94,22 @@ A new thread's first comment, or a reply, that mentions `@Claude`, `@ChatGPT`, `
 
 **Names:** the reply names the model and the person, "Claude (for Ada)", and so does its pointer while its tools run ([Realtime protocol, AI assistants](realtime-protocol.md#ai-assistants)). `cleanAuthor()` refuses usernames that start with "✨ " (`isAgentName()`) and names like "Claude (for Ada)" (`mentionReplyOwner()` isn't null), so only the server writes as an assistant. `deleteComment()` lets the person an assistant acts for delete its replies (`mentionReplyOwner()` is them, or the author is `agentNameFor(them)`, as the first replies were); nobody can edit them.
 
+## Splitting a job
+
+"@Claude make a landing page with a hero, three prices and a footer. Split it up." The assistant asked (the lead) makes a frame for each part, and 2 or 3 helpers fill in one each at the same time, with the person's key. What helpers may do and are told is in `splitWork.ts`; running them is `splitWork()` and `runHelper()` in `index.ts`. Why it's like this: `DECISIONS.md`, 169.
+
+1. **Offered only when it's asked for:** the lead gets the `split_work` tool, and `SPLIT_INSTRUCTIONS`, when `asksToSplit()` finds a word for it in the person's own comment ("split", "in parallel", "side by side", "helpers", or the same in Swedish). Nothing else on the canvas can lead to it. It's only in the first answer to that comment, for the first assistant it mentions, and once.
+2. **The lead** decides the look, makes components that the parts share outside their frames, adds the frames, and calls `split_work` with a frame and a task for each part.
+3. **Checked first** (`framesToSplit()`): 2 to `HELPERS_MAX` (3) frames that don't overlap, aren't locked, aren't another assistant's, and aren't, hold or lie in a component or a linked copy. A person has one split job at a time (`SplitJobs`). Anything else is a tool error that the lead can read.
+4. **Helpers** run together inside the lead's turn, so the thread still has one. They're the same assistant and model as the lead, named "Claude 2 (for Ada)" and on. Each is sent the person's comment, its task, the others' tasks, the look and its frame as `get_canvas` shows it (`helperConversation()`), not the rest of the canvas. It has `HELPER_TOOLS` and at most `HELPER_TOOL_CALLS` (15) calls.
+5. **The answer:** `split_work` gives the lead a line from each, also from one that failed. The lead looks at the result, evens it out, and replies.
+
+**Kept to its frame** by the server, not only told to be: `actAs()` runs a helper with `within`, and `requireInFrame()` refuses items that aren't in that frame, new places outside it, and the frame itself. `claimToChange()` calls it for every change to an item, and what adds, moves or resizes items calls it for their new places. `layoutFrame()` refuses other frames by name. **A new tool that changes items has to go through these too.** If someone deletes the frame, its helper stops.
+
+**Shown and undone as one:** the thread says "Claude (for Ada) and 3 helpers are working…" (`typingText()`), and each helper has a pointer, and a claim on its frame. **Stop** stops them with the lead. Their changes are kept with the lead's, so **Undo changes** on its answer takes back all of it.
+
+**What it can cost:** at most 78 requests to the provider: 27 for the lead (25 tool calls, one refused and the last answer) and 17 for each helper. A mention can already lead to 108 with its handovers, so after a split there are none. The server logs each job's requests and time, and nothing else from it: `Split job: 3 helpers, 6 + 9 + 5 requests, 48 s`.
+
 ## Tools
 
 The assistant can also change the canvas, as the person who asked, with the [MCP endpoint](mcp.md)'s own tools: `readTools()` and `writeTools()` in `mcp.ts` give one list (`CanvasTool`: name, description, zod argument shape, `run()`), which the endpoint registers and `assistantTools()` in `assistantTools.ts` offers to the provider, so the two can't drift apart.

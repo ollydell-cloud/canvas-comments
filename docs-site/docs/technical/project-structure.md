@@ -59,7 +59,7 @@ sidebar_label: Project structure
 │   │   ├── canvasMessages.test.ts Tests for them over real connections, and that deleting one leaves nothing of it in the data folder
 │   │   ├── canvasFiles.ts     Canvases as files: writing one, reading one that nobody vouches for, and keeping it until canvas.open; addresses for assistants to send one to
 │   │   ├── canvasFiles.test.ts Tests there and back with random canvases, on another server, and with every kind of bad file
-│   │   ├── fixtures/          A canvas file of each version, which must keep opening
+│   │   ├── fixtures/          A canvas file of each version, which must keep opening; and ai-stand-in.mjs, which sends a test server's AI requests to FakeAi
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note, and NOTE_RULES for sharedItems.ts
 │   │   ├── notes.test.ts      Tests for the sticky note rules
 │   │   ├── checklists.ts      Checklist rules: cleaning, create, change, tick, a template's starting checklists, and CHECKLIST_RULES for sharedItems.ts
@@ -86,7 +86,7 @@ sidebar_label: Project structure
 │   │   ├── inTurn.ts          InTurn: runs changes to one canvas's items one at a time, in order
 │   │   ├── inTurn.test.ts     Tests for it
 │   │   ├── server.test.ts     Tests for the whole server, over /ws and /mcp: what every kind of item has in common
-│   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, and Assistant (not built)
+│   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, Assistant, and FakeAi, a stand-in for the AI services (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
 │   │   ├── pictureFetch.ts    fetchPicture(): a picture from a link someone else chose, only from public addresses
@@ -172,6 +172,8 @@ sidebar_label: Project structure
 │   │   ├── auth.ts            Optional sign-in with Google or GitHub: /auth routes, signed cookies, AccountStore (accounts.json)
 │   │   ├── mentionTurns.ts    MentionTurns: whose turn it is in each thread where assistants were mentioned, handovers and stopping (memory only)
 │   │   ├── mentionTurns.test.ts Tests for the order, limits, handovers and stopping
+│   │   ├── splitWork.ts       Splitting a job: when it's offered, the split_work tool, and what helpers may do and are told
+│   │   ├── splitWork.test.ts  Tests with whole split jobs on a real server: together, kept to frames, stopped, undone
 │   │   ├── mentionInbox.ts    MentionInbox: mentions of people's own agents by their tokens' handles, waiting for get_mentions (memory only)
 │   │   ├── mentionInbox.test.ts Tests for queueing, waiting, marking and dropping them
 │   │   ├── tokens.ts          Personal access tokens for the MCP endpoint's write tools: TokenStore (tokens.json, hashes only), /api/tokens
@@ -266,6 +268,7 @@ sidebar_label: Project structure
 │       ├── timeline.ts        A thread's top-level comments and events in one list, by time
 │       ├── timeline.test.ts   Tests for the timeline order
 │       ├── typing.tsx         "is typing" signal (throttled) and indicator
+│       ├── typing.test.ts     Tests for who it says is typing
 │       ├── cursors.ts         Other people's cursors (CursorStore) and sending your own, throttled
 │       ├── cursors.test.ts    Tests for the cursor store and throttling
 │       ├── feeds.ts           Live data received: FeedStore (each feed's keys and recent events, and moving things' trails, outside React state)

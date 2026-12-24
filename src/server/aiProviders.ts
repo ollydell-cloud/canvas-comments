@@ -68,15 +68,18 @@ export interface ProviderTool {
 /** The most tool calls one question may make: room for a real piece of work, and a cap on what it can cost and change. */
 export const MAX_TOOL_CALLS = 25;
 
-/** Runs a provider's tool calls, counting them against MAX_TOOL_CALLS, and remembers which worked. */
+/** Runs a provider's tool calls, counting them against the most there may be, and remembers which worked. */
 class ToolRunner {
   calls = 0;
   readonly used: string[] = [];
-  constructor(private readonly tools: ProviderTool[]) {}
+  constructor(
+    private readonly tools: ProviderTool[],
+    private readonly max: number,
+  ) {}
 
   async call(name: string, args: unknown): Promise<{ text: string; isError: boolean }> {
-    if (++this.calls > MAX_TOOL_CALLS) {
-      return { text: `That's more than ${MAX_TOOL_CALLS} tool calls for one question: stop, and say what you did and what's left.`, isError: true };
+    if (++this.calls > this.max) {
+      return { text: `That's more than ${this.max} tool calls for one question: stop, and say what you did and what's left.`, isError: true };
     }
     const tool = this.tools.find((t) => t.name === name);
     if (!tool) return { text: `There's no tool called ${name}.`, isError: true };
@@ -92,7 +95,7 @@ class ToolRunner {
 
   /** Whether to ask the provider again: at most a round past the cap, so it can say what it did. */
   get canContinue(): boolean {
-    return this.calls <= MAX_TOOL_CALLS;
+    return this.calls <= this.max;
   }
 }
 
@@ -188,6 +191,7 @@ export async function answer(
   fetchFn: Fetch = fetch,
   tools: ProviderTool[] = [],
   model: string = modelFor(provider),
+  maxCalls: number = MAX_TOOL_CALLS,
 ): Promise<Answer> {
   const ask = (withTools: ProviderTool[], runner: ToolRunner | null) =>
     provider === "anthropic"
@@ -198,7 +202,7 @@ export async function answer(
           ? answerWithOpenRouter(key, model, conversation, fetchFn, withTools, runner)
           : answerWithGemini(key, model, conversation, fetchFn, withTools, runner);
   if (tools.length === 0) return ask([], null);
-  const runner = new ToolRunner(tools);
+  const runner = new ToolRunner(tools, maxCalls);
   try {
     return { ...(await ask(tools, runner)), used: runner.used };
   } catch (err) {

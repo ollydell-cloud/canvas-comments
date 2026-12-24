@@ -312,6 +312,8 @@ export interface TurnInfo {
   canHandTo: string[];
   /** The reply that handed over to it, unless a person mentioned it. */
   handover?: { author: string; body: string };
+  /** What it's told about splitting the job with helpers (SPLIT_INSTRUCTIONS), when it can. */
+  splitting?: string;
 }
 
 /** The part of a mention's instructions about taking turns. */
@@ -358,7 +360,7 @@ export function mentionConversation(
   turn: TurnInfo,
 ): Conversation {
   const system = [
-    `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}\n\n${MENTION_INSTRUCTIONS}\n\n${turnInstructions(turn)}`,
+    `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}\n\n${MENTION_INSTRUCTIONS}\n\n${turnInstructions(turn)}${turn.splitting ? `\n\n${turn.splitting}` : ""}`,
     `<canvas_content>\n${canvasText(content)}\n</canvas_content>`,
     `<thread>\n${safe(threadText(thread, pinned)).replace(/<\/?thread>/gi, "‹thread")}\n</thread>`,
   ].join("\n\n");

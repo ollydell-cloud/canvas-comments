@@ -547,7 +547,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 
 | Field | Limit |
 |---|---|
-| Username | 1–40 characters after cleaning; not starting with "✨ " (`isAgentName()`), and not like "Claude (for Ada)" (`mentionReplyOwner()`): both are kept for AI assistants |
+| Username | 1–40 characters after cleaning; not starting with "✨ " (`isAgentName()`), and not like "Claude (for Ada)" or "Claude 2 (for Ada)" (`mentionReplyOwner()`): both are kept for AI assistants |
 | Comment body | 1–4000 characters after cleaning |
 | `anchor.objectId` | Up to 128 characters |
 | `anchor.zoom` | 0.1–64 (the canvas zoom range) |

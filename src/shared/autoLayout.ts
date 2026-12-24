@@ -368,6 +368,14 @@ function layOnce(
     }
   for (const [id, { frame }] of back) if (!isRound(id, frame)) owner.set(id, frame);
 
+  // Only made larger or smaller where it lies: still in its frame, also when its middle is now over the frame beside it.
+  for (const item of after) {
+    const [f, at, old] = [wasIn.get(item.id), owner.get(item.id), was.get(item.id)];
+    if (!old || f === undefined || at === undefined || at === f || joins.has(item.id) || back.has(item.id)) continue;
+    if ((old.w === item.w && old.h === item.h) || !now.get(f)?.layout || isRound(f, at) || isRound(item.id, f)) continue;
+    if (stayed(item.id, f, was, now)) owner.set(item.id, f);
+  }
+
   // 1. What's in each laid out frame. Inner frames first, so an item goes to the innermost.
   for (const f of [...frames].sort((a, b) => a.w * a.h - b.w * b.h)) {
     if (placeless.has(f.id)) continue;
