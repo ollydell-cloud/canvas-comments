@@ -2001,6 +2001,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** the log shows it isn't faster (then remove it), or people want several versions of one design to choose from, which needs nearly the same parts.
 
+### 170. An assistant's new text box is made to fit its words, by an estimate on the server
+
+**Decision:** A text box that an assistant adds without a width or height gets what its words need, worked out on the server from a table of letter widths. How: `docs-site/docs/technical/mcp.md`, Text boxes.
+
+**Why:**
+- **It showed in the first trial** with a real key (24 Dec 2026): a large heading in the default 240 × 48 box, of which one word was left. A box cuts off what doesn't fit, and an assistant can't see it.
+- **On the server, not in people's browsers:** the layouts run there, and a box measured in a browser would change size once someone looks at it, a little differently for each.
+- **An estimate, not a font:** people see their own system's font, so no measurement is exact. A wide font and a little over leaves some room, and words aren't cut off.
+
+**Cost:** in a much wider font a line can still be cut off. A box whose words or letters are changed later keeps its size, as one that a person changes does.
+
+**Revisit when:** assistants' later changes to text get cut off too, or text boxes grow with their words for people.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -58,6 +58,7 @@ import { glbProblem } from "../shared/gltf.js";
 import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerated, modelAsset } from "../shared/modelLibrary.js";
 import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } from "../shared/path.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
+import { textHeight, textWidths } from "../shared/textSize.js";
 import { canStretch, Homes, type Join, layOut, newFrameSide, type LaidItem } from "../shared/autoLayout.js";
 import { carried, frameContents, framesOf, holds, type Shift } from "../shared/frames.js";
 import { canvasFileName, canvasFileProblem } from "../shared/canvasFile.js";
@@ -1483,6 +1484,7 @@ const WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const place = into && placeIn(layoutFrame(canvas.id, into));
     const made = await makeItem(canvas.id, author, await createMessage({ ...item, ...place }));
+    fitTexts(canvas.id, [{ made, item }], joining(into, made.item.id, canvas.id) ?? NO_JOINS);
     if (!into) requireInFrame(canvas.id, [], [placeOf(made)]);
     await addMade(canvas.id, author, [made]);
     agentAdded(canvas.id, author, [made]);
@@ -1494,6 +1496,7 @@ const WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const refs = new Map<string, McpItem>();
     const joins = new Map<string, Join>();
+    const asked: { made: McpItem; item: NewItem }[] = [];
     const made = await makeEach(entries, async ({ item, into, ref }) => {
       if (ref !== undefined && refs.has(ref)) throw new UserError(`Another item has the ref ${ref} already.`);
       let frame: StoredShape | undefined;
@@ -1505,8 +1508,10 @@ const WRITES: McpWrites = {
       const f = await makeItem(canvas.id, author, await createMessage({ ...item, ...(frame && placeIn(frame)) }));
       if (frame) joins.set(f.item.id, { frame: frame.id, index: into!.index });
       if (ref !== undefined) refs.set(ref, f);
+      asked.push({ made: f, item });
       return f;
     });
+    fitTexts(canvas.id, asked, joins);
     requireInFrame(canvas.id, [], made.filter((f) => !joins.has(f.item.id)).map(placeOf));
     await addMade(canvas.id, author, made);
     agentAdded(canvas.id, author, made);
@@ -2206,6 +2211,50 @@ function repathed(shape: StoredShape, changes: ItemChanges, placed: boolean): It
   return box(throughPoints({ points: seen.points, curves: pathCurves(seen.points, closed, curved, corners) }, shape.rotation));
 }
 
+/** An assistant's new text box, when it doesn't say: at least this, and larger for words that need it (fitTexts()). */
+const NEW_TEXT_SIZE = { w: 240, h: 48 };
+/** One that lies in no frame gets no wider than this many times its font size, or its longest word. */
+const NEW_TEXT_EMS = 20;
+
+/**
+ * Makes an assistant's new text boxes fit their words where it left out the width or height, before they're on the canvas:
+ * in a column up to the frame's width, by itself up to NEW_TEXT_EMS, and then as high as its lines need. In a row the
+ * width stays, as others share it. What layouts do with the new items is worked out first, as they may stretch them.
+ */
+function fitTexts(canvasId: string, asked: readonly { made: McpItem; item: NewItem }[], joins: ReadonlyMap<string, Join>): void {
+  const open = asked.flatMap(({ made, item }) =>
+    made.kind === "shape" && made.item.type === "text" && item.kind === "shape" && (item.w === undefined || item.h === undefined)
+      ? [{ shape: made.item, given: item }]
+      : [],
+  );
+  if (open.length === 0) return;
+  for (const { shape, given } of open) if (given.w === undefined) shape.w = Math.max(shape.w, Math.min(textWidths(shape).word, LIMITS.shapeSizeMax));
+
+  const before = framedItems(canvasId);
+  const after = [...before, ...asked.map(({ made }) => laidItem(made))];
+  const laid = layOut(before, after, joins);
+  const boxes = new Map(after.map((i) => [i.id, { ...i, ...laid.get(i.id)?.size }]));
+  const owner = framesOf(after);
+  for (const { shape, given } of open) {
+    const frame = boxes.get(joins.get(shape.id)?.frame ?? owner.get(shape.id) ?? "");
+    const layout = frame?.layout;
+    const inner = layout?.direction === "column" && !layout.wrap ? frame!.w - 2 * layout.padding : 0;
+    if (given.w === undefined) {
+      const room = layout ? inner : frame ? frame.x + frame.w - shape.x : NEW_TEXT_EMS * shape.fontSize;
+      shape.w = Math.max(shape.w, Math.min(textWidths(shape).whole, Math.floor(room)));
+    }
+    if (given.h !== undefined) continue;
+    const width = layout ? Math.max(shape.w, boxes.get(shape.id)!.w) : shape.w;
+    shape.h = Math.min(Math.max(shape.h, textHeight(shape, width)), LIMITS.shapeSizeMax);
+  }
+}
+
+/** A new item that isn't on the canvas yet, as its layouts see it. */
+const laidItem = (f: McpItem): LaidItem => ({
+  ...placeOf(f),
+  ...(f.kind === "shape" && { stretchy: canStretch(f.item), layout: f.item.type === "frame" ? f.item.layout : null, own: f.item.ownSizes }),
+});
+
 /** The message that would add an assistant's new item from the app, with the defaults the item tools give what's left out. */
 async function createMessage(item: NewItem): Promise<NewItemMessage> {
   const { x, y } = item;
@@ -2227,7 +2276,7 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
       }
       const side = layout ? newFrameSide(layout) : 0;
       const frameSize = layout ? { w: side, h: side } : FRAME_DEFAULT_SIZE;
-      const size = shapeType === "text" ? { w: 240, h: 48 } : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? frameSize : { w: 200, h: 120 };
+      const size = shapeType === "text" ? NEW_TEXT_SIZE : shapeType === "line" ? { w: 200, h: 0 } : shapeType === "frame" ? frameSize : { w: 200, h: 120 };
       // Its look and layout are checked when it's made (cleanShapeFields()).
       return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? size.w, h: item.h ?? size.h, text, layout, points, closed } as NewItemMessage;
     }
