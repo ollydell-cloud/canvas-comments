@@ -30,6 +30,7 @@ The same things anyone with a canvas's link can see:
 - Where everything is and how big it is, so it can find an empty spot for what it adds instead of covering other things.
 - How many people have a canvas open, but not who they are.
 - A whole canvas [as a file](canvases.md#save-a-canvas-as-a-file). A coding assistant, such as Claude Code, can save it on your computer: for example, "Save the Launch plan canvas in this project's docs folder."
+- A frame [as a web page](shapes-and-text.md#download-a-frame-as-a-web-page), with its exact sizes, colours and text. Ask a coding assistant to build from it: for example, "Build the Pricing frame on the Launch plan canvas as a page in this project." Notes and comments aren't in the page, so mention them if they matter.
 
 It can't see deleted comments, or other people's pointers.
 

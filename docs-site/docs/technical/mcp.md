@@ -40,6 +40,7 @@ Annotated `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`
 | `list_feeds` | `query?` | The live data a widget can show here (`listFeeds()`): `feeds`, each `id`, `name`, `about`, `views` and `keys` if they're always the same (`FeedInfo.keys`). Feeds whose service has no key on this server are left out. With `query`, those matching all its words, and aircraft near up to 10 matching airports (`searchAirports()`) |
 | `search_comments` | `query` (1 to 200 characters), `canvasId` (optional), `limit` (1 to `MAX_RESULTS`, 50; default 20) | Comments whose text or author contains the query, case ignored, newest first: `canvasId`, `canvasName`, `url`, `threadId`, `threadResolved`, `commentId`, `replyTo`, `author`, `text`, `createdAt` |
 | `get_canvas_file` | `canvasId`, `contents?` (default false) | The canvas as [a file](canvas-file.md): `name` (safe to put in a command), `items`, `filesInIt`, `bytes` (about), `url` to download it, and a `command` that does. With `contents`, `file` instead of `command`: the file itself, its `files` as links, at most `FILE_IN_ANSWER_MAX` characters. See [Canvas files](#canvas-files) |
+| `get_frame_html` | `canvasId`, `frameId` (from `frames` in `get_canvas`) | The frame as a web page (`frameCode()`). Two texts: JSON with `name`, `w`, `h` and `leftOut` ("2 sticky notes", or null), then the page. See [A frame's code](#a-frames-code) |
 
 ### Layout
 
@@ -179,6 +180,15 @@ There are no tools for detaching or resetting a copy, or for undoing `make_compo
 - **The same checks** as in the app (`readCanvasFile()`), and its pictures and 3D models count towards what the token's owner can add in a day. At most 3 canvases a minute.
 - **Never a canvas's own name in a command:** anyone can name a canvas, so `fileNameForCommand()` keeps only letters, digits, spaces, dots, `-` and `_`.
 - **No undo:** `undo_last_change` is for changes on a canvas, and there's no tool for deleting one. The tool's description says to use it only when asked.
+
+### A frame's code
+
+`get_frame_html` gives what **Download as HTML** gives, from the same `frameHtml()` ([Canvas](canvas.md), Frames), so an assistant that builds a design starts from its exact sizes and colours. It only reads, so it needs no token.
+
+- **Pictures are links** to this server, not the pictures: those would fill the answer. The description says to copy them into the project.
+- **The page comes after the JSON,** as a text of its own: in the JSON, each quote and new line would be escaped, which costs more to read.
+- **At most `FILE_IN_ANSWER_MAX` characters.** A longer page is refused, and the assistant told to ask for the frames in it one at a time.
+- **The assistant in the app has it too,** to answer about the code of a frame.
 
 ### Not included
 

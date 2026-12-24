@@ -92,6 +92,8 @@ Select a frame, choose **Download** in the bar, then **Download as HTML**. You g
 - **Its colours** are those of the light theme, where you haven't chosen any.
 - **Its text** is shown in full, also where the frame cuts it off. The largest becomes the page's heading.
 
+A coding assistant that's [connected to your canvases](ai-assistants.md) can get the same page by itself: ask it to build the frame in your project.
+
 It's a start for a website, not a finished one: buttons and links don't do anything yet.
 
 ## Components

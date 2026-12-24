@@ -609,6 +609,57 @@ describe("text boxes from assistants without a size", () => {
   });
 });
 
+describe("a frame as HTML, for assistants", () => {
+  it("is the page that people download, with links to its pictures, and says what's left out", async () => {
+    const [canvasId, assistant] = [await server.canvas("Olga"), await assistantThatEdits()];
+    const made = (await assistant.call("add_items", {
+      canvasId,
+      items: [
+        { kind: "shape", ref: "page", text: "Page", style: { shapeType: "frame" }, layout: { direction: "column", gap: 16, padding: 24 }, x: 0, y: 0, w: 600 },
+        { kind: "shape", frame: "page", text: "Bread & <buns>", style: { shapeType: "text", fontSize: 30 } },
+        { kind: "shape", frame: "page", text: "Order", w: 120, h: 40, style: { fill: "#d97706" } },
+        { kind: "shape", frame: "page", text: "Hidden", style: { shapeType: "text", fontSize: 12 } },
+        { kind: "note", frame: "page", text: "Is this right?" },
+        { kind: "model", frame: "page", model: "gear" },
+        { kind: "note", x: 2000, y: 0, text: "Elsewhere" },
+      ],
+    })) as { items: { id: string; text?: string }[] };
+    const [frameId, , buttonId, hiddenId, noteId] = made.items.map((i) => i.id);
+    const olga = await server.person("Olga", canvasId);
+    const file = (KINDS.image.create as { file: string }).file;
+    await olga.ask({ type: "image.create", x: 100, y: 60, w: 74, h: 42, file, name: "Loaf" });
+    await olga.ask({ type: "items.flags", items: [{ id: hiddenId!, hidden: true }] });
+
+    const [about, html] = await assistant.texts("get_frame_html", { canvasId, frameId });
+    expect(JSON.parse(about!)).toMatchObject({ name: "Page", w: 600, leftOut: "1 sticky note and 1 3D model" });
+    expect(html).toMatch(/^<!doctype html>/);
+    expect(html).toMatch(/<main class="page">[^]*Bread &amp; &lt;buns&gt;[^]*Order[^]*<\/main>/);
+    expect(html).toContain(`src="${server.url}/api/images/${file}" alt="Loaf"`);
+    expect(html).not.toMatch(/Hidden|Is this right|Elsewhere/);
+
+    for (const other of [noteId, buttonId]) await expect(assistant.texts("get_frame_html", { canvasId, frameId: other })).rejects.toThrow("No frame with id");
+    await expect(assistant.texts("get_frame_html", { canvasId: "nowhere", frameId })).rejects.toThrow("No frame with id");
+    await expect(assistant.texts("get_frame_html", { canvasId: await server.canvas("Olga"), frameId })).rejects.toThrow("No frame with id");
+    await assistant.leave();
+    olga.leave();
+  });
+
+  it("stacks what lies on each other as the canvas does, and refuses a page too long for an answer", async () => {
+    const [canvasId, assistant] = [await server.canvas("Olga"), await assistantThatEdits()];
+    const box = (text: string) => ({ kind: "shape", x: 20, y: 20, w: 100, h: 100, text, style: { fill: "#dbeafe" } });
+    const made = (await assistant.call("add_items", {
+      canvasId,
+      items: [{ kind: "shape", x: 0, y: 0, w: 400, h: 400, text: "Page", style: { shapeType: "frame" } }, box("first"), box("second")],
+    })) as { items: { id: string }[] };
+    const [frameId, first] = made.items.map((i) => i.id);
+    await assistant.call("arrange_items", { canvasId, to: "front", itemIds: [first] });
+    expect((await assistant.texts("get_frame_html", { canvasId, frameId }))[1]).toMatch(/second[^]*first/);
+    for (let i = 0; i < 3; i++) await assistant.call("add_items", { canvasId, items: Array.from({ length: 40 }, () => box("long ".repeat(390))) });
+    await expect(assistant.texts("get_frame_html", { canvasId, frameId })).rejects.toThrow("too long for an answer");
+    await assistant.leave();
+  });
+});
+
 describe("videos and live data from assistants", () => {
   const link = "https://youtu.be/aqz-KE-bpKQ?t=5";
   const seen = "https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=5s";

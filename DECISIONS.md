@@ -2026,6 +2026,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Layouts as flexboxes,** which have the same ideas, so the page can get narrower. Places in pixels would match as well, and be no use on a phone.
 - **Only the design:** notes and comments are what people say about it, and don't belong on the page. The menu says what's left out before anyone downloads it.
 - **A menu, not two more buttons:** the bar of a frame wraps on a phone already.
+- **Assistants get the same page** (`get_frame_html`), with links to its pictures. They could only read a canvas's numbers before, and had to guess how rows and columns were meant.
 
 **Cost:** **Download as image** takes one more press. A page isn't a website: nothing in it can be pressed, since the canvas doesn't know what a button does. Linked copies come out in full, each by itself.
 

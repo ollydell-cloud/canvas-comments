@@ -57,6 +57,18 @@ describe("an assistant asked in a comment", () => {
     expect((await now()).shapes).toEqual([]);
   });
 
+  it("can read a frame's code", async () => {
+    ai.answer = (a) => {
+      if (a.results.length === 0) return { calls: [{ name: "add_items", args: { items: page } }] };
+      if (a.results.length > 1) return { text: "Here it is." };
+      const { items } = JSON.parse(a.results[0]!) as { items: { id: string }[] };
+      return { calls: [{ name: "get_frame_html", args: { frameId: items[0]!.id } }] };
+    };
+    const thread = await ask("@OpenRouter what's the code of a page?");
+    await ada.sees("thread.upsert", (m) => m.thread.id === thread && m.thread.comments.length > 1);
+    expect(ai.asked.at(-1)!.results[1]).toMatch(/^\{"name":"Page"[^]*<p class="text">Fresh bread<\/p>/);
+  });
+
   it("changes nothing more once it's stopped, and doesn't reply", async () => {
     let answered = false;
     ai.answer = async () => {
