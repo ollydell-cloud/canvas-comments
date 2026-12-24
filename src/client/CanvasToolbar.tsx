@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Arrange } from "../shared/layers.js";
 import { ALIGNS, type Align, DISTRIBUTES, type Distribute } from "../shared/arrange.js";
 import { MAC } from "./UndoButtons.js";
@@ -117,13 +117,12 @@ interface ContextProps {
   onDelete: () => void;
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
-  /** Downloads the selected frame as a picture; whether one is being made. */
-  onDownloadFrame: () => void;
+  /** What the selected frame can be saved as. */
+  frameDownloads: FrameDownloads;
   /** Changes the selected frame's auto-layout. */
   onFrameLayout: (layout: FrameLayout | null) => void;
   /** What the options offer for components, for the selected item; null for nothing. */
   component: ComponentOptions | null;
-  downloadingFrame: boolean;
   /** Which ways the selected note or diagram can move in the stack; null when nothing is selected. */
   arrange: Record<Arrange, boolean> | null;
   onArrange: (to: Arrange) => void;
@@ -529,10 +528,9 @@ export function ContextToolbar({
   onDelete,
   onEditDiagram,
   onDownloadDiagram,
-  onDownloadFrame,
+  frameDownloads,
   onFrameLayout,
   component,
-  downloadingFrame,
   arrange,
   onArrange,
   disabled,
@@ -695,10 +693,9 @@ export function ContextToolbar({
       ) : selectedShape ? (
         <ShapeOptions
           shape={selectedShape}
-          onDownload={onDownloadFrame}
+          downloads={frameDownloads}
           onLayout={onFrameLayout}
           component={component}
-          downloading={downloadingFrame}
           onChange={onShapeChange}
           onEdit={onEditShape}
           editingPoints={editingPoints}
@@ -877,20 +874,55 @@ const SHAPE_FONT_SIZES = [12, 16, 20, 24, 32, 48, 64, 96] as const;
 const ALIGN_NEXT = { left: "center", center: "right", right: "left" } as const;
 
 /** The selected shape's options: its type, fill (or a line's colour), and its text's size, weight and alignment. */
-/** Downloads a frame and what's in it as a picture; busy while it's made. */
-export function DownloadFrameButton({ onDownload, busy }: { onDownload: () => void; busy: boolean }) {
+/** What a frame can be saved as: a picture or a web page, as a file, or the page's code copied. */
+export type FrameDownload = "image" | "html" | "copy";
+
+export interface FrameDownloads {
+  /** Whether it was saved. */
+  onDownload: (as: FrameDownload) => Promise<boolean>;
+  /** A picture or page is being made. */
+  busy: boolean;
+  /** What's in the frame that a page leaves out: "2 sticky notes". Null for nothing. */
+  pageLeavesOut: string | null;
+}
+
+/** Saves a frame and what's in it, as a picture or a web page: a menu. */
+export function DownloadFrameMenu({ onDownload, busy, pageLeavesOut }: FrameDownloads) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const option = "flex w-full cursor-pointer px-3 py-1.5 text-left whitespace-nowrap hover:bg-fg/5 pointer-coarse:py-2.5";
   return (
-    <Tooltip label="Download as image" detail="The frame and what's in it, as a PNG">
-      <button className={BUTTON} aria-label="Download as image" aria-busy={busy} disabled={busy} onClick={onDownload}>
-        {busy ? (
+    <BarMenu
+      label="Download"
+      detail="The frame and what's in it, as an image or a web page"
+      button={BUTTON}
+      disabled={busy}
+      busy={busy}
+      icon={
+        busy ? (
           <span aria-hidden="true" className="size-4 animate-spin rounded-full border-2 border-accent border-t-transparent" />
         ) : (
           <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 4v11M7 10l5 5 5-5M5 20h14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-        )}
+        )
+      }
+    >
+      <button role="menuitem" className={option} onClick={() => void onDownload("image")}>
+        Download as image
       </button>
-    </Tooltip>
+      <button role="menuitem" className={option} onClick={() => void onDownload("html")}>
+        Download as HTML
+      </button>
+      <button role="menuitem" data-stays className={option} onClick={() => void onDownload("copy").then(setCopied)}>
+        <span aria-live="polite">{copied ? "Copied" : "Copy HTML"}</span>
+      </button>
+      {pageLeavesOut && <p className="border-t border-line px-3 pt-1.5 pb-1 text-xs text-muted">The HTML leaves out {pageLeavesOut}.</p>}
+    </BarMenu>
   );
 }
 
@@ -1052,8 +1084,7 @@ function ShapeOptions({
   onLayout,
   component,
   shape,
-  onDownload,
-  downloading,
+  downloads,
   onChange,
   onEdit,
   editingPoints,
@@ -1080,9 +1111,8 @@ function ShapeOptions({
   /** A frame's auto-layout, or none. */
   onLayout: (layout: FrameLayout | null) => void;
   component: ComponentOptions | null;
-  /** A frame's Download as image, and whether it's being made. */
-  onDownload: () => void;
-  downloading: boolean;
+  /** What a frame can be saved as. */
+  downloads: FrameDownloads;
   disabled: boolean;
 }) {
   const isPath = shape.type === "path";
@@ -1139,7 +1169,7 @@ function ShapeOptions({
             </svg>
           </button>
         </Tooltip>
-        <DownloadFrameButton onDownload={onDownload} busy={downloading} />
+        <DownloadFrameMenu {...downloads} />
         {component && (
           <>
             <span className="mx-1 h-6 w-px bg-line" />
@@ -1379,17 +1409,33 @@ const ARRANGE_LABELS: Record<Arrange, string> = { front: "Bring to front", forwa
 const ARRANGE_ORDER: Arrange[] = ["front", "forward", "backward", "back"];
 
 /**
- * **Arrange** in the toolbar: a menu, opening upwards, that moves the selected note or diagram in
- * the stack. Each item shows its keys and is disabled when the item can't go that way. Opening it
+ * A button in the bar that opens a menu of `menuitem`s. The arrow keys move between them, and opening
  * focuses the first item that can be used; Escape closes it (and is stopped there, so the
  * selection stays), as does a press outside.
  */
-function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, boolean> | null; onArrange: (to: Arrange) => void; button: string }) {
+function BarMenu({
+  label,
+  detail,
+  icon,
+  button,
+  disabled,
+  busy = false,
+  children,
+}: {
+  label: string;
+  detail: string;
+  icon: ReactNode;
+  button: string;
+  disabled: boolean;
+  busy?: boolean;
+  /** What a choice does. It also closes the menu, unless it has `data-stays`. */
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
-  const shown = open && arrange !== null;
+  const shown = open && !disabled;
 
   useEffect(() => {
     if (!shown) return;
@@ -1406,30 +1452,30 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
 
   return (
     <div ref={root} className="relative">
-      <Tooltip label="Arrange" detail={arrange ? "Bring the selected item forward or send it back" : "Select a note, diagram, widget or model first"}>
+      <Tooltip label={label} detail={detail}>
         <button
           ref={trigger}
           className={button}
-          disabled={arrange === null}
+          disabled={disabled}
+          aria-busy={busy || undefined}
           aria-haspopup="menu"
           aria-expanded={shown}
           aria-controls={shown ? menuId : undefined}
-          aria-label="Arrange"
+          aria-label={label}
           onClick={() => setOpen(!open)}
         >
-          <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8l8-4 8 4-8 4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-            <path d="M4 12l8 4 8-4M4 16l8 4 8-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
+          {icon}
         </button>
       </Tooltip>
       {shown && (
         <div
           id={menuId}
           role="menu"
-          aria-label="Arrange"
-          // Upwards from the bar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx).
-          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg @max-[57rem]:top-full @max-[57rem]:bottom-auto @max-[57rem]:mt-2 @max-[57rem]:mb-0"
+          aria-label={label}
+          // Upwards from the bar at the bottom of the canvas; downwards when it's at the top (narrower canvases, see App.tsx),
+          // but not on a phone held sideways, where a wrapped bar reaches far down.
+          className="absolute bottom-full left-1/2 mb-2 w-56 -translate-x-1/2 rounded-md border border-line bg-card py-1 text-[13px] shadow-lg @max-[57rem]:top-full @max-[57rem]:bottom-auto @max-[57rem]:mt-2 @max-[57rem]:mb-0 short:top-auto! short:bottom-full! short:mt-0! short:mb-2!"
+          onClick={(e) => (e.target as Element).closest("[role=menuitem]:not([data-stays])") && close()}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
               e.preventDefault();
@@ -1443,24 +1489,41 @@ function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, 
             }
           }}
         >
-          {ARRANGE_ORDER.map((to) => (
-            <button
-              key={to}
-              role="menuitem"
-              disabled={!arrange[to]}
-              onClick={() => {
-                onArrange(to);
-                close();
-              }}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-default disabled:opacity-40"
-            >
-              {ARRANGE_LABELS[to]}
-              <kbd className="font-sans text-xs text-muted">{ARRANGE_KEYS[to].join(MAC ? "" : "+")}</kbd>
-            </button>
-          ))}
+          {children}
         </div>
       )}
     </div>
+  );
+}
+
+/** The four ways to move the selected item in the stack, those that would do nothing greyed out. */
+function ArrangeMenu({ arrange, onArrange, button }: { arrange: Record<Arrange, boolean> | null; onArrange: (to: Arrange) => void; button: string }) {
+  return (
+    <BarMenu
+      label="Arrange"
+      detail={arrange ? "Bring the selected item forward or send it back" : "Select a note, diagram, widget or model first"}
+      button={button}
+      disabled={arrange === null}
+      icon={
+        <svg className="size-[18px]" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8l8-4 8 4-8 4z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          <path d="M4 12l8 4 8-4M4 16l8 4 8-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      }
+    >
+      {ARRANGE_ORDER.map((to) => (
+        <button
+          key={to}
+          role="menuitem"
+          disabled={!arrange?.[to]}
+          onClick={() => onArrange(to)}
+          className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-left whitespace-nowrap enabled:hover:bg-fg/5 disabled:cursor-default disabled:opacity-40"
+        >
+          {ARRANGE_LABELS[to]}
+          <kbd className="font-sans text-xs text-muted">{ARRANGE_KEYS[to].join(MAC ? "" : "+")}</kbd>
+        </button>
+      ))}
+    </BarMenu>
   );
 }
 

@@ -156,10 +156,13 @@ export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Pro
 export async function captureFrame(layer: HTMLElement, frame: Rect & { id: string; outlined: boolean }, elements: readonly HTMLElement[]): Promise<Blob> {
   if (!(await untilReady(elements))) throw new Error("Some of what's in the frame hasn't loaded yet. Try again in a moment.");
   const kept = new Set<Node>(elements);
+  /** What the items are in, up to the layer: copied for what's kept in it, without the rest. */
+  const around = new Set<Node | null>([layer]);
+  for (const el of elements) for (let at = el.parentNode; at && at !== layer; at = at.parentNode) around.add(at);
   const picture = await copyLayer(layer, frame, imageScale(frame.w, frame.h), {
     elements,
     filter: (node) => {
-      if (node.parentNode === layer) return kept.has(node);
+      if (around.has(node.parentNode)) return kept.has(node) || around.has(node);
       return !(node instanceof Element && node.matches("[data-frame-name], [data-ring], [data-handle], [data-control]"));
     },
     onCloneEachNode: (node) => {

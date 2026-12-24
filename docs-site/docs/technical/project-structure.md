@@ -38,6 +38,7 @@ sidebar_label: Project structure
 │   │   ├── path.ts            Freeform shapes: their points and curves stretched to the box, the box of what they draw, smoothing, and whether a point is on one; path.test.ts beside it
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── textSize.ts        About how much room text takes in a text box, for the server, which can't draw it; textSize.test.ts beside it
+│   │   ├── frameHtml.ts       A frame as a web page (Download as HTML): frameHtml(), and what it leaves out; frameHtml.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
@@ -333,7 +334,7 @@ sidebar_label: Project structure
 │           ├── reshape.test.ts     Tests for reshaping
 │           ├── orientation.ts      A model's orientation: wrapping angles, turning by a drag, where its axes point
 │           ├── orientation.test.ts Tests for orientation, checked against three.js
-│           ├── frameImage.ts       A frame's picture: its size, file name, and saving it (share sheet or download)
+│           ├── frameImage.ts       Saving a frame: its picture's size, the file's name, and saving it (share sheet or download)
 │           ├── frameImage.test.ts  Tests for its size and name
 │           ├── thumbnail.ts        Thumbnails: the items' fingerprint, capturing the items as an image
 │           ├── CommentPins.tsx     Pins and the new comment box, in world space
@@ -445,7 +446,7 @@ sidebar_label: Project structure
 ├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
-├── browser-tests/             The app in Chrome, one or two people at once: comments, items, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
+├── browser-tests/             The app in Chrome, one or two people at once: comments, items, frames, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)

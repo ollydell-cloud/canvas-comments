@@ -280,8 +280,18 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 - **Adding:** the **Frame** tool (`F`), 800 × 600 (`FRAME_DEFAULT_SIZE`), or **Frame them** with several items selected (`frameGroup()`), two grid squares larger all round.
 - **Selecting:** a Shift + drag that starts in a frame draws the rectangle there, and takes a frame only if it encloses it (`encloses()`), so what's in it can be chosen. Shift + click still adds the frame.
 - **Deleting** one with something in it asks whether to delete that too.
-- **Download as image** (`downloadFrame()` in `App.tsx`): `captureFrame()` in `thumbnail.ts` copies the frame's element and those of `contents` with `modern-screenshot`, as thumbnails are (`copyLayer()`), cut to the frame's box. Everything else in the items layer is filtered out, and so are names (`[data-frame-name]`), the selection's ring and handles, and widgets' search boxes (`[data-control]`). The theme's hairline round a frame without an outline is made transparent in the copy. `imageScale()` in `frameImage.ts` gives 2 pixels to a world unit, or less so it stays within 4096² pixels (iPhones' limit) and 8192 a side. 3D models and widgets' canvases draw themselves at that scale for it, whatever the zoom: `registerSnapshot()`'s function takes the `scale`. `saveImage()` opens the share sheet on touch devices that can share files, else downloads.
-- **Tests:** `frames.test.ts`, `layers.test.ts`, `frameImage.test.ts`.
+- **Download** in the bar (`DownloadFrameMenu`) opens a menu: **Download as image**, **Download as HTML** and **Copy HTML**, all `downloadFrame()` in `App.tsx`.
+- **Download as image**: `captureFrame()` in `thumbnail.ts` copies the frame's element and those of `contents` with `modern-screenshot`, as thumbnails are (`copyLayer()`), cut to the frame's box. Everything else in the items layer is filtered out (the items lie in wrappers of `CopyDrag`, so a wrapper is kept for what's in it), and so are names (`[data-frame-name]`), the selection's ring and handles, and widgets' search boxes (`[data-control]`). The theme's hairline round a frame without an outline is made transparent in the copy. `imageScale()` in `frameImage.ts` gives 2 pixels to a world unit, or less so it stays within 4096² pixels (iPhones' limit) and 8192 a side. 3D models and widgets' canvases draw themselves at that scale for it, whatever the zoom: `registerSnapshot()`'s function takes the `scale`. `saveFile()` opens the share sheet on touch devices that can share files, else downloads.
+- **Download as HTML** and **Copy HTML**: `frameHtml()` in `src/shared/frameHtml.ts` writes the page, with nothing from the browser, so the server can use it too.
+  - **What's in what** comes from `framesOf()`, and the order in a layout from `inOrder()`, as for the layouts themselves. What's shown in a hidden frame goes in the frame round that.
+  - **A layout becomes a flexbox:** the same direction, gap, padding, wrapping and places. An item's width in a row is its `flex-basis`, so rows get narrower with the window; up to 640 pixels they go on in a new line. Heights are least heights, so text that needs more room gets it. The size an item had before it was stretched (`ownSizes`) is its least height in a row.
+  - **In a frame without a layout,** each item is `position: absolute`, and the frame gets no narrower than what's in it.
+  - **A frame's outline** is an inset `box-shadow`, which takes no room, as on the canvas. The outermost has none unless it's been given one, as in the image.
+  - **Lines and freeform shapes** are SVG, stretched with their box while the line keeps its thickness.
+  - **Safe:** text and names are escaped, and colours are checked again, as they're written into the style sheet.
+  - **Pictures** are fetched and put in the file as `data:` addresses (`dataUrl()`). `leftOut()` says in the menu what isn't in the page.
+  - **Copy HTML** gives the clipboard a promise in the press itself, which Safari needs.
+- **Tests:** `frames.test.ts`, `layers.test.ts`, `frameImage.test.ts`, `frameHtml.test.ts`, and `browser-tests/frames.test.ts`.
 
 ### Auto-layout
 

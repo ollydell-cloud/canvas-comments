@@ -2016,6 +2016,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** assistants' later changes to text get cut off too, or text boxes grow with their words for people.
 
+### 171. A frame as a web page: plain HTML and CSS, by fixed rules
+
+**Decision:** **Download as HTML** saves a frame as one file of HTML and CSS, its pictures inside, and **Copy HTML** copies it. Its rules are fixed (`src/shared/frameHtml.ts`): no AI service is asked. How: `docs-site/docs/technical/canvas.md`, Frames.
+
+**Why:**
+- **Plain HTML first,** not React or Tailwind: it opens anywhere without setting anything up, and a coding assistant can turn it into what its project uses.
+- **Fixed rules, not an assistant:** the same frame always gives the same page, at no cost, with every size and colour right. An assistant that reads the canvas has to work those out again.
+- **Layouts as flexboxes,** which have the same ideas, so the page can get narrower. Places in pixels would match as well, and be no use on a phone.
+- **Only the design:** notes and comments are what people say about it, and don't belong on the page. The menu says what's left out before anyone downloads it.
+- **A menu, not two more buttons:** the bar of a frame wraps on a phone already.
+
+**Cost:** **Download as image** takes one more press. A page isn't a website: nothing in it can be pressed, since the canvas doesn't know what a button does. Linked copies come out in full, each by itself.
+
+**Also fixed:** **Download as image** had given an empty picture since v1.152.0 (pull request 261): the items got a wrapper then, which the picture left out with everything in it. A browser test now looks at the picture.
+
+**Revisit when:** people ask for React or Tailwind, or want to say what's a link or a button.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
