@@ -50,6 +50,7 @@ const DONE: Record<string, string> = {
   delete_items: "deleted items",
   restore_items: "brought items back",
   undo_last_change: "undid its last change",
+  split_work: "split the work with helpers",
 };
 
 /** One line saying what the assistant changed, from the tool calls that worked; null if it changed nothing. */
@@ -63,7 +64,7 @@ export function changeSummary(used: readonly string[]): string | null {
 }
 
 /** A tool's argument schema as JSON Schema, without `canvasId`, for a provider. */
-function schemaOf(shape: z.ZodRawShape): Record<string, unknown> {
+export function schemaOf(shape: z.ZodRawShape): Record<string, unknown> {
   const { $schema: _schema, ...schema } = z.toJSONSchema(z.object(shape), {
     // A record's keys are always strings in JSON: a keyword not every provider knows, for nothing.
     override: ({ jsonSchema }) => void delete jsonSchema.propertyNames,
@@ -73,11 +74,16 @@ function schemaOf(shape: z.ZodRawShape): Record<string, unknown> {
 
 /**
  * The tools for an assistant on `canvasId`, from the MCP endpoint's list: only ASSISTANT_TOOLS, each
- * with `canvasId` filled in, and a `threadId` checked with `threadOnCanvas`.
+ * (or `names`) with `canvasId` filled in, and a `threadId` checked with `threadOnCanvas`.
  */
-export function assistantTools(tools: readonly CanvasTool[], canvasId: string, threadOnCanvas: (threadId: string) => boolean): ProviderTool[] {
+export function assistantTools(
+  tools: readonly CanvasTool[],
+  canvasId: string,
+  threadOnCanvas: (threadId: string) => boolean,
+  names: readonly string[] = ASSISTANT_TOOLS,
+): ProviderTool[] {
   const byName = new Map(tools.map((t) => [t.name, t]));
-  return ASSISTANT_TOOLS.flatMap((name) => {
+  return names.flatMap((name) => {
     const tool = byName.get(name);
     if (!tool) return [];
     const { canvasId: _canvasId, ...shape } = tool.inputSchema;

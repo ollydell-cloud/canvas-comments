@@ -1,6 +1,6 @@
 import { useCallback, useRef } from "react";
 import { type ClientMessage, LIMITS } from "../shared/protocol.js";
-import { mentionReplyModel, mentionReplyOwner } from "../shared/mentions.js";
+import { helperOf, mentionReplyModel, mentionReplyOwner } from "../shared/mentions.js";
 import { NOT_TYPING } from "./typingState.js";
 import { useMentionables } from "./mentionsContext.js";
 
@@ -35,7 +35,11 @@ export function useTypingSignal(notify: (msg: ClientMessage) => void, threadId: 
 }
 
 /** "Ann is typing…", "Ann and Bo are typing…", "Ann, Bo and 2 others are typing…". */
-export function typingText(names: string[]): string {
+export function typingText(all: string[]): string {
+  // An assistant that has split its work, and its helpers, are one.
+  const helpers = all.filter((n) => all.includes(helperOf(n) ?? ""));
+  const names = all.filter((n) => !helpers.includes(n));
+  if (names.length === 1 && helpers.length > 0) return `${names[0]} and ${helpers.length} ${helpers.length === 1 ? "helper" : "helpers"} are working…`;
   if (names.length === 1) return `${names[0]} is typing…`;
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
   const others = names.length - 2;
@@ -61,7 +65,7 @@ export function TypingDots({ className = "" }: { className?: string }) {
 export function TypingIndicator({ names, threadId, className = "" }: { names: string[]; threadId?: string; className?: string }) {
   const mentionables = useMentionables();
   const waiting = (threadId && mentionables?.waiting[threadId]) || NOT_TYPING;
-  const mine = threadId && mentionables ? [...names, ...waiting].filter((n) => mentionReplyOwner(n) === mentionables.me) : [];
+  const mine = threadId && mentionables ? [...names, ...waiting].filter((n) => mentionReplyOwner(n) === mentionables.me && helperOf(n) === null) : [];
   return (
     <p className={`flex min-h-4 items-center gap-1.5 text-xs text-muted ${className}`} aria-live="polite">
       {names.length > 0 && (

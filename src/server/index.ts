@@ -59,7 +59,7 @@ import { DEFAULT_ORIENTATION, DEFAULT_SHAPE, PENDING_ASSET, keptFile, isGenerate
 import { boxOfPoints, closedOutline, cornersOf, seenOutline, throughPoints } from "../shared/path.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { canStretch, Homes, type Join, layOut, newFrameSide, type LaidItem } from "../shared/autoLayout.js";
-import { carried, frameContents, framesOf, type Shift } from "../shared/frames.js";
+import { carried, frameContents, framesOf, holds, type Shift } from "../shared/frames.js";
 import { canvasFileName, canvasFileProblem } from "../shared/canvasFile.js";
 import { type AddressOwner, FileAddresses, type OpenedCanvas, ReadFiles, readCanvasFile, wholeDocument, writeCanvasFile } from "./canvasFiles.js";
 import { canvasSummaries, requireUnlocked, wallpaperFiles } from "./canvases.js";
@@ -187,6 +187,19 @@ import {
   writeTools,
 } from "./mcp.js";
 import { assistantTools, changeSummary } from "./assistantTools.js";
+import { overlaps } from "./layout.js";
+import {
+  asksToSplit,
+  HELPER_TOOL_CALLS,
+  HELPER_TOOLS,
+  helperConversation,
+  type HelperResult,
+  helperSaid,
+  type Part,
+  SPLIT_INSTRUCTIONS,
+  SplitJobs,
+  splitTool,
+} from "./splitWork.js";
 import { TokenStore, handleTokens } from "./tokens.js";
 import type { ClientConfig } from "../shared/config.js";
 import { studioUrl } from "./studio.js";
@@ -1183,6 +1196,8 @@ interface Acting {
   canEdit?: boolean;
   /** Claims what it changes by itself, and lets go when it has answered: the built-in assistants (actAs()). */
   answering?: boolean;
+  /** The frame a helper works in (splitWork()): it can change only what's in it. */
+  within?: string;
   /** What it has changed in this answer, oldest first, for undoing the whole answer (AnswerChanges). */
   changes?: BatchStep[][];
 }
@@ -1198,7 +1213,7 @@ const claims = new Claims((canvasId) => broadcast({ type: "claims", claims: clai
 /**
  * Runs a built-in assistant's answer as "Claude (for Ada)": it claims `itemId` (what its thread is pinned to), if
  * it can, and whatever it changes, and lets go of them all when it's done, however it ends, or as soon as it's
- * `stopped`.
+ * `stopped`. `within`: the frame it's kept to.
  */
 async function actAs<T>(
   canvasId: string,
@@ -1207,12 +1222,13 @@ async function actAs<T>(
   run: () => Promise<T>,
   stopped?: AbortSignal,
   changes?: BatchStep[][],
+  within?: string,
 ): Promise<T> {
   const key = `answer:${randomUUID()}`;
   if (itemId) claimPinned(canvasId, itemId, { key, name });
   stopped?.addEventListener("abort", () => claims.release(canvasId, key), { once: true });
   try {
-    return await actingAs.run({ name, key, canEdit: true, answering: true, changes }, run);
+    return await actingAs.run({ name, key, canEdit: true, answering: true, changes, within }, run);
   } finally {
     claims.release(canvasId, key);
   }
@@ -1226,15 +1242,68 @@ function claimPinned(canvasId: string, itemId: string, holder: { key: string; na
 
 /**
  * Before an assistant changes these items: refused if another assistant has claimed one. A built-in
- * assistant claims them; one with a token keeps what it has claimed for longer. Nothing for a person.
+ * assistant claims them; one with a token keeps what it has claimed for longer. Nothing for a person. Also keeps a helper
+ * to what's in its frame.
  */
 function claimToChange(canvasId: string, owner: string, itemIds: readonly string[]): void {
   const acting = actingAs.getStore();
   if (!acting?.key) return;
+  requireInFrame(canvasId, itemIds);
   const held = claims.heldByOther(canvasId, itemIds, acting.key);
   if (held) throw claimedError(held);
+  claimAs(canvasId, owner, itemIds);
+}
+
+/** Claims items for the assistant making this change, unless another has one; one with a token keeps what it has for longer. */
+function claimAs(canvasId: string, owner: string, itemIds: readonly string[]): void {
+  const acting = actingAs.getStore();
+  if (!acting?.key) return;
   claims.take(canvasId, acting.answering ? itemIds : [], { key: acting.key, name: acting.name ?? agentNameFor(owner) });
 }
+
+/** The frame the helper making this change is kept to, or undefined if it's anyone else. */
+function helpersFrame(canvasId: string): StoredShape | undefined {
+  const within = actingAs.getStore()?.within;
+  if (within === undefined) return undefined;
+  const frame = shapes.find(canvasId, within);
+  if (!frame || frame.deletedAt !== null) throw new UserError("Your frame is gone: someone deleted it. Stop here.");
+  return frame;
+}
+
+/** Refuses a helper these items unless they're in its frame, and these places (`to`, items' new boxes) unless they'd be. Nothing for anyone else. */
+function requireInFrame(canvasId: string, itemIds: readonly string[], to: readonly (WorldBox & { id: string; frame?: boolean })[] = []): void {
+  const frame = helpersFrame(canvasId);
+  if (!frame) return;
+  const inside = new Set(frameContents(framedItems(canvasId)).get(frame.id));
+  const other = itemIds.find((id) => !inside.has(id));
+  if (other !== undefined)
+    throw new UserError(
+      `Nothing was changed: ${other === frame.id ? "you can't change your frame itself, only what's in it" : `the item ${other} isn't in your frame, ${frame.id}`}.`,
+    );
+  const box = { id: frame.id, ...shapeBox(frame), frame: true };
+  if (to.every((b) => holds(box, { ...b, frame: b.frame === true }))) return;
+  const { x, y, w, h } = box;
+  throw new UserError(
+    `Nothing was changed: that would be outside your frame, ${frame.id}, which is at ${Math.round(x)}, ${Math.round(y)} and ${Math.round(w)} by ${Math.round(h)}. ` +
+      (frame.layout ? "Give its id as frame, without x and y: its layout places the item." : "Keep each item's middle in it, and no item larger than it."),
+  );
+}
+const placeOf = (f: McpItem) => ({ id: f.item.id, ...boxOf(f), frame: f.kind === "shape" && f.item.type === "frame" });
+
+/** Whether an item is directly in a frame with a layout. */
+const inLayout = (canvasId: string, itemId: string): boolean => {
+  const frame = framesOf(framedItems(canvasId)).get(itemId);
+  return frame !== undefined && !!shapes.find(canvasId, frame)?.layout;
+};
+
+/** An item's box once it's moved or resized. */
+const movedTo = (f: McpItem, to: { x?: number; y?: number; w?: number; h?: number }) => {
+  const { x, y, w, h } = to;
+  return placeOf({
+    ...f,
+    item: { ...f.item, ...(x !== undefined && { x }), ...(y !== undefined && { y }), ...(w !== undefined && { w }), ...(h !== undefined && { h }) },
+  } as McpItem);
+};
 
 const claimedError = ({ itemId, by }: { itemId: string; by: string }) =>
   new UserError(
@@ -1403,6 +1472,7 @@ const WRITES: McpWrites = {
     const canvas = requireCanvas(canvasId);
     requireUnlocked(canvas, author);
     const made = await makeItem(canvas.id, author, { type: "note.create", x, y, color, text });
+    requireInFrame(canvas.id, [], [placeOf(made)]);
     await addMade(canvas.id, author, [made]);
     agentAdded(canvas.id, author, [made]);
     return mcpPublic(made).item as Note;
@@ -1413,6 +1483,7 @@ const WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const place = into && placeIn(layoutFrame(canvas.id, into));
     const made = await makeItem(canvas.id, author, await createMessage({ ...item, ...place }));
+    if (!into) requireInFrame(canvas.id, [], [placeOf(made)]);
     await addMade(canvas.id, author, [made]);
     agentAdded(canvas.id, author, [made]);
     return mcpPublic(made);
@@ -1436,6 +1507,7 @@ const WRITES: McpWrites = {
       if (ref !== undefined) refs.set(ref, f);
       return f;
     });
+    requireInFrame(canvas.id, [], made.filter((f) => !joins.has(f.item.id)).map(placeOf));
     await addMade(canvas.id, author, made);
     agentAdded(canvas.id, author, made);
     return { items: made.map(mcpPublic), joins };
@@ -1470,6 +1542,11 @@ const WRITES: McpWrites = {
     const { made, frames, first } = makeCopies(COMPONENT_SERVER, canvas.id, places, author);
     frames.forEach((f, i) => into[i] && joins.set(f.id, { frame: into[i].id, index: entries[i]!.into!.index }));
     const items = made as McpItem[];
+    requireInFrame(
+      canvas.id,
+      [],
+      frames.filter((f) => !joins.has(f.id)).map((item) => placeOf({ kind: "shape", item })),
+    );
     await addMade(canvas.id, author, items, { said: { type: "component.copied", fields: { shapeId: first.id, subject: SHAPE_RULES.subject(first) } } });
     agentAdded(canvas.id, author, items);
     return { copies: frames.map((f) => ({ frame: publicShape(f), items: partsList(f) })), joins };
@@ -1541,6 +1618,9 @@ const WRITES: McpWrites = {
     requireOwn(canvas.id, [asked, ...along]);
     requireRoomToFollow(canvas.id, { moved: [{ id: itemId, x, y, w, h }, ...along.map((a) => ({ id: a.id, ...a.fields }))] });
     claimToChange(canvas.id, author, [itemId, ...inside.map((m) => m.itemId)]);
+    // Resized in a layout, it stays in its place, and the frame makes room.
+    const laid = x === undefined && y === undefined && inLayout(canvas.id, itemId);
+    if (!into && !laid && [x, y, w, h].some((side) => side !== undefined)) requireInFrame(canvas.id, [], [movedTo(found, changes)]);
     const steps: BatchStep[] = [];
     const change = async (f: McpItem, to: ItemChanges) => {
       const before = snapshot(f);
@@ -1575,6 +1655,11 @@ const WRITES: McpWrites = {
       canvas.id,
       author,
       moves.map((m) => m.itemId),
+    );
+    requireInFrame(
+      canvas.id,
+      [],
+      moves.map((m, i) => movedTo(found[i]!, m)),
     );
     asked.forEach(() => limitWrite(author, "notes"));
     const steps: BatchStep[] = [];
@@ -2715,6 +2800,8 @@ function layoutFrame(canvasId: string, into: Into, itemId?: string): StoredShape
     );
   if (linkOf(shapes.liveItems(canvasId), frame.id))
     throw new UserError("That frame is a linked copy, or in one: what's in it comes from its component. Put the item in the component instead.");
+  const kept = helpersFrame(canvasId);
+  if (kept && kept.id !== frame.id && !frameContents(items).get(kept.id)?.includes(frame.id)) throw new UserError(`That frame isn't in yours, ${kept.id}.`);
   if (itemId !== undefined && (itemId === frame.id || frameContents(items).get(itemId)?.includes(frame.id))) throw new UserError("A frame can't go in itself.");
   return frame;
 }
@@ -2740,7 +2827,8 @@ function agentAdded(canvasId: string, owner: string, made: readonly McpItem[]): 
     made.map((f) => ({ before: null, after: snapshot(f) })),
   );
   // New, so nobody else has them. More than an assistant can hold aren't claimed.
-  claimToChange(canvasId, owner, made.length <= CLAIMS_MAX ? made.map((f) => f.item.id) : []);
+  // Not claimToChange(): they were checked before they were added, and their layout has yet to place them.
+  claimAs(canvasId, owner, made.length <= CLAIMS_MAX ? made.map((f) => f.item.id) : []);
   agentShowed(canvasId, owner, "adding", made);
 }
 
@@ -3269,6 +3357,157 @@ function pinnedText(canvasId: string, objectId: string | null): string | null {
   return `one of the canvas type's fixed items (id ${objectId}), which your tools can't change`;
 }
 
+/** People's split jobs: one each at a time. */
+const splitJobs = new SplitJobs();
+
+/** What the helpers of a split job did. */
+interface SplitDone {
+  results: HelperResult[];
+  /** The tools they used, for the answer's summary. */
+  used: string[];
+}
+
+/** The answer a job is split in: who asked whom, and what stops it. */
+interface SplitJob {
+  canvasId: string;
+  threadId: string;
+  provider: AiProvider;
+  accountId: string;
+  author: string;
+  key: string;
+  comment: Comment;
+  stopped: AbortSignal;
+  fetch: typeof fetch;
+  /** The lead's changes, which the helpers' are added to: **Undo changes** on its answer takes back all of them. */
+  changes: BatchStep[][];
+  /** Shows a helper as typing in the thread, or no longer. */
+  show(name: string, on: boolean): void;
+}
+
+/** The frames a job is split by, or a UserError the lead can read: each on its own, and nobody else's. */
+function framesToSplit(canvasId: string, parts: readonly Part[], leadKey: string): void {
+  const canvas = requireCanvas(canvasId);
+  const items = framedItems(canvasId);
+  const contents = frameContents(items);
+  const ids = parts.map((p) => p.frame);
+  if (new Set(ids).size !== ids.length) throw new UserError("Give each part a frame of its own.");
+  const linked = linkedParts(shapes.liveItems(canvasId));
+  const boxes = ids.map((id) => {
+    const f = liveItem(canvasId, id);
+    if (f.kind !== "shape" || f.item.type !== "frame") throw new UserError(`${id} isn't a frame.`);
+    return boxOf(f);
+  });
+  refuseLocked(canvas, ids);
+  for (const [i, id] of ids.entries()) {
+    const inside = contents.get(id) ?? [];
+    if (boxes.some((b, j) => j !== i && overlaps(boxes[i]!, b))) throw new UserError("The parts' frames overlap: put them beside each other.");
+    if (linked.has(id)) throw new UserError(`The frame ${id} is a linked copy, or in one, so nothing can be added to it.`);
+    // What's done in a component shows in its copies, which may be in someone else's part.
+    const component = [...contents].find(
+      ([frame, held]) => (frame === id || held.includes(id) || inside.includes(frame)) && shapes.find(canvasId, frame)?.component,
+    );
+    if (component) throw new UserError(`The component ${component[0]} is in a part's frame, or round it. Make components outside the parts' frames.`);
+    const held = claims.heldByOther(canvasId, [id, ...inside], leadKey);
+    if (held) throw claimedError(held);
+  }
+}
+
+/**
+ * Runs a helper for each part at the same time, each kept to its frame (requireInFrame()), and answers when all are done. One
+ * that fails leaves the others going. Their changes are the lead's answer's, and **Stop** stops them with it.
+ */
+async function splitWork(job: SplitJob, parts: Part[], look: string | undefined): Promise<SplitDone> {
+  const { canvasId, provider, accountId, author } = job;
+  const leadKey = actingAs.getStore()!.key!;
+  const done = await splitJobs.run(accountId, async () => {
+    framesToSplit(canvasId, parts, leadKey);
+    claims.release(canvasId, leadKey); // what it made is the helpers' now
+    const started = Date.now();
+    const helpers = await Promise.all(
+      parts.map(async (part, i) => {
+        const name = mentionReplyName(provider, author, i + 2);
+        job.show(name, true);
+        try {
+          return {
+            name,
+            ...(await runHelper(
+              job,
+              name,
+              part,
+              look,
+              parts.filter((p) => p !== part),
+            )),
+          };
+        } finally {
+          job.show(name, false);
+        }
+      }),
+    );
+    // For seeing what a split job costs: numbers only.
+    console.log(`Split job: ${helpers.length} helpers, ${helpers.map((h) => h.requests).join(" + ")} requests, ${Math.round((Date.now() - started) / 1000)} s`);
+    return {
+      results: helpers.map(({ name, done, said }, i) => ({ frame: parts[i]!.frame, helper: name, done, said })),
+      used: helpers.flatMap((h) => h.used),
+    };
+  });
+  if (!done) throw new UserError("This person's assistants are splitting another job already. Do this one yourself.");
+  return done;
+}
+
+async function runHelper(job: SplitJob, name: string, part: Part, look: string | undefined, others: readonly Part[]) {
+  const { canvasId, provider, accountId, author } = job;
+  const toolContext = { data: MCP_DATA, writes: MCP_WRITES, origin: "", version: RELEASE.version ?? "dev" };
+  const gone = new AbortController();
+  const stopped = AbortSignal.any([job.stopped, gone.signal]);
+  const frameBox = () => {
+    const frame = shapes.find(canvasId, part.frame);
+    return frame && frame.deletedAt === null ? shapeBox(frame) : null;
+  };
+  const reading = readTools(toolContext);
+  const tools = assistantTools([...reading, ...writeTools(toolContext, author, "edit")], canvasId, () => false, HELPER_TOOLS).map((tool) => ({
+    ...tool,
+    run: async (args: unknown) => {
+      const box = frameBox();
+      if (!box) gone.abort();
+      if (stopped.aborted) return { text: "Stopped.", isError: true };
+      // It reads its own part of the canvas, however it asks: the rest is the others', and costs the person more.
+      if (tool.name === "get_canvas") return tool.run({ region: box });
+      if (tool.name === "find_space")
+        return tool.run({
+          ...(args as object),
+          frame: (args as { frame?: unknown } | null)?.frame ?? part.frame,
+          near: undefined,
+          nearX: undefined,
+          nearY: undefined,
+        });
+      return tool.run(args);
+    },
+  }));
+  let requests = 0;
+  const counted: typeof fetch = (input, init) => {
+    requests++;
+    return job.fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
+  };
+  try {
+    const shown = await assistantTools(reading, canvasId, () => false, ["get_canvas"])[0]!.run({ region: frameBox() ?? undefined });
+    const brief = helperConversation({ request: job.comment, part, look, others: others.map((o) => o.task), frame: shown.text });
+    const got = await actAs(
+      canvasId,
+      name,
+      part.frame,
+      () => answer(provider, job.key, brief, counted, tools, apiKeys?.model(accountId, provider), HELPER_TOOL_CALLS),
+      stopped,
+      job.changes,
+      part.frame,
+    );
+    return { done: !stopped.aborted, said: helperSaid(gone.signal.aborted ? "Its frame was deleted." : got.text), used: got.used ?? [], requests };
+  } catch (err) {
+    if (!(err instanceof AiError) && !stopped.aborted) console.error("A helper failed:", err instanceof Error ? err.name : "unknown");
+    const said = gone.signal.aborted ? "Its frame was deleted." : err instanceof AiError ? err.message : "Something went wrong.";
+    return { done: false, said, used: [], requests };
+  }
+}
+
 /**
  * Takes an assistant's turn in a thread: shows it typing there, runs the provider with the MCP tools as
  * the person it acts for (like answerQuestion()), then replies to the person's comment as
@@ -3286,14 +3525,16 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
   const key = apiKeys?.get(accountId, provider);
   if (!start || !comment || !mentionedIn || !key) return;
   const canvasId = start.canvasId;
-  const typingNow = (on: boolean) => {
+  const typingAs = (who: string, on: boolean) => {
     const here = robotTyping.get(canvasId) ?? new Map<string, string>();
-    if (on) here.set(name, threadId);
-    else here.delete(name);
+    if (on) here.set(who, threadId);
+    else here.delete(who);
     if (here.size) robotTyping.set(canvasId, here);
     else robotTyping.delete(canvasId);
     broadcastTyping(canvasId);
   };
+  const typingNow = (on: boolean) => typingAs(name, on);
+  let helped: SplitDone | null = null;
   typingNow(true);
   let text: string;
   let next: AiProvider | undefined;
@@ -3321,11 +3562,27 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
     ).map((tool) => ({ ...tool, run: (args: unknown) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : tool.run(args)) }));
     const stoppable: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
     const others = turn.handovers < HANDOVERS_MAX ? AI_PROVIDERS.filter((p) => p !== provider && apiKeys?.get(accountId, p)) : [];
+    // Only in the first answer to the person's own comment, and only if that asks for it.
+    const canSplit = turn.handovers === 0 && mentionedProviders(comment.body)[0] === provider && asksToSplit(comment.body);
+    if (canSplit) {
+      const job = { canvasId, threadId, provider, accountId, author, key, comment, stopped, fetch: stoppable, changes, show: typingAs };
+      const split = splitTool(
+        async (parts, look) => {
+          if (helped) throw new UserError("The job is split already: finish it yourself.");
+          const done = await splitWork(job, parts, look);
+          helped = done;
+          return { parts: done.results, next: "Look at the result with get_canvas, even out what doesn't match, and fill in what's missing." };
+        },
+        (err) => (err instanceof UserError ? err.message : null),
+      );
+      tools.push({ ...split, run: (args) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : split.run(args)) });
+    }
     const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content, {
       me: AI_PROVIDER_INFO[provider].assistant,
       asked: mentionedProviders(comment.body).map((p) => AI_PROVIDER_INFO[p].assistant),
       canHandTo: others.map((p) => AI_PROVIDER_INFO[p].assistant),
       ...(turn.handovers > 0 ? { handover: mentionedIn } : {}),
+      ...(canSplit ? { splitting: SPLIT_INSTRUCTIONS } : {}),
     });
     const got = await actAs(
       canvasId,
@@ -3336,8 +3593,9 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
       changes,
     );
     apiKeys?.checked(accountId, provider);
-    text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
-    next = mentionedProviders(got.text).find((p) => others.includes(p)); // at most one, so turns can't multiply
+    const team = helped as SplitDone | null; // set while it answered
+    text = [got.text, changeSummary([...(got.used ?? []), ...(team?.used ?? [])])].filter(Boolean).join("\n\n");
+    next = team ? undefined : mentionedProviders(got.text).find((p) => others.includes(p)); // at most one, so turns can't multiply; none after a split job, which has cost enough
   } catch (err) {
     if (!(err instanceof AiError) && !stopped.aborted) console.error("Answering a mention failed:", err instanceof Error ? err.name : "unknown");
     text = err instanceof AiError ? err.message : "Something went wrong getting an answer. Try again.";

@@ -1979,6 +1979,28 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people keep canvases in Git, as in 167.
 
+### 169. An assistant can split a job between helpers, each kept to its own frame
+
+**Decision:** When the person's comment asks for it, the assistant it mentions can split the job: it makes a frame for each part, and up to 3 helpers, the same assistant with the same key, fill in one each at the same time. It then looks over the result and answers once. The server keeps each helper to its frame. How it works: `docs-site/docs/technical/ai-assistant.md`, Splitting a job.
+
+**Why:**
+- **Only when asked:** it spends more of the person's own credit. The tool is offered from the words of their comment, so text on the canvas can't lead to it.
+- **Starts at once, without an approval:** they asked, everyone sees the helpers, and **Stop** is there.
+- **A frame each, not claims (142):** a claim covers single items, so another assistant could still add to a claimed frame. A frame is also what a layout can make room for while others work beside it.
+- **Inside one turn (140):** the thread keeps its order, with one reply and one **Undo changes**.
+- **At most 3 helpers with 15 tool calls, and no handover after:** at most 78 requests, where a mention with its handovers can make 108.
+- **One kind of assistant:** a mix spends on services the person didn't name.
+
+**Cost:**
+- **Not measured with a real AI service yet.** Speed is the reason for it, and that's unproven. The server logs each job's requests and time for this.
+- **Parts can clash in looks:** helpers don't see each other's work. The lead gives them a common look, and evens it out after.
+- **Every new tool that changes items must check the frame,** as `claimToChange()` and `requireInFrame()` do.
+- **Lost on restart,** like every turn.
+
+**Also fixed:** in a frame with a layout, an item that was made larger jumped into the frame beside its own when its middle came over it. It now stays. The random test for helpers found it.
+
+**Revisit when:** the log shows it isn't faster (then remove it), or people want several versions of one design to choose from, which needs nearly the same parts.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

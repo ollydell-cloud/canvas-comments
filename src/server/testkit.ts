@@ -1,12 +1,17 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { WebSocket } from "ws";
 import type { CanvasTemplate, ClientMessage, ServerMessage, TokenScope } from "../shared/protocol.js";
+import { ApiKeyStore } from "./apiKeys.js";
 import { type Account, SESSION_COOKIE, SESSION_TTL_MS, sign } from "./auth.js";
+import { SECRETS_DIR } from "./backup.js";
 import { TokenStore } from "./tokens.js";
 
 /**
@@ -20,6 +25,7 @@ const WAIT_MS = 5_000;
 const QUIET_MS = 120;
 /** Signs the test server's sessions, for signedIn(). */
 const SESSION_SECRET = "a secret only the tests use, long enough";
+const KEYS_SECRET = "another secret only the tests use, long enough";
 
 export type Message<T extends ServerMessage["type"] = ServerMessage["type"]> = Extract<ServerMessage, { type: T }>;
 
@@ -30,11 +36,14 @@ export class TestServer {
   private readonly people: Person[] = [];
   private readonly made: { id: string; owner: string }[] = [];
 
-  private constructor(private readonly dir: string) {}
+  private constructor(
+    private readonly dir: string,
+    private readonly ai: FakeAi | null,
+  ) {}
 
-  /** Starts a server with an empty data folder. */
-  static async start(): Promise<TestServer> {
-    const server = new TestServer(await mkdtemp(path.join(tmpdir(), "canvas-comments-test-")));
+  /** Starts a server with an empty data folder. `ai`: a stand-in for the AI services, which people from tokens() then have a key for. */
+  static async start({ ai = null }: { ai?: FakeAi | null } = {}): Promise<TestServer> {
+    const server = new TestServer(await mkdtemp(path.join(tmpdir(), "canvas-comments-test-")), ai);
     await server.run();
     return server;
   }
@@ -52,10 +61,24 @@ export class TestServer {
   private async run(port = 0): Promise<void> {
     // Only what it needs: a developer's own keys, database or feeds service must not reach a test.
     const { PATH, HOME, SystemRoot } = process.env;
-    const child = spawn(process.execPath, ["--import", "tsx", "src/server/index.ts"], {
-      env: { PATH, HOME, SystemRoot, PORT: String(port), DATA_DIR: this.dir, SESSION_SECRET, IP_LOCATION: "off", TRUST_PROXY: "1" },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      ["--import", "tsx", ...(this.ai ? ["--import", "./src/server/fixtures/ai-stand-in.mjs"] : []), "src/server/index.ts"],
+      {
+        env: {
+          PATH,
+          HOME,
+          SystemRoot,
+          PORT: String(port),
+          DATA_DIR: this.dir,
+          SESSION_SECRET,
+          IP_LOCATION: "off",
+          TRUST_PROXY: "1",
+          ...(this.ai && { KEYS_SECRET, AI_STAND_IN: this.ai.url }),
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     this.child = child;
     this.port = await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`The server didn't start in ${START_MS} ms:\n${this.output}`)), START_MS);
@@ -163,6 +186,13 @@ export class TestServer {
       const store = new TokenStore(path.join(dir, "tokens.json"));
       for (const [name, scope] of Object.entries(people)) made[name] = store.create(`github:${name}`, "Test", Date.now(), scope).token;
       await store.flush();
+      if (!this.ai) return;
+      const keys = new ApiKeyStore(path.join(dir, SECRETS_DIR, "api-keys.json"), KEYS_SECRET);
+      for (const name of Object.keys(people)) {
+        keys.set(`github:${name}`, "openrouter", "a made-up key");
+        keys.set(`github:${name}`, "openai", "a made-up key");
+      }
+      await keys.flush();
     });
     return made;
   }
@@ -308,4 +338,85 @@ export class Assistant {
   leave(): Promise<void> {
     return this.client.close();
   }
+}
+
+/** One request that an assistant's AI service got. */
+export interface Asked {
+  /** What it was told, and the message it answers: the person's comment, or a helper's part. */
+  system: string;
+  message: string;
+  tools: string[];
+  /** What each of its tool calls so far answered, oldest first. */
+  results: string[];
+}
+/** What the service answers with: tool calls to make, or its last words. */
+export type Reply = { calls: { name: string; args: unknown }[] } | { text: string } | { status: number };
+
+/** A stand-in for OpenRouter and OpenAI, which answers as a test tells it to (`answer`). For TestServer.start({ ai }). */
+export class FakeAi {
+  readonly asked: Asked[] = [];
+  answer: (asked: Asked) => Reply | Promise<Reply> = () => ({ text: "Done." });
+  private constructor(
+    private readonly server: http.Server,
+    readonly url: string,
+  ) {}
+
+  static async start(): Promise<FakeAi> {
+    const server = http.createServer((req, res) => void ai.serve(req, res));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const ai: FakeAi = new FakeAi(server, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    return ai;
+  }
+
+  private async serve(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    let text = "";
+    for await (const chunk of req as AsyncIterable<Buffer>) text += chunk.toString();
+    const body = JSON.parse(text) as FakeRequest;
+    const openRouter = body.messages !== undefined;
+    const asked: Asked = openRouter
+      ? {
+          system: body.messages![0]!.content,
+          message: body.messages![1]!.content,
+          tools: (body.tools ?? []).map((t) => t.function!.name),
+          results: body.messages!.flatMap((m) => (m.role === "tool" ? [m.content] : [])),
+        }
+      : {
+          system: body.instructions ?? "",
+          message: String(body.input![0]!.content),
+          tools: (body.tools ?? []).map((t) => t.name!),
+          results: body.input!.flatMap((m) => (m.type === "function_call_output" ? [m.output!] : [])),
+        };
+    this.asked.push(asked);
+    const reply = await this.answer(asked);
+    if (res.destroyed) return;
+    if ("status" in reply) return void res.writeHead(reply.status).end("{}");
+    const calls = "calls" in reply ? reply.calls.map((c) => ({ id: randomUUID(), name: c.name, arguments: JSON.stringify(c.args) })) : [];
+    const said = "text" in reply ? reply.text : "";
+    const answer = openRouter
+      ? {
+          model: "test",
+          choices: [{ message: { role: "assistant", content: said, tool_calls: calls.map(({ id, ...f }) => ({ id, type: "function", function: f })) } }],
+        }
+      : {
+          model: "test",
+          output: [
+            ...(said ? [{ type: "message", content: [{ type: "output_text", text: said }] }] : []),
+            ...calls.map(({ id, ...f }) => ({ type: "function_call", call_id: id, ...f })),
+          ],
+        };
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
+  }
+
+  stop(): Promise<void> {
+    this.server.closeAllConnections();
+    return new Promise((resolve) => this.server.close(() => resolve()));
+  }
+}
+
+/** The parts of the two services' requests that FakeAi reads. */
+interface FakeRequest {
+  messages?: { role: string; content: string }[];
+  instructions?: string;
+  input?: { type?: string; content?: unknown; output?: string }[];
+  tools?: { name?: string; function?: { name: string } }[];
 }

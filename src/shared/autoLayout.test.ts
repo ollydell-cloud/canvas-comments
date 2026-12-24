@@ -102,6 +102,25 @@ describe("changes in a laid out frame", () => {
     const one = laid(three, three.slice(0, 2));
     expect(laid(one, [...one, ...three.slice(2)])).toEqual(three);
   });
+  it.each([column, row])("keeps an item that's made larger, also when its middle is then over the frame beside its own", (inner) => {
+    const outer = { ...column, direction: inner.direction };
+    const side = inner.direction === "column" ? "h" : "w";
+    const start = laid(null, [
+      frame("page", 0, 0, 900, 900, outer),
+      frame("f", 20, 20, 300, 300, inner),
+      box("a", 40, 40),
+      frame("g", 340, 340, 310, 310, inner),
+      box("b", 360, 360, 280, 280),
+    ]);
+    expect([order(start, "f"), order(start, "g")]).toEqual(["a", "b"]);
+    const grown = laid(start, set(start, { id: "a", [side]: 220 }));
+    expect([order(grown, "f"), order(grown, "g")]).toEqual(["a", "b"]);
+    const [f, g] = ["f", "g"].map((id) => grown.find((i) => i.id === id)!);
+    expect(inner.direction === "column" ? f!.y + f!.h <= g!.y : f!.x + f!.w <= g!.x).toBe(true);
+    // Dragged there, it does go in.
+    const dragged = laid(start, set(start, { id: "a", x: at(start, "b")[0]!, y: at(start, "b")[1]! }));
+    expect(order(dragged, "g")).toHaveLength(2);
+  });
   it("keeps the order when an item grows, even past the frame's edge", () => {
     const grown = laid(three, set(three, { id: "a", h: 500 }));
     expect(order(grown)).toBe("abc");
