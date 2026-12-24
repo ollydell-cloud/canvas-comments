@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { memo, use, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { memo, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
@@ -489,7 +489,8 @@ function ShapeText({ shape, style, onDone, onChange }: { shape: Shape; style: Re
     saved.current = value;
     void onChange(shape.id, { text: value }, session)?.catch(() => {});
   };
-  useEffect(() => {
+  // Before it's drawn: a letter typed sooner would be a shortcut.
+  useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
     el.focus({ preventScroll: true });

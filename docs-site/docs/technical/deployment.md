@@ -292,6 +292,8 @@ Dependabot (`.github/dependabot.yml`) opens pull requests to update dependencies
 
   An advisory Dependabot can't fix by itself also stops deploys: its failed job on `main` counts as a failed check for Railway's Wait for CI, which then skips that commit ("Skipped - CI check suite failed"). An override closes the advisory, so the job isn't run again.
 
+  **A commit that Railway skipped stays skipped,** also when its checks are run again and pass, as with #264. The next merge to `main` deploys both, or someone can deploy it by hand in Railway.
+
 ## Why not deploy from GitHub Actions?
 
 An earlier version ran `railway up` from Actions. That needs a Railway project token, which requires a verified Railway account. Railway's own GitHub integration with Wait for CI gives the same guarantee without storing a token. See decision 11 in `DECISIONS.md`.
