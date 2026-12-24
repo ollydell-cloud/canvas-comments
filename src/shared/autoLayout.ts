@@ -65,7 +65,7 @@ const along = (b: Omit<Framed, "id" | "frame">, l: FrameLayout) =>
   l.direction === "row" ? { at: b.x, size: b.w, crossAt: b.y, crossSize: b.h } : { at: b.y, size: b.h, crossAt: b.x, crossSize: b.w };
 
 /** The items as they lie along a layout, first to last; when it wraps, line by line. */
-function inOrder<T extends Framed>(items: readonly T[], l: FrameLayout): T[] {
+export function inOrder<T extends Framed>(items: readonly T[], l: FrameLayout): T[] {
   const byPlace = (list: readonly T[]) =>
     [...list].sort((a, b) => along(a, l).at - along(b, l).at || along(a, l).crossAt - along(b, l).crossAt || (a.id < b.id ? -1 : 1));
   if (!l.wrap) return byPlace(items);

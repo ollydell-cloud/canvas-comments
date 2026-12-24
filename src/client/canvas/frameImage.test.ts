@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageFileName, imageScale } from "./frameImage.js";
+import { frameFileName, imageScale } from "./frameImage.js";
 
 describe("a frame's picture", () => {
   it("is twice the frame's size, or as large as browsers can make", () => {
@@ -16,11 +16,12 @@ describe("a frame's picture", () => {
     }
   });
   it("is named after the frame", () => {
-    expect(imageFileName("Hero")).toBe("Hero.png");
-    expect(imageFileName("  Förstasida: på/svenska?  ")).toBe("Förstasida på svenska.png");
-    expect(imageFileName("價格 v1.2")).toBe("價格 v1.2.png");
-    expect(imageFileName("../../etc")).toBe("etc.png");
-    for (const name of ["", " ", "???", "..."]) expect(imageFileName(name)).toBe("Frame.png");
-    expect(imageFileName("a".repeat(300))).toHaveLength(84);
+    expect(frameFileName("Hero", "png")).toBe("Hero.png");
+    expect(frameFileName("  Förstasida: på/svenska?  ", "png")).toBe("Förstasida på svenska.png");
+    expect(frameFileName("價格 v1.2", "png")).toBe("價格 v1.2.png");
+    expect(frameFileName("../../etc", "png")).toBe("etc.png");
+    for (const name of ["", " ", "???", "..."]) expect(frameFileName(name, "png")).toBe("Frame.png");
+    expect(frameFileName("Hero", "html")).toBe("Hero.html");
+    expect(frameFileName("a".repeat(300), "png")).toHaveLength(84);
   });
 });

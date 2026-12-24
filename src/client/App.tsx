@@ -58,18 +58,27 @@ import { usePen } from "./usePen.js";
 import { useSelection } from "./useSelection.js";
 import { useUndo } from "./useUndo.js";
 import { UndoButtons, UndoNoticeBar } from "./UndoButtons.js";
-import { AssistantButton, CanvasToolbar, ContextToolbar, DownloadFrameButton, GroupToolbar, type Placeable, overCanvas } from "./CanvasToolbar.js";
+import {
+  AssistantButton,
+  CanvasToolbar,
+  ContextToolbar,
+  DownloadFrameMenu,
+  type FrameDownload,
+  GroupToolbar,
+  type Placeable,
+  overCanvas,
+} from "./CanvasToolbar.js";
 import { NotesLayer, type Tool, noteItems as asItems } from "./canvas/Notes.js";
 import { DiagramsLayer, diagramItems as diagramsAsItems } from "./canvas/Diagrams.js";
 import { ChecklistsLayer, checklistItems as checklistsAsItems } from "./canvas/Checklists.js";
 import { VideosLayer, videoItems as videosAsItems } from "./canvas/Videos.js";
-import { ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
+import { imageUrl, ImagesLayer, imageItems as imagesAsItems } from "./canvas/Images.js";
 import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import { allIn, foundIn, type ShapeFields } from "./undo.js";
 import { initialSize } from "../shared/pictures.js";
 import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
-import { imageFileName, saveImage } from "./canvas/frameImage.js";
+import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
@@ -99,6 +108,7 @@ import { carried, frameContents, framesOf } from "../shared/frames.js";
 import { withLinks } from "../shared/components.js";
 import { followedText, useComponents, useLinks } from "./useComponents.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
+import { frameHtml, leftOut, picturesIn } from "../shared/frameHtml.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
 import { besideOf, type Copied } from "./canvas/clipboard.js";
 
@@ -951,22 +961,49 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     },
     [stored, shiftItems],
   );
-  /** A picture of a frame is being made. */
+  /** A picture or page of a frame is being made. */
   const [downloadingFrame, setDownloadingFrame] = useState(false);
-  /** Saves the selected frame, with what's in it and shown, as a picture. */
-  const downloadFrame = async () => {
-    if (selectedShape?.type !== "frame" || !canvas.current || downloadingFrame) return;
+  /** A frame as a web page, its pictures in it. */
+  const framePage = async (id: string): Promise<string> => {
+    const on = { boxes: framed, shapes: live.shapes, images: live.images, hidden, layers };
+    const pictures = await Promise.all(
+      picturesIn(id, on).map(async (file) => {
+        const res = await fetch(imageUrl(file));
+        if (!res.ok) throw new Error("A picture in it couldn't be loaded.");
+        return [file, await dataUrl(await res.blob())] as const;
+      }),
+    );
+    const addresses = new Map(pictures);
+    return frameHtml(id, on, (file) => addresses.get(file)!)!;
+  };
+  /** Saves the selected frame, with what's in it and shown, or copies its page; whether it worked. */
+  const downloadFrame = async (as: FrameDownload): Promise<boolean> => {
+    if (selectedShape?.type !== "frame" || !canvas.current || downloadingFrame) return false;
     const { id, x, y, w, h, text, stroke } = selectedShape;
-    setDownloadingFrame(true);
+    if (as !== "copy") setDownloadingFrame(true);
     try {
-      const picture = await canvas.current.captureFrame({ id, x, y, w, h, outlined: stroke !== null }, elementsOf([id, ...(contents.get(id) ?? [])]));
-      await saveImage(picture, imageFileName(text));
+      if (as === "copy") {
+        // Promised to the clipboard at once: Safari takes it only in the press itself, before the pictures have loaded.
+        const page = framePage(id).then((code) => new Blob([code], { type: "text/plain" }));
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": page })]);
+      } else if (as === "html") {
+        await saveFile(new Blob([await framePage(id)], { type: "text/html" }), frameFileName(text, "html"));
+      } else {
+        const picture = await canvas.current.captureFrame({ id, x, y, w, h, outlined: stroke !== null }, elementsOf([id, ...(contents.get(id) ?? [])]));
+        await saveFile(picture, frameFileName(text, "png"));
+      }
+      return true;
     } catch (err) {
-      showError(`Couldn't make the picture. ${err instanceof Error ? err.message : ""}`.trim());
+      const why = as === "copy" ? "Try Download as HTML instead." : err instanceof Error ? err.message : "";
+      showError(`Couldn't ${as === "copy" ? "copy the HTML" : as === "html" ? "make the page" : "make the picture"}. ${why}`.trim());
+      return false;
     } finally {
-      setDownloadingFrame(false);
+      if (as !== "copy") setDownloadingFrame(false);
     }
   };
+  /** What a page of the selected frame would leave out. */
+  const pageLeavesOut =
+    selectedShape?.type === "frame" ? leftOut(noteItems.filter((i) => contents.get(selectedShape.id)?.includes(i.id)).map((i) => i.kind)) : null;
   /** The freeform shape whose points are being changed, and the point picked, by its place in the list. */
   const [pointEdit, setPointEdit] = useState<PointEdit | null>(null);
   const { now } = live;
@@ -2124,7 +2161,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                       <div className="pointer-events-auto max-w-full">
                         {selectedLocked ? (
                           <LockedBar disabled={!connected} onUnlock={() => changes.setFlags([{ id: selectedItemId!, locked: false }])}>
-                            {selectedShape?.type === "frame" && <DownloadFrameButton onDownload={() => void downloadFrame()} busy={downloadingFrame} />}
+                            {selectedShape?.type === "frame" && (
+                              <DownloadFrameMenu onDownload={downloadFrame} busy={downloadingFrame} pageLeavesOut={pageLeavesOut} />
+                            )}
                           </LockedBar>
                         ) : grouped ? (
                           <GroupToolbar
@@ -2181,8 +2220,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onArrange={arrangeSelected}
                             onEditDiagram={editDiagram}
                             onDownloadDiagram={downloadDiagram}
-                            onDownloadFrame={() => void downloadFrame()}
-                            downloadingFrame={downloadingFrame}
+                            frameDownloads={{ onDownload: downloadFrame, busy: downloadingFrame, pageLeavesOut }}
                             component={components.options}
                             onFrameLayout={(layout) => selectedShape && changes.setLayout(selectedShape.id, layout, contents.get(selectedShape.id) ?? NO_IDS)}
                             disabled={!connected}
