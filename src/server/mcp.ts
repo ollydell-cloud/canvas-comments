@@ -17,6 +17,7 @@ import {
   NOTE_COLORS,
   GRID_SIZE,
   NOTE_SIZE,
+  type Canvas,
   type CanvasModel,
   type CanvasSummary,
   type Checklist,
@@ -62,6 +63,7 @@ import {
   modelName,
   searchModels,
 } from "../shared/modelLibrary.js";
+import { base64Length, type CanvasDocument, documentText } from "../shared/canvasFile.js";
 import { fold, searchAirports } from "../shared/airportSearch.js";
 import { checklistHeight } from "../shared/checklist.js";
 import { TEMPLATE_PLACEMENTS } from "../shared/canvasItems.js";
@@ -97,6 +99,8 @@ export interface McpData {
   models(canvasId: string): CanvasModel[];
   shapes(canvasId: string): Shape[];
   strokes(canvasId: string): Stroke[];
+  /** The canvas as a file, but for its pictures and 3D models: their names, and their sizes in bytes. Null if there's no such canvas. */
+  canvasFile(canvasId: string): Promise<{ document: CanvasDocument; files: string[]; sizes: ReadonlyMap<string, number> } | null>;
   /** The feeds that need a key and have one here (ClientConfig). */
   keyedFeeds(): readonly string[];
   /** Items assistants are working on now (claims.ts). */
@@ -162,6 +166,10 @@ export interface McpWrites {
   mentions(author: string, tokenId: string, canvasId: string | undefined, waitMs: number): Promise<Omit<MentionView, "url">[]>;
   /** Clears one of the token's mentions; false if it has no such mention (already cleared, or too old). */
   markMention(author: string, tokenId: string, mentionId: string): Promise<boolean>;
+  /** Makes a canvas, the author's, from a canvas file (shared/canvasFile.ts): all of it, or none. */
+  openCanvasFile(author: string, file: unknown): Promise<Canvas>;
+  /** Where the token's assistant can send one canvas file to have a canvas made from it: the id in POST /api/canvas-files/<id>. */
+  canvasFileAddress(author: string, tokenId: string): { id: string; seconds: number };
   /** Claims items for the agent asking, so other assistants' tools leave them alone: all of them or none. */
   claimItems(author: string, canvasId: string, itemIds: string[]): Promise<{ claimed: string[]; seconds: number }>;
   /** Lets go of items the agent asking has claimed: these, or all on the canvas. Answers the ones let go. */
@@ -722,7 +730,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
         "to find comments across canvases. Positions are canvas (world) coordinates; find_space finds an empty spot for a new item. " +
         (caller?.scope === "edit"
           ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread, add_note, add_item, add_items, update_item, move_items, arrange_items, ` +
-            "align_items, delete_items, restore_items, create_3d_model and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
+            "align_items, delete_items, restore_items, create_3d_model, create_canvas_from_file and undo_last_change act as them, and everyone on the canvas sees the change at once. Only make changes the user asked for. "
           : caller
             ? `You are connected as ${caller.name}: add_comment, reply, resolve_thread and add_note act as them, and everyone on the canvas sees the change at once. ` +
               "Only make changes the user asked for. This token can only comment and add notes: to change, move or delete items, its owner can make a token " +
@@ -733,6 +741,7 @@ export function createMcpServer(ctx: Omit<McpContext, "author">, caller: Caller 
   );
 
   for (const tool of readTools(ctx)) registerOn(server, tool);
+  for (const tool of fileTools(ctx, caller)) registerOn(server, tool);
   if (caller) for (const tool of writeTools(ctx, caller.name, caller.scope)) registerOn(server, tool);
   if (caller?.tokenId) for (const tool of mentionTools(ctx, caller.name, caller.tokenId)) registerOn(server, tool);
   return server;
@@ -790,6 +799,93 @@ export function mentionTools({ writes, origin }: Omit<McpContext, "author">, aut
         ? json({ mentionId, status: status ?? "done" })
         : failed("There's no such mention waiting: it was already marked, or picked up more than 5 minutes ago.");
     },
+  );
+  return tools;
+}
+
+/** The largest canvas file get_canvas_file puts in its answer, in characters, without its pictures: an assistant reads all of it. */
+export const FILE_IN_ANSWER_MAX = 200_000;
+
+/**
+ * A name for a canvas's file that's safe to put in a command: the canvas's own can be anything, by anyone. Only letters,
+ * digits, spaces, dots, - and _, and it doesn't start as an option does.
+ */
+export function fileNameForCommand(name: string): string {
+  const safe = name
+    .replace(/[^\p{L}\p{N}._ -]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[-. ]+|[. ]+$/g, "");
+  return `${safe || "Canvas"}.canvas.json`;
+}
+
+/**
+ * Whole canvases as files, for an agent that keeps them, such as a coding agent with a Git repository. Only through the
+ * endpoint, not for the canvas's own assistant, which has nowhere to put a file and works on its canvas alone.
+ * The files go past the assistant, not through it: it's given an address to download from, and one to send to.
+ */
+export function fileTools({ data, writes, origin }: Omit<McpContext, "author">, caller: Caller | null): CanvasTool[] {
+  const tools: CanvasTool[] = [];
+  const add: AddTool = (name, config, run) => void tools.push(canvasTool(name, config, run));
+  add(
+    "get_canvas_file",
+    {
+      title: "Get a canvas as a file",
+      description:
+        "A whole canvas as one JSON file, with its pictures and 3D models in it, to keep or put in a Git repository: not its comments, its history, or who made what. " +
+        "Answers where to download it (url), a name for it, and a command that saves it; bytes is its size. Saving an unchanged canvas gives the same file, and each item is a line, so a diff shows what changed. " +
+        "If you can't download from a link, set contents to get the file in the answer instead, with links to its pictures and 3D models. It can be long, so to read what's on a canvas use get_canvas. " +
+        UNTRUSTED,
+      inputSchema: {
+        canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
+        contents: z.boolean().optional().describe("Put the file itself in the answer. Default false."),
+      },
+      annotations: { title: "Get a canvas as a file", ...READ_ONLY },
+    },
+    async ({ canvasId, contents }) => {
+      const found = await data.canvasFile(canvasId);
+      if (!found) return failed(`No canvas with id "${canvasId}". Use list_canvases to see them.`);
+      const { document, files, sizes } = found;
+      const text = documentText(document);
+      const about = {
+        name: fileNameForCommand(document.name),
+        items: document.items.length,
+        filesInIt: files.length,
+        bytes: Buffer.byteLength(text) + files.reduce((sum, file) => sum + base64Length(sizes.get(file) ?? 0), 0),
+      };
+      const url = `${origin}/api/canvases/${encodeURIComponent(canvasId)}/file`;
+      if (!contents) return json({ ...about, url, command: `curl -fsS "${url}" -o "${about.name}"` });
+      if (text.length > FILE_IN_ANSWER_MAX) return failed(`This canvas's file is too long for an answer. Download it from ${url}`);
+      const links = Object.fromEntries(files.map((file) => [file, `${origin}/api/${file.endsWith(".glb") ? "models" : "images"}/${file}`]));
+      return json({ ...about, url, file: { ...document, files: links } });
+    },
+  );
+  if (caller?.scope !== "edit" || !caller.tokenId) return tools;
+  const { name: author, tokenId } = caller;
+  add(
+    "create_canvas_from_file",
+    {
+      title: "Make a canvas from a file",
+      description:
+        "Makes a new canvas from a canvas file (get_canvas_file, or Download as a file in the app), owned by the person you act for. It never changes a canvas that exists, " +
+        "and undo_last_change doesn't take it back: only a person can delete a canvas, so do this only when asked. " +
+        "Called without file, answers an address to send the file to, with a command that does (put the file's path in place of FILE): do that when you have the file on disk, so you needn't read it. " +
+        `The address works once, for 10 minutes, and takes up to ${LIMITS.canvasFileWholeBytesMax / 1024 / 1024} MB; it answers the new canvas's link, or an error that says which item is wrong, and then you can send the file again. Don't share it: whoever has it can make a canvas as this person. ` +
+        "With file, the canvas is made at once: for one without pictures and 3D models, or whose pictures and 3D models are on this server already.",
+      inputSchema: {
+        file: z.record(z.string(), z.unknown()).optional().describe("The whole canvas file, as JSON. Leave out to get an address to send it to."),
+      },
+      annotations: { title: "Make a canvas from a file", ...WRITES },
+    },
+    ({ file }) =>
+      change(async () => {
+        if (file) {
+          const canvas = await writes.openCanvasFile(author, file);
+          return { canvas: { id: canvas.id, name: canvas.name, url: origin + canvasPath(canvas.id) } };
+        }
+        const { id, seconds } = writes.canvasFileAddress(author, tokenId);
+        const sendTo = `${origin}/api/canvas-files/${id}`;
+        return { sendTo, worksForSeconds: seconds, command: `curl -sS --data-binary @"FILE" -H "Content-Type: application/json" "${sendTo}"` };
+      }),
   );
   return tools;
 }

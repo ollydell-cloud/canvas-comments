@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Writable } from "node:stream";
 import {
@@ -62,10 +62,10 @@ export interface CanvasFileOut {
 }
 
 /**
- * A canvas as a file to send. `items` are copies: they aren't read again, but writing takes a while. One whose picture or 3D
- * model is gone from the server is left out: it shows nothing here either.
+ * A canvas as a document, and the sizes of the files it needs, by name. An item whose picture or 3D model is gone from the
+ * server is left out: it shows nothing here either.
  */
-export async function writeCanvasFile(canvas: Canvas, items: readonly AddedItem[], uploads: FileSource): Promise<CanvasFileOut> {
+export async function wholeDocument(canvas: Canvas, items: readonly AddedItem[], uploads: Pick<FileSource, "sizeOf">) {
   const sizes = new Map<string, number>();
   for (const name of canvasDocument(canvas, items).files) {
     const size = await uploads.sizeOf(name);
@@ -76,8 +76,12 @@ export async function writeCanvasFile(canvas: Canvas, items: readonly AddedItem[
     const file = fileOf(f);
     return file === null || sizes.has(file);
   });
-  const { document, files } = canvasDocument({ ...canvas, wallpaper }, shown);
+  return { ...canvasDocument({ ...canvas, wallpaper }, shown), sizes };
+}
 
+/** A canvas as a file to send. `items` are copies: they aren't read again, but writing takes a while. */
+export async function writeCanvasFile(canvas: Canvas, items: readonly AddedItem[], uploads: FileSource): Promise<CanvasFileOut> {
+  const { document, files, sizes } = await wholeDocument(canvas, items, uploads);
   const head = Buffer.from(`${documentText(document)},\n  "files": {`);
   if (head.length > LIMITS.canvasDocumentBytesMax) throw new UserError("This canvas has too much on it for a file.");
   const tail = files.length > 0 ? "\n  }\n}\n" : "}\n}\n";
@@ -374,6 +378,48 @@ export class ReadFiles {
 
   private forgetOld(): void {
     for (const [id, { until }] of this.waiting) if (until <= this.now()) this.waiting.delete(id);
+  }
+}
+
+/** Who an address is for: a person's assistant, by its access token. */
+export interface AddressOwner {
+  accountId: string;
+  tokenId: string;
+}
+const ADDRESS_MS = 10 * 60_000;
+const ADDRESSES_EACH = 5;
+
+/**
+ * Addresses that a person's assistant can send one canvas file to (POST /api/canvas-files/<id>), so that a file, with its
+ * pictures, needn't pass through the assistant itself. Knowing one is enough to use it. It works until a canvas has been
+ * made with it, for 10 minutes at most: a file that's refused can be put right and sent again.
+ */
+export class FileAddresses {
+  private readonly open = new Map<string, { owner: AddressOwner; until: number; busy: boolean }>();
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** A new one. A person has a few at a time: their oldest stops working. */
+  add(owner: AddressOwner): { id: string; seconds: number } {
+    for (const [id, { until }] of this.open) if (until <= this.now()) this.open.delete(id);
+    const theirs = [...this.open].filter(([, a]) => a.owner.accountId === owner.accountId);
+    for (const [id] of theirs.slice(0, Math.max(0, theirs.length - ADDRESSES_EACH + 1))) this.open.delete(id);
+    const id = randomBytes(24).toString("base64url");
+    this.open.set(id, { owner, until: this.now() + ADDRESS_MS, busy: false });
+    return { id, seconds: ADDRESS_MS / 1000 };
+  }
+
+  /** Whose it is, or null if it doesn't work (any more). `run` is given only one file at a time, and says whether it was opened. */
+  async use<T>(id: string, run: (owner: AddressOwner) => Promise<{ opened: boolean; answer: T }>): Promise<T | null> {
+    const found = this.open.get(id);
+    if (!found || found.busy || found.until <= this.now()) return null;
+    found.busy = true;
+    try {
+      const { opened, answer } = await run(found.owner);
+      if (opened) this.open.delete(id);
+      return answer;
+    } finally {
+      found.busy = false;
+    }
   }
 }
 

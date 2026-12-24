@@ -99,6 +99,7 @@ function data(threads: Thread[]): McpData {
     models: () => [],
     shapes: () => [],
     strokes: () => [],
+    canvasFile: async () => null,
     keyedFeeds: () => [],
     claims: () => [],
     flags: () => ({ hidden: [], locked: [] }),
@@ -658,6 +659,10 @@ function fakeWrites() {
       calls.push(["markMention", author, tokenId, mentionId]);
       return mentionId === "m1";
     },
+    async openCanvasFile() {
+      throw new UserError("Not here: see canvasFiles.test.ts.");
+    },
+    canvasFileAddress: () => ({ id: "address", seconds: 600 }),
     async claimItems(author, canvasId, itemIds) {
       calls.push(["claimItems", author, canvasId, itemIds]);
       if (itemIds.includes("taken")) throw new UserError("Nothing was changed: ChatGPT (for Bo) is working on the item taken.");
@@ -716,7 +721,15 @@ describe("handleMcp over HTTP", () => {
     expect(client.getServerVersion()).toMatchObject({ name: "canvas-comments", version: "1.2.3" });
 
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["find_space", "get_canvas", "list_canvases", "list_feeds", "list_models", "search_comments"]);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "find_space",
+      "get_canvas",
+      "get_canvas_file",
+      "list_canvases",
+      "list_feeds",
+      "list_models",
+      "search_comments",
+    ]);
     for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
 
     expect(result(await client.callTool({ name: "list_canvases", arguments: {} })).map((c: { id: string }) => c.id)).toEqual(["b", "a"]);
@@ -769,6 +782,7 @@ describe("handleMcp over HTTP", () => {
       "delete_items",
       "find_space",
       "get_canvas",
+      "get_canvas_file",
       "list_canvases",
       "list_feeds",
       "list_models",
@@ -1035,6 +1049,7 @@ describe("handleMcp over HTTP", () => {
       "add_note",
       "find_space",
       "get_canvas",
+      "get_canvas_file",
       "list_canvases",
       "list_feeds",
       "list_models",

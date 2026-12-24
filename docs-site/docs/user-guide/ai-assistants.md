@@ -29,6 +29,7 @@ The same things anyone with a canvas's link can see:
 - The text of sticky notes, checklists and diagrams, and which videos, pictures, widgets and 3D models are on the canvas. For a picture, it gets its name and a link to the picture.
 - Where everything is and how big it is, so it can find an empty spot for what it adds instead of covering other things.
 - How many people have a canvas open, but not who they are.
+- A whole canvas [as a file](canvases.md#save-a-canvas-as-a-file). A coding assistant, such as Claude Code, can save it on your computer: for example, "Save the Launch plan canvas in this project's docs folder."
 
 It can't see deleted comments, or other people's pointers.
 
@@ -56,6 +57,7 @@ With a token that **Can also edit**, it can also:
 - **Delete sticky notes, checklists, diagrams, shapes, 3D models, videos and widgets**, and **bring back** ones deleted recently.
 - **Move, resize or delete pictures**, **move or delete highlighter strokes**, and **bring back** ones deleted recently. A picture keeps its shape when it's made wider or taller.
 - **Move several things at once**, **line them up or space them out evenly**, and **bring them to the front or send them to the back**, whatever they are: for example, "put the moodboard picture behind the sticky notes".
+- **Make a canvas from a file**: a new canvas, which is yours, from a [canvas file](canvases.md#save-a-canvas-as-a-file) of up to 25 MB. It never changes a canvas that's there already. It can't delete a canvas again, so you do that yourself.
 - **Undo its last change**, if you ask it to.
 
 While it works on a canvas, the assistant shows up there like another person, as **✨ *your name*'s assistant**:

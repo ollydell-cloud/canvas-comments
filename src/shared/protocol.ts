@@ -107,6 +107,8 @@ export const LIMITS = {
   /** A canvas as a file (shared/canvasFile.ts), in bytes: whole, and without its pictures and 3D models. */
   canvasFileBytesMax: 100 * 1024 * 1024,
   canvasDocumentBytesMax: 20 * 1024 * 1024,
+  /** One sent whole, by an assistant (create_canvas_from_file): the server reads it in one go, where the app sends it in parts. */
+  canvasFileWholeBytesMax: 25 * 1024 * 1024,
   /** Items in a component, its frame included, and linked copies of one: see shared/components.ts. */
   componentItemsMax: 100,
   componentCopiesMax: 50,

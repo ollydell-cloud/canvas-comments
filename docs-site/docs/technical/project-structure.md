@@ -57,7 +57,7 @@ sidebar_label: Project structure
 │   │   ├── canvases.test.ts   Tests for the canvas rules
 │   │   ├── canvasMessages.ts  What people's messages about whole canvases do, copying and deleting included; CanvasServer: what they need from index.ts
 │   │   ├── canvasMessages.test.ts Tests for them over real connections, and that deleting one leaves nothing of it in the data folder
-│   │   ├── canvasFiles.ts     Canvases as files: writing one, reading one that nobody vouches for, and keeping it until canvas.open
+│   │   ├── canvasFiles.ts     Canvases as files: writing one, reading one that nobody vouches for, and keeping it until canvas.open; addresses for assistants to send one to
 │   │   ├── canvasFiles.test.ts Tests there and back with random canvases, on another server, and with every kind of bad file
 │   │   ├── fixtures/          A canvas file of each version, which must keep opening
 │   │   ├── notes.ts           Sticky note rules: cleaning, create, change, moving the comments pinned to a note, and NOTE_RULES for sharedItems.ts
