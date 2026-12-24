@@ -111,6 +111,27 @@ describe("the conversation", () => {
   });
 });
 
+describe("a question in the panel that asks for the work to be split", () => {
+  const told = (questions: string[], withTools = true) => {
+    const a = make();
+    for (const text of questions) {
+      addMessage(a, { role: "question", text, author: "Ann" });
+      if (text !== questions.at(-1)) addMessage(a, { role: "answer", text: "Done", author: "Ann", provider: "anthropic" });
+    }
+    return conversationFor(a, empty, withTools).system.includes("it only works from a comment");
+  };
+
+  it("has the assistant say that it takes a comment", () => {
+    expect(told(["Make a page. Split it up."])).toBe(true);
+    expect(told(["Make a page"])).toBe(false);
+  });
+  it("goes by the latest question only", () => {
+    expect(told(["Make a page. Split it up.", "Make it blue"])).toBe(false);
+    expect(told(["Make a page", "Now split the rest up"])).toBe(true);
+  });
+  it("isn't told without tools", () => expect(told(["Split it up."], false)).toBe(false));
+});
+
 describe("canvasText", () => {
   it("describes the canvas's threads, notes, checklists and diagrams", () => {
     const text = canvasText({

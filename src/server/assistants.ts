@@ -18,6 +18,7 @@ import {
 import { parseVideoLink, videoName } from "../shared/video.js";
 import type { Conversation } from "./aiProviders.js";
 import { cleanNoteCoordinate, cleanZ } from "./notes.js";
+import { asksToSplit, NO_SPLIT_INSTRUCTIONS } from "./splitWork.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /**
@@ -274,10 +275,12 @@ Only change the canvas when the question asks you to. Use get_canvas for items' 
 
 /**
  * What a provider is sent: the instructions with the canvas, then the conversation so far, ending
- * with the question. `withTools`: the assistant may change the canvas (TOOL_INSTRUCTIONS).
+ * with the question. `withTools`: the assistant may change the canvas (TOOL_INSTRUCTIONS), but not split the work, and is
+ * told to say so if the question asks for that (NO_SPLIT_INSTRUCTIONS).
  */
 export function conversationFor(assistant: Assistant, content: CanvasContent, withTools = false): Conversation {
-  const instructions = withTools ? `${INSTRUCTIONS}\n\n${TOOL_INSTRUCTIONS}` : INSTRUCTIONS;
+  const question = assistant.messages.at(-1)?.text ?? "";
+  const instructions = [INSTRUCTIONS, ...(withTools ? [TOOL_INSTRUCTIONS, ...(asksToSplit(question) ? [NO_SPLIT_INSTRUCTIONS] : [])] : [])].join("\n\n");
   const system = `${instructions}\n\n<canvas_content>\n${canvasText(content)}\n</canvas_content>`;
   const turns: Conversation["turns"] = [];
   for (const m of assistant.messages) {

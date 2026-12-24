@@ -86,6 +86,9 @@ export const SPLIT_INSTRUCTIONS = `The request may ask for the work to be split 
 4. When it answers, use get_canvas to see the result. Even out what doesn't match and fill in what's missing yourself.
 If the job is too small to split, or its parts depend on each other, do it yourself and say so.`;
 
+/** Added to what the assistant is told in its own panel, where it can't split a job, when the question may ask for that. */
+export const NO_SPLIT_INSTRUCTIONS = `The question may ask for the work to be split between several assistants. You can't do that here: it only works from a comment. If that's what it asks, do the work yourself, then say that you did it alone, and that to have it split, they can choose Comment in the toolbar, click the canvas, and ask there, mentioning you with an @. Don't say you split it.`;
+
 /** What a helper can use: reading, and adding to and changing its frame. No comments, no 3D models being made, no undo, no splitting. */
 export const HELPER_TOOLS: readonly string[] = [
   "get_canvas",
