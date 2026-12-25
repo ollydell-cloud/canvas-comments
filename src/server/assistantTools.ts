@@ -14,6 +14,7 @@ import type { CanvasTool } from "./mcp.js";
 export const ASSISTANT_TOOLS = [
   "get_canvas",
   "find_space",
+  "get_frame_html",
   "list_models",
   "list_feeds",
   "add_comment",

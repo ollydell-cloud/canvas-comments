@@ -335,6 +335,14 @@ export class Assistant {
     return JSON.parse(text) as unknown;
   }
 
+  /** Every text of a tool's answer, for one that gives more than JSON. */
+  async texts(name: string, args: Record<string, unknown>): Promise<string[]> {
+    const result = await this.client.callTool({ name, arguments: args });
+    const texts = (result.content as { text: string }[]).map((c) => c.text);
+    if (result.isError) throw new Error(texts[0]);
+    return texts;
+  }
+
   leave(): Promise<void> {
     return this.client.close();
   }
