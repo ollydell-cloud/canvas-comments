@@ -52,14 +52,14 @@ export function cleanNewItems(value: unknown): NewItemMessage[] {
   return value as NewItemMessage[];
 }
 
-/** Makes each of `items`, or none: one that breaks a rule is named by its place in the list, from 1. */
-export async function makeEach<T, M>(items: readonly T[], make: (item: T, index: number) => Promise<M>): Promise<M[]> {
+/** Makes each of `items`, or none: one that breaks a rule is named by its place in the list, from 1, as what it's `called`. */
+export async function makeEach<T, M>(items: readonly T[], make: (item: T, index: number) => Promise<M>, called = "Item"): Promise<M[]> {
   const made: M[] = [];
   for (const [i, item] of items.entries()) {
     try {
       made.push(await make(item, i));
     } catch (err) {
-      if (err instanceof UserError) throw new UserError(`Nothing was added. Item ${i + 1} of ${items.length}: ${err.message}`);
+      if (err instanceof UserError) throw new UserError(`Nothing was added. ${called} ${i + 1} of ${items.length}: ${err.message}`);
       throw err;
     }
   }

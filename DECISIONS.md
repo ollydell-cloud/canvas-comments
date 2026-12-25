@@ -2067,6 +2067,20 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** many pages come out empty because scripts make them.
 
+### 174. Versions of a design: a tool that copies a frame with changes
+
+**Decision:** Assistants get `copy_frame`: up to 5 copies of a frame in one call, each with a name and only what's different. How: `docs-site/docs/technical/mcp.md`, Copies of a frame.
+
+**Why:**
+- **Writing it all again was the cost.** For one more version of this project's front page (165 items), an assistant had to write about 40,000 characters with `add_items`, most of what it can write at once in the app. With `copy_frame` it writes a few hundred, and what it doesn't mention can't come out wrong.
+- **The changes go in the same call:** an assistant in the app can make 25 calls for one question, and changing items one by one would use them up.
+- **Ordinary copies, not linked ones** (decision 162): in those only words and colours can differ, the original has to become a component, and at most 100 items fit.
+- **Nothing new in the app:** people ask in a comment or the assistant's panel, comment on each version, and delete the rest. A button would need a dialog for what should differ, and votes are more than anyone has asked for.
+
+**Cost:** Assistants read sizes, colours and words, not pictures, so a version can look wrong in a way they don't notice. Web pages often have exact places instead of rows and columns, and moving a part of one means giving new places.
+
+**Revisit when:** people want to make copies like this by hand, see what differs, or choose together.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

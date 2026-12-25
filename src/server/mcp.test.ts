@@ -622,6 +622,10 @@ function fakeWrites() {
       }));
       return { copies: added, joins: new Map() };
     },
+    async copyFrame(author, canvasId, frameId, copies) {
+      calls.push(["copyFrame", author, canvasId, frameId, copies]);
+      return copies.map(({ name }, i) => ({ frame: { ...someFrame, canvasId, id: `version${i}`, type: "frame" as const, text: name }, items: [] }));
+    },
     async createModel(author, canvasId, wanted) {
       calls.push(["createModel", author, canvasId, wanted]);
       const model = createModel(canvasId, author, { x: wanted.x, y: wanted.y, assetId: PENDING_ASSET, name: wanted.name });
@@ -790,6 +794,7 @@ describe("handleMcp over HTTP", () => {
       "align_items",
       "arrange_items",
       "claim_items",
+      "copy_frame",
       "create_3d_model",
       "delete_items",
       "find_space",

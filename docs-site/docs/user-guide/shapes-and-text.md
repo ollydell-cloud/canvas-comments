@@ -111,6 +111,8 @@ Put a page you have on a canvas, to comment on it together or try out changes. I
 
 One **Undo** takes the whole page away again.
 
+To try out ideas, ask an [AI assistant](ai-assistants.md#what-it-can-do-with-an-access-token) for a few versions of the page. They appear beside it, to compare and comment on.
+
 - **For a page that's online, use its address.** A copy saved from your browser often loses its look and its pictures, because they stay on the website. A file works well when everything is in it, as in one from **Download as HTML** or one an assistant made for you.
 - **If a website can't be read,** the dialog says why. Some keep apps out, and some show nothing before you sign in.
 - **A grey box** shows where a picture couldn't be fetched.
