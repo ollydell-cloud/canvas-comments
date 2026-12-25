@@ -124,6 +124,7 @@ export function ShapesLayer({
   widths,
   ...rest
 }: LayerProps) {
+  const inFrames = useMemo(() => new Set([...contents.values()].flat()), [contents]);
   return (
     <>
       {shapes.map((shape) => (
@@ -138,6 +139,7 @@ export function ShapesLayer({
           holds={contents.get(shape.id) ?? EMPTY}
           onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
           {...rest}
+          unnamed={shape.type === "frame" && !shape.text && inFrames.has(shape.id)}
           sizing={!parts.has(shape.id) ? "all" : widths.has(shape.id) ? "width" : "none"}
           readOnly={rest.readOnly || lockedIds.has(shape.id)}
           locked={lockedIds.has(shape.id)}
@@ -157,6 +159,8 @@ interface ViewProps extends ShapeHandlers {
   /** A frame's contents, by id. */
   holds: readonly string[];
   onMoveFrame?: MoveFrame;
+  /** A frame without a name, in another: only says it's a frame while it's selected, or it would cover what's above it. */
+  unnamed: boolean;
   preview: ShapePreview | null;
   onEdit: (id: string | null) => void;
   tool: Tool;
@@ -175,6 +179,7 @@ type Pending = Pick<Shape, "x" | "y" | "w" | "h"> | Pick<Shape, "rotation">;
 type Grip = Handle | "start" | "end" | "turn";
 
 const ShapeView = memo(function ShapeView({
+  unnamed,
   shape,
   layer,
   selected,
@@ -365,7 +370,7 @@ const ShapeView = memo(function ShapeView({
             ) : (
               <span className="select-none">
                 {mark && <ComponentMark of={mark} className="mr-[0.25em] inline size-[1em] align-[-0.12em]" />}
-                {shape.text || SHAPE_NAMES.frame}
+                {shape.text || (unnamed && !selected && !mark ? "" : SHAPE_NAMES.frame)}
               </span>
             )}
           </div>
@@ -378,7 +383,7 @@ const ShapeView = memo(function ShapeView({
             backgroundColor: shown.fill ?? "transparent",
             border: shown.stroke && shown.strokeWidth > 0 ? `${shown.strokeWidth}px solid ${shown.stroke}` : undefined,
             borderRadius: shape.type === "ellipse" ? "50%" : shape.type === "rect" ? shown.radius : 0,
-            padding: shape.type === "text" ? 0 : 8,
+            padding: shape.type === "text" || (!shape.text && !editing) ? 0 : 8, // without text, a box can be thinner than its padding
             ...textStyle,
           }}
         >

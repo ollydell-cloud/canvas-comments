@@ -76,6 +76,9 @@ import { imageUrl, ImagesLayer, imageItems as imagesAsItems } from "./canvas/Ima
 import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as shapesAsItems } from "./canvas/Shapes.js";
 import { allIn, foundIn, type ShapeFields } from "./undo.js";
 import { initialSize } from "../shared/pictures.js";
+import { useFileWork } from "./CanvasFiles.js";
+import { newPage, PAGE_WIDTHS } from "./webPage.js";
+import { WebPageDialog } from "./WebPageDialog.js";
 import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
@@ -1544,6 +1547,30 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (rt.followed) tell(followedText(rt.followed));
   }, [rt.followed, tell]);
 
+  // ---------- Web pages ----------
+  const [addingPage, setAddingPage] = useState(false);
+  const pageWork = useFileWork();
+  /** Adds a web page from its code, as a frame with what's on it: in the middle of a point, or beside what's there. */
+  const addPage = (code: string, width: number, at: { x: number; y: number }) => {
+    setAddingPage(false);
+    chooseTool("select");
+    void pageWork.run("Adding the web page…", async (onPart) => {
+      const page = await newPage(code, width, onPart);
+      const box = { x: Math.round(at.x - page.w / 2), y: Math.round(at.y - page.h / 2), w: page.w, h: page.h };
+      const spot = isFree(box) ? box : besideOf(box, isFree);
+      const added = await createItems(page.at(spot.x, spot.y));
+      if (!added) throw new Error("Not connected. Try again in a moment.");
+      canvas.current?.reveal({ ...spot, w: page.w, h: page.h });
+      selectShape(added[0]!.item.id);
+      if (page.missing > 0)
+        throw new Error(
+          page.missing === 1
+            ? "The page is added, but a picture on it couldn't be fetched: a grey box is in its place."
+            : `The page is added, but ${page.missing} pictures on it couldn't be fetched: grey boxes are in their place.`,
+        );
+    });
+  };
+
   // ---------- Copy and paste ----------
   /** Adds a copy as one undo step, and selects what was selected in it. */
   const pasteCopy = (copy: Copied) => {
@@ -1591,6 +1618,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onModels: (files, at) => void addModelFiles(files, at),
     onVideo: (url, at) => addVideo(at.x, at.y, url),
     onDiagram: (source, at) => addDiagram(at.x, at.y, source, false),
+    onPage: (code, at) => addPage(code, PAGE_WIDTHS.computer, at),
     onError: showError,
   });
 
@@ -2221,6 +2249,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onEditDiagram={editDiagram}
                             onDownloadDiagram={downloadDiagram}
                             frameDownloads={{ onDownload: downloadFrame, busy: downloadingFrame, pageLeavesOut }}
+                            onAddWebPage={() => setAddingPage(true)}
                             component={components.options}
                             onFrameLayout={(layout) => selectedShape && changes.setLayout(selectedShape.id, layout, contents.get(selectedShape.id) ?? NO_IDS)}
                             disabled={!connected}
@@ -2427,6 +2456,12 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                 onSubmit={submitVideoLink}
                 onClose={() => setVideoDialog(null)}
               />
+              <WebPageDialog
+                open={addingPage}
+                onSubmit={(code, width) => canvas.current && addPage(code, width, canvas.current.centre())}
+                onClose={() => setAddingPage(false)}
+              />
+              {pageWork.notice}
               {openDiagram && editingDiagram && (
                 <DiagramEditor
                   key={editingDiagram.session}

@@ -119,6 +119,8 @@ interface ContextProps {
   onDownloadDiagram: (source: string) => void;
   /** What the selected frame can be saved as. */
   frameDownloads: FrameDownloads;
+  /** Opens the dialog for adding a web page as a frame: offered with the Frame tool. */
+  onAddWebPage: () => void;
   /** Changes the selected frame's auto-layout. */
   onFrameLayout: (layout: FrameLayout | null) => void;
   /** What the options offer for components, for the selected item; null for nothing. */
@@ -305,7 +307,8 @@ const TOOLS: {
     tool: "frame",
     label: "Frame",
     key: "F",
-    title: "A named box that holds what's inside it and moves it along: click where it goes, or drag it onto the canvas",
+    title:
+      "A named box that holds what's inside it and moves it along: click where it goes, or drag it onto the canvas. The bar that opens adds a web page as one",
     icon: <path d="M7 3v18M17 3v18M3 7h18M3 17h18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />,
   },
   {
@@ -529,6 +532,7 @@ export function ContextToolbar({
   onEditDiagram,
   onDownloadDiagram,
   frameDownloads,
+  onAddWebPage,
   onFrameLayout,
   component,
   arrange,
@@ -584,6 +588,7 @@ export function ContextToolbar({
   const shownHighlight = selectedStroke?.color ?? highlighterColor;
   const forEraser = tool === "eraser" && !anySelected;
   const forPen = tool === "pen" && !anySelected;
+  const forFrame = tool === "frame" && !anySelected;
   if (
     !forModel &&
     !forWidget &&
@@ -595,7 +600,8 @@ export function ContextToolbar({
     !selectedShape &&
     !forHighlighter &&
     !forEraser &&
-    !forPen
+    !forPen &&
+    !forFrame
   )
     return null;
 
@@ -607,6 +613,14 @@ export function ContextToolbar({
     >
       {component?.is === "part" && (selectedModel || selectedWidget || selectedVideo) ? null : forPen ? ( // nothing of theirs can be a linked copy's own
         <PenOptions points={penPoints} onBack={onPenBack} onFinish={onPenFinish} disabled={disabled} />
+      ) : forFrame ? (
+        <button
+          disabled={disabled}
+          onClick={onAddWebPage}
+          className="h-7 cursor-pointer rounded-full px-3 text-[13px] whitespace-nowrap hover:bg-bg disabled:cursor-default disabled:opacity-40 pointer-coarse:h-9"
+        >
+          Add a web page…
+        </button>
       ) : forEraser ? (
         <div role="radiogroup" aria-label="Eraser size" className="flex items-center gap-1">
           {ERASER_SIZES.map((px, i) => (

@@ -139,7 +139,7 @@ interface CanvasImage {
   canvasId: string;
   x: number;               // top left corner, in world coordinates
   y: number;
-  w: number;               // its size, 24–8,000 (LIMITS.imageSizeMin/Max); a new one is at most 480 on its longest side (IMAGE_DEFAULT_EDGE)
+  w: number;               // its size, 8–8,000 (LIMITS.imageSizeMin/Max); a new one is at most 480 on its longest side (IMAGE_DEFAULT_EDGE)
   h: number;
   file: string;            // the uploaded file: "<sha256>.<png|jpeg|gif|webp>" (IMAGE_FILE), served at /api/images/<file>
   name: string;            // its file's name when added, up to 200 characters ("Pasted picture" for a pasted one): its label, and its text for screen readers
@@ -156,7 +156,7 @@ A picture is an image file someone uploaded, shown on a canvas. The file is stor
 - **Anyone** who can comment can add, move, resize or delete any picture; on a locked canvas, only the owner.
 - **The file:** uploaded first with `POST /api/images` (see [Realtime protocol](realtime-protocol.md#http-endpoints)), which answers its name. `cleanImageFile()` accepts only a name matching `IMAGE_FILE`, and `image.create` checks the file is really there (`UploadStore.has()`: "That picture's upload is missing. Add it again."). A picture's file and name can't be changed afterwards: `updateImage()` refuses them.
 - **The name:** `cleanImageName()` removes control characters, collapses whitespace and cuts it to 200 characters; empty is "Picture".
-- **Coordinates and size:** as a video's; `x` with `y`, `w` with `h` (`cleanImageFields()`), sizes rounded within 24–8,000 (`cleanImageSize()`). The server doesn't check the shape: the client keeps it when resizing.
+- **Coordinates and size:** as a video's; `x` with `y`, `w` with `h` (`cleanImageFields()`), sizes rounded within 8–8,000 (`cleanImageSize()`). The server doesn't check the shape: the client keeps it when resizing.
 - **Changes:** `updateImage()` says what changed (`position`, `size`, `order`); nothing changed means nothing saved, answered with the picture as it is. Comments pinned to a picture move with it (`moveNoteThreads()`).
 - **Deleting** keeps the picture for a day for `image.restore`, like notes. Its file stays as long as any picture uses it, deleted ones that can still be restored included.
 - **Limit:** 200 pictures a canvas (`LIMITS.imagesMax`), not counting deleted ones.
@@ -571,7 +571,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
 | Shapes | 1,000 a canvas (`shapesMax`); a path 2–1,000 points (`shapePointsMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
-| Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 24–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
+| Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 8–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
 | Background picture | `null`, an id in `CANVAS_WALLPAPERS`, or an uploaded file (`IMAGE_FILE`) |
 | 3D models | 100 a canvas (`modelsMax`); an uploaded file up to 25 MB (`modelBytesMax`) and 500,000 triangles (`modelTrianglesMax`), counted in the same 100 MB a day as pictures; size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |
 | Feed events | Not from clients: from the server's feeds, checked by `normalize()` (see [Live data](live-data.md#normalising)) |

@@ -39,6 +39,7 @@ sidebar_label: Project structure
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── textSize.ts        About how much room text takes in a text box, for the server, which can't draw it; textSize.test.ts beside it
 │   │   ├── frameHtml.ts       A frame as a web page (Download as HTML): frameHtml(), and what it leaves out; frameHtml.test.ts beside it
+│   │   ├── pageItems.ts       A web page as items (Add a web page): pageItems(), and finding rows and columns; pageItems.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
@@ -205,6 +206,9 @@ sidebar_label: Project structure
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
 │       ├── CanvasFiles.tsx    Download as a file and Open a file…: the button, how far it has got, and what went wrong
+│       ├── WebPageDialog.tsx  Add a web page: a file or pasted code, and as on a computer or a phone
+│       ├── webPage.ts         From a page's code to messages that add it: newPage(), its pictures' uploads, looksLikePage()
+│       ├── pageReader.ts      Lays a page out in a hidden frame without scripts, and lists what's seen: readPage()
 │       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)
@@ -446,7 +450,7 @@ sidebar_label: Project structure
 ├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
-├── browser-tests/             The app in Chrome, one or two people at once: comments, items, frames, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
+├── browser-tests/             The app in Chrome, one or two people at once: comments, items, frames, web pages, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)

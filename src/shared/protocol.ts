@@ -96,7 +96,7 @@ export const LIMITS = {
   imageBytesMax: 8 * 1024 * 1024,
   imageEdgeMax: 2560,
   imageNameMax: 200,
-  imageSizeMin: 24,
+  imageSizeMin: 8,
   imageSizeMax: 8000,
   /**
    * Shapes and text boxes (Shape): how many on one canvas; their size, in world units (a line's

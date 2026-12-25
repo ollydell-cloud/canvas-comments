@@ -243,7 +243,7 @@ A picture is an image file someone uploaded, shown at its place on the canvas. T
 - **Preparing** (`prepareImage()` in `src/client/imageUpload.ts`): the file is opened with an `<img>` (which, unlike `createImageBitmap()`, opens SVG). A PNG, JPEG or WebP of at most `LIMITS.imageBytesMax` (8 MB) and `LIMITS.imageEdgeMax` (2,560 px) on its longest side, or a GIF of at most 8 MB, is sent as it is, so GIFs keep their animation. Anything else the browser can open (bigger, SVG, AVIF, HEIC in Safari…) is drawn on a `<canvas>` at most 2,560 px on its longest side and sent as WebP at 0.85, or JPEG where the browser can't write WebP and its PNG is too big. Still over 8 MB is an error.
 - **Uploading** (`uploadImage()`): `POST /api/images` with the bytes as the body; the answer's `file` goes into `image.create`. While any are on their way, `uploading` shows "Adding a picture…" (or "Adding N pictures…") at the top of the canvas. A failure is shown with `showError()`, naming the file; the others carry on.
 - **By assistants:** from a link, which the server fetches. See [MCP, Pictures](mcp.md#pictures).
-- **Size:** `initialSize()` in `src/shared/pictures.ts` makes a new picture its size in pixels, scaled down to at most `IMAGE_DEFAULT_EDGE` (480 world units) on its longest side and up to at least 24 on its shortest. The corner handle resizes with `keepShape()`: the larger of the two changes wins, the shape is kept, and both sides stay within 24–8,000.
+- **Size:** `initialSize()` in `src/shared/pictures.ts` makes a new picture its size in pixels, scaled down to at most `IMAGE_DEFAULT_EDGE` (480 world units) on its longest side and up to at least 24 on its shortest. The corner handle resizes with `keepShape()`: the larger of the two changes wins, the shape is kept, and both sides stay within 8–8,000: a small picture on a [web page](#web-pages) keeps its size.
 - **Frame** (`ImageFrame`): an `<img>` filling `w` × `h` (`alt=""`; the frame has `role="img"` and the name as its label), with `pointer-events: none`, so the frame takes the pointer: a drag moves it (`World.place()`), a click selects it, or with the **Comment** tool adds a comment there. A file that fails to load shows "This picture couldn't be loaded." Tab focuses and selects a picture.
 - **Toolbar:** with one selected, **Open full size** links to `/api/images/<file>` in a new tab, beside **Arrange** and **Delete picture**. Copying keeps the same `file` (`createMessageFor()` in `clipboard.ts`), so pasting uploads nothing; other apps get its name as text.
 - **Undo:** `image.create`, `image.update` and `image.delete` are `Step`s in `src/client/undo.ts`; undoing an add deletes it, undoing a delete sends `image.restore`.
@@ -292,6 +292,28 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
   - **Pictures** are fetched and put in the file as `data:` addresses (`dataUrl()`). `leftOut()` says in the menu what isn't in the page.
   - **Copy HTML** gives the clipboard a promise in the press itself, which Safari needs.
 - **Tests:** `frames.test.ts`, `layers.test.ts`, `frameImage.test.ts`, `frameHtml.test.ts`, and `browser-tests/frames.test.ts`.
+
+### Web pages
+
+**Add a web page** (`WebPageDialog`, from the Frame tool's bar), a dropped `.html` file and a pasted page's code (`looksLikePage()`) all end in `addPage()` in `App.tsx`. The page is read in the person's own browser, and the server only fetches its pictures (`DECISIONS.md`, 172).
+
+1. **Laying it out** (`readPage()` in `pageReader.ts`): the code goes in a hidden `<iframe>`, as wide as a computer's window or a phone's (`PAGE_WIDTHS`). A page whose one part has a larger `max-width`, as a frame's page has, is read that wide.
+   - **Nothing on it can run:** the frame's `sandbox` allows no scripts, and a Content Security Policy put first in it allows only styles and pictures. Either would do. Scripts, frames and `<meta http-equiv>` are taken out as well. The frame has this site's origin, which is what lets the app read it, so a page that could run a script could act as the person: never add `allow-scripts`.
+   - **Addresses without a site** go to `nowhere.invalid`, not to this app.
+   - **Animations** are at their end, so what fades in is seen.
+2. **Reading it** (`Reader`): goes through the elements and lists the boxes, texts, pictures and drawings that are seen (`PageNode`), with colours mixed with what's behind them. Before that, all text gets the app's own font, normal letter spacing and the nearest of a canvas's three weights, so lines break where they will on the canvas.
+   - **Text** is one piece for all that's in a sentence, in the look most of it has. Links with room between them, as in a menu, are each their own. A list item's bullet or number is part of its text.
+   - **Text for screen readers only** (cut to a pixel) and what's hidden are left out.
+   - **Drawings** (SVG) become pictures, with their looks written on them. Those from **Download as HTML** become the lines and freeform shapes they were (`outlineOf()` in `path.ts`).
+3. **Making items** (`pageItems()` in `src/shared/pageItems.ts`, which knows nothing of browsers): a box with things in it is a frame, one with only a text in its middle is one shape, and one nobody would see is left out.
+   - **Layouts are tried, not guessed:** `foundLayout()` tries the likely directions, spaces and places with `layOut()`, the code that will lay them out, and keeps the first that leaves everything within 2 units of where it was. Then the whole page is laid out at once, and any layout that would move something goes. The rest stays in exact places.
+   - **Over a picture** there are no frames, whose colour would cover it.
+4. **Pictures** (`newPage()` in `webPage.ts`), four at a time: one in the page itself goes up like any picture, and one on a website is fetched by the server (`POST /api/images/fetch`), since a browser may show it but not read it. One that fills a box is cut to the box's shape. A grey box takes the place of one that fails.
+5. **Adding them:** `createItems()`, in one message, so it's one step for Undo, and beside what's there already.
+
+**Known limits:** frames lie under everything else on a canvas, so a bar that stays over the page while it scrolls doesn't cover lines under it. Text people see in a wider system font than the adder's can break differently.
+
+**Tests:** `pageItems.test.ts`, `path.test.ts` (`outlineOf()`), the server's picture fetching in `server.test.ts`, and `browser-tests/webPage.test.ts`, where a hostile page can't run anything and a frame saved as HTML comes back the same.
 
 ### Auto-layout
 

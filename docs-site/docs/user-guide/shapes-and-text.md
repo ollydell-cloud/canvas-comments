@@ -94,7 +94,35 @@ Select a frame, choose **Download** in the bar, then **Download as HTML**. You g
 
 A coding assistant that's [connected to your canvases](ai-assistants.md) can get the same page by itself: ask it to build the frame in your project.
 
-It's a start for a website, not a finished one: buttons and links don't do anything yet.
+It's a start for a website, not a finished one: buttons and links don't do anything yet. To change the page on a canvas again later, [add it as a web page](#add-a-web-page).
+
+### Add a web page
+
+Put a page you have on a canvas, to comment on it together or try out changes. Its texts, boxes and pictures become items you can select, move and change like any other, in a frame named after the page.
+
+1. Choose **Frame** in the toolbar, or press **F**, then **Add a web page…** in the bar.
+2. Select **Choose a file…** and pick an .html file, or paste the page's code into **Or paste its HTML**.
+3. Choose whether you want it as it looks on **A computer** or **A phone**.
+4. Select **Add page**.
+
+![A bakery's web page on a canvas, as a frame with its texts, cards and buttons as items, and the bar with its options](./img/web-page.jpg)
+
+**Quicker:** drop an .html file on the canvas, or copy a page's code and paste it there. It's added as it looks on a computer.
+
+One **Undo** takes the whole page away again.
+
+- **To get a page's file:** open it in your browser and save it (**⌘ + S** on a Mac, **Ctrl + S** elsewhere). Its pictures are fetched from the website, so the page has to be online for them to come along. A grey box shows where one couldn't be fetched.
+- **It's a copy.** Changes on the canvas don't change the website, and changes to the website don't reach the canvas.
+- **What isn't kept:** fonts, shadows and videos. A background that goes from one colour to another gets the first. Bold words and links inside a sentence look like the rest of it.
+- **Rows and columns:** where things on the page are in an even row or column, their frame gets a [row or column](#rows-and-columns) too, so the rest makes room when you change something. Everything else is placed exactly where it was.
+- **Pages made by scripts,** as many web apps are, can come out empty or in part: scripts don't run here.
+- **The most it can be:** 500 items, 200 pictures, and 20,000 high. For a longer page, paste a part of its code.
+
+:::caution
+
+Everyone who can open this app can open the canvas, so don't add a page with anything private on it, such as one you have to sign in to see.
+
+:::
 
 ## Components
 

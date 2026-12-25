@@ -8,6 +8,7 @@ import {
   flatLine,
   fromCorner,
   onPath,
+  outlineOf,
   pathData,
   seenOutline,
   smoothCurves,
@@ -140,5 +141,22 @@ describe("curves", () => {
     expect(opened.curves!.slice(-2)).toEqual([0, 0]);
     expect(seenOutline({ ...shape, ...opened }).points[2]).toBeCloseTo(50, 0);
     expect(closedOutline({ ...shape, closed: false }, true)).toEqual({});
+  });
+});
+
+describe("outlineOf", () => {
+  const points = [0, 0, 100, 10, 60, 80];
+  it("is the other way from pathData, open and closed, straight and curved", () => {
+    const curves = [-5, 3, 20, -10, 0, 0, 0, 0, 12, 7, -8, 1.5];
+    for (const closed of [true, false]) {
+      expect(outlineOf(pathData({ points }, closed))).toEqual({ points, curves: null, closed });
+      // An open one's first point has no way in, and its last no way out.
+      const drawn = closed ? curves : curves.map((n, i) => (i < 2 || i > 9 ? 0 : n));
+      expect(outlineOf(pathData({ points, curves }, closed))).toEqual({ points, curves: drawn, closed });
+    }
+  });
+  it("is null for a path of any other kind", () => {
+    for (const d of ["", "M0 0", "M0 0h10v10z", "M0 0A5 5 0 0 1 10 10", "m0 0l10 10", "M0 0L10 10M20 20L30 30", "M0 0L10 10 20 20"])
+      expect(outlineOf(d)).toBeNull();
   });
 });

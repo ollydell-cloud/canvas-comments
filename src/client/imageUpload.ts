@@ -59,11 +59,15 @@ export async function prepareImage(file: Blob): Promise<PreparedImage> {
   return { blob, width: canvas.width, height: canvas.height };
 }
 
-/** Uploads a prepared picture; resolves with the name the server keeps it under, for image.create. */
-export async function uploadImage(blob: Blob): Promise<string> {
+/** Uploads a prepared picture; resolves with the name the server keeps it under, for image.create. `of`: one of all a file has, which may be many. */
+export async function uploadImage(blob: Blob, of?: "canvas-file"): Promise<string> {
   let res: Response;
   try {
-    res = await fetch("/api/images", { method: "POST", body: blob, headers: { "content-type": blob.type || "application/octet-stream" } });
+    res = await fetch(`/api/images${of ? `?for=${of}` : ""}`, {
+      method: "POST",
+      body: blob,
+      headers: { "content-type": blob.type || "application/octet-stream" },
+    });
   } catch {
     throw new Error("The picture couldn't be uploaded: check your connection and try again.");
   }
