@@ -48,7 +48,7 @@ function FileNotice({ work, onClose }: { work: FileWork | null; onClose: () => v
 }
 
 /** One piece of work with a file at a time, and its notice. */
-function useFileWork() {
+export function useFileWork() {
   const [work, setWork] = useState<FileWork | null>(null);
   const busy = useRef(false);
   const close = useCallback(() => setWork(null), []);

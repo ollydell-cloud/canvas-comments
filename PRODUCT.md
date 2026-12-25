@@ -41,7 +41,7 @@ When two good options compete, these decide.
 | 3 | **Several assistants at once** | Mostly: they take turns in a thread, hand over, and claim the items they're working on. Splitting one job between several was built, tried and taken out: it wasn't faster (`DECISIONS.md`, 169) |
 | 4 | **Drawing and layout** | Mostly: shapes, text, frames, rows and columns, a pen, layers and components are built. **Next:** what people ask for once they use components |
 | 5 | **A canvas as a file** | Mostly: people and their assistants can save a whole canvas as one file, and make a new one from it. **Next,** if people keep canvases in Git: opening a file into the canvas it came from |
-| 6 | **Designs to and from code** | Started: people can save a frame as a web page, and assistants can read it as one. A web page as editable items is the biggest step, and waits |
+| 6 | **Designs to and from code** | Started: people can save a frame as a web page, and assistants can read it as one. A page from a file or pasted code can be added as editable items. Next, if people ask: from its address |
 | 7 | **Thousands of items** | Not started, and not needed until canvases get that big |
 
 **Built, but not proven in real use:** the newest assistant tools, such as laying out frames, drawing curves and making 3D models, have mostly been tested with stand-ins for the AI services. The newest drawing features haven't been tried on a real iPhone.

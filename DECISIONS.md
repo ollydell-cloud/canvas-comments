@@ -2034,6 +2034,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask for React or Tailwind, or want to say what's a link or a button.
 
+### 172. A web page as items: read in the person's browser, with layouts that are tried
+
+**Decision:** **Add a web page** takes a page from a file or pasted code and makes frames, shapes, text and pictures of it. The person's own browser lays it out, in a hidden frame without scripts, and the app reads where everything is. How: `docs-site/docs/technical/canvas.md`, Web pages.
+
+**Why:**
+- **The person's browser, not one on the server:** it's there already, and draws pages as people see them. A browser on the server is large, slow to start, and would open strangers' pages beside everyone's data.
+- **No scripts:** the frame has to share this site's origin to be read, so a script on the page could act as the person. Two things stop them, each enough by itself.
+- **Not from an address yet:** most sites don't let a page fetch another, so the server would have to, and what it gets is often an empty page that scripts would fill.
+- **Real items, not a picture:** a picture can be added already. The point is to change a page together, and to give it back as HTML (decision 171).
+- **Layouts are tried with the canvas's own code:** a page's CSS has many ways to make a row, and only some match a canvas's. What counts is that nothing moves, and that can be checked. In 30 random frames sent out as HTML and back, all came back the same, but for texts that had been cut off, which HTML shows in full.
+- **One text box for a sentence,** without its bold words and links: boxes for each would come apart at the first change.
+
+**Cost:** Pages made by scripts come out empty or in part. Fonts, shadows and gradients go. Frames lie under everything else, so what covers something on the page may not on the canvas.
+
+**Also:** pictures can be 8 units small instead of 24, for icons. A box without text that's thinner than its padding is drawn as thin as it is. A frame without a name, in another, only shows one while it's selected.
+
+**Revisit when:** people ask to add a page by its address, or a page they're signed in to: a browser extension could read what's on the screen.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

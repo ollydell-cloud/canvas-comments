@@ -95,7 +95,7 @@ With a [picture](pictures.md) selected:
 | **⌘ + V** (Mac) or **Ctrl + V** | Paste a copy, a step down and to the right; again for another |
 | **Delete** | Delete the selected picture |
 
-You can also drop picture files from your computer onto the canvas to add them where you drop them.
+You can also drop picture files from your computer onto the canvas to add them where you drop them. An .html file is added [as a web page](shapes-and-text.md#add-a-web-page).
 
 With a [shape or text](shapes-and-text.md) selected:
 

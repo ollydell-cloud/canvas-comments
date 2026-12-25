@@ -236,3 +236,31 @@ export function closedOutline(shape: Shape, closed: boolean): Partial<PathFields
 
 /** The fewest points a path can have: two make a line, three a shape. */
 export const fewestPoints = (closed: boolean): number => (closed ? 3 : 2);
+
+/** The points and curves of a path made only of lines and curves between points, the other way from pathData(). Null for others. */
+export function outlineOf(d: string): { points: number[]; curves: number[] | null; closed: boolean } | null {
+  const parts = d.match(/[a-z][^a-z]*/gi) ?? [];
+  const closed = /^z\s*$/i.test(parts.at(-1) ?? "");
+  if (closed) parts.pop();
+  const points: number[] = [];
+  const curves: number[] = [];
+  for (const [i, part] of parts.entries()) {
+    const n = (part.slice(1).match(/-?[\d.]+(?:e-?\d+)?/gi) ?? []).map(Number);
+    const type = part[0]!;
+    if (type !== (i === 0 ? "M" : type === "C" ? "C" : "L") || n.length !== (type === "C" ? 6 : 2)) return null;
+    const [x, y] = n.slice(-2) as [number, number];
+    if (type === "C") {
+      const [px, py] = points.slice(-2) as [number, number];
+      const last = curves.length - 4;
+      [curves[last + 2], curves[last + 3]] = [n[0]! - px, n[1]! - py];
+      // Back to the first point: only its handle is new.
+      if (closed && i === parts.length - 1 && x === points[0] && y === points[1]) {
+        [curves[0], curves[1]] = [n[2]! - x, n[3]! - y];
+        continue;
+      }
+      curves.push(n[2]! - x, n[3]! - y, 0, 0);
+    } else curves.push(0, 0, 0, 0);
+    points.push(x, y);
+  }
+  return points.length < 4 ? null : { points, curves: curves.some((c) => c !== 0) ? curves : null, closed };
+}

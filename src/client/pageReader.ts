@@ -1,0 +1,571 @@
+import { type PageBox, type PageDrawing, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
+import { outlineOf } from "../shared/path.js";
+import type { Shape } from "../shared/protocol.js";
+
+/**
+ * Reads a web page's code (**Add a web page**): lays it out in a hidden frame that can't run scripts, send anything or open
+ * windows, and lists what's seen and where. Text is measured in this app's own font, as the canvas will show it in that.
+ * What it finds becomes items in shared/pageItems.ts. See docs-site/docs/technical/canvas.md, Web pages.
+ */
+
+/** A picture on the page, still to be kept by the server: at an address, or a drawing (SVG) as code. `crop`: only the middle of it shows, in a box of this shape. */
+export type PageSource = { url: string; crop?: { w: number; h: number } } | { svg: string };
+
+export interface ReadPage {
+  name: string;
+  page: PageBox;
+  sources: PageSource[];
+}
+
+/** How long to wait for a page's styles and pictures before going on with those that came. */
+const LOAD_MS = 12_000;
+const ELEMENTS_MAX = 20_000;
+/** A window no wider than this is a phone's, and stays so; and the widest a page can ask for. */
+const PHONE = 640;
+const WIDEST = 8000;
+/** What a page can load: styles, and pictures, which its layout may go by. No scripts, frames, fonts or requests. */
+const ALLOWED = `default-src 'none'; img-src https: data: ${location.origin}; style-src https: 'unsafe-inline'`;
+const NEVER = "script, iframe, frame, object, embed, portal, meta[http-equiv], link:not([rel~=stylesheet i]), base[target]";
+const REPLACED = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "INPUT", "TEXTAREA", "SELECT", "AUDIO", "PROGRESS", "METER"]);
+const ICON_FONT = /icon|symbols|awesome|glyph/i;
+
+type Rgb = readonly [number, number, number];
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Reads a page as it would be in a window this wide. */
+export async function readPage(code: string, width: number): Promise<ReadPage> {
+  const doc = new DOMParser().parseFromString(code, "text/html");
+  doc.querySelectorAll(NEVER).forEach((el) => el.remove());
+  doc.querySelectorAll("img[loading]").forEach((img) => img.removeAttribute("loading")); // those further down are measured too
+  const policy = doc.createElement("meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content = ALLOWED;
+  doc.head.prepend(policy);
+  if (!doc.querySelector("base[href]")) {
+    // An address without a site would otherwise be on this app's.
+    const base = doc.createElement("base");
+    base.href = "https://nowhere.invalid/";
+    policy.after(base);
+  }
+  // As it is once everything that fades or slides in has.
+  const still = doc.createElement("style");
+  still.textContent =
+    "*, ::before, ::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-timeline: auto !important; transition: none !important; }";
+  doc.head.append(still);
+
+  const frame = document.createElement("iframe");
+  // The same origin, so it can be read, and no scripts, so nothing in it can read this app.
+  frame.setAttribute("sandbox", "allow-same-origin");
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  frame.style.cssText = `position: fixed; left: 0; top: 0; width: ${width}px; height: 900px; border: 0; opacity: 0; pointer-events: none; z-index: -1;`;
+  frame.srcdoc = `<!doctype html>${doc.documentElement.outerHTML}`;
+  const loaded = new Promise<void>((done) => {
+    frame.addEventListener("load", () => done(), { once: true });
+    setTimeout(done, LOAD_MS);
+  });
+  document.body.append(frame);
+  try {
+    await loaded;
+    const [inner, view] = [frame.contentDocument, frame.contentWindow];
+    if (!inner?.body || !view) throw new Error("That page couldn't be opened.");
+    // A page that's one part with a width of its own, such as a frame's (Download as HTML), is read as wide as that.
+    const whole = inner.body.children.length === 1 ? parseFloat(view.getComputedStyle(inner.body.children[0]!).maxWidth) : NaN;
+    if (width > PHONE && whole > width && whole <= WIDEST) frame.style.width = `${(width = whole)}px`;
+    if (inner.body.getElementsByTagName("*").length > ELEMENTS_MAX) throw new Error("There's too much on that page. Try a part of it.");
+    return new Reader(inner, view as Window & typeof globalThis, width).read();
+  } finally {
+    frame.remove();
+  }
+}
+
+class Reader {
+  private readonly sources: PageSource[] = [];
+  private readonly colours = new Map<string, readonly [number, number, number, number]>();
+  private readonly paint = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+  private readonly icons = new Set<Element>();
+  /** List items whose bullet or number is in their text already. */
+  private readonly marked = new Set<Element>();
+
+  constructor(
+    private readonly doc: Document,
+    private readonly view: Window & typeof globalThis,
+    private readonly width: number,
+  ) {}
+
+  read(): ReadPage {
+    const { doc } = this;
+    const weights: [HTMLElement, number][] = [];
+    for (const el of doc.body.querySelectorAll<HTMLElement>("*")) {
+      const css = this.style(el);
+      if (ICON_FONT.test(css.fontFamily)) this.icons.add(el);
+      const weight = Number(css.fontWeight);
+      if (el.style && weight !== weightOf(weight)) weights.push([el, weightOf(weight)]);
+    }
+    // Text is measured as a canvas will show it.
+    for (const [el, weight] of weights) el.style.setProperty("font-weight", `${weight}`, "important");
+    const font = doc.createElement("style");
+    font.textContent = `* { font-family: ${getComputedStyle(document.body).fontFamily} !important; letter-spacing: normal !important; word-spacing: normal !important; text-wrap: wrap !important; }`;
+    doc.head.append(font);
+
+    const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    const [html, body] = [this.style(doc.documentElement), this.style(doc.body)];
+    const back = [html, body].map((s) => this.colour(s.backgroundColor)).find((c) => c[3] > 0) ?? [255, 255, 255, 1];
+    const fill = over(back, [255, 255, 255]);
+    const all = { x: 0, y: 0, w: this.width, h: height };
+    const kids = this.element(doc.body, fill, 1, all);
+    // The window has the body's colour already.
+    for (const k of kids) if (k.kind === "box" && k.fill === hex(fill)) k.fill = null;
+    const name = (doc.title || doc.querySelector("h1")?.textContent || "").replace(/\s+/g, " ").trim() || "Web page";
+    return { name, sources: this.sources, page: { ...box(all), fill: hex(fill), kids } };
+  }
+
+  private style(el: Element): CSSStyleDeclaration {
+    return this.view.getComputedStyle(el);
+  }
+
+  /** A colour in any way CSS has of writing one, as red, green and blue to 255, and how solid it is, to 1. */
+  private colour(css: string): readonly [number, number, number, number] {
+    let known = this.colours.get(css);
+    if (!known) {
+      this.paint.clearRect(0, 0, 1, 1);
+      this.paint.fillStyle = "#000";
+      this.paint.fillStyle = css;
+      this.paint.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = this.paint.getImageData(0, 0, 1, 1).data;
+      this.colours.set(css, (known = [r!, g!, b!, a! / 255]));
+    }
+    return known;
+  }
+
+  private source(source: PageSource): number {
+    const same = JSON.stringify(source);
+    const at = this.sources.findIndex((s) => JSON.stringify(s) === same);
+    return at >= 0 ? at : this.sources.push(source) - 1;
+  }
+
+  /** An element and what's in it. `behind`: the colour it's on, null for a picture; `solid`: how see-through what it's in is; `clip`: what of it can show. */
+  private element(el: Element, behind: Rgb | null, solid: number, clip: Rect): PageNode[] {
+    if (this.icons.has(el)) return [];
+    const css = this.style(el);
+    if (css.display === "none") return [];
+    solid *= Number(css.opacity);
+    if (solid < 0.05) return [];
+    const r = el.getBoundingClientRect();
+    let at: Rect = { x: r.x, y: r.y, w: r.width, h: r.height };
+    const tag = el.tagName.toUpperCase();
+    const rotation = turnOf(css);
+    if (rotation !== 0) {
+      // Turned about its middle: as it would be if it weren't.
+      const [w, h] = el instanceof this.view.HTMLElement ? [el.offsetWidth, el.offsetHeight] : [parseFloat(css.width), parseFloat(css.height)];
+      at = { x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2, w, h };
+    }
+    const shows = css.visibility === "visible" && at.w > 0 && at.h > 0 && inside(at, clip);
+    if (REPLACED.has(tag)) return shows ? this.replaced(el, tag, css, at, behind, solid, rotation) : [];
+    if (css.display === "contents") return this.content(el, css, at, behind, solid, clip, false, 0).kids;
+
+    if (css.overflowX !== "visible" || css.overflowY !== "visible" || css.clipPath !== "none") {
+      clip = common(clip, at);
+      if (clip.w <= 1 || clip.h <= 1) return []; // text for screen readers only
+    }
+
+    const ground = behind ?? ([255, 255, 255] as const);
+    const own = this.colour(css.backgroundColor);
+    let fill = own[3] * solid > 0.01 ? over([own[0], own[1], own[2], own[3] * solid], ground) : null;
+    const back: PageNode[] = [];
+    let onPicture = behind === null && fill === null;
+    if (shows && css.backgroundImage !== "none") {
+      const link = /url\("((?:[^"\\]|\\.)*)"\)/.exec(css.backgroundImage)?.[1]?.replace(/\\(.)/g, "$1");
+      const first = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}/i.exec(css.backgroundImage)?.[0];
+      if (link && /^data:|^https?:/.test(link) && at.w >= 1) {
+        back.push({ kind: "picture", ...at, picture: this.source({ url: link, crop: { w: Math.round(at.w), h: Math.round(at.h) } }), name: "Background" });
+        onPicture = true;
+      } else if (first) {
+        // A gradient, as the colour it starts with.
+        const c = this.colour(first);
+        if (c[3] * solid > 0.05) fill = over([c[0], c[1], c[2], c[3] * solid], fill ?? ground);
+      }
+    }
+    if (!shows) fill = null;
+    const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => {
+      const style = css[`border${side}Style`];
+      const width = style === "none" || style === "hidden" ? 0 : parseFloat(css[`border${side}Width`]);
+      const c = this.colour(css[`border${side}Color`]);
+      return { width, color: c[3] * solid > 0.05 ? hex(over([c[0], c[1], c[2], c[3] * solid], ground)) : null };
+    });
+    const drawn = sides.filter((s) => s.width > 0 && s.color !== null);
+    let line: PageBox["line"] = null;
+    const edges: PageNode[] = [];
+    if (shows && drawn.length === 4) line = { color: drawn[0]!.color!, width: drawn[0]!.width };
+    else if (shows)
+      sides.forEach(({ width, color }, i) => {
+        if (width === 0 || color === null) return;
+        const half = width / 2;
+        const [x, y, w, h] = [
+          [at.x, at.y + half, at.w, 0],
+          [at.x + at.w - half, at.y, 0, at.h],
+          [at.x, at.y + at.h - half, at.w, 0],
+          [at.x + half, at.y, 0, at.h],
+        ][i] as [number, number, number, number];
+        edges.push(drawing({ type: "line", x, y, w, h, stroke: color, strokeWidth: width }, { x, y, w, h }));
+      });
+    const ring = shows && !line ? /^(.*\)) 0px 0px 0px ([\d.]+)px inset$/.exec(css.boxShadow) : null;
+    if (ring) {
+      const c = this.colour(ring[1]!);
+      line = { color: hex(over([c[0], c[1], c[2], c[3] * solid], ground)), width: parseFloat(ring[2]!) };
+    }
+
+    const { kids } = this.content(el, css, at, onPicture ? null : fill === null ? behind : fill, solid, clip, true, rotation);
+    if (kids.length === 1 && kids[0]!.kind === "text" && fill === null && !line && back.length === 0 && edges.length === 0) return kids;
+    const corner = parseFloat(css.borderTopLeftRadius) || 0;
+    const radius = css.borderTopLeftRadius.includes("%") ? (corner / 100) * Math.min(at.w, at.h) : corner;
+    const round = css.borderTopLeftRadius.includes("%") ? corner >= 50 : radius >= at.w / 2 && radius >= at.h / 2 && Math.abs(at.w - at.h) < 1;
+    return [{ ...box(at), fill: fill && hex(fill), line, radius, round, rotation, onPicture, kids: [...back, ...kids, ...edges] }];
+  }
+
+  /** What's in an element: its text, a piece for each run of it between other things, and those. */
+  private content(
+    el: Element,
+    css: CSSStyleDeclaration,
+    at: Rect,
+    behind: Rgb | null,
+    solid: number,
+    clip: Rect,
+    isBox: boolean,
+    rotation: number,
+  ): { kids: PageNode[] } {
+    const kids: PageNode[] = [];
+    let run: Node[] = [];
+    let others = 0;
+    const flush = (whole: boolean) => {
+      const text = run.length > 0 ? this.text(run, el, css, at, behind, solid, whole, rotation) : null;
+      if (text && inside(text, clip)) kids.push(text);
+      run = [];
+    };
+    const look = (parent: Node) => {
+      // Links in a row, with room between them, aren't a sentence.
+      const words = [...parent.childNodes].some((c) => c.nodeType === 3 && (c as Text).data.trim() !== "");
+      for (const child of parent.childNodes) {
+        if (child.nodeType === 3) run.push(child);
+        else if (child.nodeType !== 1) continue;
+        else if (this.isInline(child as Element) && (words || !this.isApart(child as Element))) run.push(child);
+        else if (
+          !this.isInline(child as Element) &&
+          this.style(child as Element).display === "inline" &&
+          !REPLACED.has((child as Element).tagName.toUpperCase())
+        )
+          look(child);
+        else {
+          flush(false);
+          others++;
+          kids.push(...this.element(child as Element, behind, solid, clip));
+        }
+      }
+    };
+    look(el);
+    flush(isBox && others === 0 && /^(block|inline-block|list-item|table-cell|flow-root)$/.test(css.display));
+    return { kids };
+  }
+
+  /** Only words: an element that's part of a sentence, with nothing else in it. */
+  private isInline(el: Element): boolean {
+    if (REPLACED.has(el.tagName.toUpperCase())) return false;
+    if (el.tagName === "BR" || el.tagName === "WBR") return true;
+    const { display } = this.style(el);
+    return display === "none" || (display === "inline" && [...el.children].every((c) => this.isInline(c)));
+  }
+
+  /** The bullet or number of the list item that this text begins, with the space after it. */
+  private markOf(first: Node, el: Element): string {
+    const item = el.closest("li");
+    if (!item || this.marked.has(item) || this.style(item).display !== "list-item") return "";
+    // Only the first words in it.
+    for (let n: Node | null = first; n && n !== item; n = n.parentNode)
+      for (let before = n.previousSibling; before; before = before.previousSibling) if (before.textContent?.trim()) return "";
+    this.marked.add(item);
+    const type = this.style(item).listStyleType;
+    if (type === "none" || this.style(item).listStyleImage !== "none") return "";
+    if (!/decimal|alpha|latin|roman/.test(type)) return "•  ";
+    const list = item.parentElement as HTMLOListElement;
+    let n = list.tagName === "OL" ? list.start : 1;
+    for (const li of list.children) {
+      if (li.tagName === "LI" && li.hasAttribute("value")) n = (li as HTMLLIElement).value;
+      if (li === item) break;
+      if (li.tagName === "LI") n++;
+    }
+    return `${/alpha|latin/.test(type) && n >= 1 && n <= 26 ? String.fromCharCode(96 + n) : n}.  `;
+  }
+
+  /** Words with room beside them, or a colour of their own, such as a link in a menu or a tag. */
+  private isApart(el: Element): boolean {
+    const css = this.style(el);
+    if (css.display === "none" || !el.textContent?.trim()) return false;
+    const beside = Math.max(...(["Left", "Right"] as const).map((s) => parseFloat(css[`margin${s}`]) + parseFloat(css[`padding${s}`])));
+    return beside >= parseFloat(css.fontSize) * 0.4 || this.colour(css.backgroundColor)[3] > 0;
+  }
+
+  /** A run of text. `whole`: it's all there is in its element, which it's placed in. */
+  private text(
+    run: Node[],
+    el: Element,
+    css: CSSStyleDeclaration,
+    at: Rect,
+    behind: Rgb | null,
+    solid: number,
+    whole: boolean,
+    rotation: number,
+  ): PageText | null {
+    /** How much of the text has each look. */
+    const looks = new Map<string, { n: number; css: CSSStyleDeclaration }>();
+    let text = "";
+    const read = (node: Node, parent: Element) => {
+      if (node.nodeType === 3) {
+        const of = this.style(parent);
+        if (of.visibility !== "visible" || this.icons.has(parent)) return;
+        const keeps = of.whiteSpace.startsWith("pre") || of.whiteSpace === "break-spaces";
+        let words = (node as Text).data;
+        if (!keeps) words = words.replace(/[\t\n\r\f ]+/g, " ");
+        if (of.textTransform === "uppercase") words = words.toUpperCase();
+        else if (of.textTransform === "lowercase") words = words.toLowerCase();
+        else if (of.textTransform === "capitalize") words = words.replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
+        if (!keeps && (text === "" || /\s$/.test(text))) words = words.trimStart();
+        text += words;
+        const key = `${of.fontSize} ${of.fontWeight} ${of.color}`;
+        const known = looks.get(key) ?? { n: 0, css: of };
+        known.n += words.trim().length;
+        looks.set(key, known);
+      } else if (node.nodeType === 1) {
+        if ((node as Element).tagName === "BR") text = `${text.trimEnd()}\n`;
+        else if (this.style(node as Element).display !== "none") node.childNodes.forEach((c) => read(c, node as Element));
+      }
+    };
+    for (const node of run) read(node, node.parentElement ?? el);
+    text = text.replace(/^\s*\n|\s+$/g, "");
+    if (!text.trim()) return null;
+
+    const range = this.doc.createRange();
+    range.setStartBefore(run[0]!);
+    range.setEndAfter(run.at(-1)!);
+    const lines: Rect[] = [];
+    for (const r of [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).sort((a, b) => a.top - b.top || a.left - b.left)) {
+      const line = lines.at(-1);
+      // On the line it shares most of its height with.
+      if (line && Math.min(r.bottom, line.y + line.h) - Math.max(r.top, line.y) > Math.min(r.height, line.h) / 2) {
+        const [right, bottom] = [Math.max(line.x + line.w, r.right), Math.max(line.y + line.h, r.bottom)];
+        line.x = Math.min(line.x, r.left);
+        line.y = Math.min(line.y, r.top);
+        [line.w, line.h] = [right - line.x, bottom - line.y];
+      } else lines.push({ x: r.left, y: r.top, w: r.width, h: r.height });
+    }
+    if (lines.length === 0) return null;
+    const x = Math.min(...lines.map((l) => l.x));
+    const y = Math.min(...lines.map((l) => l.y));
+    let place: Rect = { x, y, w: Math.max(...lines.map((l) => l.x + l.w)) - x, h: Math.max(...lines.map((l) => l.y + l.h)) - y };
+    const longest = Math.max(...lines.map((l) => l.w));
+    if (whole) {
+      const px = (key: "Top" | "Right" | "Bottom" | "Left") => parseFloat(css[`padding${key}`]) + parseFloat(css[`border${key}Width`]);
+      const room = { x: at.x + px("Left"), y: at.y + px("Top"), w: at.w - px("Left") - px("Right"), h: at.h - px("Top") - px("Bottom") };
+      // Turned, its lines can't be measured, only its element.
+      if (rotation !== 0) place = room;
+      else {
+        const middle = Math.abs(place.y - room.y - (room.y + room.h - place.y - place.h)) <= 2;
+        place = { x: room.x, w: Math.max(room.w, longest), ...(middle && room.h >= place.h - 2 ? { y: room.y, h: room.h } : { y: place.y, h: place.h }) };
+      }
+    }
+    const most = [...looks.values()].sort((a, b) => b.n - a.n)[0]!.css;
+    const c = this.colour(most.color);
+    const align = css.textAlign.replace("-webkit-", "");
+    const backwards = css.direction === "rtl";
+    const mark = rotation === 0 && !backwards && align !== "center" ? this.markOf(run[0]!, el) : "";
+    if (mark) {
+      // In the text, which starts where the mark was.
+      this.paint.font = `${weightOf(Number(most.fontWeight))} ${most.fontSize} ${most.fontFamily}`;
+      const room = this.paint.measureText(mark).width;
+      place = { ...place, x: place.x - room, w: place.w + room };
+      text = mark + text;
+    }
+    return {
+      kind: "text",
+      ...place,
+      text,
+      fontSize: parseFloat(most.fontSize),
+      bold: Number(most.fontWeight) || 400,
+      color: hex(over([c[0], c[1], c[2], c[3] * solid], behind ?? [255, 255, 255])),
+      align: (align === "center" ? "center" : align === "right" || align === (backwards ? "start" : "end") ? "right" : "left") satisfies Shape["align"],
+      rotation,
+      lines: rotation === 0 ? lines.length : 1,
+      longest: rotation === 0 ? longest : place.w,
+    };
+  }
+
+  /** What isn't made of other elements: pictures, drawings and form fields. */
+  private replaced(el: Element, tag: string, css: CSSStyleDeclaration, at: Rect, behind: Rgb | null, solid: number, rotation: number): PageNode[] {
+    if (tag === "IMG" || tag === "VIDEO") {
+      const img = el as HTMLImageElement & HTMLVideoElement;
+      const url = tag === "IMG" ? img.currentSrc || img.src : img.poster;
+      if (!/^(data:|https?:)/.test(url)) return [];
+      const cropped = css.objectFit === "cover" || css.objectFit === "none";
+      const picture = this.source({ url, ...(cropped && { crop: { w: Math.round(at.w), h: Math.round(at.h) } }) });
+      return [{ kind: "picture", ...at, picture, name: (el.getAttribute("alt") ?? "").trim() || "Picture" } satisfies PagePicture];
+    }
+    if (tag === "SVG")
+      return [this.shapeIn(el, css, at, rotation) ?? { kind: "picture", ...at, picture: this.source({ svg: this.drawingCode(el, at) }), name: "Drawing" }];
+    if (!["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return [];
+    // A form field: its box, and what's written in it, or what it asks for.
+    const input = el as HTMLInputElement;
+    const ground = behind ?? ([255, 255, 255] as const);
+    const small = tag === "INPUT" && (input.type === "checkbox" || input.type === "radio");
+    const words = small
+      ? ""
+      : tag === "SELECT"
+        ? ((el as HTMLSelectElement).selectedOptions[0]?.text ?? "")
+        : input.type === "password"
+          ? ""
+          : input.value || input.placeholder;
+    const own = this.colour(css.backgroundColor);
+    const border = this.colour(css.borderTopColor);
+    const width = parseFloat(css.borderTopWidth) || (small ? 1 : 0);
+    const asks = !small && tag !== "SELECT" && input.value === "";
+    const c = this.colour(asks ? this.view.getComputedStyle(el, "::placeholder").color : css.color);
+    const pad = parseFloat(css.paddingLeft) + width;
+    const kids: PageNode[] = words
+      ? [
+          {
+            kind: "text",
+            x: at.x + pad,
+            y: at.y,
+            w: Math.max(1, at.w - 2 * pad),
+            h: at.h,
+            text: words,
+            fontSize: parseFloat(css.fontSize),
+            bold: Number(css.fontWeight) || 400,
+            color: hex(over([c[0], c[1], c[2], c[3] * solid], ground)),
+            align: css.textAlign === "center" || /^(submit|button|reset)$/.test(input.type) ? "center" : "left",
+            rotation: 0,
+            lines: 1,
+            longest: 0,
+          },
+        ]
+      : [];
+    return [
+      {
+        ...box(at),
+        fill: own[3] > 0 ? hex(over([own[0], own[1], own[2], own[3] * solid], ground)) : null,
+        line: width > 0 ? { color: hex(over([border[0], border[1], border[2], Math.max(border[3], small ? 1 : 0) * solid], ground)), width } : null,
+        radius: parseFloat(css.borderTopLeftRadius) || 0,
+        round: tag === "INPUT" && input.type === "radio",
+        kids,
+      },
+    ];
+  }
+
+  /** The line or freeform shape that a drawing from **Download as HTML** was; null for any other. */
+  private shapeIn(svg: Element, css: CSSStyleDeclaration, at: Rect, rotation: number): PageDrawing | null {
+    const one = svg.children.length === 1 ? svg.children[0]! : null;
+    const [, , vw, vh] = (svg.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+    if (!one || !vw || !vh || svg.getAttribute("preserveAspectRatio") !== "none") return null;
+    const [across, down] = [at.w / vw, at.h / vh];
+    const colourOf = (key: "stroke" | "fill") => {
+      const css = one.getAttribute(key);
+      return css && css !== "none" ? hex(over(this.colour(css), [255, 255, 255])) : null;
+    };
+    const look = { stroke: colourOf("stroke"), strokeWidth: Number(one.getAttribute("stroke-width")) || 1, rotation };
+    if (one.tagName === "line") {
+      const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((k, i) => Number(one.getAttribute(k)) * (i % 2 ? down : across)) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const line = { x: at.x + x1, y: at.y + y1, w: Math.round(x2 - x1), h: Math.round(y2 - y1) };
+      return drawing({ type: "line", ...line, ...look }, line);
+    }
+    const outline = one.tagName === "path" ? outlineOf(one.getAttribute("d") ?? "") : null;
+    if (!outline) return null;
+    const place = { x: at.x, y: at.y, w: Math.max(1, at.w), h: Math.max(1, at.h) };
+    return drawing({ type: "path", ...place, ...outline, ...look, fill: colourOf("fill") }, place);
+  }
+
+  /** A drawing's code with its looks written on each part, so it's the same without the page's styles. */
+  private drawingCode(svg: Element, at: Rect): string {
+    const copy = svg.cloneNode(true) as SVGElement;
+    const [from, to] = [
+      [svg, ...svg.querySelectorAll("*")],
+      [copy, ...copy.querySelectorAll("*")],
+    ];
+    copy.removeAttribute("style"); // where it is on the page
+    from.forEach((el, i) => {
+      const css = this.style(el);
+      for (const key of [
+        "fill",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-dasharray",
+        "fill-rule",
+        "opacity",
+        "fill-opacity",
+        "stroke-opacity",
+        "color",
+      ])
+        (to[i] as SVGElement).style.setProperty(key, css.getPropertyValue(key));
+      for (const name of to[i]!.getAttributeNames()) if (name.startsWith("on") || name === "class") to[i]!.removeAttribute(name);
+    });
+    for (const use of copy.querySelectorAll("use")) {
+      const used = this.doc.getElementById((use.getAttribute("href") ?? use.getAttribute("xlink:href") ?? "").replace(/^#/, ""));
+      if (!used) continue;
+      const inner = used.cloneNode(true) as Element;
+      if (used.tagName.toLowerCase() === "symbol") {
+        // Drawn as large as the picture, as `use` does by itself.
+        const nested = this.doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+        for (const { name, value } of used.attributes) if (name !== "id") nested.setAttribute(name, value);
+        nested.append(...inner.childNodes);
+        use.replaceWith(nested);
+      } else use.replaceWith(inner);
+    }
+    if (!copy.getAttribute("viewBox")) copy.setAttribute("viewBox", `0 0 ${at.w} ${at.h}`);
+    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    copy.setAttribute("width", `${Math.ceil(at.w * 2)}`); // sharp on any screen
+    copy.setAttribute("height", `${Math.ceil(at.h * 2)}`);
+    return new XMLSerializer().serializeToString(copy);
+  }
+}
+
+const box = (at: Rect) => ({
+  kind: "box" as const,
+  ...at,
+  fill: null,
+  line: null,
+  radius: 0,
+  round: false,
+  rotation: 0,
+  onPicture: false,
+  kids: [] as PageNode[],
+});
+const drawing = (fields: PageDrawing["fields"], at: Rect): PageDrawing => ({ kind: "drawing", ...at, fields });
+const inside = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const common = (a: Rect, b: Rect): Rect => {
+  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
+  return { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) };
+};
+/** A colour that may be see-through, on another. */
+const over = ([r, g, b, a]: readonly [number, number, number, number], [br, bg, bb]: Rgb): Rgb => [
+  r * a + br * (1 - a),
+  g * a + bg * (1 - a),
+  b * a + bb * (1 - a),
+];
+const hex = (c: Rgb) => `#${c.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
+
+/** How far an element is turned, in whole degrees. */
+function turnOf(css: CSSStyleDeclaration): number {
+  const matrix = /^matrix\(([-\d.e]+), ([-\d.e]+)/.exec(css.transform);
+  const angle =
+    (matrix ? (Math.atan2(Number(matrix[2]), Number(matrix[1])) * 180) / Math.PI : 0) + (/^(-?[\d.]+)deg$/.test(css.rotate) ? parseFloat(css.rotate) : 0);
+  return ((Math.round(angle) % 360) + 360) % 360;
+}

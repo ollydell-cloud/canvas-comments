@@ -660,6 +660,12 @@ async function sendCanvasFile(req: http.IncomingMessage, res: http.ServerRespons
   }
 }
 
+/** Who a request's upload counts for: the account it's signed in with, or else its address. */
+function uploaderFrom(req: http.IncomingMessage): string {
+  const account = sessionAccountId(req.headers.cookie, SESSION_SECRET);
+  return account ? `account:${account}` : `address:${visitorAddress(req, ADDRESS_SOURCE)}`;
+}
+
 /**
  * Keeps an uploaded file (UploadStore) and answers { file: <its name> }. From this site's pages
  * only, at most the kind's size, and only what its check takes. Anyone can upload, as anyone can
@@ -682,16 +688,48 @@ async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, k
   const checked = kind.check(data);
   if ("problem" in checked) return sendJson(res, 415, { error: checked.problem });
   const { type } = checked;
-  const account = sessionAccountId(req.headers.cookie, SESSION_SECRET);
-  const person = account ? `account:${account}` : `address:${visitorAddress(req, ADDRESS_SOURCE)}`;
   try {
-    const kept = await keepWithin(uploadQuota, uploads, person, data, type);
+    const kept = await keepWithin(uploadQuota, uploads, uploaderFrom(req), data, type);
     if (kept.ok) return sendJson(res, 200, { file: kept.file });
     res.setHeader("retry-after", String(kept.retryAfterS));
     sendJson(res, 429, { error: `You've ${quotaUsed(kept.retryAfterS)}` });
   } catch (err) {
     console.error(`Couldn't save an uploaded ${kind.one}:`, err);
     sendJson(res, 500, { error: `The ${kind.one} couldn't be saved. Try again.` });
+  }
+}
+
+/**
+ * POST /api/images/fetch, `{ url }`: keeps a picture from another website, for a web page someone adds. The same checks as for
+ * assistants' pictures (pictureFetch.ts), and counted like an upload. Answers `{ file }`.
+ */
+async function takePictureLink(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const origin = originOf(req.headers);
+  if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
+  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "fileUploads");
+  if (!allowed.ok) {
+    res.setHeader("retry-after", String(allowed.retryAfterS));
+    return sendJson(res, 429, { error: `Too many pictures at once. Try again in ${allowed.retryAfterS} s.` });
+  }
+  const body = await bodyOf(req, res, 10_000, "That link is too long.");
+  if (!body) return;
+  try {
+    let url: unknown;
+    try {
+      url = (JSON.parse(body.toString("utf8")) as { url?: unknown } | null)?.url;
+    } catch {
+      // not JSON: no link either
+    }
+    if (typeof url !== "string") throw new UserError("Give the picture's link, as url.");
+    const { data, type } = await fetchPicture(url);
+    const kept = await keepWithin(uploadQuota, uploads, uploaderFrom(req), data, type);
+    if (kept.ok) return sendJson(res, 200, { file: kept.file });
+    res.setHeader("retry-after", String(kept.retryAfterS));
+    sendJson(res, 429, { error: `You've ${quotaUsed(kept.retryAfterS)}` });
+  } catch (err) {
+    if (err instanceof UserError) return sendJson(res, 422, { error: err.message });
+    console.error("Couldn't keep a picture from a link:", err);
+    sendJson(res, 500, { error: "The picture couldn't be saved. Try again." });
   }
 }
 
@@ -794,6 +832,7 @@ const server = http.createServer(async (req, res) => {
   // with its name, { file }, for image.create, which checks who may add it where.
   // Those of a canvas opened from a file come one after another, so they have a limit of their own.
   const uploadLimit = url.searchParams.get("for") === "canvas-file" ? "fileUploads" : "uploads";
+  if (url.pathname === "/api/images/fetch" && req.method === "POST") return takePictureLink(req, res);
   if (url.pathname === "/api/images" && req.method === "POST") return takeUpload(req, res, IMAGE_UPLOAD, uploadLimit);
   if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD, uploadLimit);
   // A canvas's file without its pictures and 3D models, which were sent before it: read, and kept for canvas.open.

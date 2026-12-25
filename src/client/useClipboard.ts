@@ -7,6 +7,7 @@ import { CLIPBOARD_TYPE, type Copied, copyOf, copyToPaste, keepCopy, PASTE_OFFSE
 import { looksLikeMermaid } from "./canvas/mermaid.js";
 import { isImageFile } from "./imageUpload.js";
 import { isModelFile } from "./modelUpload.js";
+import { isPageFile, looksLikePage } from "./webPage.js";
 
 type Point = { x: number; y: number };
 
@@ -41,6 +42,8 @@ interface Options {
   onModels: (files: File[], at: Point) => void;
   onVideo: (url: string, at: Point) => void;
   onDiagram: (source: string, at: Point) => void;
+  /** A web page's code. */
+  onPage: (code: string, at: Point) => void;
   onError: (message: string) => void;
 }
 
@@ -76,7 +79,7 @@ export function useClipboard({ items, selectedIds, contents, boxes, isFree, cent
     e.clipboardData.setData(CLIPBOARD_TYPE, keepCopy(copy));
   });
 
-  // This app's own copy; pictures (a screenshot, an image copied in another app); a link to a video; or Mermaid text.
+  // This app's own copy; pictures (a screenshot, an image copied in another app); a link to a video; a web page's code; or Mermaid text.
   const onPaste = useEffectEvent((e: ClipboardEvent) => {
     if (!isOurs(e)) return;
     const at = centre();
@@ -88,22 +91,25 @@ export function useClipboard({ items, selectedIds, contents, boxes, isFree, cent
     if (copy) add.onPaste(copy);
     else if (pictures.length > 0) add.onImages(pictures, at, true);
     else if (video) add.onVideo(video.url, at);
+    else if (looksLikePage(text)) add.onPage(text, at);
     else if (looksLikeMermaid(text)) add.onDiagram(text, at);
     else return;
     e.preventDefault();
   });
 
-  // Pictures, 3D models and .mmd files.
+  // Pictures, 3D models, .mmd files and web pages.
   const onDrop = useEffectEvent((e: DragEvent) => {
     const files = [...(e.dataTransfer?.files ?? [])];
     const diagram = files.find((f) => /\.(mmd|mermaid)$/i.test(f.name));
     const pictures = files.filter(isImageFile);
     const solids = files.filter(isModelFile);
-    if (!diagram && pictures.length === 0 && solids.length === 0) return;
+    const page = files.find(isPageFile);
+    if (!diagram && !page && pictures.length === 0 && solids.length === 0) return;
     e.preventDefault();
     const at = under(e.clientX, e.clientY);
     if (!at) return;
     if (diagram) return void diagram.text().then((text) => add.onDiagram(text, at));
+    if (page) return void page.text().then((code) => add.onPage(code, at));
     if (pictures.length > 0) add.onImages(pictures, at, false);
     if (solids.length > 0) add.onModels(solids, at);
   });

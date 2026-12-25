@@ -559,6 +559,32 @@ const dialog = (page) => page.locator("dialog[open]");
   await done(page);
 }
 
+// A web page added as items: a bakery's, from its code.
+{
+  const { Maya: maya } = people;
+  const { canvas } = await maya.ask({ type: "canvas.create", name: "Bakery website", template: "blank" });
+  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 760 }, deviceScaleFactor: 2 });
+  await page.goto(`${base}/c/${canvas.id}`);
+  await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click(); // it would cover the page
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Add a web page…" }).click();
+  const card = (name, words, price) => `<article><h3>${name}</h3><p>${words}</p><b>${price}</b></article>`;
+  await page.getByLabel("Or paste its HTML").fill(`<!doctype html><title>Corner Bakery</title><style>
+    body { margin: 0; background: #fffbeb; color: #1c1917 } header { display: flex; justify-content: space-between; padding: 20px 48px; background: #fff }
+    nav a { margin-left: 28px; color: #57534e } section { padding: 64px 20px; text-align: center; background: #7c2d12; color: #fff }
+    h1 { margin: 0 0 12px; font-size: 52px } section a { display: inline-block; margin-top: 16px; padding: 12px 28px; border-radius: 99px; background: #fde68a; color: #7c2d12; font-weight: 700 }
+    main { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; padding: 40px 48px } article { padding: 24px; border: 1px solid #e7e5e4; border-radius: 16px; background: #fff } h3 { margin: 0 } article p { margin: 12px 0 }
+    </style><header><b>Corner Bakery</b><nav><a>Menu</a><a>About</a><a>Find us</a></nav></header>
+    <section><h1>Baked this morning</h1><div>Sourdough, rye and buns, from six o'clock.</div><a>Order now</a></section>
+    <main>${card("Sourdough", "Slow and sour, with a thick crust.", "£4.50")}${card("Rye", "Dark, dense and good with butter.", "£5.00")}${card("Buns", "Six in a bag, still warm.", "£3.20")}</main>`);
+  await page.getByRole("button", { name: "Add page" }).click();
+  await page.locator("[data-frame-name]").first().waitFor();
+  await wait(800);
+  await save("web-page", page);
+  await page.context().close();
+}
+
 // Components: a price card and two linked copies of it, one with its own words and one wider, on a canvas of its own. Last: Maya moves there.
 {
   const { Maya: maya } = people;
