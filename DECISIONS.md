@@ -2041,7 +2041,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Why:**
 - **The person's browser, not one on the server:** it's there already, and draws pages as people see them. A browser on the server is large, slow to start, and would open strangers' pages beside everyone's data.
 - **No scripts:** the frame has to share this site's origin to be read, so a script on the page could act as the person. Two things stop them, each enough by itself.
-- **Not from an address yet:** most sites don't let a page fetch another, so the server would have to, and what it gets is often an empty page that scripts would fill.
+- **Not from an address yet** (it is since decision 173)**:** most sites don't let a page fetch another, so the server would have to, and what it gets is often an empty page that scripts would fill.
 - **Real items, not a picture:** a picture can be added already. The point is to change a page together, and to give it back as HTML (decision 171).
 - **Layouts are tried with the canvas's own code:** a page's CSS has many ways to make a row, and only some match a canvas's. What counts is that nothing moves, and that can be checked. In 30 random frames sent out as HTML and back, all came back the same, but for texts that had been cut off, which HTML shows in full.
 - **One text box for a sentence,** without its bold words and links: boxes for each would come apart at the first change.
@@ -2050,7 +2050,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Also:** pictures can be 8 units small instead of 24, for icons. A box without text that's thinner than its padding is drawn as thin as it is. A frame without a name, in another, only shows one while it's selected.
 
-**Revisit when:** people ask to add a page by its address, or a page they're signed in to: a browser extension could read what's on the screen.
+**Revisit when:** people ask to add a page they're signed in to: a browser extension could read what's on the screen.
+
+### 173. A web page by its address: the server fetches its code, and nothing else
+
+**Decision:** **Add a web page** takes an address too. The server fetches the page's code and hands it to the person's browser, which reads it as it does a file (decision 172). `fetchPage()` shares its safeguards with pictures from links (decision 166).
+
+**Why:**
+- **Saved files didn't work for real websites.** Most use short addresses for their styles and pictures, which only work on the site. A saved copy came out plain and with grey boxes, and the user guide had told people to save one. With the page's address known, short addresses can be made whole.
+- **Only the code:** the browser loads the styles itself, and pictures go the way they went already.
+- **As anyone would see it:** no cookies, and `canvas-comments` as its name. Websites that keep apps out are left alone, and the dialog says so. Pretending to be a browser would get more pages, and isn't ours to do.
+- **Problems are shown in the dialog,** where the address can be corrected.
+- **Pasted code and files** now go by the address a page gives as its own (`canonical`), so those from real websites work more often too.
+
+**Cost:** The server opens addresses people type. It only reaches public ones, on each redirect too, at most 5 MB in 15 seconds and a few a minute per visitor, and answers with JSON, so a fetched page is never shown as one of this site's.
+
+**Revisit when:** many pages come out empty because scripts make them.
 
 ## Not done yet
 

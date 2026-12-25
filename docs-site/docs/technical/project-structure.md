@@ -92,7 +92,7 @@ sidebar_label: Project structure
 │   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, Assistant, and FakeAi, a stand-in for the AI services (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
-│   │   ├── pictureFetch.ts    fetchPicture(): a picture from a link someone else chose, only from public addresses
+│   │   ├── pictureFetch.ts    fetchPicture() and fetchPage(): a picture or a web page's code from a link someone else chose, only from public addresses
 │   │   ├── pictureFetch.test.ts Tests that try to get round that, against a pretend website, and for imageInfo.ts
 │   │   ├── imageInfo.ts       imageSize(): a picture's size from its file's header
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones
@@ -206,8 +206,8 @@ sidebar_label: Project structure
 │       ├── route.test.ts      Tests for reading addresses
 │       ├── CanvasIndex.tsx    The dashboard: canvas types, New canvas form, canvases as a list or grid, ⋯ menu; the canvas name and rename; not found
 │       ├── CanvasFiles.tsx    Download as a file and Open a file…: the button, how far it has got, and what went wrong
-│       ├── WebPageDialog.tsx  Add a web page: a file or pasted code, and as on a computer or a phone
-│       ├── webPage.ts         From a page's code to messages that add it: newPage(), its pictures' uploads, looksLikePage()
+│       ├── WebPageDialog.tsx  Add a web page: an address, a file or pasted code, and as on a computer or a phone
+│       ├── webPage.ts         From a page's code to messages that add it: newPage(), its pictures' uploads, pageAt() for one at an address, looksLikePage()
 │       ├── pageReader.ts      Lays a page out in a hidden frame without scripts, and lists what's seen: readPage()
 │       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid

@@ -85,7 +85,7 @@ import { itemsChangedBy, refuseLocked } from "./flags.js";
 import { ITEM_KINDS, type ItemKind, makeEach } from "./items.js";
 import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
-import { checkedPicture, cleanPictureLink, fetchPicture, nameFromLink } from "./pictureFetch.js";
+import { checkedPicture, cleanPictureLink, fetchPage, fetchPicture, nameFromLink } from "./pictureFetch.js";
 import { initialSize } from "../shared/pictures.js";
 import { keepWithin, UploadQuota, waitWords } from "./uploadQuota.js";
 import { cleanStrokeColor, cleanStrokePoints, cleanStrokeWidth, createStroke, publicStroke, type StoredStroke, STROKE_RULES } from "./strokes.js";
@@ -699,29 +699,52 @@ async function takeUpload(req: http.IncomingMessage, res: http.ServerResponse, k
   }
 }
 
+/** The link in a request's `{ url }`, if it's from this site and within a limit; else null, and the request is answered. */
+async function linkIn(req: http.IncomingMessage, res: http.ServerResponse, limit: "fileUploads" | "pages", what: "picture" | "page"): Promise<string | null> {
+  const refuse = (status: number, error: string) => (sendJson(res, status, { error }), null);
+  const origin = originOf(req.headers);
+  if (origin && req.headers.origin !== origin) return refuse(403, "Not from this site.");
+  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), limit);
+  if (!allowed.ok) {
+    res.setHeader("retry-after", String(allowed.retryAfterS));
+    return refuse(429, `Too many ${what}s at once. Try again in ${allowed.retryAfterS} s.`);
+  }
+  const body = await bodyOf(req, res, 10_000, "That link is too long.");
+  if (!body) return null;
+  let url: unknown;
+  try {
+    url = (JSON.parse(body.toString("utf8")) as { url?: unknown } | null)?.url;
+  } catch {
+    // not JSON: no link either
+  }
+  return typeof url === "string" ? url : refuse(422, `Give the ${what}'s link, as url.`);
+}
+
+/**
+ * POST /api/pages/fetch, `{ url }`: a web page's code, for Add a web page to read in the browser, which can't fetch it
+ * itself. Only what anyone would get: nothing about the person is sent along. Answered as JSON, so it's never shown as a page of this site.
+ */
+async function takePageLink(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const link = await linkIn(req, res, "pages", "page");
+  if (link === null) return;
+  try {
+    sendJson(res, 200, await fetchPage(link));
+  } catch (err) {
+    if (err instanceof UserError) return sendJson(res, 422, { error: err.message });
+    console.error("Couldn't fetch a web page:", err);
+    sendJson(res, 500, { error: "The page couldn't be fetched. Try again." });
+  }
+}
+
 /**
  * POST /api/images/fetch, `{ url }`: keeps a picture from another website, for a web page someone adds. The same checks as for
  * assistants' pictures (pictureFetch.ts), and counted like an upload. Answers `{ file }`.
  */
 async function takePictureLink(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-  const origin = originOf(req.headers);
-  if (origin && req.headers.origin !== origin) return sendJson(res, 403, { error: "Not from this site." });
-  const allowed = limiter.take(visitorAddress(req, ADDRESS_SOURCE), "fileUploads");
-  if (!allowed.ok) {
-    res.setHeader("retry-after", String(allowed.retryAfterS));
-    return sendJson(res, 429, { error: `Too many pictures at once. Try again in ${allowed.retryAfterS} s.` });
-  }
-  const body = await bodyOf(req, res, 10_000, "That link is too long.");
-  if (!body) return;
+  const link = await linkIn(req, res, "fileUploads", "picture");
+  if (link === null) return;
   try {
-    let url: unknown;
-    try {
-      url = (JSON.parse(body.toString("utf8")) as { url?: unknown } | null)?.url;
-    } catch {
-      // not JSON: no link either
-    }
-    if (typeof url !== "string") throw new UserError("Give the picture's link, as url.");
-    const { data, type } = await fetchPicture(url);
+    const { data, type } = await fetchPicture(link);
     const kept = await keepWithin(uploadQuota, uploads, uploaderFrom(req), data, type);
     if (kept.ok) return sendJson(res, 200, { file: kept.file });
     res.setHeader("retry-after", String(kept.retryAfterS));
@@ -832,6 +855,7 @@ const server = http.createServer(async (req, res) => {
   // with its name, { file }, for image.create, which checks who may add it where.
   // Those of a canvas opened from a file come one after another, so they have a limit of their own.
   const uploadLimit = url.searchParams.get("for") === "canvas-file" ? "fileUploads" : "uploads";
+  if (url.pathname === "/api/pages/fetch" && req.method === "POST") return takePageLink(req, res);
   if (url.pathname === "/api/images/fetch" && req.method === "POST") return takePictureLink(req, res);
   if (url.pathname === "/api/images" && req.method === "POST") return takeUpload(req, res, IMAGE_UPLOAD, uploadLimit);
   if (url.pathname === "/api/models" && req.method === "POST") return takeUpload(req, res, MODEL_UPLOAD, uploadLimit);

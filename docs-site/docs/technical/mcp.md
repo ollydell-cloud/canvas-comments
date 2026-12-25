@@ -111,6 +111,8 @@ The server fetches a picture from its link and keeps a copy, as if someone had u
 - **Only a PNG, JPEG, GIF or WebP by its bytes,** whatever the website says, at most 4,096 pixels on its longest side (`PICTURE_EDGE_MAX`). `imageSize()` in `imageInfo.ts` reads that from the file's header. The browser makes people's own pictures smaller; the server doesn't open them.
 - **Nothing is sent along** about the server or the person.
 
+The code of a [web page someone adds](canvas.md#web-pages) is fetched the same way (`fetchPage()`), up to 5 MB.
+
 `add_item` and `add_items` are marked `openWorldHint`, for apps that ask before an assistant reaches outside.
 
 ### 3D models

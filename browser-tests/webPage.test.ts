@@ -59,3 +59,61 @@ it("a frame saved as a web page and pasted is the same frame again", async () =>
     items.slice(from, from + 4).map(({ type, w, h, fill, stroke, text, fontSize, textColor }) => ({ type, w, h, fill, stroke, text, fontSize, textColor }));
   expect(look(4)).toEqual(look(0));
 });
+
+it("a page's address is enough, and its short addresses start from there", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const page = await app.open("Ada", `/c/${canvasId}`, { permissions: ["clipboard-read", "clipboard-write"] });
+  await isLive(page);
+  const asked: unknown[] = [];
+  const kept = await fetch(`${app.server.url}/api/images`, {
+    method: "POST",
+    headers: { origin: app.server.url },
+    body: Buffer.from(PIXEL.split(",")[1]!, "base64"),
+  });
+  const { file: picture } = (await kept.json()) as { file: string };
+  // The website and the server's fetching are pretended: tests don't go on the internet.
+  await page.route("**/api/pages/fetch", async (route) => {
+    const { url } = route.request().postDataJSON() as { url: string };
+    asked.push(url);
+    if (url.includes("closed")) return route.fulfill({ status: 422, json: { error: "That website doesn't let this app read the page." } });
+    await route.fulfill({
+      json: {
+        url: "https://bakery.test/shop/",
+        html: '<title>Bakery</title><link rel=stylesheet href="look.css"><h1>Fresh bread</h1><img src="/loaf.png" alt="Loaf" width=90 height=60>',
+      },
+    });
+  });
+  await page.route("https://bakery.test/**", (route) => {
+    asked.push(route.request().url());
+    return route.request().url().endsWith(".css") ? route.fulfill({ contentType: "text/css", body: "h1 { color: #ff0000 }" }) : route.abort();
+  });
+  await page.route("**/api/images/fetch", (route) => {
+    asked.push((route.request().postDataJSON() as { url: string }).url);
+    return route.fulfill({ json: { file: picture } });
+  });
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Add a web page…" }).click();
+  const add = async (address: string) => {
+    await page.getByLabel("Its address").fill(address);
+    await page.keyboard.press("Enter");
+  };
+  await add("closed.test");
+  await shows(page.getByText("That website doesn't let this app read the page."));
+  await add("bakery.test");
+  await shows(page.getByText("Fresh bread", { exact: true }));
+  await shows(page.getByRole("img", { name: "Loaf" }));
+  expect(asked[1]).toBe("bakery.test");
+  expect(asked).toContain("https://bakery.test/shop/look.css");
+  expect(asked.at(-1)).toBe("https://bakery.test/loaf.png");
+  const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: { text?: string; textColor?: string }[] };
+  expect(items.find((i) => i.text === "Fresh bread")?.textColor).toBe("#ff0000");
+
+  // Pasted code often says where it's from.
+  await page.evaluate(
+    `navigator.clipboard.writeText('<!doctype html><link rel=canonical href="https://bakery.test/rye/"><h1>Rye</h1><img src="rye.png" width=90 height=60>')`,
+  );
+  await page.getByLabel("Canvas", { exact: true }).focus();
+  await page.keyboard.press("ControlOrMeta+v");
+  await shows(page.getByText("Rye", { exact: true }));
+  expect(asked.at(-1)).toBe("https://bakery.test/rye/rye.png");
+});

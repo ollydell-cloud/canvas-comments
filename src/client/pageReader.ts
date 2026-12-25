@@ -25,7 +25,7 @@ const PHONE = 640;
 const WIDEST = 8000;
 /** What a page can load: styles, and pictures, which its layout may go by. No scripts, frames, fonts or requests. */
 const ALLOWED = `default-src 'none'; img-src https: data: ${location.origin}; style-src https: 'unsafe-inline'`;
-const NEVER = "script, iframe, frame, object, embed, portal, meta[http-equiv], link:not([rel~=stylesheet i]), base[target]";
+const NEVER = "script, iframe, frame, object, embed, portal, meta[http-equiv], link:not([rel~=stylesheet i]), base";
 const REPLACED = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "INPUT", "TEXTAREA", "SELECT", "AUDIO", "PROGRESS", "METER"]);
 const ICON_FONT = /icon|symbols|awesome|glyph/i;
 
@@ -37,21 +37,21 @@ interface Rect {
   h: number;
 }
 
-/** Reads a page as it would be in a window this wide. */
-export async function readPage(code: string, width: number): Promise<ReadPage> {
+/** Reads a page as it would be in a window this wide. `address`: where it came from, if that's known. */
+export async function readPage(code: string, width: number, address?: string): Promise<ReadPage> {
   const doc = new DOMParser().parseFromString(code, "text/html");
+  // Where short addresses on it start from. A page mostly says its own; without any they would be on this app's site.
+  const site = address ?? webAddress(doc.querySelector("link[rel~=canonical i]")?.getAttribute("href")) ?? "https://nowhere.invalid/";
+  const start = webAddress(doc.querySelector("base[href]")?.getAttribute("href"), site) ?? site;
   doc.querySelectorAll(NEVER).forEach((el) => el.remove());
   doc.querySelectorAll("img[loading]").forEach((img) => img.removeAttribute("loading")); // those further down are measured too
   const policy = doc.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = ALLOWED;
   doc.head.prepend(policy);
-  if (!doc.querySelector("base[href]")) {
-    // An address without a site would otherwise be on this app's.
-    const base = doc.createElement("base");
-    base.href = "https://nowhere.invalid/";
-    policy.after(base);
-  }
+  const base = doc.createElement("base");
+  base.href = start;
+  policy.after(base);
   // As it is once everything that fades or slides in has.
   const still = doc.createElement("style");
   still.textContent =
@@ -82,6 +82,12 @@ export async function readPage(code: string, width: number): Promise<ReadPage> {
   } finally {
     frame.remove();
   }
+}
+
+/** An address on the web in full, or undefined if it isn't one. */
+function webAddress(href: string | null | undefined, from?: string): string | undefined {
+  const url = href && URL.canParse(href, from) ? new URL(href, from) : null;
+  return url && /^https?:$/.test(url.protocol) ? url.href : undefined;
 }
 
 class Reader {
