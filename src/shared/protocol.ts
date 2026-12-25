@@ -94,6 +94,8 @@ export const LIMITS = {
    */
   imagesMax: 200,
   imageBytesMax: 8 * 1024 * 1024,
+  /** The code of a web page fetched from its address, in bytes. */
+  pageBytesMax: 5 * 1024 * 1024,
   imageEdgeMax: 2560,
   imageNameMax: 200,
   imageSizeMin: 8,

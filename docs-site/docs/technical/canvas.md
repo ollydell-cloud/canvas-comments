@@ -295,11 +295,13 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 
 ### Web pages
 
-**Add a web page** (`WebPageDialog`, from the Frame tool's bar), a dropped `.html` file and a pasted page's code (`looksLikePage()`) all end in `addPage()` in `App.tsx`. The page is read in the person's own browser, and the server only fetches its pictures (`DECISIONS.md`, 172).
+**Add a web page** (`WebPageDialog`, from the Frame tool's bar: an address, a file or code), a dropped `.html` file and a pasted page's code (`looksLikePage()`) all end in `addPage()` in `App.tsx`. The page is read in the person's own browser, and the server only fetches what a browser may not read from another website: the code of a page at an address, and pictures (`DECISIONS.md`, 172 and 173).
+
+**From an address:** `pageAt()` in `webPage.ts` asks the server (`POST /api/pages/fetch`, `fetchPage()` in `pictureFetch.ts`), while the dialog is still open, so a wrong address can be corrected there.
 
 1. **Laying it out** (`readPage()` in `pageReader.ts`): the code goes in a hidden `<iframe>`, as wide as a computer's window or a phone's (`PAGE_WIDTHS`). A page whose one part has a larger `max-width`, as a frame's page has, is read that wide.
    - **Nothing on it can run:** the frame's `sandbox` allows no scripts, and a Content Security Policy put first in it allows only styles and pictures. Either would do. Scripts, frames and `<meta http-equiv>` are taken out as well. The frame has this site's origin, which is what lets the app read it, so a page that could run a script could act as the person: never add `allow-scripts`.
-   - **Addresses without a site** go to `nowhere.invalid`, not to this app.
+   - **Short addresses,** such as `/logo.png`, start from the page's address, or else from the one it gives as its own (`<link rel="canonical">`), along with its `<base>`. With neither they go to `nowhere.invalid`, not to this app.
    - **Animations** are at their end, so what fades in is seen.
 2. **Reading it** (`Reader`): goes through the elements and lists the boxes, texts, pictures and drawings that are seen (`PageNode`), with colours mixed with what's behind them. Before that, all text gets the app's own font, normal letter spacing and the nearest of a canvas's three weights, so lines break where they will on the canvas.
    - **Text** is one piece for all that's in a sentence, in the look most of it has. Links with room between them, as in a menu, are each their own. A list item's bullet or number is part of its text.
@@ -313,7 +315,7 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. That isn't 
 
 **Known limits:** frames lie under everything else on a canvas, so a bar that stays over the page while it scrolls doesn't cover lines under it. Text people see in a wider system font than the adder's can break differently.
 
-**Tests:** `pageItems.test.ts`, `path.test.ts` (`outlineOf()`), the server's picture fetching in `server.test.ts`, and `browser-tests/webPage.test.ts`, where a hostile page can't run anything and a frame saved as HTML comes back the same.
+**Tests:** `pageItems.test.ts`, `path.test.ts` (`outlineOf()`), fetching pictures and pages in `pictureFetch.test.ts` and `server.test.ts`, and `browser-tests/webPage.test.ts`, where a hostile page can't run anything and a frame saved as HTML comes back the same.
 
 ### Auto-layout
 

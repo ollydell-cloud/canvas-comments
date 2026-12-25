@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LIMITS } from "../shared/protocol.js";
 import { imageSize } from "./imageInfo.js";
 import { imageFileType } from "./images.js";
-import { cleanPictureLink, fetchPicture, isPublicAddress, nameFromLink, PICTURE_EDGE_MAX, type PictureNet } from "./pictureFetch.js";
+import { cleanPageLink, cleanPictureLink, fetchPage, fetchPicture, isPublicAddress, nameFromLink, PICTURE_EDGE_MAX, type LinkNet } from "./pictureFetch.js";
 
 /** Pictures of 37 by 21 pixels, by type. */
 const FILES = [
@@ -99,6 +99,16 @@ describe("fetching a picture", () => {
       if (path === "/meta") return to("https://169.254.169.254/latest/meta-data");
       if (path === "/plain") return to("http://pictures.test/a.png");
       if (path === "/page") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<html>");
+      if (path === "/refused") return void res.writeHead(403).end();
+      if (path === "/packed") return void res.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" }).end("x");
+      if (path === "/page-moved") return to("http://pictures.test/news/page");
+      if (path === "/news/page") return void res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end("<h1>Café</h1>");
+      if (path === "/old") return void res.writeHead(200, { "content-type": "text/html; charset=iso-8859-1" }).end(Buffer.from("<h1>Café</h1>", "latin1"));
+      if (path === "/old-says-so")
+        return void res.writeHead(200, { "content-type": "text/html" }).end(Buffer.from('<meta charset="windows-1252"><h1>Café</h1>', "latin1"));
+      if (path === "/odd") return void res.writeHead(200, { "content-type": "text/html; charset=nonsense" }).end("<h1>Café</h1>");
+      if (path === "/wide") return void res.writeHead(200, { "content-type": "text/html" }).end(Buffer.from("\ufeff<h1>Café</h1>", "utf16le"));
+      if (path === "/page-big") return void res.writeHead(200, { "content-type": "text/html", "content-length": LIMITS.pageBytesMax + 1 }).write("x");
       if (path === "/svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end("<svg/>");
       if (path === "/says-big") return void res.writeHead(200, { "content-length": LIMITS.imageBytesMax + 1 }).write("x");
       if (path === "/endless") {
@@ -124,7 +134,7 @@ describe("fetching a picture", () => {
 
   const ADDRESSES: Record<string, string[]> = { "pictures.test": ["93.184.216.34"], "private.test": ["10.0.0.5"], "both.test": ["93.184.216.34", "127.0.0.1"] };
   /** The names are looked up and checked as ever; only then does the connection go to the pretend website. */
-  const internet: PictureNet = {
+  const internet: LinkNet = {
     async resolve(hostname) {
       const found = ADDRESSES[hostname];
       if (!found) throw new Error("ENOTFOUND");
@@ -184,6 +194,46 @@ describe("fetching a picture", () => {
   it("gives up on a website that's slow, or isn't there", async () => {
     await expect(get("https://pictures.test/slow", 200)).rejects.toThrow("too long");
     await expect(get("https://nowhere.test/a.png")).rejects.toThrow("couldn't be opened");
+  });
+
+  describe("or a web page", () => {
+    const page = (link: string, ms?: number) => fetchPage(link, internet, ms);
+
+    it("gives its code, and the address it was at in the end", async () => {
+      const news = { url: "https://pictures.test/news/page", html: "<h1>Café</h1>" };
+      for (const link of ["https://pictures.test/news/page", "http://pictures.test/news/page", " pictures.test/news/page ", "pictures.test/page-moved"])
+        expect(await page(link), link).toEqual(news);
+    });
+
+    it("reads its letters as the website or the page says", async () => {
+      for (const path of ["old", "old-says-so", "odd", "wide"]) expect((await page(`pictures.test/${path}`)).html, path).toMatch(/<h1>Café<\/h1>$/);
+    });
+
+    it("never comes from an address that isn't public", async () => {
+      asked.length = 0;
+      for (const link of ["private.test", "both.test", "127.0.0.1", "http://169.254.169.254/latest", "https://[::1]/"])
+        await expect(page(link), link).rejects.toThrow("public website, so the page");
+      expect(asked).toEqual([]);
+      for (const path of ["inside", "meta"]) await expect(page(`pictures.test/${path}`), path).rejects.toThrow("public website");
+      expect(asked.map((r) => r.url)).toEqual(["/inside", "/meta"]);
+    });
+
+    it.each([
+      ["/a.png", "isn't a web page"],
+      ["/refused", "doesn't let this app read the page"],
+      ["/gone", "answered 404"],
+      ["/packed", "can't read"],
+      ["/round", "too many times"],
+      ["/page-big", "at most 5 MB"],
+      ["/endless", "at most 5 MB"],
+    ])("says why not for %s", async (path, why) => {
+      await expect(page(`https://pictures.test${path}`)).rejects.toThrow(why);
+    });
+
+    it("needs a link to a website", () => {
+      for (const link of ["ftp://example.com", "file:///etc/passwd"]) expect(() => cleanPageLink(link), link).toThrow("must start with https://");
+      for (const link of ["", "not a link", "mailto:ada@example.com", "localhost:3000"]) expect(() => cleanPageLink(link), link).toThrow();
+    });
   });
 
   it("names a picture by its file", () => {

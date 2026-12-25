@@ -62,9 +62,11 @@ export const RATE_LIMITS = {
   fileUploads: { capacity: 310, perMinute: 60 },
   /** Canvases downloaded as files, and files sent to be opened: each is a lot of work. */
   canvasFiles: { capacity: 6, perMinute: 6 },
+  /** Web pages fetched from their addresses (POST /api/pages/fetch), a few tries at a time. */
+  pages: { capacity: 10, perMinute: 6 },
 } as const;
 
-export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp" | "uploads" | "fileUploads" | "canvasFiles";
+export type Kind = "actions" | "threads" | "canvases" | "cursors" | "pings" | "notes" | "lookups" | "mcp" | "uploads" | "fileUploads" | "canvasFiles" | "pages";
 
 /** Token buckets per visitor, created on first use and dropped once they're full again. */
 export class RateLimiter {

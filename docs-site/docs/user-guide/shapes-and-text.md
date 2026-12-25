@@ -100,8 +100,8 @@ It's a start for a website, not a finished one: buttons and links don't do anyth
 
 Put a page you have on a canvas, to comment on it together or try out changes. Its texts, boxes and pictures become items you can select, move and change like any other, in a frame named after the page.
 
-1. Choose **Frame** in the toolbar, or press **F**, then **Add a web page…** in the bar.
-2. Select **Choose a file…** and pick an .html file, or paste the page's code into **Or paste its HTML**.
+1. With nothing selected, choose **Frame** in the toolbar, or press **F**. Then choose **Add a web page…** in the bar.
+2. Type or paste the page's address into **Its address**. If you have the page as a file or as code instead, use **Choose a file…** or **Or paste its HTML**.
 3. Choose whether you want it as it looks on **A computer** or **A phone**.
 4. Select **Add page**.
 
@@ -111,7 +111,9 @@ Put a page you have on a canvas, to comment on it together or try out changes. I
 
 One **Undo** takes the whole page away again.
 
-- **To get a page's file:** open it in your browser and save it (**⌘ + S** on a Mac, **Ctrl + S** elsewhere). Its pictures are fetched from the website, so the page has to be online for them to come along. A grey box shows where one couldn't be fetched.
+- **For a page that's online, use its address.** A copy saved from your browser often loses its look and its pictures, because they stay on the website. A file works well when everything is in it, as in one from **Download as HTML** or one an assistant made for you.
+- **If a website can't be read,** the dialog says why. Some keep apps out, and some show nothing before you sign in.
+- **A grey box** shows where a picture couldn't be fetched.
 - **It's a copy.** Changes on the canvas don't change the website, and changes to the website don't reach the canvas.
 - **What isn't kept:** fonts, shadows and videos. A background that goes from one colour to another gets the first. Bold words and links inside a sentence look like the rest of it.
 - **Rows and columns:** where things on the page are in an even row or column, their frame gets a [row or column](#rows-and-columns) too, so the rest makes room when you change something. Everything else is placed exactly where it was.

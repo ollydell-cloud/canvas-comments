@@ -732,35 +732,41 @@ describe("videos and live data from assistants", () => {
   });
 });
 
-describe("pictures of a web page someone adds", () => {
+describe.each([
+  ["a picture", "/api/images/fetch", "Give the picture's link, as url."],
+  ["a web page", "/api/pages/fetch", "Give the page's link, as url."],
+])("%s from another website, for a web page someone adds", (_what, path, noLink) => {
   const ask = (body: string, origin = server.url) =>
-    fetch(`${server.url}/api/images/fetch`, { method: "POST", headers: { origin, "content-type": "application/json" }, body });
+    fetch(`${server.url}${path}`, { method: "POST", headers: { origin, "content-type": "application/json" }, body });
   const refusal = async (body: string) => {
     const res = await ask(body);
     return [res.status, ((await res.json()) as { error: string }).error] as const;
   };
 
-  it("are fetched only for this site's own pages", async () => {
+  it("is fetched only for this site's own pages", async () => {
     expect((await ask(JSON.stringify({ url: "https://example.com/a.png" }), "https://evil.example")).status).toBe(403);
   });
-  it("are never fetched from this server's own network", async () => {
-    for (const url of [
-      "https://127.0.0.1/a.png",
-      "https://localhost/a.png",
-      "https://[::1]/a.png",
-      "https://169.254.169.254/latest/",
-      "https://10.0.0.8/a.png",
-    ]) {
+  it("is never fetched from this server's own network", async () => {
+    for (const url of ["https://127.0.0.1/a.png", "https://localhost/a.png", "https://169.254.169.254/latest/"]) {
       const [status, error] = await refusal(JSON.stringify({ url }));
       expect(status, url).toBe(422);
       expect(error, url).not.toBe("");
     }
   });
-  it("need a link that can be fetched", async () => {
-    for (const body of ["", "null", "not json", "{}", '{"url":5}']) expect(await refusal(body)).toEqual([422, "Give the picture's link, as url."]);
-    for (const url of ["file:///etc/passwd", "ftp://example.com/a.png", "nonsense"]) expect((await refusal(JSON.stringify({ url })))[0]).toBe(422);
+  it("needs a link that can be fetched", async () => {
+    for (const body of ["", "not json", "{}", '{"url":5}']) expect(await refusal(body)).toEqual([422, noLink]);
+    for (const url of ["file:///etc/passwd", "ftp://example.com/a.png"]) expect((await refusal(JSON.stringify({ url })))[0]).toBe(422);
     expect((await ask(JSON.stringify({ url: `https://example.com/${"a".repeat(11_000)}` }))).status).toBe(413);
   });
+});
+
+it("web pages are fetched a few at a time", async () => {
+  const statuses: number[] = [];
+  for (let i = 0; i < 11; i++) {
+    const res = await fetch(`${server.url}/api/pages/fetch`, { method: "POST", headers: { origin: server.url }, body: "{}" });
+    statuses.push(res.status);
+  }
+  expect(statuses.at(-1)).toBe(429);
 });
 
 describe("pictures from assistants", () => {

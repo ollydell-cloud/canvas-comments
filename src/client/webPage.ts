@@ -1,5 +1,6 @@
 import { type PageItem, pageItems } from "../shared/pageItems.js";
 import { IMAGE_FILE, LIMITS, type NewItemMessage } from "../shared/protocol.js";
+import { answerOf } from "./canvasFile.js";
 import { prepareImage, uploadImage } from "./imageUpload.js";
 import { type PageSource, readPage } from "./pageReader.js";
 
@@ -8,6 +9,11 @@ export const PAGE_WIDTHS = { computer: 1280, phone: 390 } as const;
 /** The most code a page can have, its pictures in it included, in characters. */
 export const PAGE_CODE_MAX = 60_000_000;
 const UPLOADS_AT_ONCE = 4;
+/** A page to add: its code, and where it was on the web, if that's known. */
+export interface PageFrom {
+  code: string;
+  address?: string;
+}
 /** In place of a picture that couldn't be fetched. */
 const MISSING = "#e3e3e0";
 
@@ -25,10 +31,10 @@ export interface NewPage {
   missing: number;
 }
 
-/** Reads a page's code, and sends its pictures to the server. `onPart`: how far it is, from 0 to 1. */
-export async function newPage(code: string, width: number, onPart: (part: number) => void): Promise<NewPage> {
+/** Reads a page, and sends its pictures to the server. `onPart`: how far it is, from 0 to 1. */
+export async function newPage({ code, address }: PageFrom, width: number, onPart: (part: number) => void): Promise<NewPage> {
   if (code.length > PAGE_CODE_MAX) throw new Error("That page is too large.");
-  const { page, name, sources } = await readPage(code, width);
+  const { page, name, sources } = await readPage(code, width, address);
   const items = pageItems(page, name);
   if (items.length < 2) throw new Error("Nothing to show was found on that page. It may be made by scripts, which don't run here.");
   if (items.length > LIMITS.batchMax)
@@ -86,6 +92,13 @@ async function keep(source: PageSource): Promise<string> {
 }
 
 const send = async (blob: Blob) => uploadImage((await prepareImage(blob)).blob, "canvas-file");
+
+/** Has the server fetch a page, which a browser can't from another website. Its address is where it was in the end. */
+export async function pageAt(link: string): Promise<PageFrom> {
+  const request = () => fetch("/api/pages/fetch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: link }) });
+  const { html, url } = await answerOf<{ html: string; url: string }>(request, "The page couldn't be fetched.");
+  return { code: html, address: url };
+}
 
 /** Has the server fetch a picture from another website: a browser may show it, but not read it. */
 async function fetched(url: string): Promise<string> {

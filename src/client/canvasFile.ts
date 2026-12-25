@@ -10,7 +10,7 @@ const AT_ONCE = 3;
 const DAMAGED = "That isn't a canvas file, or it's damaged.";
 
 /** The server's answer as JSON, or an Error with its reason; `failed` is said when it gives none. */
-async function answerOf<T>(request: () => Promise<Response>, failed: string): Promise<T> {
+export async function answerOf<T>(request: () => Promise<Response>, failed: string): Promise<T> {
   let res: Response;
   try {
     res = await request();

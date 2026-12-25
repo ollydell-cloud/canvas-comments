@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CloseButton } from "./CloseButton.js";
 import { btn, btnSecondary, field, hint } from "./ui.js";
-import { PAGE_WIDTHS } from "./webPage.js";
+import { PAGE_WIDTHS, pageAt, type PageFrom } from "./webPage.js";
 
 interface Props {
   open: boolean;
-  onSubmit: (code: string, width: number) => void;
+  onSubmit: (from: PageFrom, width: number) => void;
   onClose: () => void;
 }
 
-/** Asks for a web page to add to the canvas: a file, or its code, and how wide to read it. */
+/** Asks for a web page to add to the canvas: its address, a file or its code, and how wide to read it. */
 export function WebPageDialog({ open, onSubmit, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -41,14 +41,37 @@ export function WebPageDialog({ open, onSubmit, onClose }: Props) {
 }
 
 function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleId: string }) {
+  // One of the three: giving another takes the last away.
+  const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [size, setSize] = useState<keyof typeof PAGE_WIDTHS>("computer");
   const picker = useRef<HTMLInputElement>(null);
-  const ready = file !== null || code.trim() !== "";
+  /** Fetching the page at an address, or why that failed: shown here, so the address can be corrected. */
+  const [fetching, setFetching] = useState(false);
+  const [problem, setProblem] = useState("");
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const ready = !fetching && (file !== null || (address || code).trim() !== "");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (ready) onSubmit(file ? await file.text() : code, PAGE_WIDTHS[size]);
+    if (!ready) return;
+    const width = PAGE_WIDTHS[size];
+    if (!address.trim()) return onSubmit({ code: file ? await file.text() : code }, width);
+    setFetching(true);
+    setProblem("");
+    try {
+      const page = await pageAt(address);
+      if (!gone.current) onSubmit(page, width);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : "The page couldn't be fetched. Try again.");
+    }
+    setFetching(false);
   };
 
   return (
@@ -60,7 +83,34 @@ function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleI
         <CloseButton label="Close" onClick={onClose} className="-mr-2" />
       </div>
       <p className={`${hint} mt-1`}>Its texts, boxes and pictures become items that everyone here can comment on and change.</p>
-      <div className="mt-4 flex min-w-0 items-center gap-3">
+      <label className="mt-4 block text-sm font-medium" htmlFor={`${titleId}-address`}>
+        Its address
+      </label>
+      <input
+        id={`${titleId}-address`}
+        type="text"
+        inputMode="url"
+        autoCapitalize="none"
+        autoComplete="off"
+        spellCheck={false}
+        className={`${field} mt-1`}
+        placeholder="https://example.com"
+        aria-invalid={problem !== ""}
+        aria-describedby={`${titleId}-problem`}
+        readOnly={fetching}
+        value={address}
+        onChange={(e) => {
+          setAddress(e.target.value);
+          setProblem("");
+          setCode("");
+          setFile(null);
+        }}
+      />
+      <p id={`${titleId}-problem`} role="alert" className="mt-1.5 text-sm text-danger empty:hidden">
+        {problem}
+      </p>
+      <p className="mt-4 text-sm font-medium">Or its file</p>
+      <div className="mt-1.5 flex min-w-0 items-center gap-3">
         <button type="button" className={`${btnSecondary} shrink-0`} onClick={() => picker.current?.click()}>
           Choose a file…
         </button>
@@ -74,6 +124,8 @@ function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleI
           onChange={(e) => {
             setFile(e.target.files?.[0] ?? null);
             setCode("");
+            setAddress("");
+            setProblem("");
             e.target.value = ""; // the same file can be chosen again
           }}
         />
@@ -83,7 +135,7 @@ function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleI
       </label>
       <textarea
         id={`${titleId}-code`}
-        rows={5}
+        rows={3}
         spellCheck={false}
         autoComplete="off"
         className={`${field} mt-1 resize-none font-mono text-xs`}
@@ -91,6 +143,8 @@ function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleI
         value={code}
         onChange={(e) => {
           setCode(e.target.value);
+          setAddress("");
+          setProblem("");
           setFile(null);
         }}
       />
@@ -109,7 +163,7 @@ function PageForm({ titleId, onSubmit, onClose }: Omit<Props, "open"> & { titleI
       </p>
       <div className="mt-4 flex justify-end">
         <button type="submit" className={btn} disabled={!ready}>
-          Add page
+          {fetching ? "Fetching…" : "Add page"}
         </button>
       </div>
     </form>

@@ -77,7 +77,7 @@ import { type ShapePreview, ShapesLayer, isFrameItem, shapeBox, shapeItems as sh
 import { allIn, foundIn, type ShapeFields } from "./undo.js";
 import { initialSize } from "../shared/pictures.js";
 import { useFileWork } from "./CanvasFiles.js";
-import { newPage, PAGE_WIDTHS } from "./webPage.js";
+import { newPage, PAGE_WIDTHS, type PageFrom } from "./webPage.js";
 import { WebPageDialog } from "./WebPageDialog.js";
 import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
 import { AssistantPanel } from "./AssistantPanel.js";
@@ -1551,11 +1551,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [addingPage, setAddingPage] = useState(false);
   const pageWork = useFileWork();
   /** Adds a web page from its code, as a frame with what's on it: in the middle of a point, or beside what's there. */
-  const addPage = (code: string, width: number, at: { x: number; y: number }) => {
+  const addPage = (from: PageFrom, width: number, at: { x: number; y: number }) => {
     setAddingPage(false);
     chooseTool("select");
     void pageWork.run("Adding the web page…", async (onPart) => {
-      const page = await newPage(code, width, onPart);
+      const page = await newPage(from, width, onPart);
       const box = { x: Math.round(at.x - page.w / 2), y: Math.round(at.y - page.h / 2), w: page.w, h: page.h };
       const spot = isFree(box) ? box : besideOf(box, isFree);
       const added = await createItems(page.at(spot.x, spot.y));
@@ -1618,7 +1618,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     onModels: (files, at) => void addModelFiles(files, at),
     onVideo: (url, at) => addVideo(at.x, at.y, url),
     onDiagram: (source, at) => addDiagram(at.x, at.y, source, false),
-    onPage: (code, at) => addPage(code, PAGE_WIDTHS.computer, at),
+    onPage: (code, at) => addPage({ code }, PAGE_WIDTHS.computer, at),
     onError: showError,
   });
 
@@ -2458,7 +2458,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
               />
               <WebPageDialog
                 open={addingPage}
-                onSubmit={(code, width) => canvas.current && addPage(code, width, canvas.current.centre())}
+                onSubmit={(from, width) => canvas.current && addPage(from, width, canvas.current.centre())}
                 onClose={() => setAddingPage(false)}
               />
               {pageWork.notice}
