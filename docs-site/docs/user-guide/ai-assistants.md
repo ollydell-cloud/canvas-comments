@@ -53,6 +53,7 @@ With a token that **Can also edit**, it can also:
 - **Change a sticky note, checklist, diagram or shape**: its text, colour, title, tasks or diagram, a shape's look (including turning it), move it, or make it wider or taller. Comments pinned to it move with it.
 - **Have a new 3D model made** from a description, such as an elephant-shaped teapot, with your Tripo key and credits. See [Have a 3D model made](ai-assistant-widget.md#have-a-3d-model-made).
 - **Make a component and add linked copies** of it: for example, a page of cards that look alike, each with its own text. A component can have notes, pictures and copies of other components in it. Ask for a change to the component later, and all the cards follow. See [Components](shapes-and-text.md#components).
+- **Make versions of a design**: up to five copies of a frame at a time, beside the original, each with something different, such as its words, colours or order. For example: "Make three versions of this page: a calmer one, one with the prices first, and one for families." Comment on each, and delete the ones you don't want. The original stays as it is. It works on [web pages you've added](shapes-and-text.md#add-a-web-page) too.
 - **Change a 3D model**: its colour, finish or materials, its shape, and which way it faces.
 - **Replace a shape or a 3D model**: a line with a rectangle, or a dining chair with an armchair, in the same place, with its comments still on it.
 - **Delete sticky notes, checklists, diagrams, shapes, 3D models, videos and widgets**, and **bring back** ones deleted recently.

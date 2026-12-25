@@ -82,7 +82,9 @@ import {
 } from "./store.js";
 import { cleanImageFields, cleanImageName, createImage, IMAGE_RULES, imageFileType, publicImage, type StoredImage } from "./images.js";
 import { itemsChangedBy, refuseLocked } from "./flags.js";
+import { COPY_GAP, copyOfFrame, refuseTooManyLinks } from "./frameCopies.js";
 import { ITEM_KINDS, type ItemKind, makeEach } from "./items.js";
+import { findSpace } from "./layout.js";
 import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
 import { checkedPicture, cleanPictureLink, fetchPage, fetchPicture, nameFromLink } from "./pictureFetch.js";
@@ -122,7 +124,7 @@ import {
 } from "./notes.js";
 import { cleanDiagramFields, createDiagram, DIAGRAM_RULES, publicDiagram, type StoredDiagram } from "./diagrams.js";
 import { cleanVideoFields, createVideo, publicVideo, type StoredVideo, VIDEO_RULES } from "./videos.js";
-import { type AssistantChanges, EDIT_WINDOW_MS, type ItemOutlet, pairedSize, type SharedKind, SharedItems } from "./sharedItems.js";
+import { type AssistantChanges, EDIT_WINDOW_MS, type ItemOutlet, pairedSize, type SharedKind, SharedItems, type StoredItem } from "./sharedItems.js";
 import {
   type AssistantChange,
   addMessage,
@@ -1477,7 +1479,7 @@ const WRITES: McpWrites = {
     requireUnlocked(canvas, author);
     const place = into && placeIn(layoutFrame(canvas.id, into));
     const made = await makeItem(canvas.id, author, await createMessage({ ...item, ...place }));
-    fitTexts(canvas.id, [{ made, item }], joining(into, made.item.id, canvas.id) ?? NO_JOINS);
+    fitNewTexts(canvas.id, [{ made, item }], joining(into, made.item.id, canvas.id) ?? NO_JOINS);
     await addMade(canvas.id, author, [made]);
     agentAdded(canvas.id, author, [made]);
     return mcpPublic(made);
@@ -1503,7 +1505,7 @@ const WRITES: McpWrites = {
       asked.push({ made: f, item });
       return f;
     });
-    fitTexts(canvas.id, asked, joins);
+    fitNewTexts(canvas.id, asked, joins);
     await addMade(canvas.id, author, made);
     agentAdded(canvas.id, author, made);
     return { items: made.map(mcpPublic), joins };
@@ -1541,6 +1543,58 @@ const WRITES: McpWrites = {
     await addMade(canvas.id, author, items, { said: { type: "component.copied", fields: { shapeId: first.id, subject: SHAPE_RULES.subject(first) } } });
     agentAdded(canvas.id, author, items);
     return { copies: frames.map((f) => ({ frame: publicShape(f), items: partsList(f) })), joins };
+  },
+  async copyFrame(author, canvasId, frameId, wanted) {
+    limitWrite(author, "notes"); // one, as for a paste: each kind's most per canvas holds it back
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    const found = liveItem(canvas.id, frameId);
+    if (found.kind !== "shape" || found.item.type !== "frame") throw new UserError("Only a frame can be copied this way. Put a frame round the items first.");
+    const items = itemsOn(canvas.id);
+    const boxes = framedItems(canvas.id);
+    const copies = await makeEach(
+      wanted,
+      async (copy) =>
+        copyOfFrame(found.item, copy, author, {
+          items,
+          boxes,
+          hidden: new Set(canvas.hiddenItems),
+          boxesOf: (some) => boxesWith(some as McpItem[]),
+          change: (item, fields) => {
+            const { x: _x, y: _y, ...own } = fields;
+            refuseFields(item as McpItem, own);
+            const { rules } = SHARED[item.kind] as SharedItems<StoredItem, Asker>;
+            const stored = item.item as unknown as StoredItem;
+            rules.update(stored, rules.fromAssistant(stored, own), author);
+          },
+          refuse: (edits) => void refuseTrespass(shapes.all(canvas.id), edits, (id) => items.get(id)),
+          fit: (texts, before, after, joins) =>
+            fitTexts(
+              texts.map((shape) => ({ shape, given: { w: shape.w } })),
+              before,
+              after,
+              joins,
+            ),
+        }),
+      "Copy",
+    );
+    // Beside the frame in one row, in free space.
+    const sizes = copies.map(({ frame }) => boxOf({ kind: "shape", item: frame }));
+    const width = sizes.reduce((sum, { w }) => sum + Math.ceil(w) + COPY_GAP, -COPY_GAP);
+    const { x, y, w } = boxOf(found);
+    const spot = findSpace(boxes, width, Math.max(...sizes.map((s) => s.h)), { x: x + w + COPY_GAP, y }, COPY_GAP);
+    let left = spot.x;
+    copies.forEach(({ items: made }, i) => {
+      const [dx, dy] = [left - sizes[i]!.x, spot.y - sizes[i]!.y];
+      for (const { item } of made) Object.assign(item, { x: tenth(item.x + dx), y: tenth(item.y + dy) });
+      left = Math.ceil(left + sizes[i]!.w) + COPY_GAP;
+    });
+    const made = copies.flatMap((c) => c.items as McpItem[]);
+    refuseTooManyLinks(made, items.values());
+    await addMade(canvas.id, author, made);
+    layoutRun.getStore()!.placed = boxesWith(made);
+    agentAdded(canvas.id, author, made);
+    return copies.map(({ frame, of }) => ({ frame: publicShape(frame), items: [...of].map(([id, from]) => ({ id, of: from })) }));
   },
   async createModel(author, canvasId, wanted) {
     limitWrite(author, "notes");
@@ -1803,6 +1857,8 @@ const WRITES: McpWrites = {
   },
 };
 
+const tenth = (v: number) => Math.round(v * 10) / 10;
+
 /** An item as it is once the layouts have made room. */
 const asLaid = (changed: ChangedItem): ChangedItem => {
   const found = mcpItem(changed.item.canvasId, changed.item.id);
@@ -1934,6 +1990,11 @@ const MCP_WRITES: McpWrites = {
     }));
     return { copies: now, joins: NO_JOINS };
   },
+  copyFrame: async (author, canvasId, frameId, wanted) =>
+    (await withLayouts(author, canvasId, () => WRITES.copyFrame(author, canvasId, frameId, wanted))).map(({ frame, items }) => ({
+      frame: publicShape(shapes.find(canvasId, frame.id) ?? { ...frame, deletedAt: null, deletedBy: null }),
+      items,
+    })),
   createModel: async (author, canvasId, wanted) => asLaid(await WRITES.createModel(author, canvasId, wanted)), // it runs its own, once the service has answered
   updateItem: async (author, canvasId, itemId, changes, into) =>
     asLaid(
@@ -2199,7 +2260,7 @@ const NEW_TEXT_EMS = 20;
  * in a column up to the frame's width, by itself up to NEW_TEXT_EMS, and then as high as its lines need. In a row the
  * width stays, as others share it. What layouts do with the new items is worked out first, as they may stretch them.
  */
-function fitTexts(canvasId: string, asked: readonly { made: McpItem; item: NewItem }[], joins: ReadonlyMap<string, Join>): void {
+function fitNewTexts(canvasId: string, asked: readonly { made: McpItem; item: NewItem }[], joins: ReadonlyMap<string, Join>): void {
   const open = asked.flatMap(({ made, item }) =>
     made.kind === "shape" && made.item.type === "text" && item.kind === "shape" && (item.w === undefined || item.h === undefined)
       ? [{ shape: made.item, given: item }]
@@ -2207,9 +2268,18 @@ function fitTexts(canvasId: string, asked: readonly { made: McpItem; item: NewIt
   );
   if (open.length === 0) return;
   for (const { shape, given } of open) if (given.w === undefined) shape.w = Math.max(shape.w, Math.min(textWidths(shape).word, LIMITS.shapeSizeMax));
-
   const before = framedItems(canvasId);
-  const after = [...before, ...asked.map(({ made }) => laidItem(made))];
+  fitTexts(open, before, [...before, ...asked.map(({ made }) => laidItem(made))], joins);
+}
+
+/** Makes text boxes fit their words, where a side isn't `given`. `before` and `after`: the items without and with them. */
+function fitTexts(
+  open: readonly { shape: StoredShape; given: { w?: number; h?: number } }[],
+  before: readonly LaidItem[],
+  after: readonly LaidItem[],
+  joins: ReadonlyMap<string, Join>,
+): void {
+  if (open.length === 0) return;
   const laid = layOut(before, after, joins);
   const boxes = new Map(after.map((i) => [i.id, { ...i, ...laid.get(i.id)?.size }]));
   const owner = framesOf(after);
@@ -2549,6 +2619,8 @@ interface LayoutRun {
   shown: (() => void)[];
   /** Linked copies whose own words or link changed, sent with what follows. */
   links: Set<StoredShape>;
+  /** New items that are laid out already: where they lie is where they stay, as for those that were here before. */
+  placed?: LaidItem[];
 }
 const layoutRun = new AsyncLocalStorage<LayoutRun>();
 
@@ -2593,7 +2665,8 @@ async function layingOut<T>(
       return result;
     } finally {
       change.laying = true;
-      const moved = await relayout(author, canvasId, before, into);
+      const known = change.placed ? [...(before ?? []), ...change.placed] : before;
+      const moved = await relayout(author, canvasId, known, into);
       // Linked copies follow once their components are laid out. A copy that got larger makes room for itself in a layout round it.
       for (let n = 0; n < FOLLOW_ROUNDS; n++) {
         const laid = laidItems(canvasId);

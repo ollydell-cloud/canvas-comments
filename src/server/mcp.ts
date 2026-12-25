@@ -74,6 +74,7 @@ import { frameHtml, leftOut } from "../shared/frameHtml.js";
 import { frameContents, framesOf } from "../shared/frames.js";
 import { layerRanks } from "../shared/layers.js";
 import { boxOfPoints, canvasPoints, cornersOf, smoothCurves } from "../shared/path.js";
+import type { FrameCopy } from "./frameCopies.js";
 import { shapeBox } from "./shapes.js";
 import { ALIGNS, alignBoxes, DISTRIBUTES, distributeBoxes } from "../shared/arrange.js";
 
@@ -144,6 +145,8 @@ export interface McpWrites {
     canvasId: string,
     copies: readonly CopyEntry[],
   ): Promise<{ copies: { frame: Shape; items: { id: string; of: string }[] }[]; joins: ReadonlyMap<string, Join> }>;
+  /** Copies a frame with what's in it, beside it, each with changes of its own: all or none. Each with its items, by the item each is a copy of. */
+  copyFrame(author: string, canvasId: string, frameId: string, copies: readonly FrameCopy[]): Promise<{ frame: Shape; items: { id: string; of: string }[] }[]>;
   /**
    * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
    * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
@@ -177,6 +180,10 @@ export interface McpWrites {
   /** Lets go of items the agent asking has claimed: these, or all on the canvas. Answers the ones let go. */
   releaseItems(author: string, canvasId: string, itemIds?: string[]): Promise<string[]>;
 }
+
+/** The most copies of a frame in one call, and the most copied items an answer lists in full. */
+const FRAME_COPIES_MAX = 5;
+const COPIED_SHOWN = 100;
 
 /** Where in a laid out frame an item goes: the frame (left out: the one it's in), and its place in the order from 0 (left out: last). */
 export interface Into {
@@ -1484,6 +1491,82 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         return {
           url: link(canvasId),
           copies: added.copies.map(({ frame: copy, items }) => ({ id: copy.id, ...placeOf(copy), items })),
+        };
+      }),
+  );
+
+  add(
+    "copy_frame",
+    {
+      title: "Copy a frame, for versions of a design",
+      description:
+        `Copies a frame with everything in it, as ${author}, up to ${FRAME_COPIES_MAX} times in one change, which undo_last_change takes back whole. ` +
+        "Use it when someone asks for versions, variations or alternatives of a page, a screen or a card, instead of adding its parts again: " +
+        "give each copy a name that says what's different, and in changes only what is, by the ids of the items in the frame you copy (get_canvas's frames has them). " +
+        "The original stays as it is, and each copy can be changed freely afterwards. They're placed for you, in a row beside the original. " +
+        "Make versions that really differ, in what comes first, layout, words or colours, not only a shade. " +
+        "Items people have hidden aren't copied, nor are comments. If anything is wrong, nothing is added, and the answer says what. " +
+        `Answers each copy's id and place, and its items' ids by what each is a copy of (of): all of them up to ${COPIED_SHOWN} in all, else only those you changed.`,
+      inputSchema: {
+        canvasId,
+        frame: z.string().max(100).describe("The id of the frame to copy."),
+        copies: z
+          .array(
+            z.object({
+              name: z.string().trim().min(1).max(200).describe("The copy's name, shown over it: what's different about it."),
+              changes: z
+                .array(
+                  z.object({
+                    item: z.string().max(100).describe("The id of the item this is for, in the frame that's copied, or the frame's own."),
+                    text: z
+                      .string()
+                      .max(LIMITS.shapeTextMax)
+                      .optional()
+                      .describe("A note's or shape's text. A text box grows as high as its words need, unless h is given."),
+                    style: style.optional(),
+                    layout: layout.optional(),
+                    index: index.optional().describe("Its new place in the order of the frame it's in, from 0, if that has a layout."),
+                    x: coordinate.optional().describe("Its new left edge (with y), as if it stayed in the frame that's copied. Not in a frame with a layout."),
+                    y: coordinate.optional().describe("Its new top edge (with x)."),
+                    w: length.optional(),
+                    h: length.optional(),
+                    color: z.enum(NOTE_COLORS).optional().describe("A note's colour."),
+                    title: z.string().min(1).max(200).optional().describe("A checklist's title."),
+                    mermaid: z.string().min(1).max(LIMITS.diagramSourceMax).optional().describe("A diagram's Mermaid source."),
+                  }),
+                )
+                .max(LIMITS.batchMax)
+                .optional()
+                .describe("What's different in this copy: only the fields that change. The rest is as in the original."),
+              leaveOut: z
+                .array(z.string().max(100))
+                .max(LIMITS.batchMax)
+                .optional()
+                .describe("Ids of items this copy does without. A frame's contents go with it."),
+            }),
+          )
+          .min(1)
+          .max(FRAME_COPIES_MAX),
+      },
+      annotations: { title: "Copy a frame, for versions of a design", ...WRITES },
+    },
+    async ({ canvasId, frame: frameId, copies }) =>
+      change(async () => {
+        const wanted = copies.map(({ name, changes = [], leaveOut = [] }) => ({
+          name,
+          leaveOut,
+          changes: changes.map(({ item, index: at, ...fields }) => ({ item, index: at, fields: withoutUndefined(fields) })),
+        }));
+        const added = await writes.copyFrame(author, canvasId, frameId, wanted);
+        // An assistant pays for every id.
+        const few = added.reduce((n, c) => n + c.items.length, 0) <= COPIED_SHOWN;
+        return {
+          url: link(canvasId),
+          copies: added.map(({ frame: copy, items }, i) => {
+            const changed = new Set(wanted[i]!.changes.map((c) => c.item));
+            const shown = items.filter(({ id, of }) => id !== copy.id && (few || changed.has(of)));
+            return { id: copy.id, name: copy.text, ...placeOf(copy), itemsInside: items.length - 1, items: shown };
+          }),
         };
       }),
   );
