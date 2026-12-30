@@ -1,3 +1,6 @@
+import { NAME_FIELDS } from "../shared/colours.js";
+import { cleanNamedColour, refuseColour } from "./colours.js";
+import type { NamedColour } from "../shared/protocol.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Writable } from "node:stream";
@@ -118,6 +121,7 @@ export interface OpenedCanvas {
   options: Partial<CanvasOptions>;
   /** From the lowest layer up. */
   items: AddedItem[];
+  colours: NamedColour[];
   hidden: string[];
   locked: string[];
 }
@@ -142,10 +146,11 @@ export async function readCanvasFile(value: unknown, server: FileReader): Promis
   const file = value as Record<keyof CanvasDocument, unknown>;
   only(file, ["format", "version", "name", "canvas", "items"], "The file");
   if (!isObject(file.canvas)) throw new UserError("The file doesn't say what its canvas looks like.");
-  only(file.canvas, ["template", "background", "wallpaper", "grid", "snap"], "The file's canvas");
+  only(file.canvas, ["template", "background", "wallpaper", "grid", "snap", "colours"], "The file's canvas");
   const options = cleanOptions(file.canvas);
   if (options.wallpaper && isWallpaperFile(options.wallpaper) && !(await server.hasUpload(options.wallpaper)))
     throw new UserError("The canvas's background picture is missing from the file.");
+  const colours = coloursFrom(file.canvas.colours);
   if (!Array.isArray(file.items)) throw new UserError("The file has no list of items.");
 
   // Before any is made: how many there are of each kind, and that each can be pointed to.
@@ -178,6 +183,9 @@ export async function readCanvasFile(value: unknown, server: FileReader): Promis
   const taken = new Set<string>();
   for (const [i, item] of (given as FileItem[]).entries()) await about(i, item, () => link(item, items[i]!, byFileId, taken, ids));
   checkComponents(items, server);
+  for (const [i, { kind, item }] of items.entries())
+    if (kind === "shape" && NAME_FIELDS.some((field) => item[field] !== null && !colours.some((c) => c.id === item[field])))
+      throw new UserError(`Item ${i + 1} in the file (shape): it uses a named colour that isn't in the file.`);
 
   const marked = (mark: "hidden" | "locked") => (given as FileItem[]).flatMap((item) => (item[mark] === true ? [ids.get(item.id)!] : []));
   return {
@@ -185,9 +193,25 @@ export async function readCanvasFile(value: unknown, server: FileReader): Promis
     template: cleanTemplate(file.canvas.template),
     options,
     items,
+    colours,
     hidden: marked("hidden"),
     locked: marked("locked"),
   };
+}
+
+/** The file's named colours: none in one made before there were any. */
+function coloursFrom(value: unknown): NamedColour[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new UserError("The file's canvas has colours that aren't a list.");
+  const colours: NamedColour[] = [];
+  for (const given of value as unknown[]) {
+    if (isObject(given)) only(given, ["id", "name", "value"], "A named colour");
+    const colour = cleanNamedColour(given);
+    refuseColour(colour, colours);
+    if (colours.some((c) => c.id === colour.id)) throw new UserError(`Two named colours in the file have the id ${colour.id}.`);
+    colours.push(colour);
+  }
+  return colours;
 }
 
 /** Says which item is wrong. */

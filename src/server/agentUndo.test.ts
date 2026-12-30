@@ -5,6 +5,14 @@ const shape = { x: 0, y: 0, w: 200, h: 100, z: 1, text: "Sign up", style: { shap
 const styled = (style: object, over: object = {}) => ({ ...shape, ...over, style: { ...shape.style, ...style } });
 
 describe("undoFields", () => {
+  it("puts a colour back with the name it came from, or neither", () => {
+    const styled = (fill: string, fillName: string | null) => ({ ...shape, style: { ...shape.style, fill, fillName } });
+    const [before, after] = [styled("#f00", "brand"), styled("#0f0", null)];
+    expect(undoFields(before, after, after)).toEqual({ fields: before, kept: false });
+    // Someone gave it another colour since: the name doesn't come back over that.
+    expect(undoFields(before, after, styled("#00f", null))).toEqual({ fields: null, kept: true });
+  });
+
   it("puts back what was changed when nobody has changed the item since", () => {
     const after = styled({ fill: "#00f" }, { x: 50, y: 60 });
     expect(undoFields(shape, after, after)).toEqual({ fields: shape, kept: false });

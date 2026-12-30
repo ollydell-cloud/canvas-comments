@@ -28,6 +28,7 @@ const DEMO: Canvas = {
   robots: 0,
   hiddenItems: [],
   lockedItems: [],
+  colours: [],
   ...DEFAULT_CANVAS_OPTIONS,
 };
 
@@ -237,6 +238,7 @@ describe("CanvasStore", () => {
         robots: 0,
         hiddenItems: [],
         lockedItems: [],
+        colours: [],
         background: "default",
         wallpaper: null,
         grid: "dots",

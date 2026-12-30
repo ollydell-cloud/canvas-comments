@@ -1,0 +1,47 @@
+{
+  "format": "canvas-comments-canvas",
+  "version": 2,
+  "name": "Shop",
+  "canvas": {
+    "template": "blank",
+    "background": "default",
+    "wallpaper": null,
+    "grid": "dots",
+    "snap": true,
+    "colours": [
+      { "id": "brand", "name": "Brand", "value": "#c2410c" },
+      { "id": "ink", "name": "Ink", "value": "#7c2d12" }
+    ]
+  },
+  "items": [
+    {
+      "id": "shop",
+      "kind": "shape",
+      "type": "frame",
+      "x": 0,
+      "y": 0,
+      "w": 300,
+      "h": 200,
+      "text": "Shop",
+      "stroke": "#7c2d12",
+      "strokeName": "ink",
+      "strokeWidth": 1
+    },
+    {
+      "id": "buy",
+      "kind": "shape",
+      "type": "rect",
+      "x": 20,
+      "y": 20,
+      "w": 140,
+      "h": 44,
+      "text": "Buy",
+      "fill": "#c2410c",
+      "fillName": "brand",
+      "stroke": null,
+      "textColor": "#7c2d12",
+      "textColorName": "ink"
+    }
+  ],
+  "files": {}
+}

@@ -13,6 +13,7 @@ import {
   feedInfo,
   HIGHLIGHTER_SIZES,
   type HighlighterColor,
+  type NamedColour,
   NOTE_COLORS,
   type Note,
   type NoteColor,
@@ -36,6 +37,7 @@ import { ERASER_SIZE_NAMES, HIGHLIGHTER_COLORS, HIGHLIGHTER_HEX, HIGHLIGHTER_NAM
 import { useDragCursor } from "./dragCursor.js";
 import { ComponentButtons, type ComponentOptions } from "./ComponentButtons.js";
 import { Tooltip } from "./Tooltip.js";
+import { byName, NAME_FIELD, nameOf } from "../shared/colours.js";
 import { useFeeds } from "./config.js";
 import { imageUrl } from "./canvas/Images.js";
 
@@ -118,6 +120,8 @@ interface ContextProps {
   onEditDiagram: (id: string) => void;
   onDownloadDiagram: (source: string) => void;
   /** What the selected frame can be saved as. */
+  /** The canvas's named colours. */
+  colours: readonly NamedColour[];
   frameDownloads: FrameDownloads;
   /** Opens the dialog for adding a web page as a frame: offered with the Frame tool. */
   onAddWebPage: () => void;
@@ -531,6 +535,7 @@ export function ContextToolbar({
   onDelete,
   onEditDiagram,
   onDownloadDiagram,
+  colours,
   frameDownloads,
   onAddWebPage,
   onFrameLayout,
@@ -707,6 +712,7 @@ export function ContextToolbar({
       ) : selectedShape ? (
         <ShapeOptions
           shape={selectedShape}
+          colours={colours}
           downloads={frameDownloads}
           onLayout={onFrameLayout}
           component={component}
@@ -1095,6 +1101,7 @@ function PenOptions({ points, onBack, onFinish, disabled }: { points: number; on
 }
 
 function ShapeOptions({
+  colours,
   onLayout,
   component,
   shape,
@@ -1111,6 +1118,8 @@ function ShapeOptions({
   disabled,
 }: {
   shape: Shape;
+  /** The canvas's named colours. */
+  colours: readonly NamedColour[];
   onChange: (fields: ShapeFields) => void;
   onEdit: () => void;
   editingPoints: boolean;
@@ -1144,8 +1153,9 @@ function ShapeOptions({
   const isFrame = shape.type === "frame";
   /** In a linked copy, only words and colours can be changed. */
   const isLinked = component?.is === "copy" || component?.is === "part";
-  const swatch = (c: string | null, current: string | null, label: string, set: () => void) => (
-    <Tooltip key={c ?? "none"} label={label}>
+  /** `named`: its id, if it's a named colour, which is a square. */
+  const swatch = (c: string | null, current: string | null, label: string, set: () => void, named?: string) => (
+    <Tooltip key={named ?? c ?? "none"} label={label}>
       <button
         role="radio"
         aria-checked={current === c}
@@ -1155,18 +1165,30 @@ function ShapeOptions({
         className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
       >
         <span
-          className={`size-5 rounded-full border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
+          className={`size-5 ${named ? "rounded-md" : "rounded-full"} border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
           style={c ? { backgroundColor: c } : undefined}
         />
       </button>
     </Tooltip>
   );
+  /** The choices for its fill or line: the canvas's named colours first, as many as there's room for. */
+  const swatches = (field: "fill" | "stroke", none: string, plain: readonly string[], also: (c: string) => ShapeFields = () => ({})) => {
+    const named = byName(colours).slice(0, plain.length);
+    const now = nameOf(shape, field, colours)?.id;
+    const name = NAME_FIELD[field];
+    return [
+      swatch(null, shape[field], none, () => onChange({ [field]: null, [name]: null })),
+      ...named.map((c) => swatch(c.value, now === c.id ? c.value : null, c.name, () => onChange({ [field]: c.value, [name]: c.id, ...also(c.value) }), c.id)),
+      ...plain
+        .slice(0, plain.length - named.length)
+        .map((c) => swatch(c, now === undefined ? shape[field] : null, c, () => onChange({ [field]: c, [name]: null, ...also(c) }))),
+    ];
+  };
   if (isFrame)
     return (
       <>
         <div role="radiogroup" aria-label="Fill" className="flex items-center">
-          {swatch(null, shape.fill, "Default fill", () => onChange({ fill: null }))}
-          {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c })))}
+          {swatches("fill", "Default fill", SHAPE_FILLS)}
         </div>
         <span className="mx-1 h-6 w-px bg-line" />
         {/* A linked copy's layout is its component's. */}
@@ -1233,13 +1255,11 @@ function ShapeOptions({
       )}
       {isLine ? (
         <div role="radiogroup" aria-label="Line colour" className="flex items-center">
-          {swatch(null, shape.stroke, "Default colour", () => onChange({ stroke: null }))}
-          {SHAPE_LINE_COLORS.map((c) => swatch(c, shape.stroke, c, () => onChange({ stroke: c })))}
+          {swatches("stroke", "Default colour", SHAPE_LINE_COLORS)}
         </div>
       ) : (
         <div role="radiogroup" aria-label="Fill" className="flex items-center">
-          {swatch(null, shape.fill, "No fill", () => onChange({ fill: null }))}
-          {SHAPE_FILLS.map((c) => swatch(c, shape.fill, c, () => onChange({ fill: c, ...(c === "#1d1d1f" && { textColor: "#ffffff" }) })))}
+          {swatches("fill", "No fill", SHAPE_FILLS, (c) => (c === "#1d1d1f" ? { textColor: "#ffffff", textColorName: null } : {}))}
         </div>
       )}
       {!isLine && !isPath && (

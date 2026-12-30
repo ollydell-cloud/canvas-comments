@@ -354,6 +354,21 @@ A frame with `component: true` has **linked copies** that follow it. A copy's it
 - **Speed:** with 50 copies of a 19-item component (969 items), a changed text reaches another person in about 30 ms, and all 18 items moved at once in about 70 ms (430 KB before compression), on the machine the tests ran on.
 - **Tests:** `components.test.ts`, with thousands of random changes that must leave every copy like its component and undo exactly; `componentMessages.test.ts` on the running server; `browser-tests/components.test.ts`.
 
+### Named colours
+
+A canvas has a list of named colours (`colours`), and a shape's fill, outline and text colour can each come from one. Why it's like this: `DECISIONS.md`, 176.
+
+- **Shapes keep their real colours:** `fill`, `stroke` and `textColor` are what's drawn, and `fillName`, `strokeName` and `textColorName` say where they come from. So drawing, pictures, the map, the assistants' tools and older code need to know nothing of names.
+- **Following:** `withLayouts()` in `index.ts` runs `followColours()` after every change, before linked copies follow. It gives each shape the colour its names have now (`recoloured()` in `src/shared/colours.ts`), by how things are and not by what changed. So a shape that was deleted, pasted or undone is right too. What follows has no line in the history, and isn't a change by anyone.
+- **Losing a name:** `offNames()` takes a shape off a name when it's given another colour. Giving back the same one, as an assistant does with a whole style, doesn't.
+- **Deleting a name** leaves its id on the shapes, where it counts for nothing. That's all undoing it needs.
+- **In linked copies** a colour and its name are one thing: compared by the name when there is one (`sameField()`), and a copy's own together (`withNames()`).
+- **In the app:** `ColourChoice.tsx` has the colours to choose from in the shape editor, with **Name this colour**. `ColourList.tsx` is the list in the layers panel, where they're changed. The options bar shows the first few, as squares.
+- **Undo:** the steps `colour` (it's there, like this) and `colourDelete`. A shape's own steps have each colour with its name (`withBothOfColours()`), and one from the same name counts as unchanged, whatever it looks like by then.
+- **Pasting** on another canvas takes the name there with the same words and colour, or none (`itemsFor()` in `clipboard.ts`).
+- **As a web page,** they're variables: `:root { --brand: #c2410c; }` and `var(--brand)` (`Palette` in `frameHtml.ts`).
+- **Tests:** `colours.test.ts`; `components.test.ts`, whose random changes name, change and delete colours too; `colourMessages.test.ts` on the running server; `browser-tests/colours.test.ts`.
+
 ### Layers panel
 
 `LayersPanel.tsx` (`P`, or the button at the end of the zoom controls, `InfiniteCanvas`'s `controls`) lists every item, front first, with what's in each frame under it. The list is worked out by `layerRows()` in `layerTree.ts`.

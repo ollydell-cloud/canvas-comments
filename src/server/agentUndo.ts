@@ -4,6 +4,8 @@
  * tools name them (fieldsOf() in index.ts). See DECISIONS.md (143) and docs-site/docs/technical/mcp.md, Undo.
  */
 
+import { NAME_FIELD } from "../shared/colours.js";
+
 type Fields = Record<string, unknown>;
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -14,6 +16,8 @@ const TOGETHER = [
   ["w", "h"],
   ["points", "curves"],
 ];
+/** A shape's colours, each with the name it comes from (shared/colours.ts). */
+const COLOURS = Object.entries(NAME_FIELD).map(([colour, name]) => [colour, name]);
 /** Fields that hold others, each undone on its own: a shape's look, a 3D model's look. */
 const NESTED = ["style", "look"];
 /** Which 3D model it is. Another one has its own parts and materials, so its look goes back with it. */
@@ -50,7 +54,8 @@ export function undoFields<F extends object>(before: F, after: F, current: F): {
       continue;
     }
     const inner = { ...(c[key] as Fields) };
-    for (const k of Object.keys(a[key] as Fields)) putBack([k], b[key] as Fields, a[key] as Fields, c[key] as Fields, inner);
+    const alone = Object.keys(a[key] as Fields).filter((k) => !COLOURS.some((pair) => pair.includes(k)));
+    for (const keys of [...alone.map((k) => [k]), ...COLOURS]) putBack(keys, b[key] as Fields, a[key] as Fields, c[key] as Fields, inner);
     target[key] = inner;
   }
   return { fields: undone ? (target as F) : null, kept };

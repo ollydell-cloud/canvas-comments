@@ -247,6 +247,7 @@ export class CanvasStore extends JsonStore<Canvas> {
       canvas.snap ??= DEFAULT_CANVAS_OPTIONS.snap;
       canvas.hiddenItems ??= [];
       canvas.lockedItems ??= [];
+      canvas.colours ??= [];
       this.items.set(canvas.id, canvas);
     }
     if (!this.items.has(DEFAULT_CANVAS_ID)) {
@@ -261,6 +262,7 @@ export class CanvasStore extends JsonStore<Canvas> {
         robots: 0,
         hiddenItems: [],
         lockedItems: [],
+        colours: [],
         ...DEFAULT_CANVAS_OPTIONS,
       });
     }
@@ -535,6 +537,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
         shape.curves === undefined ||
         shape.ownSizes === undefined ||
         shape.component === undefined ||
+        shape.fillName === undefined ||
         (shape.layout !== null && shape.layout.wrap === undefined);
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
@@ -544,6 +547,9 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
       shape.component ??= false; // before components
       shape.copyOf ??= null;
       shape.parts ??= null;
+      shape.fillName ??= null; // before named colours
+      shape.strokeName ??= null;
+      shape.textColorName ??= null;
       if (shape.layout) shape.layout = mergedLayout(null, shape.layout) as FrameLayout;
       return old;
     });

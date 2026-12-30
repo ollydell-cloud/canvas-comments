@@ -102,6 +102,7 @@ function data(threads: Thread[]): McpData {
     canvasFile: async () => null,
     keyedFeeds: () => [],
     claims: () => [],
+    colours: () => [],
     flags: () => ({ hidden: [], locked: [] }),
   };
 }
@@ -538,6 +539,9 @@ describe("itemView", () => {
       fontWeight: 400,
       align: "center",
       textColor: null,
+      fillName: null,
+      strokeName: null,
+      textColorName: null,
       layout: null,
       ownSizes: null,
       component: false,
@@ -1117,6 +1121,7 @@ describe("align_items", () => {
     images: (id) => (id === "a" ? [image] : []),
     strokes: (id) => (id === "a" ? [stroke] : []),
     claims: () => [],
+    colours: () => [],
     flags: () => ({ hidden: [], locked: [] }),
   };
   const tool = writeTools({ data: two, writes: fake.writes, origin: ORIGIN, version: "1" }, "Ada", "edit").find((t) => t.name === "align_items")!;

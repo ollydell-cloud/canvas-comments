@@ -1,8 +1,9 @@
 import { type LaidItem, layOut } from "./autoLayout.js";
 import { type Framed, framesOf } from "./frames.js";
+import { COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, sameField, withoutName } from "./colours.js";
 import { byLayer, type Layered } from "./layers.js";
 import { PENDING_ASSET } from "./modelLibrary.js";
-import { type AddedItem, type CopyParts, LIMITS, OWN_FIELDS, type OwnField, type OwnSizes, type Shape } from "./protocol.js";
+import { type AddedItem, type CopyParts, LIMITS, OWN_FIELDS, type OwnField, type OwnSizes, type OwnValues, type Shape } from "./protocol.js";
 
 /**
  * Components: a frame made a component has linked copies that follow it. A copy's items are ordinary items, each
@@ -19,7 +20,10 @@ const fieldsOf = (item: AddedItem["item"]) => item as unknown as Fields;
 
 /** What a copy's item takes from the component's, besides its place in the frame and its layer. */
 const LOOK: Record<Kind, readonly string[]> = {
-  shape: "type w h rotation fill stroke strokeWidth radius text fontSize fontWeight align textColor layout points curves closed".split(" "),
+  shape:
+    "type w h rotation fill stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName layout points curves closed".split(
+      " ",
+    ),
   note: ["text", "color"],
   checklist: ["w", "title", "tasks"],
   diagram: ["w", "h", "source"],
@@ -41,6 +45,10 @@ export const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.st
 
 /** What an item in a linked copy can have of its own; `isFrame`: the copy's own frame, which also has a width. */
 export const ownFieldsOf = (kind: Kind, isFrame: boolean): readonly OwnField[] => (isFrame ? [...OWN_FIELDS.shape, "w"] : OWN_FIELDS[kind]);
+
+/** These fields, each colour with the name it comes from: they go together. */
+export const withNames = (keys: readonly OwnField[]): (keyof OwnValues)[] =>
+  keys.flatMap((key) => (COLOUR_FIELDS.includes(key as never) ? [key, NAME_FIELD[key as (typeof COLOUR_FIELDS)[number]]] : [key]));
 
 /** The linked copy an item belongs to, as its frame or in it, if any. */
 export function linkOf<S extends Shape>(shapes: Iterable<S>, id: string): Link<S> | null {
@@ -237,7 +245,7 @@ export function followed(component: Shape, inside: readonly AddedItem[], copy: S
     const at = laid?.get(from.item.id);
     const isFrame = id === copy.id;
     const want: Record<string, unknown> = Object.fromEntries(
-      LOOK[from.kind].flatMap((key) => (key !== "w" && own.includes(key as OwnField) ? [] : [[key, given[key]]])),
+      LOOK[from.kind].flatMap((key) => (key !== "w" && own.includes(withoutName(key) as OwnField) ? [] : [[key, given[key]]])),
     );
     Object.assign(want, at?.size, { z: zs[i]! });
     if (from.kind === "shape") want.ownSizes = ownSizesOf(at?.own === undefined ? from.item.ownSizes : at.own, parts);
@@ -285,7 +293,7 @@ const sameParts = (a: CopyParts, b: CopyParts): boolean => {
 export function ownAfter(own: readonly OwnField[], fields: readonly OwnField[], before: object, after: object, from: object | undefined): OwnField[] {
   const [b, a, f] = [before as Fields, after as Fields, from as Fields | undefined];
   // Ticks change a checklist's tasks where they are, so `before` has them too.
-  return fields.filter((key) => (key !== "tasks" && sameValue(b[key], a[key]) ? own.includes(key) : !f || !sameValue(a[key], f[key])));
+  return fields.filter((key) => (key !== "tasks" && sameField(key, b, a) ? own.includes(key) : !f || !sameField(key, a, f)));
 }
 
 /** A change to one item, as its fields; `gone`: it's deleted. */
@@ -322,7 +330,7 @@ export function trespasses<S extends Shape>(shapes: readonly S[], edits: readonl
     const isFrame = copy.id === id;
     const whole = edited.has(copy.id);
     // `ticks`: an assistant's, with a checklist's tasks.
-    const changed = differing(fieldsOf(item.item), fields, [...OWN_FIELDS[item.kind], "ticks", ...(whole ? ["x", "y", "z"] : [])]);
+    const changed = differing(fieldsOf(item.item), fields, [...OWN_FIELDS[item.kind], ...NAME_FIELDS, "ticks", ...(whole ? ["x", "y", "z"] : [])]);
     if (gone && !whole) found.push({ copy, on: "part" });
     else if (changed.length > 0) found.push({ copy, on: !isFrame ? "part" : changed.every((key) => key === "w") ? "width" : "frame" });
   }

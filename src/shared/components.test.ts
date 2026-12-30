@@ -17,9 +17,10 @@ import {
   withLinks,
 } from "./components.js";
 import { PENDING_ASSET } from "./modelLibrary.js";
+import { offNames, recoloured, withoutName } from "./colours.js";
 import { frameContents, framesOf } from "./frames.js";
 import { byLayer } from "./layers.js";
-import { type AddedItem, type FrameLayout, type OwnField, type Shape } from "./protocol.js";
+import { type AddedItem, type FrameLayout, type NamedColour, type OwnField, type Shape } from "./protocol.js";
 
 let made = 0;
 const tenth = (v: number) => Math.round(v * 10) / 10;
@@ -40,6 +41,9 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   fontWeight: 400,
   align: "left",
   textColor: null,
+  fillName: null,
+  strokeName: null,
+  textColorName: null,
   layout: null,
   ownSizes: null,
   points: null,
@@ -67,6 +71,8 @@ const NOTE = 60; // smaller than they are, to fit in the cards here
 class Board {
   readonly items = new Map<string, AddedItem>();
   readonly deleted = new Set<string>();
+  /** The canvas's named colours. */
+  colours: NamedColour[] = [];
   private next = 0;
 
   constructor(...items: (Shape | AddedItem)[]) {
@@ -144,6 +150,8 @@ class Board {
   settle(): void {
     for (let n = 0; n < 12; n++) {
       const laid = this.boxes();
+      // As the server does, before linked copies follow.
+      for (const s of this.shapes()) this.set(s.id, recoloured(s, this.colours) ?? {});
       if (!this.follow()) return;
       this.layOut(laid);
     }
@@ -189,7 +197,10 @@ class Board {
   private looks(s: Shape, corner: Shape, own: readonly OwnField[], placed: boolean) {
     const { x, y, w, h, type, rotation, strokeWidth, radius, fontSize, layout } = s;
     const words = Object.fromEntries(
-      ["text", "fill", "stroke", "textColor", "color"].map((key) => [key, own.includes(key as OwnField) ? "its own" : s[key as keyof Shape]]),
+      ["text", "fill", "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
+        key,
+        own.includes(withoutName(key) as OwnField) ? "its own" : s[key as keyof Shape],
+      ]),
     );
     const place = placed && { x: Math.round((x - corner.x) * 10), y: Math.round((y - corner.y) * 10), w, h };
     return { ...place, type, rotation, strokeWidth, radius, fontSize, layout, ...words };
@@ -471,6 +482,15 @@ describe("components with more in them", () => {
   });
 });
 
+describe("a colour of a copy's own", () => {
+  it("is its own from a name, though it looks the same, and isn't from the component's name, though it doesn't yet", () => {
+    const plain = { fill: "#ff0000", fillName: null };
+    const named = { fill: "#ff0000", fillName: "brand" };
+    expect(ownAfter([], ["fill"], plain, named, plain)).toEqual(["fill"]);
+    expect(ownAfter(["fill"], ["fill"], plain, named, { fill: "#0000ff", fillName: "brand" })).toEqual([]);
+  });
+});
+
 describe("components, changed at random", () => {
   const layouts: (FrameLayout | null)[] = [
     null,
@@ -483,7 +503,13 @@ describe("components, changed at random", () => {
     const random = numbers(seed + 1);
     const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
     const some = (to: number) => Math.round(random() * to * 10) / 10;
-    const colour = () => pick(["#ff0000", "#00ff00", "#0000ff", null]);
+    const plain = () => pick(["#ff0000", "#00ff00", "#0000ff"]);
+    /** A fill, from a name or not: one that may have been deleted, or be another colour by the time it's put back. */
+    const colour = (): Partial<Shape> => {
+      const named = random() < 0.5 ? pick(names) : undefined;
+      return named ? { fill: board.colours.find((c) => c.id === named)?.value ?? plain(), fillName: named } : { fill: random() < 0.2 ? null : plain() };
+    };
+    const names = ["brand", "ink"];
     const board = new Board(...card(), note("sticky", 200, 120));
     // A button, and a copy of it in the card.
     board.add(frame("button", -900, -900, { w: 80, h: 30, component: true }));
@@ -495,14 +521,15 @@ describe("components, changed at random", () => {
     board.copy("card", -900, 33.3);
     board.change([]);
     board.check();
+    board.colours = names.map((id) => ({ id, name: id, value: plain() }));
     const laysOut = seed % 2 === 1;
     const looks = () =>
       JSON.stringify(
         board
           .live()
           .map(({ item }) => {
-            const { id, x, y, w, h, text, fill, color } = item as unknown as Record<string, unknown>;
-            return [id, x, y, w, h, text, fill, color];
+            const { id, x, y, w, h, text, fill, fillName, color } = item as unknown as Record<string, unknown>;
+            return [id, x, y, w, h, text, fill, fillName, color];
           })
           .sort(),
       );
@@ -518,7 +545,9 @@ describe("components, changed at random", () => {
         // A note has only its words, and its place.
         const { x, y, z, text } = given;
         const isNote = board.items.get(id)!.kind === "note";
-        const fields = (isNote ? Object.fromEntries(Object.entries({ x, y, z, text }).filter(([, v]) => v !== undefined)) : given) as Partial<Shape>;
+        const fields = (
+          isNote ? Object.fromEntries(Object.entries({ x, y, z, text }).filter(([, v]) => v !== undefined)) : offNames(board.get(id), given)
+        ) as Partial<Shape>;
         const now = board.get(id);
         const was = Object.fromEntries(Object.keys(fields).map((key) => [key, now[key as keyof Shape]]));
         const link = linkOf(board.shapes(), id);
@@ -538,16 +567,27 @@ describe("components, changed at random", () => {
       const only = board.items.get(item)!.kind === "note" || board.get(item).copyOf != null;
       const kind = random();
       if (kind < 0.2) set(item, { x: some(250), y: some(180) });
-      else if (kind < 0.24) set(pick(["label", "button"]), { fill: colour(), text: `Go ${n}` });
+      else if (kind < 0.24) set(pick(["label", "button"]), { ...colour(), text: `Go ${n}` });
       else if (kind < 0.27) set("label", { x: -895 + some(10), h: 15 + some(10) });
       else if (kind < 0.3 && laysOut) set(pick(copies).id, { w: 200 + some(300) });
-      else if (kind < 0.35 && only) set(item, { text: `Said ${n}` });
+      else if (kind < 0.33) {
+        // A named colour is another one, or is deleted.
+        const was = board.colours;
+        const [first, ...others] = random() < 0.5 ? was : [...was].reverse();
+        board.colours = first && random() < 0.7 ? [...others, { ...first, value: plain() }] : others;
+        board.settle();
+        undo.push(() => {
+          board.colours = was;
+          board.settle();
+          return true;
+        });
+      } else if (kind < 0.35 && only) set(item, { text: `Said ${n}` });
       else if (kind < 0.35) set(item, item === "card" ? { w: 300 + some(60) } : { w: 20 + some(200), h: 20 + some(60) });
       else if (kind < 0.4) set("card", { w: 250 + some(200), h: 200 + some(200) });
-      else if (kind < 0.5) set(item, { fill: colour(), text: `Words ${n}` });
+      else if (kind < 0.5) set(item, { ...colour(), text: `Words ${n}` });
       else if (kind < 0.65) {
         const copy = pick(copies);
-        set(pick(Object.values(copy.parts!).filter((p) => !board.deleted.has(p.id))).id, random() < 0.5 ? { text: `Own ${n}` } : { fill: colour() });
+        set(pick(Object.values(copy.parts!).filter((p) => !board.deleted.has(p.id))).id, random() < 0.5 ? { text: `Own ${n}` } : colour());
       } else if (kind < 0.75) {
         const id = `new${n}`;
         const added = random() < 0.2 ? frame(id, some(100), some(100), { w: 150, h: 90 }) : shape({ id, x: some(250), y: some(180), w: 60 });

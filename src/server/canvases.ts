@@ -58,6 +58,7 @@ export function createCanvas(author: string, name: string, template: CanvasTempl
     robots,
     hiddenItems: [],
     lockedItems: [],
+    colours: [],
     ...options,
   };
 }
@@ -72,12 +73,13 @@ export function copyName(name: string): string {
  * and with no thumbnail yet. Anyone can copy any canvas, locked or not, since anyone can see it.
  */
 export function copyCanvas(from: Canvas, author: string): Canvas {
-  return createCanvas(author, copyName(from.name), from.template, from.robots, {
+  const copy = createCanvas(author, copyName(from.name), from.template, from.robots, {
     background: from.background,
     wallpaper: from.wallpaper,
     grid: from.grid,
     snap: from.snap,
   });
+  return { ...copy, colours: structuredClone(from.colours) }; // the same ids, as its shapes' names go by them
 }
 
 /** Only the owner can lock or delete a canvas. The default canvas has no owner. */
@@ -186,8 +188,8 @@ export function setOptions(canvas: Canvas, author: string, options: Partial<Canv
  */
 export function canvasSummaries(canvases: Canvas[], threads: Thread[], online: ReadonlyMap<string, string[]> = new Map()): CanvasSummary[] {
   const summaries = new Map<string, CanvasSummary>(
-    // Which items are hidden or locked is only for the canvas's own page.
-    canvases.map(({ hiddenItems: _hidden, lockedItems: _locked, ...c }) => [
+    // Which items are hidden or locked, and its colours, are only for the canvas's own page.
+    canvases.map(({ hiddenItems: _hidden, lockedItems: _locked, colours: _colours, ...c }) => [
       c.id,
       { ...c, threads: 0, open: 0, updatedAt: c.createdAt, online: online.get(c.id) ?? [] },
     ]),
