@@ -1,5 +1,5 @@
 import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider } from "../shared/ai.js";
+import { AI_PROVIDER_INFO, AI_PROVIDERS, type AiProvider, type KeyedAi } from "../shared/ai.js";
 import { type Assistant, type AssistantMessage, LIMITS } from "../shared/protocol.js";
 import { Avatar } from "./avatar.js";
 import { CloseButton } from "./CloseButton.js";
@@ -12,8 +12,10 @@ import { Tooltip } from "./Tooltip.js";
 export interface Asking {
   /** The server keeps API keys (KEYS_SECRET). */
   available: boolean;
+  /** The server has an Ollama, for everyone who can ask it: no key needed. */
+  ollama: boolean;
   signedIn: boolean;
-  /** Their keys; null until known. */
+  /** Who they can ask: those they have a key for, and Ollama; null until known. */
   providers: readonly AiProvider[] | null;
 }
 
@@ -33,7 +35,7 @@ interface Props {
   onAsk: (id: string | null, provider: AiProvider, question: string) => Promise<string> | null;
   onClear: (id: string) => void;
   /** Opens the API keys dialog, on a provider. */
-  onOpenKeys: (provider: AiProvider) => void;
+  onOpenKeys: (provider: KeyedAi) => void;
   onClose: () => void;
 }
 
@@ -57,11 +59,13 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
   const [text, setText] = useState("");
   /** The conversation chosen, asked in or cleared: kept, so other people's changes to another don't switch it. */
   const [chosenId, setChosenId] = useState<string | null>(null);
-  /** The service to start the canvas's first conversation with; until chosen, the first one this person has a key for. */
+  /** The service to start the canvas's first conversation with; until chosen, the first one this person can ask. */
   const [startWith, setStartWith] = useState<AiProvider | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const current = assistants.find((a) => a.id === chosenId) ?? mainConversation(assistants);
-  const provider = current?.provider ?? startWith ?? asking.providers?.[0] ?? "anthropic";
+  const provider = current?.provider ?? startWith ?? asking.providers?.[0] ?? (asking.ollama && !asking.available ? "ollama" : "anthropic");
+  // Those that could answer here. The conversation's own stays listed whatever the server has now.
+  const offered = AI_PROVIDERS.filter((p) => p === provider || (p === "ollama" ? asking.ollama : asking.available || !asking.ollama));
   const name = AI_PROVIDER_INFO[provider].assistant;
   const listed = assistants.filter((a) => a.id === current?.id || a.messages.length > 0 || a.pending);
   if (!open) return null;
@@ -93,7 +97,17 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-1.5 pl-3 text-xs">
         <SparkIcon className="size-4 shrink-0 text-accent" />
         <h2 className="sr-only">AI assistant</h2>
-        <Tooltip side="bottom" label="AI service" detail="Who answers. Each person asks with their own key for it">
+        <Tooltip
+          side="bottom"
+          label="AI service"
+          detail={
+            !asking.ollama
+              ? "Who answers. Each person asks with their own key for it"
+              : asking.available
+                ? "Who answers. Each person asks with their own key; Ollama needs none"
+                : "Who answers: a model this server runs"
+          }
+        >
           <select
             className="min-w-0 cursor-pointer rounded-md border border-transparent bg-transparent py-1 pr-1 text-sm font-medium hover:border-line disabled:cursor-default disabled:hover:border-transparent"
             value={provider}
@@ -101,7 +115,7 @@ export const AssistantPanel = memo(function AssistantPanel({ open, assistants, r
             onChange={(e) => pickProvider(e.target.value as AiProvider)}
             aria-label="AI service"
           >
-            {AI_PROVIDERS.map((p) => (
+            {offered.map((p) => (
               <option key={p} value={p}>
                 {AI_PROVIDER_INFO[p].assistant === AI_PROVIDER_INFO[p].company
                   ? AI_PROVIDER_INFO[p].assistant
@@ -230,7 +244,7 @@ function Message({ message: m }: { message: AssistantMessage }) {
         <SparkIcon className="size-3.5 text-accent" />
         <span className="font-medium text-fg">{by}</span>
         {m.model && !m.error && (
-          <Tooltip label="Model" detail={`${m.model}, with ${m.author}'s key`}>
+          <Tooltip label="Model" detail={m.provider === "ollama" ? `${m.model}, on this server's Ollama` : `${m.model}, with ${m.author}'s key`}>
             <span className="truncate">{m.model}</span>
           </Tooltip>
         )}
@@ -278,15 +292,21 @@ function Composer({
 
   const why = readOnly
     ? null
-    : !asking.available
-      ? "This server doesn't keep API keys, so nobody can ask."
-      : !asking.signedIn
-        ? `Sign in with Google or GitHub to ask ${name} with your own ${company} API key.`
-        : asking.providers !== null && !asking.providers.includes(provider)
-          ? "no-key"
-          : null;
+    : provider === "ollama"
+      ? !asking.ollama
+        ? "This server has no Ollama set up. Choose another service above to ask."
+        : asking.providers !== null && !asking.providers.includes("ollama")
+          ? "Sign in with Google or GitHub to ask Ollama."
+          : null
+      : !asking.available
+        ? `This server doesn't keep API keys, so nobody can ask ${name}.`
+        : !asking.signedIn
+          ? `Sign in with Google or GitHub to ask ${name} with your own ${company} API key.`
+          : asking.providers !== null && !asking.providers.includes(provider)
+            ? "no-key"
+            : null;
   if (readOnly) return null;
-  if (why === "no-key") {
+  if (why === "no-key" && provider !== "ollama") {
     return (
       <div className="shrink-0 border-t border-line px-3 py-2 text-xs text-muted">
         To ask {name}, add your {company} API key.{" "}

@@ -3,7 +3,16 @@
  * that the AI assistant on a canvas can answer with (src/server/aiProviders.ts). Shared by the
  * dashboard's **API keys** dialog and the server.
  */
-export const AI_PROVIDERS = ["anthropic", "openai", "gemini", "openrouter"] as const;
+export const KEYED_AI = ["anthropic", "openai", "gemini", "openrouter"] as const;
+export type KeyedAi = (typeof KEYED_AI)[number];
+
+export const isKeyedAi = (value: unknown): value is KeyedAi => typeof value === "string" && (KEYED_AI as readonly string[]).includes(value);
+
+/**
+ * Every service the AI assistant can answer with: those, and Ollama, which whoever runs the server
+ * hosts and sets up for everyone (src/server/ollama.ts), so there's no key to add and no model to choose.
+ */
+export const AI_PROVIDERS = [...KEYED_AI, "ollama"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export const isAiProvider = (value: unknown): value is AiProvider => typeof value === "string" && (AI_PROVIDERS as readonly string[]).includes(value);
@@ -13,18 +22,23 @@ export interface AiProviderInfo {
   company: string;
   /** Its models' family name, for "Ask Claude". */
   assistant: string;
+}
+
+export interface KeyProviderInfo extends AiProviderInfo {
   /** Where a person makes a key. */
   keysUrl: string;
   /** What a key looks like, as a placeholder: its start only. */
   placeholder: string;
 }
 
-export const AI_PROVIDER_INFO: Record<AiProvider, AiProviderInfo> = {
+const KEYED_AI_INFO: Record<KeyedAi, KeyProviderInfo> = {
   anthropic: { company: "Anthropic", assistant: "Claude", keysUrl: "https://platform.claude.com/settings/keys", placeholder: "sk-ant-…" },
   openai: { company: "OpenAI", assistant: "ChatGPT", keysUrl: "https://platform.openai.com/api-keys", placeholder: "sk-…" },
   gemini: { company: "Google", assistant: "Gemini", keysUrl: "https://aistudio.google.com/apikey", placeholder: "AIza…" },
   openrouter: { company: "OpenRouter", assistant: "OpenRouter", keysUrl: "https://openrouter.ai/settings/keys", placeholder: "sk-or-…" },
 };
+
+export const AI_PROVIDER_INFO: Record<AiProvider, AiProviderInfo> = { ...KEYED_AI_INFO, ollama: { company: "Ollama", assistant: "Ollama" } };
 
 /**
  * Services that make new 3D models from words, with a person's own key: the AI assistant's
@@ -35,14 +49,14 @@ export const MODEL_MAKERS = ["tripo"] as const;
 export type ModelMaker = (typeof MODEL_MAKERS)[number];
 
 /** Everything a person can keep a key for, in the order of the **API keys** dialog. */
-export const KEY_PROVIDERS = [...AI_PROVIDERS, ...MODEL_MAKERS] as const;
+export const KEY_PROVIDERS = [...KEYED_AI, ...MODEL_MAKERS] as const;
 export type KeyProvider = (typeof KEY_PROVIDERS)[number];
 
 export const isKeyProvider = (value: unknown): value is KeyProvider => typeof value === "string" && (KEY_PROVIDERS as readonly string[]).includes(value);
 
 /** What the dialog and errors say about each: `assistant` is what it's for. */
-export const KEY_PROVIDER_INFO: Record<KeyProvider, AiProviderInfo> = {
-  ...AI_PROVIDER_INFO,
+export const KEY_PROVIDER_INFO: Record<KeyProvider, KeyProviderInfo> = {
+  ...KEYED_AI_INFO,
   tripo: { company: "Tripo", assistant: "New 3D models", keysUrl: "https://platform.tripo3d.ai/", placeholder: "tsk_…" },
 };
 
@@ -58,7 +72,7 @@ export interface AiModel {
  * that still handles the canvas tools well. A person picks one per key under **API keys**. OpenRouter
  * also takes any other model id it serves (`customModels`), since it has hundreds.
  */
-export const AI_MODELS: Record<AiProvider, readonly AiModel[]> = {
+export const AI_MODELS: Record<KeyedAi, readonly AiModel[]> = {
   anthropic: [
     { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", price: [0.1, 0.5] },
     { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", price: [2, 10] },
@@ -92,10 +106,10 @@ export const AI_MODELS: Record<AiProvider, readonly AiModel[]> = {
 };
 
 /** Providers that take any model id, not only those in AI_MODELS. */
-export const customModels = (provider: AiProvider) => provider === "openrouter";
+export const customModels = (provider: KeyedAi) => provider === "openrouter";
 
 /** The model a provider answers with when the person hasn't chosen one. */
-export const defaultModel = (provider: AiProvider) => AI_MODELS[provider][0]!.id;
+export const defaultModel = (provider: KeyedAi) => AI_MODELS[provider][0]!.id;
 
 /** What a model id may look like: letters, digits, and `. _ : / ~ -` (OpenRouter's are `vendor/model`), at most 100. */
 export const isModelId = (value: unknown): value is string => typeof value === "string" && /^[\w.:/~-]{1,100}$/.test(value);

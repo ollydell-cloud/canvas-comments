@@ -165,6 +165,7 @@ const GROUPS: { title: string; note?: string; keys: [keys: string[], action: str
     keys: [
       [["Enter"], "Send, or save when editing"],
       [["Shift", "Enter"], "New line"],
+      [[MAC ? "⌘" : "Ctrl", "I"], "Ask an AI assistant: puts its @name in front"],
       [["Esc"], "Cancel"],
     ],
   },

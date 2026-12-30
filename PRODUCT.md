@@ -49,7 +49,7 @@ When two good options compete, these decide.
 ## What it won't do
 
 - **Hold anything private,** for now. Everyone who can open the app can open every canvas, so say so wherever it matters. Private canvases come if people use it for real work.
-- **Pay for people's AI.** Each person uses their own key, which nobody else can see or use.
+- **Pay for people's AI.** Each person uses their own key, which nobody else can see or use. Whoever runs the server can offer everyone a model on a computer of their own (Ollama).
 - **Let an assistant act for someone who didn't ask.** Only you can mention your own agent, and a mention uses the writer's key.
 - **Replace a full design tool.** Drawing is there to talk about and to build on together, and stops after components.
 - **Host videos.** They're links, played from their own sites.
@@ -68,7 +68,7 @@ Use these in the interface, the docs and the code, with one meaning each.
 | **Component** | A frame that's reused: its linked copies change when it does |
 | **Linked copy** | A copy that follows its component, apart from words, colours and a width of its own. Not "instance" |
 | **Widget** | An item that shows live data, from a **feed** |
-| **Assistant** | An AI that takes part. Claude, ChatGPT, Gemini and OpenRouter are built in, and answer with the asker's own key |
+| **Assistant** | An AI that takes part. Claude, ChatGPT, Gemini and OpenRouter are built in, and answer with the asker's own key. So is Ollama, where the server has one, without a key |
 | **Agent** | A person's own AI tool, such as Claude Code or Cursor, connected from outside with an access token |
 | **Mention** | `@` and a name in a comment, which asks that assistant or agent to act |
 | **Claim** | An item an assistant is working on, which other assistants leave alone |

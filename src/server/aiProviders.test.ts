@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AiError, DEFAULT_MODELS, MAX_TOOL_CALLS, type ProviderTool, answer, checkKey, modelFor } from "./aiProviders.js";
-import { AI_MODELS, AI_PROVIDERS, modelPrice } from "../shared/ai.js";
+import { AI_MODELS, KEYED_AI, modelPrice } from "../shared/ai.js";
 
 interface Seen {
   url: string;
@@ -96,7 +96,7 @@ const conversation = {
 
 describe("modelFor", () => {
   it("defaults to each provider's cheapest listed model", () => {
-    for (const p of AI_PROVIDERS) {
+    for (const p of KEYED_AI) {
       const cheapest = [...AI_MODELS[p]].sort((a, b) => a.price[0] + a.price[1] - (b.price[0] + b.price[1]))[0]!;
       expect(DEFAULT_MODELS[p]).toBe(AI_MODELS[p][0]!.id);
       expect(AI_MODELS[p][0]!.price[0] + AI_MODELS[p][0]!.price[1]).toBe(cheapest.price[0] + cheapest.price[1]);

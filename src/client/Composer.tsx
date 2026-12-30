@@ -2,8 +2,14 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { LIMITS } from "../shared/protocol.js";
 import { TOUCH, useMediaQuery } from "./media.js";
-import { type MentionOption, mentionAt, mentionOptions, useMentionables } from "./mentionsContext.js";
-import { btn, btnSecondary, field, hint } from "./ui.js";
+import { AI_PROVIDER_INFO } from "../shared/ai.js";
+import { type MentionOption, askIn, mentionAt, mentionOptions, useMentionables } from "./mentionsContext.js";
+import { SparkIcon } from "./SparkIcon.js";
+import { Tooltip } from "./Tooltip.js";
+import { btn, btnSecondary, field } from "./ui.js";
+import { MAC } from "./UndoButtons.js";
+
+const ASK_KEYS = MAC ? ["⌘", "I"] : ["Ctrl", "I"];
 
 interface Props {
   placeholder: string;
@@ -11,7 +17,7 @@ interface Props {
   label?: string;
   /** Starting text, e.g. when editing a comment. */
   initialValue?: string;
-  /** What Enter (or, on a touch screen, the button) does: shown in the hint, and the button's label capitalised. */
+  /** What sending does, for the button on touch screens: its label, capitalised. */
   action?: string;
   disabled?: boolean;
   autoFocus?: boolean;
@@ -39,10 +45,14 @@ export function Composer({
   const [body, setBody] = useState(initialValue);
   const trimmed = body.trim();
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const helpId = useId();
   const listId = useId();
   // The list after "@": where the @ is, what's offered, and which is highlighted. Only on a canvas page.
   const mentionables = useMentionables();
+  // The assistant this box offers: named in its hint in place of Claude, and put in by the button and ⌘/Ctrl + I.
+  const suggested = mentionables?.assistants[0];
+  /** Editing a comment asks nobody. */
+  const offered = action === "send" ? suggested : undefined;
+  const prompt = suggested ? placeholder.replace("@Claude", `@${AI_PROVIDER_INFO[suggested].assistant}`) : placeholder;
   const [picking, setPicking] = useState<{ start: number; options: MentionOption[]; active: number } | null>(null);
   const list = useRef<HTMLUListElement>(null);
   /** Whether the focus is going to the box or its list: then the list stays open. */
@@ -65,6 +75,20 @@ export function Composer({
     });
     onTyping?.(true);
     const at = Math.min(picking.start + option.insert.length, next.length);
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(at, at);
+  };
+  /** Puts the offered assistant's name in front of what's written, and leaves the caret where it was in it. */
+  const askOffered = () => {
+    const el = textarea.current;
+    if (!offered || !el) return;
+    const next = askIn(body, offered).slice(0, LIMITS.bodyMax);
+    const at = el.selectionStart + next.length - body.length;
+    flushSync(() => {
+      setBody(next);
+      setPicking(null);
+    });
+    onTyping?.(true);
     el.focus({ preventScroll: true });
     el.setSelectionRange(at, at);
   };
@@ -149,13 +173,12 @@ export function Composer({
         aria-activedescendant={picking ? `${listId}-${picking.active}` : undefined}
         ref={textarea}
         maxLength={LIMITS.bodyMax}
-        placeholder={placeholder}
+        placeholder={prompt}
         rows={2}
         enterKeyHint={touch ? "enter" : "send"}
-        aria-label={label ?? placeholder.replace(/…$/, "")}
-        aria-describedby={touch ? undefined : helpId}
+        aria-label={label ?? prompt.replace(/…$/, "")}
         // 14 px like the comment text with a mouse or trackpad. Touch screens keep 16 px: iOS Safari zooms into smaller text boxes.
-        className={`${field} min-h-11 resize-y leading-[1.45] [@media(pointer:fine)]:text-sm`}
+        className={`${field} min-h-11 resize-y leading-[1.45] [@media(pointer:fine)]:text-sm ${offered ? "pr-10" : ""}`}
         onChange={(e) => {
           setBody(e.target.value);
           onTyping?.(e.target.value.trim() !== "");
@@ -189,6 +212,11 @@ export function Composer({
               return;
             }
           }
+          if (offered && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "i") {
+            e.preventDefault();
+            askOffered();
+            return;
+          }
           // Enter sends; Shift + Enter adds a line. Ignore Enter while an IME is composing text.
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !touch) {
             e.preventDefault();
@@ -199,26 +227,37 @@ export function Composer({
           }
         }}
       />
-      <div className="flex items-center justify-end gap-2">
-        {/* Helper text for the field: read out with it by screen readers. */}
-        {touch ? (
-          <span className="mr-auto" />
-        ) : (
-          <p id={helpId} className={`${hint} mr-auto`}>
-            Enter to {action} · Shift + Enter for a new line
-          </p>
-        )}
-        {onCancel && (cancelButton || touch) && (
-          <button type="button" className={btnSecondary} onClick={cancel}>
-            Cancel
-          </button>
-        )}
-        {touch && (
-          <button type="submit" className={btn} disabled={!trimmed || disabled}>
-            {action[0]!.toUpperCase() + action.slice(1)}
-          </button>
-        )}
-      </div>
+      {offered && (
+        <div className="absolute top-1 right-1">
+          <Tooltip label={`Ask ${AI_PROVIDER_INFO[offered].assistant}`} keys={ASK_KEYS}>
+            <button
+              type="button"
+              className="grid size-8 cursor-pointer place-items-center rounded-md text-accent hover:bg-accent/10"
+              // Keep the focus, and a phone's keyboard, where they are.
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={askOffered}
+              aria-label={`Ask ${AI_PROVIDER_INFO[offered].assistant}`}
+            >
+              <SparkIcon className="size-4" />
+            </button>
+          </Tooltip>
+        </div>
+      )}
+      {(touch || (onCancel && cancelButton)) && (
+        <div className="flex items-center justify-end gap-2">
+          {onCancel && (
+            <button type="button" className={btnSecondary} onClick={cancel}>
+              Cancel
+            </button>
+          )}
+          {touch && (
+            <button type="submit" className={btn} disabled={!trimmed || disabled}>
+              {action[0]!.toUpperCase() + action.slice(1)}
+            </button>
+          )}
+        </div>
+      )}
     </form>
   );
 }

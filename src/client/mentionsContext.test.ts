@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionAt, mentionOptions } from "./mentionsContext.js";
+import { askIn, mentionAt, mentionOptions } from "./mentionsContext.js";
 
 const m = {
   assistants: ["anthropic", "gemini"] as const,
@@ -11,6 +11,16 @@ const m = {
   undoable: new Set<string>(),
   undoAnswer: () => null,
 };
+
+describe("askIn", () => {
+  it("puts the assistant's name in front, once", () => {
+    expect(askIn("", "ollama")).toBe("@Ollama ");
+    expect(askIn("make this blue", "ollama")).toBe("@Ollama make this blue");
+    expect(askIn("@Ollama make this blue", "ollama")).toBe("@Ollama make this blue");
+    expect(askIn("make this blue, @ollama", "ollama")).toBe("make this blue, @ollama");
+    expect(askIn("@Claude check this", "openai")).toBe("@ChatGPT @Claude check this");
+  });
+});
 
 describe("mentionAt", () => {
   it("finds an @ being typed at the caret", () => {

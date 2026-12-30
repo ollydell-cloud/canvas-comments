@@ -4,12 +4,12 @@ import { textFileFor, type TextFile } from "./persistence.js";
 import {
   AI_PROVIDER_INFO,
   API_KEY_MAX,
-  type AiProvider,
+  type KeyedAi,
   type ApiKeyInfo,
   KEY_PROVIDER_INFO,
   type KeyProvider,
   customModels,
-  isAiProvider,
+  isKeyedAi,
   isKeyProvider,
   isModelId,
 } from "../shared/ai.js";
@@ -64,7 +64,7 @@ const info = ({ provider, hint, addedAt, checkedAt, model }: StoredKey): ApiKeyI
   hint,
   addedAt,
   checkedAt,
-  model: isAiProvider(provider) ? modelFor(provider, model) : null,
+  model: isKeyedAi(provider) ? modelFor(provider, model) : null,
 });
 /** Binds a ciphertext to its account and provider: one can't be moved to another account. */
 const aadOf = (accountId: string, provider: KeyProvider) => Buffer.from(`${accountId}\n${provider}`, "utf8");
@@ -86,7 +86,7 @@ export function cleanApiKey(provider: KeyProvider, value: unknown): string {
  * A model as chosen, checked: one the server offers for the provider (AI_MODELS), or for OpenRouter
  * any id that looks like one. Null asks for the default.
  */
-export function cleanModel(provider: AiProvider, value: unknown): string | null {
+export function cleanModel(provider: KeyedAi, value: unknown): string | null {
   if (value === null) return null;
   const id = typeof value === "string" ? value.trim() : "";
   if (!isModelId(id)) throw new ApiKeyError("That isn't a model id: letters, digits and . _ : / ~ - only, at most 100.");
@@ -168,12 +168,12 @@ export class ApiKeyStore {
   }
 
   /** The model an account's key answers with: its choice, or the default. */
-  model(accountId: string, provider: AiProvider): string {
+  model(accountId: string, provider: KeyedAi): string {
     return modelFor(provider, this.keys.get(ApiKeyStore.id(accountId, provider))?.model);
   }
 
   /** Chooses the model for an account's key (null: the default). Null if it has no key for the provider. */
-  setModel(accountId: string, provider: AiProvider, model: string | null): ApiKeyInfo | null {
+  setModel(accountId: string, provider: KeyedAi, model: string | null): ApiKeyInfo | null {
     const stored = this.keys.get(ApiKeyStore.id(accountId, provider));
     if (!stored) return null;
     if (model === null) delete stored.model;
@@ -282,7 +282,7 @@ export async function handleApiKeys(req: IncomingMessage, res: ServerResponse, u
     }
   }
   if (req.method === "PATCH") {
-    if (!isAiProvider(provider)) return (json(res, 404, { error: "There's no model to choose for this service." }), true);
+    if (!isKeyedAi(provider)) return (json(res, 404, { error: "There's no model to choose for this service." }), true);
     if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return (json(res, 415, { error: "Send JSON." }), true);
     try {
       const body = (await readJson(req)) as { model?: unknown } | null;

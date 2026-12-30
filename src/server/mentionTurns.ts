@@ -23,7 +23,8 @@ export interface Turn {
   threadId: string;
   /** The person it acts for, with their account's key. */
   author: string;
-  accountId: string;
+  /** Null for someone not signed in, who can ask only Ollama, and only where nobody can sign in. */
+  accountId: string | null;
   provider: AiProvider;
   /** The comment that mentioned it: the person's, or another assistant's reply. */
   commentId: string;

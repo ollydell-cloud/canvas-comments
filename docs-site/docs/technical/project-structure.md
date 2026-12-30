@@ -13,7 +13,7 @@ sidebar_label: Project structure
 │   │   ├── airports.ts        AIRPORTS: the airports an aircraft widget can show, written by scripts/airports.mjs (don't edit)
 │   │   ├── pictures.ts        initialSize(): a new picture's size on the canvas
 │   │   ├── airportSearch.ts   searchAirports(): finding airports by city, name, code or country; countryName(). For the app and the assistants' tools
-│   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has)
+│   │   ├── config.ts          ClientConfig: the settings the browser gets from GET /api/config (the feeds whose keys the server has, who can ask Ollama)
 │   │   ├── canvasItems.ts     Positions and sizes of every canvas type's items (used by items.tsx, robots.ts and seed.ts)
 │   │   ├── checklist.ts       A checklist's height from its tasks, and each canvas type's starting checklists
 │   │   ├── polyline.ts        Google's encoded polylines: encodePolyline(), decodePolyline() (route shapes)
@@ -31,7 +31,7 @@ sidebar_label: Project structure
 │   │   ├── video.ts           Video links shared by client and server: parseVideoLink() (which sites, the canonical link), videoEmbed(), videoPoster(), videoName()
 │   │   ├── video.test.ts      Tests for reading video links
 │   │   ├── stroke.test.ts     Tests for the line maths
-│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter): mentionedProviders() for the server, mentionParts() for highlighting
+│   │   ├── mentions.ts        Mentions of the assistants in a comment (@Claude, @ChatGPT, @Gemini, @OpenRouter, @Ollama): mentionedProviders() for the server, mentionParts() for highlighting
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
@@ -77,6 +77,9 @@ sidebar_label: Project structure
 │   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
 │   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI, Gemini and OpenRouter with a person's key and model: answer(), checkKey(), modelFor() (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
+│   │   ├── ollama.ts          Asking the server's own Ollama (OLLAMA_*): ollamaSettings(), answerWithOllama(), and what's cut to fit its model (fitMessages())
+│   │   ├── ollama.test.ts     Tests for its settings, what's cut, its requests, tool calls and problems, against a fake fetch
+│   │   ├── ollamaAnswers.test.ts Tests for who can ask it, on a real server with a stand-in for it
 │   │   ├── videos.test.ts     Tests for the video rules
 │   │   ├── images.ts          Picture rules: an uploaded file's type by its first bytes (imageFileType(), SVG refused), names, sizes, create, change, and IMAGE_RULES for sharedItems.ts
 │   │   ├── images.test.ts     Tests for the picture rules

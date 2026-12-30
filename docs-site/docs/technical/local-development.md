@@ -35,6 +35,10 @@ Open http://localhost:5173. To see realtime behaviour, open a second window, and
 
 Comments are saved to `./data/threads/`, canvases to `./data/canvases/`, their thumbnails to `./data/thumbnails/`, uploaded pictures' files to `./data/uploads/`, their history to `./data/history/` and deleted comments (kept a day, for undo) to `./data/trash/`, which git ignores. Delete these folders to start fresh; the default canvas is created again on the next start.
 
+## Ask an AI model on your own computer
+
+With [Ollama](https://ollama.com) running, put `OLLAMA_URL=http://localhost:11434` in `.env`. The AI assistant then answers with your own model, without a key, an account or any cost. See [AI assistant, Ollama](ai-assistant.md#ollama).
+
 ## Run a local Postgres
 
 The server saves to JSON files unless `STORAGE=postgres` is set (then `DATABASE_URL` is required). Put both in `.env` to develop against a local database (see DECISIONS.md, 160):
@@ -233,6 +237,7 @@ All are optional. Locally, put them in a `.env` file at the project's root, one 
 | `FEEDS_TOKEN` | Not set | The shared secret between the two: the feeds service refuses requests without it when it's set, and the canvas server sends it. Set the same value on both |
 | `SESSION_SECRET` | Not set | At least 32 random characters: signs the sign-in cookies. Without it no sign-in button shows. Changing it signs everyone out |
 | `KEYS_SECRET` | Not set | At least 32 random characters: encrypts people's own AI API keys and turns on **API keys** and asking [AI assistants](ai-assistant.md). Needs sign-in set up. Use a different one from production's; changing it makes the stored keys unreadable |
+| `OLLAMA_URL` | Not set | Your own [Ollama](ai-assistant.md#ollama), such as `http://localhost:11434`: the AI assistant can then answer with it, with no key or sign-in. `OLLAMA_MODEL` (without it, the model last pulled), `OLLAMA_CONTEXT` (`32768`), `OLLAMA_THREADS` and `OLLAMA_API_KEY` go with it |
 | `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI`, `AI_MODEL_OPENROUTER` | `claude-haiku-5-5`, `gpt-6-luna`, `gemini-3.5-flash-lite`, `anthropic/claude-haiku-5.5` | The model each provider answers AI assistants with for people who haven't chosen one (see [AI assistant and API keys](ai-assistant.md#setup)) |
 | `TRIPO_MODEL`, `TRIPO_API_URL` | `v3.5-20261108`, `https://openapi.tripo3d.ai/v3` | Which of Tripo's models makes new 3D models, and its API's address (see [Making 3D models](ai-assistant.md#making-3d-models)) |
 | `OAUTH_TEST_ISSUER` | Not set | Tests only: a fake provider on `http://localhost:<port>` or `http://127.0.0.1:<port>` replaces Google's and GitHub's addresses (`/<provider>/authorize`, `/token`, and `/userinfo` or `/user`). Any other address is ignored |
@@ -276,7 +281,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 - **Whole canvases** have one too, `canvasMessages.test.ts`: making, copying, renaming, locking and deleting them, their look and thumbnail. `server.filesWith(text)` lists the files in the data folder that mention something, such as a canvas's id, to check that deleting leaves nothing. A new kind of stored data belongs in its test of deleting.
 - **Someone signed in** connects with `server.signedIn(name, canvasId)`, after `server.tokens()` has made their account.
 - **Helpers** are in `src/server/testkit.ts`: `TestServer.start()`, `server.person(name, canvasId)` with `ask()`, which waits for a request's answer, `sees()`, which waits for a message, and `settled()`, and `server.assistant(token)` with `call()`.
-- **AI services:** `TestServer.start({ ai: await FakeAi.start() })` answers for OpenRouter and OpenAI as the test tells it to (`ai.answer`), and keeps what they were asked. People from `server.tokens()` then have a made-up key, so a comment with `@OpenRouter` gets a whole answer, with its tool calls.
+- **AI services:** `TestServer.start({ ai: await FakeAi.start() })` answers for OpenRouter and OpenAI as the test tells it to (`ai.answer`), and keeps what they were asked. People from `server.tokens()` then have a made-up key, so a comment with `@OpenRouter` gets a whole answer, with its tool calls. It's an Ollama too, for a server started with its address: `TestServer.start({ env: { OLLAMA_URL: ai.url } })`.
 - **Answered isn't finished:** the server answers a change before it has written the history and laid out frames. Wait for what you check with `sees()`, or with `settled()` to check that something wasn't sent.
 - **Tidying up:** `server.clear()` runs after each test and deletes the canvases it made with `server.canvas()`, since a server holds only so many.
 - **Rate limits** are real: each person has an address of their own, and each test with an assistant a signed-in owner of its own.

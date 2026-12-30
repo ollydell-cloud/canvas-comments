@@ -89,7 +89,7 @@ import { useApiKeys } from "./useApiKeys.js";
 import { MentionsContext, useMyAgents } from "./mentionsContext.js";
 import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
-import { type AiProvider, isAiProvider } from "../shared/ai.js";
+import { type AiProvider, type KeyedAi, isKeyedAi } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
 import { CopyDrag } from "./canvas/CopyDrag.js";
 import { StrokePreview, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
@@ -365,7 +365,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   /** The layers panel, each person's own to open. */
   const [showLayers, setShowLayers] = useState(false);
   const toggleLayers = useCallback(() => setShowLayers((v) => !v), []);
-  const [keysFor, setKeysFor] = useState<AiProvider | null>(null);
+  const [keysFor, setKeysFor] = useState<KeyedAi | null>(null);
 
   const selected = rt.threads.find((t) => t.id === selectedId) ?? null;
   // In Pinned view, the open thread is a card beside its pin; threads without a pin stay in the panel.
@@ -1052,15 +1052,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- AI assistants ----------
   const config = useConfig();
   const apiKeys = useApiKeys(signedIn && config.apiKeys);
-  // The keys that answer questions: not one for making 3D models, which the assistant uses by itself.
-  const answering = useMemo(() => apiKeys?.flatMap((k) => (isAiProvider(k.provider) ? [k.provider] : [])) ?? null, [apiKeys]);
-  const asking = useMemo(() => ({ available: config.apiKeys, signedIn, providers: answering }), [config.apiKeys, signedIn, answering]);
+  const withOllama = config.ollama === "anyone" || (config.ollama === "signed-in" && signedIn);
+  // Who I can ask: those I have a key for (not one for making 3D models, which the assistant uses by itself), and first the server's Ollama, which costs me nothing. Null until my keys are known.
+  const answering = useMemo((): readonly AiProvider[] | null => {
+    if (signedIn && config.apiKeys && !apiKeys) return null;
+    return [...(withOllama ? (["ollama"] as const) : []), ...(apiKeys ?? []).flatMap((k) => (isKeyedAi(k.provider) ? [k.provider] : []))];
+  }, [apiKeys, config.apiKeys, signedIn, withOllama]);
+  const asking = useMemo(
+    () => ({ available: config.apiKeys, ollama: config.ollama !== null, signedIn, providers: answering }),
+    [config.apiKeys, config.ollama, signedIn, answering],
+  );
   const sendRequest = rt.request;
   const myAgents = useMyAgents(signedIn);
-  // What a comment box offers after "@": my assistants (the providers I have a key for) and who's here; and Stop for my mentions.
+  // What a comment box offers after "@": my assistants (the providers I have a key for, and Ollama) and who's here; and Stop for my mentions.
   const mentionables = useMemo(
     () => ({
-      assistants: (config.apiKeys && answering) || [],
+      assistants: answering ?? [],
       agents: myAgents,
       people: rt.online.filter((name) => name !== author && !isAssistantName(name)),
       me: author,
@@ -1069,7 +1076,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       undoable: rt.undoable,
       undoAnswer: rt.undoAnswer,
     }),
-    [config.apiKeys, answering, myAgents, rt.online, rt.turnsWaiting, rt.undoable, rt.undoAnswer, author, sendRequest],
+    [answering, myAgents, rt.online, rt.turnsWaiting, rt.undoable, rt.undoAnswer, author, sendRequest],
   );
   // Its conversation is the canvas's, not something on it: changes to it go straight to the server, outside undo.
   const { request } = rt;

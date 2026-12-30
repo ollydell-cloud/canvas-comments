@@ -2081,6 +2081,23 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to make copies like this by hand, see what differs, or choose together.
 
+### 175. Ollama: set up by whoever runs the server, for everyone
+
+**Decision:** The AI assistant can answer with an [Ollama](https://ollama.com) the server's owner hosts: on their computer in development, on Railway beside the app, or elsewhere. It's set with environment variables. How: `docs-site/docs/technical/ai-assistant.md`, Ollama.
+
+**Why:**
+- **Not an address people type,** as they do keys: the server would then open addresses on its own private network for anyone who asks.
+- **Only signed-in people, where there's sign-in:** the computer's time is the owner's, and an open app would give it to everyone. In development nobody can sign in, so anyone may ask: trying the assistant takes no account, key or money.
+- **Ollama's own API, not its OpenAI-style one,** which would have reused OpenRouter's code: that one can't set how much the model holds, and Ollama's default (4,096 tokens on most computers) is less than a third of the tools' descriptions.
+- **Cut to fit here:** Ollama drops what's too long in silence, and an answer about half a canvas looks like one about all of it. Now the model is told what's missing, and Ollama refuses the rest.
+- **All the tools or none:** a shorter list for small models would be a second one to keep right, and they'd get most changes wrong anyway.
+
+- **First where there's a choice:** a comment box's **Ask** button and the panel start with Ollama where the server has it, before services people have keys for. It costs the person nothing, and whoever runs the server chose to have it.
+
+**Cost:** Railway has no graphics cards, so only small models are quick enough there, for questions rather than changes. One model for everyone, with no choice in the app. Checked with the real Ollama (0.40.26) and a tiny model made for the test, which shows that the two understand each other, not how well any real model does.
+
+**Revisit when:** people want to choose between models, or small models get good at calling tools.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
