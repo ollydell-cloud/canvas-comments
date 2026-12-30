@@ -101,7 +101,7 @@ it("a web page's own names for its colours come with it, and go with one Undo", 
 
   await ada.keyboard.press("ControlOrMeta+z");
   await expect.poll(names).toEqual([]);
-  expect(await ada.locator("[data-shape]").count()).toBe(0);
+  await expect.poll(() => ada.locator("[data-shape]").count()).toBe(0);
   await ada.keyboard.press("ControlOrMeta+Shift+z");
   await expect.poll(names).toEqual(all);
 });
