@@ -4246,6 +4246,11 @@ const CANVAS_SERVER: CanvasServer<Asker> = {
 const ITEM_SERVER: ItemServer<Asker, McpItem> = {
   requireCanvas: ({ ws }) => currentCanvas(ws),
   saveCanvas: (canvas) => canvases.save(canvas),
+  tellCanvas(canvas) {
+    broadcast({ type: "canvas.upsert", canvas }, canvas.id);
+    broadcastCanvases();
+  },
+  shapesOn: (canvasId) => shapes.liveItems(canvasId),
   shared: SHARED,
   shapes: sharedShapes,
   models: { require: (canvasId, id) => sharedModels.require(canvasId, id), store: models },

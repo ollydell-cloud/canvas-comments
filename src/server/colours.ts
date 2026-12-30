@@ -1,5 +1,5 @@
-import { type Canvas, LIMITS, type NamedColour, SHAPE_COLOR } from "../shared/protocol.js";
-import { byName, COLOUR_FIELDS, type ColourField, NAME_FIELD, type NameField, sameName } from "../shared/colours.js";
+import { type Canvas, LIMITS, type NamedColour, type Shape, SHAPE_COLOR } from "../shared/protocol.js";
+import { byName, COLOUR_FIELDS, type ColourField, NAME_FIELD, type NameField, sameName, usesOf } from "../shared/colours.js";
 import { CONTROL_CHARS, UserError } from "./threads.js";
 
 /** Rules for a canvas's named colours (shared/colours.ts): colour.put and colour.delete, and those in a canvas file. */
@@ -38,6 +38,34 @@ export function putColour(canvas: Canvas, colour: NamedColour): { change: Colour
   );
   canvas.colours = from ? canvas.colours.map((c) => (c === from ? colour : c)) : [...canvas.colours, colour];
   return { change: !from ? "colour.added" : from.value !== colour.value ? "colour.changed" : "colour.renamed", from };
+}
+
+/**
+ * A canvas's named colours with those that came with items, as a web page's do. One that can't be there, as its name is another's
+ * by now or the canvas is full, is left out: what has it keeps the plain colour. Null when there's nothing to add.
+ */
+export function withBrought(now: readonly NamedColour[], brought: readonly NamedColour[]): NamedColour[] | null {
+  const colours = [...now];
+  for (const colour of brought) {
+    const fits = colours.length < LIMITS.coloursMax && !colours.some((c) => c.id === colour.id || sameName(c.name, colour.name));
+    if (fits) colours.push(colour);
+  }
+  return colours.length > now.length ? colours : null;
+}
+
+/** A canvas's named colours without those of `ids` that no shape or frame uses any more. Null when they all stay. */
+export function withoutUnused(now: readonly NamedColour[], ids: readonly unknown[], shapes: readonly Shape[]): NamedColour[] | null {
+  const uses = usesOf(shapes, now);
+  const inFrames = new Set(shapes.flatMap((s) => Object.keys(s.ownColours ?? {})));
+  const colours = now.filter((c) => !ids.includes(c.id) || uses.get(c.id)! > 0 || inFrames.has(c.id));
+  return colours.length < now.length ? colours : null;
+}
+
+/** The named colours that come with several items (items.create, items.restore). */
+export function cleanBrought(value: unknown): NamedColour[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > LIMITS.coloursMax) throw new UserError(`At most ${LIMITS.coloursMax} named colours can come with items.`);
+  return value.map(cleanNamedColour);
 }
 
 /** The named colour an assistant means by its name, whatever the capitals. */

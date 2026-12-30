@@ -5,9 +5,11 @@ import {
   type HistoryType,
   type ItemPlacementChange,
   LIMITS,
+  type NamedColour,
   type NewItemMessage,
   type ServerMessage,
 } from "../shared/protocol.js";
+import { cleanBrought, withBrought, withoutUnused } from "./colours.js";
 import { cleanFlagChanges, type FlagsChanged, setFlags } from "./flags.js";
 import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, type ItemKind, itemMessage, makeEach, updateMessage } from "./items.js";
 import { cleanExtractParts, cleanModelFields, cleanModelIds, extractModel, modelSubject, publicModel, type StoredModel } from "./models.js";
@@ -56,6 +58,10 @@ export interface ItemServer<To, Made> {
   /** The canvas they're on, to change it: refuses if there's none, or it's locked and not theirs. */
   requireCanvas(to: To): Canvas;
   saveCanvas(canvas: Canvas): Promise<void>;
+  /** Sends the canvas to everyone on it, answering nobody. */
+  tellCanvas(canvas: Canvas): void;
+  /** The canvas's shapes that aren't deleted. */
+  shapesOn(canvasId: string): StoredShape[];
   /** One path for each kind of item, for changing, deleting and bringing back one. */
   readonly shared: Readonly<Record<SharedKind, { handle(canvasId: string, msg: { type: string }, author: string, to: To): Promise<void> }>>;
   readonly shapes: Pick<SharedItems<StoredShape, To>, "require" | "update">;
@@ -88,6 +94,14 @@ export interface ItemServer<To, Made> {
   recordErased(stroke: StoredStroke, author: string, at: string): Promise<void>;
 }
 
+/** The canvas's named colours after some came or went with items: the items are what the answer and the history are about. */
+async function saveColours<To, Made>(server: ItemServer<To, Made>, canvas: Canvas, colours: NamedColour[] | null): Promise<void> {
+  if (!colours) return;
+  canvas.colours = colours;
+  await server.saveCanvas(canvas);
+  server.tellCanvas(canvas);
+}
+
 /** Does one message, or throws a UserError that says why not. One that changes nothing and sends nothing is answered with "ok" by the caller. */
 export async function handleItemMessage<To, Made>(server: ItemServer<To, Made>, msg: ItemMessage, author: string, to: To): Promise<void> {
   if (isNew(msg)) {
@@ -97,8 +111,10 @@ export async function handleItemMessage<To, Made>(server: ItemServer<To, Made>, 
   switch (msg.type) {
     case "items.create": {
       const canvas = server.requireCanvas(to);
+      const colours = cleanBrought(msg.colours);
       const made = await makeEach(cleanNewItems(msg.items), (item) => server.make(canvas.id, author, item));
-      return server.add(canvas.id, author, made, to, true);
+      await server.add(canvas.id, author, made, to, true);
+      return saveColours(server, canvas, withBrought(canvas.colours, colours));
     }
     case "items.update": {
       const canvas = server.requireCanvas(to);
@@ -117,6 +133,7 @@ export async function handleItemMessage<To, Made>(server: ItemServer<To, Made>, 
     case "items.restore": {
       const canvas = server.requireCanvas(to);
       const ids = cleanItemIds(msg.itemIds);
+      const colours = msg.type === "items.restore" ? cleanBrought(msg.colours) : [];
       const action = msg.type === "items.delete" ? "delete" : "restore";
       const done = await forEachItem(ids, async (id) => {
         const found = server.kindOf(canvas.id, id);
@@ -125,7 +142,9 @@ export async function handleItemMessage<To, Made>(server: ItemServer<To, Made>, 
         return true;
       });
       if (done === 0 && action === "delete") throw new UserError("Those items no longer exist.");
-      return;
+      if (msg.type === "items.restore") return saveColours(server, canvas, withBrought(canvas.colours, colours));
+      const theirs = Array.isArray(msg.colourIds) ? msg.colourIds.slice(0, LIMITS.coloursMax) : [];
+      return saveColours(server, canvas, theirs.length > 0 ? withoutUnused(canvas.colours, theirs, server.shapesOn(canvas.id)) : null);
     }
     case "items.flags": {
       const canvas = server.requireCanvas(to);

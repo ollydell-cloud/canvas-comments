@@ -1618,7 +1618,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         `Names colours, as ${author}, and changes them in one place, for every shape, text, line and frame that uses them, in one change. ` +
         "Use it to recolour a design instead of changing its items. " +
         "A new name is taken by everything that has its color now, so nothing looks different until you change it: " +
-        'name what it\'s for, such as "Brand", "Text" or "Card", not how it looks. ' +
+        'name what it\'s for, such as "Page", "Text" or "Button", never how it looks: a "White" that turns dark is wrong. ' +
         "If anything is wrong, nothing is changed. Answers the canvas's colours, how many shapes took a name (named), and how many are locked or being worked on (left).",
       inputSchema: {
         canvasId,

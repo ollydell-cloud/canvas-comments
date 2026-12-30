@@ -2185,6 +2185,7 @@ components:
                 - $ref: "#/components/messages/widgetCreate/payload"
                 - $ref: "#/components/messages/modelCreate/payload"
                 - $ref: "#/components/messages/strokeCreate/payload"
+          colours: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/NamedColour" }, description: Named colours that come with the items. One whose name or id the canvas has by now is left out. }
           requestId: { $ref: "#/components/schemas/RequestId" }
     itemsUpdate:
       name: items.update
@@ -2228,6 +2229,7 @@ components:
         properties:
           type: { const: items.delete }
           itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          colourIds: { type: array, maxItems: 50, items: { type: string }, description: Named colours that came with the items. Those that nothing uses are deleted too. }
           requestId: { $ref: "#/components/schemas/RequestId" }
     itemsRestore:
       name: items.restore
@@ -2240,6 +2242,7 @@ components:
         properties:
           type: { const: items.restore }
           itemIds: { type: array, minItems: 1, maxItems: 500, uniqueItems: true, items: { $ref: "#/components/schemas/Id" } }
+          colours: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/NamedColour" }, description: Named colours that went with the items. One whose name or id the canvas has by now is left out. }
           requestId: { $ref: "#/components/schemas/RequestId" }
     frameLayout:
       name: frame.layout

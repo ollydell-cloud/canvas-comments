@@ -51,6 +51,7 @@ Give a colour a name, such as “Brand”, and you can change it in one place fo
 - **Change it:** choose **Change Brand…** in the editor, or open [Layers](layers.md#colours), and pick another colour. Everything that uses it changes, for everyone, [linked copies](#components) too.
 - **Stop using it:** give the shape another colour. Only that shape changes.
 - **Change it in one frame only:** [below](#a-frames-own-colours).
+- **From a web page:** a page you [add](#add-a-web-page) often brings names for its colours.
 - **Delete it** in Layers: what uses it keeps the colour it has. **Undo** brings the name back.
 
 A canvas can have 50, and they stay on it: a copy of the canvas gets its own, and so does one [saved as a file](canvases.md). Notes, highlighter lines and 3D models have their own colours.
@@ -148,11 +149,14 @@ Put a page you have on a canvas, to comment on it together or try out changes. I
 
 One **Undo** takes the whole page away again.
 
+If the website has names for its colours, such as “Brand” or “Page background”, they come along as [named colours](#named-colours). To try the page in other colours, change them in one place: select its frame and choose **Colours in this frame**.
+
 To try out ideas, ask an [AI assistant](ai-assistants.md#what-it-can-do-with-an-access-token) for a few versions of the page. They appear beside it, to compare and comment on.
 
 - **For a page that's online, use its address.** A copy saved from your browser often loses its look and its pictures, because they stay on the website. A file works well when everything is in it, as in one from **Download as HTML** or one an assistant made for you.
 - **If a website can't be read,** the dialog says why. Some keep apps out, and some show nothing before you sign in.
 - **A grey box** shows where a picture couldn't be fetched.
+- **Colours without a name:** not every website has names for its colours. You can [name them yourself](#named-colours).
 - **It's a copy.** Changes on the canvas don't change the website, and changes to the website don't reach the canvas.
 - **What isn't kept:** fonts, shadows and videos. A background that goes from one colour to another gets the first. Bold words and links inside a sentence look like the rest of it.
 - **Rows and columns:** where things on the page are in an even row or column, their frame gets a [row or column](#rows-and-columns) too, so the rest makes room when you change something. Everything else is placed exactly where it was.
