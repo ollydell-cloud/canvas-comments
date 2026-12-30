@@ -1,6 +1,7 @@
 import { createContext, use, useEffect, useState } from "react";
 import type { AccessToken, Typing } from "../shared/protocol.js";
-import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
+import { AI_PROVIDER_INFO, type AiProvider, type ApiKeyInfo, isKeyedAi } from "../shared/ai.js";
+import type { ClientConfig } from "../shared/config.js";
 import { mentionedProviders } from "../shared/mentions.js";
 
 /**
@@ -8,7 +9,7 @@ import { mentionedProviders } from "../shared/mentions.js";
  * answering one of my mentions. Provided by `Board` in App.tsx; null elsewhere (no list, no Stop).
  */
 export interface Mentionables {
-  /** The assistants I can ask: Ollama where the server has one, then the providers I have an API key for. The first is the one a comment box offers. */
+  /** The assistants I can ask: the providers I have an API key for, then Ollama where the server has one. The first is the one a comment box offers. */
   assistants: readonly AiProvider[];
   /** My own agents, by their tokens' handles (`@Cursor`), for get_mentions. */
   agents: readonly { handle: string; name: string }[];
@@ -28,6 +29,16 @@ export interface Mentionables {
 export const MentionsContext = createContext<Mentionables | null>(null);
 
 export const useMentionables = () => use(MentionsContext);
+
+/**
+ * Who I can ask, the one to start with first: the services I have a key for (not one for making 3D
+ * models, which the assistant uses by itself), then the server's Ollama. Its model is often a small one,
+ * slower and unable to change a canvas, so it's for those without a key (DECISIONS.md, 175).
+ */
+export const whoIAsk = (keys: readonly Pick<ApiKeyInfo, "provider">[], ollama: ClientConfig["ollama"], signedIn: boolean): AiProvider[] => [
+  ...keys.flatMap((k) => (isKeyedAi(k.provider) ? [k.provider] : [])),
+  ...(ollama === "anyone" || (ollama === "signed-in" && signedIn) ? (["ollama"] as const) : []),
+];
 
 /** A comment that asks an assistant: with its name in front ("@Ollama "), unless it mentions it already. */
 export const askIn = (body: string, assistant: AiProvider): string =>

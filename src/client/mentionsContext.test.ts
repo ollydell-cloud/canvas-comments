@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askIn, mentionAt, mentionOptions } from "./mentionsContext.js";
+import { askIn, mentionAt, mentionOptions, whoIAsk } from "./mentionsContext.js";
 
 const m = {
   assistants: ["anthropic", "gemini"] as const,
@@ -11,6 +11,21 @@ const m = {
   undoable: new Set<string>(),
   undoAnswer: () => null,
 };
+
+describe("whoIAsk", () => {
+  const keys = [{ provider: "tripo" }, { provider: "openai" }, { provider: "anthropic" }] as const;
+
+  it("starts with the services I have a key for, and has the server's Ollama last", () => {
+    expect(whoIAsk(keys, "signed-in", true)).toEqual(["openai", "anthropic", "ollama"]);
+    expect(whoIAsk([], "signed-in", true)).toEqual(["ollama"]);
+    expect(whoIAsk(keys, null, true)).toEqual(["openai", "anthropic"]);
+  });
+
+  it("has Ollama for those who haven't signed in only where anyone may ask it", () => {
+    expect(whoIAsk([], "signed-in", false)).toEqual([]);
+    expect(whoIAsk([], "anyone", false)).toEqual(["ollama"]);
+  });
+});
 
 describe("askIn", () => {
   it("puts the assistant's name in front, once", () => {

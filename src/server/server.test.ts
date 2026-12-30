@@ -1412,12 +1412,13 @@ describe("stretching, wrapping and a fixed length", () => {
 
     // A person makes the page narrower, and undoes it.
     const { id } = (await shapesOn(canvasId)).get("Page")!;
+    // Everything in it moves one after another, which on a busy machine can pause for longer than settled() waits.
+    const laidOut = { timeout: 5000, interval: 50 };
     await bo.ask(about("shape", "update", id, { w: 300 }));
-    await bo.settled();
-    expect((await boxesOn(canvasId)).D).toEqual([30, 420, 240, 100]);
+    await expect.poll(async () => (await boxesOn(canvasId)).D, laidOut).toEqual([30, 420, 240, 100]);
+    await expect.poll(async () => (await boxesOn(canvasId)).Footer, laidOut).toEqual([20, 540, 260, 40]);
     await bo.ask(about("shape", "update", id, { w: 720 }));
-    await bo.settled();
-    expect(await boxesOn(canvasId)).toEqual(page);
+    await expect.poll(() => boxesOn(canvasId), laidOut).toEqual(page);
 
     // The assistant takes the layout away: each gets its own size back, and undoing that stretches them again.
     await assistant.call("update_item", { canvasId, itemId: id, layout: { align: "start" } });

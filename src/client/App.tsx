@@ -86,10 +86,10 @@ import { LayersButton, LayersPanel } from "./LayersPanel.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
-import { MentionsContext, useMyAgents } from "./mentionsContext.js";
+import { MentionsContext, useMyAgents, whoIAsk } from "./mentionsContext.js";
 import { isAssistantName } from "../shared/mentions.js";
 import { useConfig } from "./config.js";
-import { type AiProvider, type KeyedAi, isKeyedAi } from "../shared/ai.js";
+import { type AiProvider, type KeyedAi } from "../shared/ai.js";
 import { VideoLinkDialog } from "./VideoLinkDialog.js";
 import { CopyDrag } from "./canvas/CopyDrag.js";
 import { StrokePreview, StrokesLayer, strokeItems as strokesAsItems } from "./canvas/Strokes.js";
@@ -1052,12 +1052,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   // ---------- AI assistants ----------
   const config = useConfig();
   const apiKeys = useApiKeys(signedIn && config.apiKeys);
-  const withOllama = config.ollama === "anyone" || (config.ollama === "signed-in" && signedIn);
-  // Who I can ask: those I have a key for (not one for making 3D models, which the assistant uses by itself), and first the server's Ollama, which costs me nothing. Null until my keys are known.
-  const answering = useMemo((): readonly AiProvider[] | null => {
-    if (signedIn && config.apiKeys && !apiKeys) return null;
-    return [...(withOllama ? (["ollama"] as const) : []), ...(apiKeys ?? []).flatMap((k) => (isKeyedAi(k.provider) ? [k.provider] : []))];
-  }, [apiKeys, config.apiKeys, signedIn, withOllama]);
+  // Null until my keys are known.
+  const answering = useMemo(
+    () => (signedIn && config.apiKeys && !apiKeys ? null : whoIAsk(apiKeys ?? [], config.ollama, signedIn)),
+    [apiKeys, config.apiKeys, config.ollama, signedIn],
+  );
   const asking = useMemo(
     () => ({ available: config.apiKeys, ollama: config.ollama !== null, signedIn, providers: answering }),
     [config.apiKeys, config.ollama, signedIn, answering],
