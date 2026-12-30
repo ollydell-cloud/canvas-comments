@@ -274,6 +274,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [filter, setFilter] = useState<Filter>("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const draftCancelled = useRef(false);
+  const cancelDraft = () => {
+    draftCancelled.current = true;
+    setDraft(null);
+  };
+  // The canvas may have moved to show the box: back to where it was when that's cancelled.
+  const drafting = draft !== null;
+  useEffect(() => {
+    if (!drafting) canvas.current?.endReveal(draftCancelled.current);
+    draftCancelled.current = false;
+  }, [drafting]);
   const canvas = useRef<CanvasHandle>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -474,7 +485,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     if (e.key === "Escape") {
       if (e.defaultPrevented) return; // used for a note or tool
       if (moving) setMoving(null);
-      else if (draft) setDraft(null);
+      else if (draft) cancelDraft();
       else if (playback) setPlayback(null);
       else if (selectedId) setSelectedId(null);
       // Over the canvas (narrow screens), the panel closes too.
@@ -1777,7 +1788,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
         <PersonContext value={setPerson}>
           <MentionsContext value={mentionables}>
             <div className="flex h-dvh flex-col">
-              <header className="z-10 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:gap-y-1.5 compact:py-2">
+              <header className="z-40 flex flex-wrap items-center justify-between gap-3 border-b border-line bg-card px-4 py-2.5 compact:gap-y-1.5 compact:py-2">
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
                   <Tooltip side="bottom" label="Dashboard" detail="All canvases">
                     <Link href={DASHBOARD} className="shrink-0 text-muted hover:text-accent">
@@ -2126,7 +2137,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onSelect={selectPin}
                         draft={draft}
                         onDraftSubmit={createThread}
-                        onDraftCancel={() => setDraft(null)}
+                        onDraftCancel={cancelDraft}
                         disabled={!connected}
                         onReveal={(rect) => canvas.current?.revealRect(rect)}
                         me={author}

@@ -132,6 +132,8 @@ const ANCHORED_GAP = 12;
 const PIN_SIZE = 32;
 // Top clears the rolled-up comments panel (Pinned view); bottom the zoom and playback controls; left the tools.
 const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 72 };
+/** The left margin: on low phones the tools are in two columns, and in three on their side (`small-phone` and `short` in styles.css). */
+const leftMargin = () => (window.innerHeight <= 500 ? 130 : window.innerWidth < 640 && window.innerHeight <= 720 ? 108 : REVEAL_MARGIN.left);
 
 /**
  * How far to pan so a rectangle (in viewport coordinates) is inside the viewport's margins:
@@ -143,7 +145,7 @@ function revealShift(left: number, top: number, width: number, height: number, v
   const shift = (start: number, size: number, min: number, max: number) =>
     start < min || size > max - min ? min - start : start + size > max ? max - (start + size) : 0;
   return {
-    dx: shift(left, width, REVEAL_MARGIN.left, view.width - REVEAL_MARGIN.right),
+    dx: shift(left, width, leftMargin(), view.width - REVEAL_MARGIN.right),
     dy: shift(top, height, REVEAL_MARGIN.top, view.height - REVEAL_MARGIN.bottom),
   };
 }
@@ -159,6 +161,8 @@ export interface CanvasHandle {
   focus(x: number, y: number, zoom?: number | null): void;
   /** Pans just enough to bring a screen rectangle fully into view; doesn't move if it already is. */
   revealRect(rect: DOMRect): void;
+  /** What revealRect() was for has closed. `back`: to where the canvas was before, unless it has been moved since. */
+  endReveal(back: boolean): void;
   /** Brings a world rectangle fully into view: doesn't move if it already is, pans if it fits, else zooms out to fit it (revealBounds()). */
   reveal(bounds: Rect): void;
   /** A picture of the items, without comments, as a data URL (see thumbnail.ts). Null on a blank canvas, or if it fails. */
@@ -591,6 +595,14 @@ export function InfiniteCanvas({
     [],
   );
 
+  /** Where revealRect() moved the canvas, and from where. */
+  const revealed = useRef<{ from: Camera; to: Camera } | null>(null);
+  /** Whether the canvas is there, or on its way. */
+  const isAt = useCallback((place: Camera) => {
+    const { x, y, zoom } = animation.current?.target ?? camera.current;
+    return Math.abs(x - place.x) < 1 && Math.abs(y - place.y) < 1 && Math.abs(zoom - place.zoom) < 0.001;
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -603,7 +615,16 @@ export function InfiniteCanvas({
         const v = viewRect.current;
         const { dx, dy } = revealShift(rect.left - v.left, rect.top - v.top, rect.width, rect.height, v);
         const c = camera.current;
-        if (Math.abs(dx) > 1 || Math.abs(dy) > 1) animateTo({ ...c, x: c.x + dx, y: c.y + dy });
+        if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+        const to = { ...c, x: c.x + dx, y: c.y + dy };
+        // Moved again, as the box was: still from the first place, if nobody has moved the canvas in between.
+        revealed.current = { from: revealed.current && isAt(revealed.current.to) ? revealed.current.from : c, to };
+        animateTo(to);
+      },
+      endReveal(back) {
+        const was = revealed.current;
+        revealed.current = null;
+        if (back && was && isAt(was.to)) animateTo(was.from);
       },
       reveal(bounds) {
         const { w, h } = sizeOf(viewRect.current);
@@ -628,7 +649,7 @@ export function InfiniteCanvas({
         return { x: (v.width / 2 - c.x) / c.zoom, y: (v.height / 2 - c.y) / c.zoom, zoom: c.zoom };
       },
     }),
-    [animateTo, items, world],
+    [animateTo, isAt, items, world],
   );
 
   // Start with every item in view: once, not each time a note is added or moved (adding one
@@ -958,7 +979,17 @@ export function InfiniteCanvas({
     if (!p || p.moved || p.multi || e.type !== "pointerup" || e.button !== 0) return;
     const r = viewRect.current;
     const c = camera.current;
+    tapped.current = e.pointerType === "touch" ? { focused: document.activeElement } : null;
     onCanvasClick?.({ x: (e.clientX - r.left - c.x) / c.zoom, y: (e.clientY - r.top - c.y) / c.zoom, zoom: c.zoom });
+  };
+
+  /** A tap on the canvas that hasn't ended yet, with what had the focus before it did anything. */
+  const tapped = useRef<{ focused: Element | null } | null>(null);
+  /** After a tap, browsers also send a mouse press there. If the tap opened a box to write in, it would take the focus back, or press a button of the box that's under the finger by now. */
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const now = document.activeElement;
+    if (tapped.current && now !== tapped.current.focused && now instanceof HTMLTextAreaElement && e.cancelable) e.preventDefault();
+    tapped.current = null;
   };
 
   // ---------- Minimap input: press to go there (animated), drag to pan ----------
@@ -1015,6 +1046,7 @@ export function InfiniteCanvas({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
+        onTouchEnd={onTouchEnd}
         onPointerLeave={onPointerLeave}
         // The camera does all movement; undo any scrolling the browser does on its own (e.g. to show a focused field).
         onScroll={(e) => e.currentTarget.scrollTo(0, 0)}

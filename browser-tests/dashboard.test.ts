@@ -129,6 +129,6 @@ describe("a canvas's picture", () => {
     await bo.evaluate(watch("leave"));
     await bo.keyboard.press("Escape");
     await expect.poll(picture, { ...polling, interval: 300 }).not.toBe(first);
-    expect(new URL(bo.url()).pathname).toBe("/dashboard");
+    await bo.waitForURL("**/dashboard");
   });
 });

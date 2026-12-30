@@ -1168,7 +1168,7 @@ function ShapeOptions({
         aria-label={label}
         disabled={disabled}
         onClick={set}
-        className="grid size-7 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
+        className="grid h-7 w-7 min-w-6 cursor-pointer place-items-center rounded-full disabled:cursor-default disabled:opacity-40"
       >
         <span
           className={`size-5 ${named ? "rounded-md" : "rounded-full"} border border-line ${current === c ? "ring-2 ring-accent ring-offset-2 ring-offset-card" : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
@@ -1193,7 +1193,7 @@ function ShapeOptions({
   if (isFrame)
     return (
       <>
-        <div role="radiogroup" aria-label="Fill" className="flex items-center">
+        <div role="radiogroup" aria-label="Fill" className="flex max-w-full items-center">
           {swatches("fill", "Default fill", SHAPE_FILLS)}
         </div>
         {frameHasColours && (
@@ -1278,11 +1278,11 @@ function ShapeOptions({
         </>
       )}
       {isLine ? (
-        <div role="radiogroup" aria-label="Line colour" className="flex items-center">
+        <div role="radiogroup" aria-label="Line colour" className="flex max-w-full items-center">
           {swatches("stroke", "Default colour", SHAPE_LINE_COLORS)}
         </div>
       ) : (
-        <div role="radiogroup" aria-label="Fill" className="flex items-center">
+        <div role="radiogroup" aria-label="Fill" className="flex max-w-full items-center">
           {swatches("fill", "No fill", SHAPE_FILLS, (c) => (c === "#1d1d1f" ? { textColor: "#ffffff", textColorName: null } : {}))}
         </div>
       )}
