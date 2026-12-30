@@ -173,6 +173,59 @@ How it works: `src/server/auth.ts`. `GET /auth/<provider>` saves a random state 
 
 The keys are in `/data/secrets/api-keys.json`, or with `STORAGE=postgres` in the `secrets` table, still encrypted under `KEYS_SECRET`; the nightly backup leaves either out ([Backups](#backups)). Nothing about them is logged: a failed answer logs only the provider and the error's name.
 
+## Ollama
+
+The AI assistant can also answer with your own [Ollama](ai-assistant.md#ollama), without anyone's key. Railway has no graphics cards, so choose where it runs:
+
+- **On Railway, beside the app:** simple and private, but only small models are quick enough, such as `llama3.2:3b`. Good for questions about a canvas. Expect them to be poor at changing one.
+- **On a computer of your own with a graphics card:** larger models, which can change the canvas too. The computer has to be on, and reachable.
+
+Where people can sign in, only those who have can ask it. Anyone can sign in to an open app, though, and each question takes the computer's time: at most 30 a minute per person, one after another in Ollama's queue.
+
+### On Railway
+
+Use the prices on Railway's own page to work out the cost: a model stays in memory for a while after each question.
+
+1. **New service:** in the same Railway project, **New → Docker Image**, `ollama/ollama`. Name it `ollama`.
+2. **Volume** mounted at `/root/.ollama`, for the models. Without it, they're downloaded again after each deploy.
+3. **Variables on `ollama`:** `OLLAMA_HOST=[::]:11434`, so that it answers on Railway's private network; `OLLAMA_NO_CLOUD=1`, so that nothing is passed on to Ollama's own cloud; and `OLLAMA_KEEP_ALIVE=10m`, how long a model stays in memory.
+4. **No public domain** for it: Ollama has no password.
+5. **Get a model:** open a shell in the service (`railway ssh`) and run `ollama pull llama3.2:3b`.
+6. **Variables on the canvas service:**
+
+   | Variable | Value |
+   |---|---|
+   | `OLLAMA_URL` | `http://ollama.railway.internal:11434` |
+   | `OLLAMA_MODEL` | `llama3.2:3b` |
+   | `OLLAMA_CONTEXT` | `8192`: a small model answers questions only, and needs less memory |
+   | `OLLAMA_THREADS` | The processors the `ollama` service may use, such as `8`. Without it, Ollama counts the whole machine's and can be many times slower |
+
+7. **Check:** `GET /api/config` includes `"ollama":"signed-in"`. Then open a canvas, choose **Ollama** in the assistant's panel, and ask something.
+
+### On your own computer, for the app on Railway
+
+**Never put Ollama itself on the internet:** it has no password, and whoever finds it can use it and delete its models. Put a proxy that checks a key in front, and give the tunnel the proxy's address. With [Caddy](https://caddyserver.com), a `Caddyfile`:
+
+```text
+:8080 {
+	@key header Authorization "Bearer {$OLLAMA_API_KEY}"
+	handle @key {
+		reverse_proxy localhost:11434 {
+			header_up Host localhost:11434
+		}
+	}
+	handle {
+		respond 401
+	}
+}
+```
+
+1. Make a key with `openssl rand -hex 32`, and start Caddy with it: `OLLAMA_API_KEY=<key> caddy run`. Without a key there, anyone would get in. Check that `curl -i http://localhost:8080/api/tags` and the same with `-H "Authorization: Bearer "` both answer 401.
+2. Give port 8080 an `https` address with a tunnel, such as Cloudflare Tunnel or ngrok. Some tunnels give up when the first word of an answer takes more than a minute or two.
+3. **Variables on the canvas service:** `OLLAMA_URL` with that address, `OLLAMA_API_KEY` with the key, and `OLLAMA_MODEL`.
+
+**Turning it off:** remove `OLLAMA_URL`. Conversations with it stay readable, and people choose another service to go on.
+
 ## Maps
 
 Maps are CARTO's vector basemaps of OpenStreetMap data, drawn in each browser with MapLibre GL JS and fetched with a CARTO basemaps key (see [Live data](live-data.md#basemap)). Without `CARTO_API_KEY` the maps show the app's own faint grid instead.

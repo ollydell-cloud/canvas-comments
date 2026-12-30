@@ -1,12 +1,12 @@
 import Anthropic, { APIConnectionError, APIError } from "@anthropic-ai/sdk";
-import { AI_MODELS, AI_PROVIDER_INFO, type AiProvider, customModels, defaultModel, isModelId } from "../shared/ai.js";
+import { AI_MODELS, AI_PROVIDER_INFO, type KeyedAi, customModels, defaultModel, isModelId } from "../shared/ai.js";
 
 /**
  * The AI services the canvas's AI assistant answers with, each called with the asking person's own
  * key (apiKeys.ts): Anthropic through its SDK, OpenAI (the Responses API), Google Gemini
  * (generateContent) and OpenRouter (its OpenAI-style chat completions) over HTTPS. `checkKey()` asks a
  * service whether a key works, without spending anything (it lists the service's models, or reads
- * the key's limits); `answer()` sends the conversation.
+ * the key's limits); `answer()` sends the conversation. Ollama, which needs nobody's key, is in ollama.ts.
  *
  * Each person picks a model per key (AI_MODELS in shared/ai.ts, cheapest first). Without a choice,
  * a provider answers with `AI_MODEL_ANTHROPIC`, `AI_MODEL_OPENAI`, `AI_MODEL_GEMINI` or
@@ -15,10 +15,10 @@ import { AI_MODELS, AI_PROVIDER_INFO, type AiProvider, customModels, defaultMode
  */
 
 /** Each provider's model when nobody chose one and no environment variable is set: its cheapest listed. */
-export const DEFAULT_MODELS = Object.fromEntries(Object.keys(AI_MODELS).map((p) => [p, defaultModel(p as AiProvider)])) as Record<AiProvider, string>;
+export const DEFAULT_MODELS = Object.fromEntries(Object.keys(AI_MODELS).map((p) => [p, defaultModel(p as KeyedAi)])) as Record<KeyedAi, string>;
 
 /** A provider's default model: its environment variable when that looks like a model id, or DEFAULT_MODELS. */
-export function serverDefaultModel(provider: AiProvider, env: Record<string, string | undefined> = process.env): string {
+export function serverDefaultModel(provider: KeyedAi, env: Record<string, string | undefined> = process.env): string {
   const set = env[`AI_MODEL_${provider.toUpperCase()}`]?.trim();
   return isModelId(set) ? set : DEFAULT_MODELS[provider];
 }
@@ -27,7 +27,7 @@ export function serverDefaultModel(provider: AiProvider, env: Record<string, str
  * The model a provider answers with: the person's choice while it's one this server offers (any id
  * for OpenRouter), or the default. A choice that's no longer offered falls back to the default.
  */
-export function modelFor(provider: AiProvider, chosen?: string | null, env: Record<string, string | undefined> = process.env): string {
+export function modelFor(provider: KeyedAi, chosen?: string | null, env: Record<string, string | undefined> = process.env): string {
   const fallback = serverDefaultModel(provider, env);
   if (!isModelId(chosen)) return fallback;
   return customModels(provider) || chosen === fallback || AI_MODELS[provider].some((m) => m.id === chosen) ? chosen : fallback;
@@ -69,7 +69,7 @@ export interface ProviderTool {
 export const MAX_TOOL_CALLS = 25;
 
 /** Runs a provider's tool calls, counting them against MAX_TOOL_CALLS, and remembers which worked. */
-class ToolRunner {
+export class ToolRunner {
   calls = 0;
   readonly used: string[] = [];
   constructor(private readonly tools: ProviderTool[]) {}
@@ -116,10 +116,10 @@ export class AiError extends Error {
   }
 }
 
-type Fetch = typeof fetch;
+export type Fetch = typeof fetch;
 
 /** What a status from a provider means for the person whose key it is. */
-function problemFor(provider: AiProvider, status: number | undefined, model = modelFor(provider)): string {
+function problemFor(provider: KeyedAi, status: number | undefined, model = modelFor(provider)): string {
   const name = AI_PROVIDER_INFO[provider].company;
   if (status === 401 || status === 403) return `${name} refused the API key. Replace it under API keys on the dashboard.`;
   if (status === 402 || status === 429)
@@ -145,7 +145,7 @@ function anthropicStatus(err: unknown): number | undefined {
  * Whether a key works: null if the provider accepted it, or what's wrong, in words. Lists the
  * provider's models, which costs nothing.
  */
-export async function checkKey(provider: AiProvider, key: string, fetchFn: Fetch = fetch): Promise<string | null> {
+export async function checkKey(provider: KeyedAi, key: string, fetchFn: Fetch = fetch): Promise<string | null> {
   const name = AI_PROVIDER_INFO[provider].company;
   const refused = `${name} didn't accept that key. Check you copied all of it, and that it's an API key.`;
   if (provider === "anthropic") {
@@ -182,7 +182,7 @@ export async function checkKey(provider: AiProvider, key: string, fetchFn: Fetch
  * which calls worked. Throws AiError.
  */
 export async function answer(
-  provider: AiProvider,
+  provider: KeyedAi,
   key: string,
   conversation: Conversation,
   fetchFn: Fetch = fetch,
@@ -262,7 +262,7 @@ async function answerWithClaude(
   return { text, model: message.model };
 }
 
-async function postJson(provider: AiProvider, model: string, url: string, headers: Record<string, string>, body: unknown, fetchFn: Fetch): Promise<unknown> {
+async function postJson(provider: KeyedAi, model: string, url: string, headers: Record<string, string>, body: unknown, fetchFn: Fetch): Promise<unknown> {
   let res: Response;
   try {
     res = await fetchFn(url, {

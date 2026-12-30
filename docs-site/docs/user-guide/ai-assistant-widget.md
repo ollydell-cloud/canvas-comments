@@ -15,7 +15,7 @@ The **AI assistant** is a panel beside your canvas where you ask Claude, ChatGPT
 - "Draw a flowchart of the sign-up steps."
 - "Create a 3D model of an elephant-shaped teapot."
 
-Everyone on the canvas sees the conversation: who asked each question, and the answers. It answers with **your own API key** for the AI service, so you pay the service for what you ask, not Canvas Comments.
+Everyone on the canvas sees the conversation: who asked each question, and the answers. It answers with **your own API key** for the AI service, so you pay the service for what you ask, not Canvas Comments. Some servers also have [a model of their own](#ask-the-servers-own-model), which needs no key.
 
 To connect an AI assistant you already use, such as Claude or Cursor, to your canvases instead, see [Use it from an AI assistant](ai-assistants.md).
 
@@ -41,6 +41,16 @@ Each key starts on its service's cheapest model, such as **Claude Haiku 5.5**, w
 For OpenRouter, choose **Other model…** to use any model on [OpenRouter's list](https://openrouter.ai/models?supported_parameters=tools) that can use tools: type its id, such as `deepseek/deepseek-v4.1-flash`, and select **Use it**.
 
 If **API keys** isn't on your dashboard, the server isn't set up to keep keys: ask whoever runs it.
+
+## Ask the server's own model
+
+If **Ollama** is in the list of services at the top left of the panel, whoever runs the server has set up an AI model on a computer of theirs. You need no key and pay nothing. You may need to sign in.
+
+- **What's sent** goes to that computer, not to an AI company.
+- **It can be slower,** by a minute or more, especially for the first question in a while.
+- **Smaller models know less and make more mistakes.** Some can only answer questions: ask for a change, and it says that it can't.
+
+In a comment, write **@Ollama**. There's no model to choose: under each answer is the one that wrote it.
 
 ## Open the assistant
 
@@ -88,8 +98,9 @@ You can have 3 models being made at once, and 20 in a day. Changing your mind wh
 
 ## Ask in a comment
 
-You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
+You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT**, **@Gemini** or **@OpenRouter** (or **@Ollama**, if the server has it) in any comment or reply, and that assistant answers in the thread. It reads the thread and the item the comment is pinned to, so you can point at something and say what you want: "@Claude make this blue", or "@Gemini what's missing from this checklist?".
 
+- **Without typing the name:** select the sparkle in the comment box, or press **Ctrl + I** (**⌘ + I** on a Mac). It puts in the name of the first assistant you can ask: **@Ollama** if the server has it, or else one you have a key for. If you can't ask any, there's no sparkle.
 - **With your key:** it answers with your own key for that service, so you need to be signed in, with a key under **API keys**. If you aren't, or don't have one, a red message tells you why (only you see it). Your comment is still posted.
 - **It acts as you,** like the assistant in its panel: its changes have your name and appear in **History**, and **Undo its last change** takes back its last step, keeping what other assistants or people changed after it.
 - **Everyone watches:** while it works, the thread shows **Claude (for *your name*) is typing…**, and its pointer, with the same name, moves to what it changes.
@@ -97,17 +108,17 @@ You don't need to open the panel to ask for help. Write **@Claude**, **@ChatGPT*
 - **Its reply** comes from **Claude (for *your name*)**, or ChatGPT, Gemini or OpenRouter, under your comment, and says what it changed. You can delete it; nobody can edit it.
 - **Take it all back:** select **Undo changes** under its reply, within 30 minutes. That undoes everything it changed for that answer, however many steps it took. What others changed since stays, and so do comments. Only you see it, for your own assistants, and only if the answer changed something. It can't be redone, so ask again if you change your mind.
 - **In a resolved thread,** mentioning an assistant reopens the thread, in your name, since you're asking for more work on it.
-- **Choose from a list:** type **@** in a comment box, and a list shows the assistants you have a key for, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
+- **Choose from a list:** type **@** in a comment box, and a list shows the assistants you can ask, then the people on the canvas. Keep typing to narrow it, use the arrow keys and **Enter** (or **Tab**), or click or tap a name. **Escape** closes the list and keeps what you wrote.
 - **Stop it:** while your assistant is working in a thread, **Stop** shows next to "Claude (for *your name*) is typing…". It stops at once and doesn't reply, and any other assistants of yours waiting in that thread are dropped too. Anything it already changed stays, and **Undo its last change** takes it back. Only you see **Stop** for your own assistant.
 - **Ask several at once:** they take turns, in the order you name them, and each reads the replies before its own. For example, "@Claude suggest a title, @ChatGPT check the spelling". While one works, the thread shows who comes after it: **Next: ChatGPT**. A mention in a thread where an assistant is already working waits its turn too. Your assistants can work in two threads at once.
 - **They can pass work on:** ask for it, as in "@Claude draft this, then ask Gemini what's missing", and the first one mentions the other in its reply, which then takes a turn with your key for it. This can happen at most three times in a row.
-- Mentions of the three names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Editing a comment doesn't ask again.
+- Mentions of their names show in blue in comments. Choosing a person from the list puts their name in your comment, but doesn't notify them. Editing a comment doesn't ask again.
 
 Names starting with ✨, and names like **Claude (for Ada)**, are kept for assistants, so nobody can choose one as their username.
 
 ## Choose who answers
 
-At the top left of the panel, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)**, **Gemini (Google)** or **OpenRouter**. Everyone sees the change, and each person asks with their own key for the chosen service.
+At the top left of the panel, choose **Claude (Anthropic)**, **ChatGPT (OpenAI)**, **Gemini (Google)** or **OpenRouter**, or **Ollama** if the server has it. Everyone sees the change, and each person asks with their own key for the chosen service.
 
 If you don't have a key for it, the assistant says so, with **Add a key**, which opens **API keys**.
 
@@ -118,6 +129,8 @@ Problems show in red in the conversation, for everyone:
 - **"… refused the API key"**: the key was revoked or has expired. Replace it in **API keys**.
 - **"… is turning the key's requests away"**: you've hit the service's rate limit, or your account has run out of credit. Try again later, or check your account with the service.
 - **"… declined to answer that"**: the service wouldn't answer the question. Ask in another way.
+
+- **"Couldn't reach Ollama"**, or anything else about Ollama: tell whoever runs the server.
 
 Under the question box, you might see why you can't ask, such as needing to sign in.
 

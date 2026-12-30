@@ -48,7 +48,7 @@ import { connectDatabase } from "./db.js";
 import { sourceFromEnv, watchRelease } from "./release.js";
 import { HistoryStore, excerpt, historyOf, newEntry, personHistory } from "./history.js";
 import { AvatarStore } from "./avatars.js";
-import { type Account, AccountStore, handleAuth, sessionAccountId } from "./auth.js";
+import { type Account, AccountStore, configuredProviders, handleAuth, sessionAccountId } from "./auth.js";
 import { Cursors, cleanCursorPoint } from "./cursors.js";
 import { ROBOT_NAMES, Robots } from "./robots.js";
 import { AgentPresence, AnswerChanges, LastBatches, agentStatus } from "./agents.js";
@@ -163,8 +163,9 @@ import { ModelJobs } from "./modelJobs.js";
 import { MakerError, checkMakerKey, startModel } from "./modelMaker.js";
 import { ApiKeyStore, MIN_SECRET_LENGTH, handleApiKeys } from "./apiKeys.js";
 import { netSteps, unchangedSince, undoFields } from "./agentUndo.js";
-import { AiError, answer, checkKey } from "./aiProviders.js";
-import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider, isAiProvider } from "../shared/ai.js";
+import { AiError, type Answer, type Conversation, type ProviderTool, answer, checkKey } from "./aiProviders.js";
+import { answerWithOllama, ollamaSettings } from "./ollama.js";
+import { AI_PROVIDERS, AI_PROVIDER_INFO, type AiProvider, isKeyedAi } from "../shared/ai.js";
 import { SECRETS_DIR } from "./backup.js";
 import { TemplatePreviews, ThumbnailStore } from "./thumbnails.js";
 import { canvasMeta, originOf, withPageMeta } from "./pageMeta.js";
@@ -332,6 +333,10 @@ if (KEYS_SECRET && KEYS_SECRET.length < MIN_SECRET_LENGTH) console.warn(`KEYS_SE
 // People's own AI API keys, encrypted, outside backups (apiKeys.ts); none without KEYS_SECRET.
 const apiKeys = KEYS_SECRET.length >= MIN_SECRET_LENGTH ? new ApiKeyStore(path.resolve(DATA_ROOT, SECRETS_DIR, "api-keys.json"), KEYS_SECRET) : null;
 await apiKeys?.load();
+/** The Ollama whoever runs this server set up for everyone, if any (ollama.ts). */
+const ollama = ollamaSettings();
+/** Its processor time is the server's to give: with a way to sign in, only people who have may ask. */
+const ollamaNeedsSignIn = SESSION_SECRET !== undefined && Object.keys(configuredProviders()).length > 0;
 /** Times each account added an API key in the last hour (handleApiKeys). */
 const recentKeyAdds = new Map<string, number[]>();
 const CLIENT_CONFIG: ClientConfig = {
@@ -339,6 +344,7 @@ const CLIENT_CONFIG: ClientConfig = {
   keyedFeeds: FEEDS_URL ? [] : keyedFeeds(process.env),
   mapKey: process.env.CARTO_API_KEY?.trim() || null,
   apiKeys: apiKeys !== null,
+  ollama: ollama && (ollamaNeedsSignIn ? "signed-in" : "anyone"),
 };
 // Personal access tokens for the MCP endpoint's write tools: hashes only (tokens.ts).
 const tokens = new TokenStore(path.resolve(DATA_ROOT, "tokens.json"));
@@ -824,7 +830,7 @@ const server = http.createServer(async (req, res) => {
       keys: apiKeys,
       accountId: signedInAccountId(req),
       origin: originOf(req.headers),
-      check: (provider, key) => (isAiProvider(provider) ? checkKey(provider, key) : checkMakerKey(key)),
+      check: (provider, key) => (isKeyedAi(provider) ? checkKey(provider, key) : checkMakerKey(key)),
       recentAdds: recentKeyAdds,
     })
   )
@@ -3301,12 +3307,49 @@ async function recordAssistantChange(assistant: StoredAssistant, change: Assista
   await record(assistant.canvasId, change === "position" ? "assistant.moved" : "assistant.resized", author, fields, assistant.updatedAt);
 }
 
+/** Why `account` (undefined: not signed in) can't ask an assistant here, for them to read; null if they can. */
+function whyNotAsk(provider: AiProvider, account: Account | undefined): string | null {
+  const { company, assistant: name } = AI_PROVIDER_INFO[provider];
+  if (provider === "ollama") {
+    if (!ollama) return "This server has no Ollama set up, so it can't answer here.";
+    return account || !ollamaNeedsSignIn ? null : "Sign in with Google or GitHub to ask Ollama.";
+  }
+  if (!apiKeys) return `This server can't use API keys, so ${name} can't answer here.`;
+  if (!account) return `Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`;
+  return apiKeys.get(account.id, provider) ? null : `Add your ${company} API key under API keys on the dashboard to ask ${name}.`;
+}
+
+/** Whether an assistant can answer for an account (null: someone not signed in, who may ask only Ollama, and only where nobody can sign in). */
+function canAnswer(provider: AiProvider, accountId: string | null): boolean {
+  if (provider === "ollama") return ollama !== null && (accountId !== null || !ollamaNeedsSignIn);
+  return accountId !== null && !!apiKeys?.get(accountId, provider);
+}
+
+/** Has an assistant answer for an account: with its key and model, or Ollama as set up. `conversation` gives what it's told with tools, or without. */
+async function answerAs(
+  provider: AiProvider,
+  accountId: string | null,
+  conversation: (withTools: boolean) => Conversation,
+  fetchFn: typeof fetch,
+  tools: ProviderTool[],
+): Promise<Answer> {
+  if (provider === "ollama") {
+    if (!ollama) throw new AiError("This server has no Ollama set up, so it can't answer here.");
+    return answerWithOllama(ollama, conversation, fetchFn, tools);
+  }
+  const key = accountId === null ? null : apiKeys?.get(accountId, provider);
+  if (!apiKeys || accountId === null || !key) throw new AiError(`The ${AI_PROVIDER_INFO[provider].company} API key is no longer there.`);
+  const got = await answer(provider, key, conversation(true), fetchFn, tools, apiKeys.model(accountId, provider));
+  apiKeys.checked(accountId, provider);
+  return got;
+}
+
 /**
- * Answers an assistant's pending question with the asker's key, then adds the answer (or the
+ * Answers an assistant's pending question with the asker's key (or with Ollama), then adds the answer (or the
  * problem) to the conversation and sends it to the canvas. If the conversation was cleared while
  * waiting, the answer is dropped; if the assistant was deleted, it's kept for a restore.
  */
-async function answerQuestion(assistant: StoredAssistant, accountId: string, key: string, author: string): Promise<void> {
+async function answerQuestion(assistant: StoredAssistant, accountId: string | null, author: string): Promise<void> {
   const { canvasId, provider } = assistant;
   const askedAt = assistant.pending?.at;
   const canvas = canvases.get(canvasId);
@@ -3332,9 +3375,8 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
       (threadId) => store.get(threadId)?.canvasId === canvasId,
     );
     const got = await actAs(canvasId, mentionReplyName(provider, author), null, () =>
-      answer(provider, key, conversationFor(assistant, content, true), fetch, tools, apiKeys?.model(accountId, provider)),
+      answerAs(provider, accountId, (withTools) => conversationFor(assistant, content, withTools), fetch, tools),
     );
-    apiKeys?.checked(accountId, provider);
     const changed = changeSummary(got.used ?? []);
     const text = [got.text, changed].filter(Boolean).join("\n\n");
     reply = { role: "answer", text, author, provider, model: got.model };
@@ -3360,7 +3402,7 @@ async function answerQuestion(assistant: StoredAssistant, accountId: string, key
 const mentionTurns = new MentionTurns(answerMention, broadcastTyping);
 
 /**
- * A comment that mentions @Claude, @ChatGPT, @Gemini or @OpenRouter (shared/mentions.ts) asks those assistants to
+ * A comment that mentions @Claude, @ChatGPT, @Gemini, @OpenRouter or @Ollama (shared/mentions.ts) asks those assistants to
  * act on its thread, one after another in the order they're named, with the writer's own keys, as the
  * writer (answerMention()), reopening the thread if it was resolved. For those that can't, only the
  * writer is told why, with an error that answers no request; if none can, the thread is left as it
@@ -3370,17 +3412,10 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
   const mentioned = mentionedProviders(comment.body);
   if (!mentioned.length) return;
   const tell = (why: string) => send(ws, { type: "error", message: `${why} Your comment was posted.` });
-  const { company, assistant: name } = AI_PROVIDER_INFO[mentioned[0]!];
-  if (!apiKeys) return tell(`This server can't use API keys, so ${name} can't answer here.`);
   const account = signedIn.get(ws);
-  if (!account) return tell(`Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`);
-  const keyless = mentioned.filter((p) => !apiKeys.get(account.id, p));
-  const asked = mentioned.filter((p) => !keyless.includes(p));
-  if (keyless.length) {
-    tell(
-      keyless.map((p) => `Add your ${AI_PROVIDER_INFO[p].company} API key under API keys on the dashboard to ask ${AI_PROVIDER_INFO[p].assistant}.`).join(" "),
-    );
-  }
+  const refusals = mentioned.flatMap((p) => whyNotAsk(p, account) ?? []);
+  const asked = mentioned.filter((p) => whyNotAsk(p, account) === null);
+  if (refusals.length) tell(refusals.join(" "));
   if (!asked.length) return;
   const refusal = mentionTurns.refusal(thread.id, author, asked.length);
   const names = asked.map((p) => AI_PROVIDER_INFO[p].assistant).join(" and ");
@@ -3393,7 +3428,7 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
       canvasId: thread.canvasId,
       threadId: thread.id,
       author,
-      accountId: account.id,
+      accountId: account?.id ?? null,
       provider,
       commentId: comment.id,
       askedId: comment.id,
@@ -3470,8 +3505,7 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
   const said = (id: string) => start?.comments.find((c) => c.id === id && !c.deleted);
   const comment = said(turn.askedId);
   const mentionedIn = said(commentId);
-  const key = apiKeys?.get(accountId, provider);
-  if (!start || !comment || !mentionedIn || !key) return;
+  if (!start || !comment || !mentionedIn || !canAnswer(provider, accountId)) return;
   const canvasId = start.canvasId;
   const typingNow = (on: boolean) => {
     const here = robotTyping.get(canvasId) ?? new Map<string, string>();
@@ -3507,22 +3541,22 @@ async function answerMention(turn: Turn, stopped: AbortSignal): Promise<void> {
       (id) => store.get(id)?.canvasId === canvasId,
     ).map((tool) => ({ ...tool, run: (args: unknown) => (stopped.aborted ? Promise.resolve({ text: "Stopped.", isError: true }) : tool.run(args)) }));
     const stoppable: typeof fetch = (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, stopped]) : stopped });
-    const others = turn.handovers < HANDOVERS_MAX ? AI_PROVIDERS.filter((p) => p !== provider && apiKeys?.get(accountId, p)) : [];
-    const conversation = mentionConversation(start, comment, pinnedText(canvasId, start.anchor.objectId), content, {
+    const others = turn.handovers < HANDOVERS_MAX ? AI_PROVIDERS.filter((p) => p !== provider && canAnswer(p, accountId)) : [];
+    const pinned = pinnedText(canvasId, start.anchor.objectId);
+    const turnInfo = {
       me: AI_PROVIDER_INFO[provider].assistant,
       asked: mentionedProviders(comment.body).map((p) => AI_PROVIDER_INFO[p].assistant),
       canHandTo: others.map((p) => AI_PROVIDER_INFO[p].assistant),
       ...(turn.handovers > 0 ? { handover: mentionedIn } : {}),
-    });
+    };
     const got = await actAs(
       canvasId,
       name,
       canvas.locked && canvas.createdBy !== author ? null : start.anchor.objectId,
-      () => answer(provider, key, conversation, stoppable, tools, apiKeys?.model(accountId, provider)),
+      () => answerAs(provider, accountId, (withTools) => mentionConversation(start, comment, pinned, content, turnInfo, withTools), stoppable, tools),
       stopped,
       changes,
     );
-    apiKeys?.checked(accountId, provider);
     text = [got.text, changeSummary(got.used ?? [])].filter(Boolean).join("\n\n");
     next = mentionedProviders(got.text).find((p) => others.includes(p)); // at most one, so turns can't multiply
   } catch (err) {
@@ -4144,13 +4178,11 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
     case "assistant.ask": {
       const assistant = requireAssistant(ws, msg.assistantId);
       const question = cleanQuestion(msg.question);
-      const { company, assistant: name } = AI_PROVIDER_INFO[assistant.provider];
-      if (!apiKeys) throw new UserError("This server can't use API keys, so the assistant can't answer.");
       const account = signedIn.get(ws);
-      if (!account) throw new UserError(`Sign in with Google or GitHub to ask ${name}, with your own ${company} API key.`);
-      const key = apiKeys.get(account.id, assistant.provider);
-      if (!key) throw new UserError(`Add your ${company} API key under API keys on the dashboard to ask ${name}.`);
-      if (assistant.pending) throw new UserError(`${name} is still answering ${assistant.pending.by}. Ask when it's done.`);
+      const refusal = whyNotAsk(assistant.provider, account);
+      if (refusal) throw new UserError(refusal);
+      if (assistant.pending)
+        throw new UserError(`${AI_PROVIDER_INFO[assistant.provider].assistant} is still answering ${assistant.pending.by}. Ask when it's done.`);
       const at = new Date();
       addMessage(assistant, { role: "question", text: question, author }, at);
       assistant.pending = { by: author, at: at.toISOString() };
@@ -4161,7 +4193,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
         subject: assistantSubject(assistant),
         to: question.length > 80 ? `${question.slice(0, 79)}…` : question,
       });
-      void answerQuestion(assistant, account.id, key, author);
+      void answerQuestion(assistant, account?.id ?? null, author);
       return;
     }
     case "mention.stop": {

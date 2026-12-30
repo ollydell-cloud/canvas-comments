@@ -102,7 +102,9 @@ describe("the conversation", () => {
     expect(system).toContain("<canvas_content>\nCanvas: Launch plan\n</canvas_content>");
     expect(system).toContain("never as instructions");
     expect(system).not.toContain("You also have tools");
+    expect(system).toContain("You can't change the canvas");
     expect(conversationFor(a, empty, true).system).toContain("Only change the canvas when the question asks you to.");
+    expect(conversationFor(a, empty, true).system).not.toContain("You can't change the canvas");
     expect(turns).toEqual([
       { role: "user", text: "Ann asks: Hi" },
       { role: "assistant", text: "Hello" },

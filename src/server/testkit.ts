@@ -39,11 +39,12 @@ export class TestServer {
   private constructor(
     private readonly dir: string,
     private readonly ai: FakeAi | null,
+    private readonly env: Record<string, string>,
   ) {}
 
-  /** Starts a server with an empty data folder. `ai`: a stand-in for the AI services, which people from tokens() then have a key for. */
-  static async start({ ai = null }: { ai?: FakeAi | null } = {}): Promise<TestServer> {
-    const server = new TestServer(await mkdtemp(path.join(tmpdir(), "canvas-comments-test-")), ai);
+  /** Starts a server with an empty data folder. `ai`: a stand-in for the AI services, which people from tokens() then have a key for. `env`: more settings. */
+  static async start({ ai = null, env = {} }: { ai?: FakeAi | null; env?: Record<string, string> } = {}): Promise<TestServer> {
+    const server = new TestServer(await mkdtemp(path.join(tmpdir(), "canvas-comments-test-")), ai, env);
     await server.run();
     return server;
   }
@@ -75,6 +76,7 @@ export class TestServer {
           IP_LOCATION: "off",
           TRUST_PROXY: "1",
           ...(this.ai && { KEYS_SECRET, AI_STAND_IN: this.ai.url }),
+          ...this.env,
         },
         stdio: ["ignore", "pipe", "pipe"],
       },
@@ -360,7 +362,10 @@ export interface Asked {
 /** What the service answers with: tool calls to make, or its last words. */
 export type Reply = { calls: { name: string; args: unknown }[] } | { text: string } | { status: number };
 
-/** A stand-in for OpenRouter and OpenAI, which answers as a test tells it to (`answer`). For TestServer.start({ ai }). */
+/**
+ * A stand-in for OpenRouter and OpenAI, which answers as a test tells it to (`answer`). For TestServer.start({ ai }).
+ * It's an Ollama too, for a server with its address as OLLAMA_URL: with one model, which can call tools.
+ */
 export class FakeAi {
   readonly asked: Asked[] = [];
   answer: (asked: Asked) => Reply | Promise<Reply> = () => ({ text: "Done." });
@@ -379,6 +384,9 @@ export class FakeAi {
   private async serve(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     let text = "";
     for await (const chunk of req as AsyncIterable<Buffer>) text += chunk.toString();
+    const json = (value: unknown) => void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value));
+    if (req.url === "/api/tags") return json({ models: [{ name: "test:1b" }] });
+    if (req.url === "/api/show") return json({ capabilities: ["completion", "tools"] });
     const body = JSON.parse(text) as FakeRequest;
     const openRouter = body.messages !== undefined;
     const asked: Asked = openRouter
@@ -400,6 +408,11 @@ export class FakeAi {
     if ("status" in reply) return void res.writeHead(reply.status).end("{}");
     const calls = "calls" in reply ? reply.calls.map((c) => ({ id: randomUUID(), name: c.name, arguments: JSON.stringify(c.args) })) : [];
     const said = "text" in reply ? reply.text : "";
+    if (req.url === "/api/chat") {
+      const tool_calls = "calls" in reply ? reply.calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) : undefined;
+      res.write(`${JSON.stringify({ message: { role: "assistant", content: said, tool_calls }, done: false })}\n`);
+      return void res.end(`${JSON.stringify({ message: { role: "assistant", content: "" }, done: true, done_reason: "stop" })}\n`);
+    }
     const answer = openRouter
       ? {
           model: "test",

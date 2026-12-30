@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AI_MODELS,
-  type AiProvider,
+  type KeyedAi,
   type ApiKeyInfo,
   KEY_PROVIDER_INFO,
   KEY_PROVIDERS,
   type KeyProvider,
   customModels,
   defaultModel,
-  isAiProvider,
+  isKeyedAi,
   modelPrice,
 } from "../shared/ai.js";
 import { refreshApiKeys, useApiKeys } from "./useApiKeys.js";
@@ -46,7 +46,7 @@ export function ApiKeysButton() {
 }
 
 /** The dialog, also opened from an AI assistant on a canvas; `provider` is the one to start on. */
-export function ApiKeysDialog({ open, onClose, provider }: { open: boolean; onClose: () => void; provider?: AiProvider }) {
+export function ApiKeysDialog({ open, onClose, provider }: { open: boolean; onClose: () => void; provider?: KeyedAi }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -84,7 +84,7 @@ async function errorOf(res: Response): Promise<string> {
   }
 }
 
-function ApiKeys({ titleId, onClose, start }: { titleId: string; onClose: () => void; start?: AiProvider }) {
+function ApiKeys({ titleId, onClose, start }: { titleId: string; onClose: () => void; start?: KeyedAi }) {
   const keys = useApiKeys(true);
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -216,7 +216,7 @@ function ProviderRow({ provider, info, autoFocus }: { provider: KeyProvider; inf
           </div>
         )}
       </div>
-      {info?.model && !editing && isAiProvider(provider) && <ModelChoice provider={provider} current={info.model} />}
+      {info?.model && !editing && isKeyedAi(provider) && <ModelChoice provider={provider} current={info.model} />}
       {showForm && (
         <form onSubmit={save} className="flex flex-col gap-1.5">
           <label htmlFor={id} className="sr-only">
@@ -267,7 +267,7 @@ function ProviderRow({ provider, info, autoFocus }: { provider: KeyProvider; inf
 const OTHER = " other";
 
 /** **Model** for a provider with a key: the listed models with their prices; OpenRouter also takes any id it serves. */
-function ModelChoice({ provider, current }: { provider: AiProvider; current: string }) {
+function ModelChoice({ provider, current }: { provider: KeyedAi; current: string }) {
   const id = useId();
   const otherId = useId();
   const listed = AI_MODELS[provider];

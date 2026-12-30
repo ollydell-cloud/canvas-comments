@@ -19,6 +19,11 @@ export interface ClientConfig {
    * encrypt them; src/server/apiKeys.ts), and so ask the AI assistant on a canvas.
    */
   apiKeys: boolean;
+  /**
+   * Who can ask Ollama, when the server has one (`OLLAMA_URL`; src/server/ollama.ts): people who are
+   * signed in, or anyone where the server has no way to sign in; null without one. Never its address.
+   */
+  ollama: "signed-in" | "anyone" | null;
 }
 
-export const NO_CONFIG: ClientConfig = { keyedFeeds: [], mapKey: null, apiKeys: false };
+export const NO_CONFIG: ClientConfig = { keyedFeeds: [], mapKey: null, apiKeys: false, ollama: null };

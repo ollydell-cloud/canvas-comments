@@ -196,6 +196,7 @@ While typing a comment:
 |---|---|
 | **Enter** | Send (or save, when editing) |
 | **Shift + Enter** | New line |
+| **Ctrl + I** (**⌘ + I** on a Mac) | Ask an AI assistant: puts its **@** name in front of your comment |
 | **Escape** | Cancel |
 
 ## Without a mouse

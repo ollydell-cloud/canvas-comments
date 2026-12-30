@@ -234,7 +234,7 @@ interface Assistant {
   y: number;
   w: number;               // 240–2,000 (LIMITS.assistantSizeMin/Max); new ones 420 × 480 (ASSISTANT_DEFAULT_SIZE)
   h: number;
-  provider: "anthropic" | "openai" | "gemini" | "openrouter"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
+  provider: "anthropic" | "openai" | "gemini" | "openrouter" | "ollama"; // who answers (AI_PROVIDERS in src/shared/ai.ts)
   messages: AssistantMessage[]; // the conversation, oldest first, at most 40
   pending: { by: string; at: string } | null; // a question being answered: who asked, and when
   z: number;               // layer order, shared with the other items (see Sticky note)
@@ -259,7 +259,7 @@ interface AssistantMessage {
 A shared conversation with an AI model about the canvas, answered with the asking person's own API key (see [AI assistant and API keys](ai-assistant.md)). Rules, in `src/server/assistants.ts` and `assistant.*` in `index.ts`:
 
 - **Anyone** who can comment can start a conversation, change its provider or clear it; on a locked canvas, only the owner.
-- **Asking** needs a signed-in person with a key for the assistant's provider, `KEYS_SECRET` set on the server, and no question pending. A question is 1–2,000 characters (`cleanQuestion()`).
+- **Asking** needs a signed-in person with a key for the assistant's provider and `KEYS_SECRET` set on the server (or, for Ollama, [what it needs](ai-assistant.md#ollama)), and no question pending. A question is 1–2,000 characters (`cleanQuestion()`).
 - **Answers** are plain text, cut at 20,000 characters (`addMessage()`); the newest 40 messages are kept. A failure is kept as a message with `error: true`, in words.
 - **Pending:** one question at a time. Clearing while it's pending drops the answer when it comes. On loading, `upgradeAssistant()` turns a question left pending by a restart into an error message.
 - **Coordinates and size:** as a video's (`cleanAssistantFields()`, sizes within 240–2,000).

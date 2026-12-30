@@ -1,13 +1,14 @@
 import { createContext, use, useEffect, useState } from "react";
 import type { AccessToken, Typing } from "../shared/protocol.js";
 import { AI_PROVIDER_INFO, type AiProvider } from "../shared/ai.js";
+import { mentionedProviders } from "../shared/mentions.js";
 
 /**
  * What a comment box can offer after `@` on a canvas page, and how to stop an assistant that's
  * answering one of my mentions. Provided by `Board` in App.tsx; null elsewhere (no list, no Stop).
  */
 export interface Mentionables {
-  /** The assistants I can ask: the providers I have an API key for. */
+  /** The assistants I can ask: Ollama where the server has one, then the providers I have an API key for. The first is the one a comment box offers. */
   assistants: readonly AiProvider[];
   /** My own agents, by their tokens' handles (`@Cursor`), for get_mentions. */
   agents: readonly { handle: string; name: string }[];
@@ -27,6 +28,10 @@ export interface Mentionables {
 export const MentionsContext = createContext<Mentionables | null>(null);
 
 export const useMentionables = () => use(MentionsContext);
+
+/** A comment that asks an assistant: with its name in front ("@Ollama "), unless it mentions it already. */
+export const askIn = (body: string, assistant: AiProvider): string =>
+  mentionedProviders(body).includes(assistant) ? body : `@${AI_PROVIDER_INFO[assistant].assistant} ${body}`;
 
 /** One choice in the list: what's shown, and what replaces `@` and the letters typed after it. */
 export interface MentionOption {
@@ -56,7 +61,7 @@ export function mentionOptions(m: Mentionables, query: string): MentionOption[] 
     .map(({ p, info }) => ({
       id: `assistant-${p}`,
       label: info.assistant,
-      detail: `Asks ${info.assistant}, with your ${info.company} key`,
+      detail: p === "ollama" ? "Asks this server's own AI model" : `Asks ${info.assistant}, with your ${info.company} key`,
       insert: `@${info.assistant} `,
       assistant: p,
     }));
