@@ -1,3 +1,4 @@
+import type { PageColour } from "../shared/pageColours.js";
 import { type PageItem, pageItems } from "../shared/pageItems.js";
 import { IMAGE_FILE, LIMITS, type NewItemMessage } from "../shared/protocol.js";
 import { answerOf } from "./canvasFile.js";
@@ -27,6 +28,8 @@ export interface NewPage {
   h: number;
   /** The items at a place on the canvas, its frame first. */
   at: (x: number, y: number) => NewItemMessage[];
+  /** The names the page has for its colours. */
+  colours: PageColour[];
   /** How many of its pictures couldn't be fetched. */
   missing: number;
 }
@@ -34,7 +37,7 @@ export interface NewPage {
 /** Reads a page, and sends its pictures to the server. `onPart`: how far it is, from 0 to 1. */
 export async function newPage({ code, address }: PageFrom, width: number, onPart: (part: number) => void): Promise<NewPage> {
   if (code.length > PAGE_CODE_MAX) throw new Error("That page is too large.");
-  const { page, name, sources } = await readPage(code, width, address);
+  const { page, name, sources, colours } = await readPage(code, width, address);
   const items = pageItems(page, name);
   if (items.length < 2) throw new Error("Nothing to show was found on that page. It may be made by scripts, which don't run here.");
   if (items.length > LIMITS.batchMax)
@@ -60,6 +63,7 @@ export async function newPage({ code, address }: PageFrom, width: number, onPart
   return {
     w: root.w,
     h: root.h,
+    colours,
     missing: used.length - files.size,
     at: (x, y) => items.map((item) => message(item, x - root.x, y - root.y, files)),
   };

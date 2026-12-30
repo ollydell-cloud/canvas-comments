@@ -39,7 +39,8 @@ it("a frame saved as a web page and pasted is the same frame again", async () =>
   const canvasId = await app.server.canvas("Olga");
   const olga = await app.server.person("Olga", canvasId);
   const at = { type: "shape.create", x: 0, y: 0 } as const;
-  const frame = await olga.ask({ ...at, shapeType: "frame", w: 500, h: 300, text: "Hero", fill: "#1d4ed8" });
+  await olga.ask({ type: "colour.put", colour: { id: "b", name: "House blue", value: "#1d4ed8" } });
+  const frame = await olga.ask({ ...at, shapeType: "frame", w: 500, h: 300, text: "Hero", fill: "#1d4ed8", fillName: "b" });
   await olga.ask({ ...at, shapeType: "text", x: 40, y: 40, w: 300, h: 60, text: "Fresh <b>bread</b>", fontSize: 24, textColor: "#ffffff" });
   await olga.ask({ ...at, shapeType: "ellipse", x: 40, y: 150, w: 90, h: 60, fill: "#dcfce7", stroke: null });
   await olga.ask({ ...at, shapeType: "line", x: 200, y: 200, w: 90, h: -30, stroke: "#fef9c3", strokeWidth: 4 });
@@ -56,8 +57,53 @@ it("a frame saved as a web page and pasted is the same frame again", async () =>
 
   const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: Record<string, unknown>[] };
   const look = (from: number) =>
-    items.slice(from, from + 4).map(({ type, w, h, fill, stroke, text, fontSize, textColor }) => ({ type, w, h, fill, stroke, text, fontSize, textColor }));
+    items
+      .slice(from, from + 4)
+      .map(({ type, w, h, fill, fillName, stroke, text, fontSize, textColor }) => ({ type, w, h, fill, fillName, stroke, text, fontSize, textColor }));
   expect(look(4)).toEqual(look(0));
+});
+
+/** Its colours by variables, in the ways style sheets write them. */
+const NAMED = `<!doctype html><title>Shop</title><style>
+:root{--ds-page-bg:#fef9c3;--ds-brand:18 93% 40%;--ds-button-bg:hsl(var(--ds-brand));--ds-rule:hsl(var(--ds-brand));--ds-ad:18 93% 40%;--ds-cd:18 93% 40%;--ds-faint:#0f766e;--ds-ink:23, 37, 84;--ds-line:oklch(0.7 0.1 200);--ds-unused:#123456;--ds-hint:#7c3aed;--ds-size:12px}
+@media(max-width:1px){:root{--ds-page-bg:red}} .dark{--ds-ink:255, 255, 255}
+body{margin:0;padding:20px;background:var(--ds-page-bg);color:rgb(var(--ds-ink))} button{background:var(--ds-button-bg);color:#fff;border:0;padding:10px;transition:all 5s}
+input{border:2px solid var(--ds-line);background:#fff;color:#000} ::placeholder{color:var(--ds-hint);opacity:1} hr{border:0;border-top:3px solid var(--ds-rule)} .faint{color:var(--ds-faint)} i{opacity:.5;display:block}</style>
+<h1>Fresh bread</h1><p>Every day</p><button>Order</button><hr><input placeholder="Your name"><p class="faint">Once</p><i class="faint">Pale</i><i class="faint">Paler</i><p style="color:#0f766e">Plain</p><p style="color:#0f766e">Plainer</p><p class="dark" style="background:#000;color:rgb(var(--ds-ink))">Night</p>`;
+
+it("a web page's own names for its colours come with it, and go with one Undo", async () => {
+  const {
+    canvasId,
+    pages: [ada],
+  } = await app.together("Ada", "Bo");
+  const olga = await app.server.person("Olga", canvasId);
+  await ada.keyboard.press("f");
+  await ada.getByRole("button", { name: "Add a web page…" }).click();
+  await ada.getByLabel("Or paste its HTML").fill(NAMED);
+  await ada.getByRole("button", { name: "Add page" }).click();
+  await shows(ada.getByRole("img", { name: "Frame: Shop" }));
+  const names = () => olga.messages.flatMap((m) => (m.type === "canvas.upsert" ? [m.canvas.colours.map((c) => c.name).sort()] : [])).at(-1);
+  // Not Faint: that colour is mostly written as itself where it's seen as it is.
+  const all = ["Brand", "Hint", "Ink", "Line", "Page background"];
+  await expect.poll(names).toEqual(all);
+  const { canvas, items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as {
+    canvas: { colours: { id: string; name: string; value: string }[] };
+    items: Record<string, string | null>[];
+  };
+  const nameOf = (id: string | null | undefined) => canvas.colours.find((c) => c.id === id)?.name ?? null;
+  const item = (text: string) => items.find((i) => i.text === text)!;
+  expect(canvas.colours.find((c) => c.name === "Ink")!.value).toBe("#172554");
+  expect(nameOf(item("Shop").fillName)).toBe("Page background");
+  expect([nameOf(item("Fresh bread").textColorName), nameOf(item("Night").textColorName)]).toEqual(["Ink", null]);
+  expect([nameOf(item("Order").fillName), nameOf(item("Order").textColorName)]).toEqual(["Brand", null]);
+  expect(nameOf(item("Your name").textColorName)).toBe("Hint");
+  expect(items.filter((i) => nameOf(i.strokeName) === "Line").map((i) => i.fill)).toEqual(["#ffffff"]);
+
+  await ada.keyboard.press("ControlOrMeta+z");
+  await expect.poll(names).toEqual([]);
+  await expect.poll(() => ada.locator("[data-shape]").count()).toBe(0);
+  await ada.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(names).toEqual(all);
 });
 
 it("a page's address is enough, and its short addresses start from there", async () => {

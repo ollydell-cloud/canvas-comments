@@ -2144,6 +2144,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** assistants often leave a design without names and recolour item by item.
 
+### 179. A web page brings its own names for its colours
+
+**Decision:** Adding a web page also adds the names its style sheet has for the colours seen on it, such as Brand for `--color-brand`, to the canvas's named colours. How: `docs-site/docs/technical/canvas.md`, Web pages.
+
+**Why:**
+- **The page knows best.** Its author named the colours by what they're for. An assistant naming them later guesses from how they look: in a trial it chose "White", which was cream in the next version.
+- **Recolouring can start at once,** with no assistant and nothing to set up.
+- **By trying, not by reading its rules.** Which variable an element's colour comes from is only known to the browser, after media queries, order and variables made of others. So each variable gets a colour of its own for a moment, and what changes with it uses it.
+- **Only what's used,** as frameworks define hundreds. A colour that's mostly written as itself gets no name: "Header" for every white on the page would be wrong.
+- **Adding a page changes nothing else.** Where the canvas has that name with another colour, the page's frame gets a value of its own for it.
+- **One change with the items,** so one Undo takes both away, but for a name something else uses by then.
+
+**Cost:** A canvas can get ten names nobody asked for, and some are a framework's words ("Foreground"). `items.create`, `items.delete` and `items.restore` carry colours too.
+
+**Revisit when:** people often delete or rename the names a page brought.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

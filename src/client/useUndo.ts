@@ -175,8 +175,8 @@ export interface Undo {
   /** Changes any of a shape's fields. Resolves once the server has answered. `merge`: steps with the same key are one undo step (typing). */
   updateShape: (shapeId: string, fields: ShapeFields, merge?: string) => Promise<Answer> | null;
   deleteShape: (shapeId: string) => boolean;
-  /** Adds several items of any kinds at once (a paste): one undo step. Resolves with them, in the order given. */
-  createItems: (items: NewItemMessage[]) => Promise<AddedItem[]> | null;
+  /** Adds several items of any kinds at once (a paste), with named colours they bring: one undo step. Resolves with them, in the order given. */
+  createItems: (items: NewItemMessage[], colours?: NamedColour[]) => Promise<AddedItem[]> | null;
   /** Moves or re-layers several items of any kinds at once: one undo step. */
   updateItems: (items: ItemPlacementChange[]) => Promise<Answer> | null;
   /** Gives a frame a layout, or none; `inside`: what's in it, put back where it was when this is undone. */
@@ -322,7 +322,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
             if (itemIds.length) record({ step: { kind: "itemsDelete", itemIds }, label: msg.copies.length === 1 ? "linked copy" : "linked copies" });
           } else if (msg.type === "items.create") {
             const itemIds = Array.isArray(answer) ? (answer as AddedItem[]).map((a) => a.item.id) : [];
-            if (itemIds.length) record({ step: { kind: "itemsDelete", itemIds }, label: itemIds.length === 1 ? "paste" : "paste items" });
+            if (itemIds.length)
+              record({
+                step: { kind: "itemsDelete", itemIds, ...(msg.colours && { colours: msg.colours }) },
+                label: itemIds.length === 1 ? "paste" : "paste items",
+              });
           } else if (msg.type === "stroke.erase") {
             // Undo brings back the whole strokes and takes away the pieces left of them.
             if (isStrokesChange(answer) && answer.removed.length > 0)
@@ -445,7 +449,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
-  const createItems = useCallback((items: NewItemMessage[]) => change({ type: "items.create", items }) as Promise<AddedItem[]> | null, [change]);
+  const createItems = useCallback(
+    (items: NewItemMessage[], colours: NamedColour[] = []) =>
+      change({ type: "items.create", items, ...(colours.length > 0 && { colours }) }) as Promise<AddedItem[]> | null,
+    [change],
+  );
   const updateItems = useCallback((items: ItemPlacementChange[]) => change({ type: "items.update", items }), [change]);
   const setLayout = useCallback(
     (shapeId: string, layout: FrameLayout | null, inside: readonly string[]) => {

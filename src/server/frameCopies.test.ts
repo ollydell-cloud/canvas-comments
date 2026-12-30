@@ -318,13 +318,15 @@ describe("copies of a frame", () => {
   it("count as one change each against the limit on changes", async () => {
     const canvasId = await server.canvas("Olga");
     const said: string[] = [];
-    for (let i = 0; i < 65; i++) {
+    // The limit eases a little all the time, so one is refused somewhere after 60, and not each one from there on.
+    for (let i = 0; i < 100 && !said.at(-1)?.includes("Too many changes"); i++) {
       const dan = await server.assistant(other); // a visitor of its own, for the limit on requests
       await dan.call("copy_frame", { canvasId, frame: "gone", copies: [{ name: "A" }] }).catch((err: Error) => said.push(err.message));
       await dan.leave();
     }
     expect(said[0]).toContain("There's no item");
     expect(said.at(-1)).toContain("Too many changes");
+    expect(said.length).toBeGreaterThan(60);
   });
 
   it("are answered in short when there's a lot in them", async () => {

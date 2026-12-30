@@ -1908,8 +1908,9 @@ export type ClientMessage =
   /**
    * Adds several items of any kinds at once (a pasted selection): each its kind's own create message, the first lowest.
    * All or none: if one is refused, nothing is added. At most LIMITS.batchMax. Answered with items.added.
+   * `colours`: named colours that come with them, as a web page's do. One whose name the canvas has by now is left out.
    */
-  | { type: "items.create"; items: NewItemMessage[]; requestId?: string }
+  | { type: "items.create"; items: NewItemMessage[]; colours?: NamedColour[]; requestId?: string }
   /**
    * Moves or re-layers several items of any kinds at once (a selection being dragged, aligned or
    * brought to the front): each by its id, with any of its `x` and `y` (together) and `z`. Done as
@@ -1917,10 +1918,16 @@ export type ClientMessage =
    * this canvas are skipped. At most LIMITS.batchMax. Answered with `ok`, after each item's upsert.
    */
   | { type: "items.update"; items: ItemPlacementChange[]; requestId?: string }
-  /** Deletes several items of any kinds at once, as each kind's own delete does. At most LIMITS.batchMax. Answered with `ok`. */
-  | { type: "items.delete"; itemIds: string[]; requestId?: string }
-  /** Brings back several items deleted in the last LIMITS.trashTtlMs (undo), as each kind's own restore does. At most LIMITS.batchMax. Answered with `ok`. */
-  | { type: "items.restore"; itemIds: string[]; requestId?: string }
+  /**
+   * Deletes several items of any kinds at once, as each kind's own delete does. At most LIMITS.batchMax. Answered with `ok`.
+   * `colourIds`: named colours that came with them, which go too if nothing else uses them (undo).
+   */
+  | { type: "items.delete"; itemIds: string[]; colourIds?: string[]; requestId?: string }
+  /**
+   * Brings back several items deleted in the last LIMITS.trashTtlMs (undo), as each kind's own restore does, with the named
+   * `colours` that went with them. At most LIMITS.batchMax. Answered with `ok`.
+   */
+  | { type: "items.restore"; itemIds: string[]; colours?: NamedColour[]; requestId?: string }
   /**
    * Hides, shows, locks or unlocks items of any kinds, for everyone (the layers panel). Anyone, unless the canvas is
    * locked. Ids not on the canvas are skipped. At most LIMITS.batchMax. Answered with canvas.upsert, or `ok` when nothing changed.

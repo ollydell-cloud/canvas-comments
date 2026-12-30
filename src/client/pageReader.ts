@@ -1,3 +1,4 @@
+import { type PageColour, pageColours, type PageVariable } from "../shared/pageColours.js";
 import { type PageBox, type PageDrawing, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
 import { outlineOf } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
@@ -15,11 +16,15 @@ export interface ReadPage {
   name: string;
   page: PageBox;
   sources: PageSource[];
+  /** The names it has for its colours. */
+  colours: PageColour[];
 }
 
 /** How long to wait for a page's styles and pictures before going on with those that came. */
 const LOAD_MS = 12_000;
 const ELEMENTS_MAX = 20_000;
+/** The most of a page's variables looked at for its colours' names. */
+const VARIABLES_MAX = 300;
 /** A window no wider than this is a phone's, and stays so; and the widest a page can ask for. */
 const PHONE = 640;
 const WIDEST = 8000;
@@ -28,6 +33,14 @@ const ALLOWED = `default-src 'none'; img-src https: data: ${location.origin}; st
 const NEVER = "script, iframe, frame, object, embed, portal, meta[http-equiv], link:not([rel~=stylesheet i]), base";
 const REPLACED = new Set(["IMG", "SVG", "VIDEO", "CANVAS", "INPUT", "TEXTAREA", "SELECT", "AUDIO", "PROGRESS", "METER"]);
 const ICON_FONT = /icon|symbols|awesome|glyph/i;
+
+/** Where a colour on the page comes from: a property of an element, or of what it asks for (a form field's placeholder). */
+interface Use {
+  el: Element;
+  property: "color" | "backgroundColor" | `border${"Top" | "Right" | "Bottom" | "Left"}Color`;
+  asks?: boolean;
+  value: string;
+}
 
 type Rgb = readonly [number, number, number];
 interface Rect {
@@ -95,6 +108,7 @@ class Reader {
   private readonly colours = new Map<string, readonly [number, number, number, number]>();
   private readonly paint = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
   private readonly icons = new Set<Element>();
+  private readonly uses: Use[] = [];
   /** List items whose bullet or number is in their text already. */
   private readonly marked = new Set<Element>();
 
@@ -121,14 +135,94 @@ class Reader {
 
     const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
     const [html, body] = [this.style(doc.documentElement), this.style(doc.body)];
-    const back = [html, body].map((s) => this.colour(s.backgroundColor)).find((c) => c[3] > 0) ?? [255, 255, 255, 1];
-    const fill = over(back, [255, 255, 255]);
+    const from = [html, body].findIndex((s) => this.colour(s.backgroundColor)[3] > 0);
+    const fill = over(from < 0 ? [255, 255, 255, 1] : this.colour([html, body][from]!.backgroundColor), [255, 255, 255]);
+    if (from >= 0) this.use([doc.documentElement, doc.body][from]!, "backgroundColor", hex(fill));
     const all = { x: 0, y: 0, w: this.width, h: height };
     const kids = this.element(doc.body, fill, 1, all);
     // The window has the body's colour already.
     for (const k of kids) if (k.kind === "box" && k.fill === hex(fill)) k.fill = null;
     const name = (doc.title || doc.querySelector("h1")?.textContent || "").replace(/\s+/g, " ").trim() || "Web page";
-    return { name, sources: this.sources, page: { ...box(all), fill: hex(fill), kids } };
+    return { name, sources: this.sources, page: { ...box(all), fill: hex(fill), kids }, colours: this.named() };
+  }
+
+  /** Notes where a colour that's seen comes from. */
+  private use(el: Element, property: Use["property"], seen: string | null, asks = false): void {
+    if (seen !== null) this.uses.push({ el, property, asks, value: seen });
+  }
+
+  /** A property's colour now; null when it's see-through. */
+  private valueOf({ el, property, asks }: Omit<Use, "value">): string | null {
+    const [r, g, b, a] = this.colour((asks ? this.view.getComputedStyle(el, "::placeholder") : this.style(el))[property]);
+    return a === 1 ? hex([r, g, b]) : null;
+  }
+
+  /**
+   * The page's own names for its colours: its style sheet's variables, those its elements really use. To find out which, each gets a
+   * colour nobody else has, and the elements are looked at again. Last, as it leaves the page in those colours.
+   */
+  private named(): PageColour[] {
+    const { doc } = this;
+    const count = new Map<string, number>();
+    for (const { value } of this.uses) count.set(value, (count.get(value) ?? 0) + 1);
+    const css = this.style(doc.body);
+    const variables = this.variables()
+      .flatMap((name) => {
+        const written = css.getPropertyValue(name).trim();
+        const kind = kindOf(written);
+        if (!kind) return [];
+        const [r, g, b, a] = this.colour(kind(written));
+        const value = hex([r, g, b]);
+        return a === 1 && count.has(value) ? [{ name, written, kind, value }] : [];
+      })
+      .slice(0, VARIABLES_MAX);
+    if (variables.length === 0) return [];
+    const roots = [doc.documentElement, doc.body];
+    const set = (name: string, to: string) => roots.forEach((el) => el.style.setProperty(name, to, "important"));
+
+    // Which are made of which: a button's colour may be the brand's.
+    const parts = new Map(variables.map((v) => [v.name, new Set([v.name])]));
+    variables.forEach((v, i) => {
+      const others = variables.filter((o) => o !== v && o.value === v.value);
+      if (others.length === 0) return;
+      const before = roots.map((el) => [el.style.getPropertyValue(v.name), el.style.getPropertyPriority(v.name)] as const);
+      set(v.name, trial(v.written, i));
+      for (const o of others) if (css.getPropertyValue(o.name).trim() !== o.written) parts.get(o.name)!.add(v.name);
+      roots.forEach((el, k) => el.style.setProperty(v.name, ...before[k]!));
+    });
+
+    const byTrial = new Map(
+      variables.map((v, i) => {
+        const to = trial(v.written, i);
+        set(v.name, to);
+        const [r, g, b] = this.colour(v.kind(to));
+        return [hex([r, g, b]), v] as const;
+      }),
+    );
+    const uses = new Map<string, number>();
+    for (const use of this.uses) {
+      const now = this.valueOf(use);
+      const v = now === null || now === use.value ? undefined : byTrial.get(now);
+      // Not one that's mixed with what's behind it: that's seen as another colour.
+      if (v?.value === use.value) for (const part of parts.get(v.name)!) uses.set(part, (uses.get(part) ?? 0) + 1);
+    }
+    return pageColours(
+      count,
+      variables.map((v): PageVariable => ({ variable: v.name, value: v.value, uses: uses.get(v.name) ?? 0 })),
+    );
+  }
+
+  /** The names of the page's variables: those the browser lists, and those in the style sheets it lets us read. */
+  private variables(): string[] {
+    const names = new Set([...this.style(this.doc.body)].filter((name) => name.startsWith("--")));
+    for (const sheet of this.doc.styleSheets) {
+      try {
+        for (const rule of sheet.cssRules) for (const [name] of rule.cssText.matchAll(/--[\w-]+(?=\s*:)/g)) names.add(name);
+      } catch {
+        // Another website's: only the browser's own list has those.
+      }
+    }
+    return [...names];
   }
 
   private style(el: Element): CSSStyleDeclaration {
@@ -198,6 +292,7 @@ class Reader {
       }
     }
     if (!shows) fill = null;
+    if (fill) this.use(el, "backgroundColor", hex(fill));
     const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => {
       const style = css[`border${side}Style`];
       const width = style === "none" || style === "hidden" ? 0 : parseFloat(css[`border${side}Width`]);
@@ -207,10 +302,13 @@ class Reader {
     const drawn = sides.filter((s) => s.width > 0 && s.color !== null);
     let line: PageBox["line"] = null;
     const edges: PageNode[] = [];
-    if (shows && drawn.length === 4) line = { color: drawn[0]!.color!, width: drawn[0]!.width };
-    else if (shows)
+    if (shows && drawn.length === 4) {
+      line = { color: drawn[0]!.color!, width: drawn[0]!.width };
+      this.use(el, "borderTopColor", line.color);
+    } else if (shows)
       sides.forEach(({ width, color }, i) => {
         if (width === 0 || color === null) return;
+        this.use(el, `border${(["Top", "Right", "Bottom", "Left"] as const)[i]!}Color`, color);
         const half = width / 2;
         const [x, y, w, h] = [
           [at.x, at.y + half, at.w, 0],
@@ -327,7 +425,7 @@ class Reader {
     rotation: number,
   ): PageText | null {
     /** How much of the text has each look. */
-    const looks = new Map<string, { n: number; css: CSSStyleDeclaration }>();
+    const looks = new Map<string, { n: number; css: CSSStyleDeclaration; el: Element }>();
     let text = "";
     const read = (node: Node, parent: Element) => {
       if (node.nodeType === 3) {
@@ -342,7 +440,7 @@ class Reader {
         if (!keeps && (text === "" || /\s$/.test(text))) words = words.trimStart();
         text += words;
         const key = `${of.fontSize} ${of.fontWeight} ${of.color}`;
-        const known = looks.get(key) ?? { n: 0, css: of };
+        const known = looks.get(key) ?? { n: 0, css: of, el: parent };
         known.n += words.trim().length;
         looks.set(key, known);
       } else if (node.nodeType === 1) {
@@ -383,8 +481,10 @@ class Reader {
         place = { x: room.x, w: Math.max(room.w, longest), ...(middle && room.h >= place.h - 2 ? { y: room.y, h: room.h } : { y: place.y, h: place.h }) };
       }
     }
-    const most = [...looks.values()].sort((a, b) => b.n - a.n)[0]!.css;
+    const { css: most, el: speaks } = [...looks.values()].sort((a, b) => b.n - a.n)[0]!;
     const c = this.colour(most.color);
+    const color = hex(over([c[0], c[1], c[2], c[3] * solid], behind ?? [255, 255, 255]));
+    this.use(speaks, "color", color);
     const align = css.textAlign.replace("-webkit-", "");
     const backwards = css.direction === "rtl";
     const mark = rotation === 0 && !backwards && align !== "center" ? this.markOf(run[0]!, el) : "";
@@ -401,7 +501,7 @@ class Reader {
       text,
       fontSize: parseFloat(most.fontSize),
       bold: Number(most.fontWeight) || 400,
-      color: hex(over([c[0], c[1], c[2], c[3] * solid], behind ?? [255, 255, 255])),
+      color,
       align: (align === "center" ? "center" : align === "right" || align === (backwards ? "start" : "end") ? "right" : "left") satisfies Shape["align"],
       rotation,
       lines: rotation === 0 ? lines.length : 1,
@@ -439,6 +539,12 @@ class Reader {
     const asks = !small && tag !== "SELECT" && input.value === "";
     const c = this.colour(asks ? this.view.getComputedStyle(el, "::placeholder").color : css.color);
     const pad = parseFloat(css.paddingLeft) + width;
+    const color = hex(over([c[0], c[1], c[2], c[3] * solid], ground));
+    const fill = own[3] > 0 ? hex(over([own[0], own[1], own[2], own[3] * solid], ground)) : null;
+    const line = width > 0 ? hex(over([border[0], border[1], border[2], Math.max(border[3], small ? 1 : 0) * solid], ground)) : null;
+    if (words) this.use(el, "color", color, asks);
+    this.use(el, "backgroundColor", fill);
+    this.use(el, "borderTopColor", line);
     const kids: PageNode[] = words
       ? [
           {
@@ -450,7 +556,7 @@ class Reader {
             text: words,
             fontSize: parseFloat(css.fontSize),
             bold: Number(css.fontWeight) || 400,
-            color: hex(over([c[0], c[1], c[2], c[3] * solid], ground)),
+            color,
             align: css.textAlign === "center" || /^(submit|button|reset)$/.test(input.type) ? "center" : "left",
             rotation: 0,
             lines: 1,
@@ -461,8 +567,8 @@ class Reader {
     return [
       {
         ...box(at),
-        fill: own[3] > 0 ? hex(over([own[0], own[1], own[2], own[3] * solid], ground)) : null,
-        line: width > 0 ? { color: hex(over([border[0], border[1], border[2], Math.max(border[3], small ? 1 : 0) * solid], ground)), width } : null,
+        fill,
+        line: line ? { color: line, width } : null,
         radius: parseFloat(css.borderTopLeftRadius) || 0,
         round: tag === "INPUT" && input.type === "radio",
         kids,
@@ -567,6 +673,22 @@ const over = ([r, g, b, a]: readonly [number, number, number, number], [br, bg, 
   b * a + bb * (1 - a),
 ];
 const hex = (c: Rgb) => `#${c.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
+
+/** What a variable's value is a colour as: by itself, or three numbers that go in rgb() or hsl(), as Tailwind has them. Null for no colour. */
+function kindOf(value: string): ((value: string) => string) | null {
+  if (/^\d+(\.\d+)?[ ,]+\d+(\.\d+)?[ ,]+\d+(\.\d+)?$/.test(value)) return (v) => `rgb(${v})`;
+  if (/^[\d.]+(deg)?[ ,]+[\d.]+%[ ,]+[\d.]+%$/.test(value)) return (v) => `hsl(${v})`;
+  if (/^(inherit|initial|unset|revert|revert-layer|currentcolor|transparent)$/i.test(value)) return null;
+  return CSS.supports("color", value) ? (v) => v : null;
+}
+
+/** A colour for the `i`th variable that no other has, written as its own is. */
+function trial(written: string, i: number): string {
+  const [r, g, b] = [(i * 7) % 251, 5 + Math.floor(i / 251), 249 - (i % 97)];
+  const between = written.includes(",") ? ", " : " ";
+  if (written.endsWith("%") && /^\d/.test(written)) return [`${(i * 7) % 360}`, "61%", `${41 + Math.floor(i / 180)}%`].join(between);
+  return /^\d/.test(written) ? [r, g, b].join(between) : `rgb(${r}, ${g}, ${b})`;
+}
 
 /** How far an element is turned, in whole degrees. */
 function turnOf(css: CSSStyleDeclaration): number {

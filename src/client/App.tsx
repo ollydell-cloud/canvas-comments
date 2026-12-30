@@ -83,6 +83,7 @@ import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
+import { withPageNames } from "../shared/pageColours.js";
 import { coloursInFrame, FrameColours } from "./FrameColours.js";
 import { coloursAt, settingFrame, unnamed, usesOf } from "../shared/colours.js";
 import type { NamedColour } from "../shared/protocol.js";
@@ -1595,7 +1596,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const page = await newPage(from, width, onPart);
       const box = { x: Math.round(at.x - page.w / 2), y: Math.round(at.y - page.h / 2), w: page.w, h: page.h };
       const spot = isFree(box) ? box : besideOf(box, isFree);
-      const added = await createItems(page.at(spot.x, spot.y));
+      const { items, colours } = withPageNames(page.at(spot.x, spot.y), page.colours, now().canvas?.colours ?? NO_COLOURS, () => crypto.randomUUID());
+      const added = await createItems(items, colours);
       if (!added) throw new Error("Not connected. Try again in a moment.");
       canvas.current?.reveal({ ...spot, w: page.w, h: page.h });
       selectShape(added[0]!.item.id);

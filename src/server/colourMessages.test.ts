@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { type Canvas, LIMITS, type NamedColour, type NewItemMessage, type ServerMessage, type Shape } from "../shared/protocol.js";
+import { type Canvas, type ClientMessage, LIMITS, type NamedColour, type NewItemMessage, type ServerMessage, type Shape } from "../shared/protocol.js";
 import { type Person, TestServer } from "./testkit.js";
 
 /** Named colours (colourMessages.ts, followColours() in index.ts), over real connections to the whole server. */
@@ -460,6 +460,90 @@ describe("assistants and named colours", () => {
     const ada = await server.assistant(token);
     const [, page] = await ada.texts("get_frame_html", { canvasId, frameId: of });
     expect(page).toContain("var(--brand)");
+  });
+});
+
+describe("names that come with items", () => {
+  const ink: NamedColour = { id: "i", name: "Ink", value: BLUE };
+  const page = (more: object = {}): ClientMessage => ({
+    type: "items.create",
+    items: [rect(0, { fill: RED, fillName: "b" }), rect(50, { stroke: BLUE, strokeName: "i" })],
+    colours: [brand, ink],
+    ...more,
+  });
+  const idsOf = (answer: ServerMessage) => (answer.type === "items.added" ? answer.items.map((i) => i.item.id) : []);
+
+  it("are there for everyone at once, and are one line in the history", async () => {
+    const { canvasId, bo, eve } = await two();
+    await eve.settled();
+    const from = eve.mark();
+    expect((await bo.ask(page())).type).toBe("items.added");
+    await eve.settled();
+    expect(lines(eve, from).map(([type]) => type)).toEqual(["items.added"]);
+    expect(eve.messages.slice(from).flatMap((m) => (m.type === "canvas.upsert" ? [m.canvas.colours] : []))).toEqual([[brand, ink]]);
+    await server.restart();
+    const { canvas, shapes } = await now(canvasId);
+    expect(canvas.colours).toEqual([brand, ink]);
+    // They're real names: the shape follows.
+    const again = await server.person("Bo", canvasId);
+    await again.ask({ type: "colour.put", colour: { ...brand, value: "#00ff00" } });
+    expect((await now(canvasId)).shapes.get([...shapes.keys()][0]!)!.fill).toBe("#00ff00");
+  });
+
+  it("go with them on Undo, but for those something else uses, and come back with Redo", async () => {
+    const { canvasId, bo } = await two();
+    const itemIds = idsOf(await bo.ask(page()));
+    const [other] = (await add(bo, rect(200, { fill: BLUE, fillName: "i" }))) as [string];
+    await bo.ask({ type: "items.delete", itemIds, colourIds: ["b", "i", "nobody's", 7 as never] });
+    expect((await now(canvasId)).canvas.colours).toEqual([ink]);
+    // Changed meanwhile: what's there stays as it is.
+    await bo.ask({ type: "colour.put", colour: { ...ink, name: "Night" } });
+    await bo.ask({ type: "items.restore", itemIds, colours: [brand, ink] });
+    const { canvas, shapes } = await now(canvasId);
+    expect(canvas.colours).toEqual([{ ...ink, name: "Night" }, brand]);
+    expect(shapes.get(itemIds[0]!)).toMatchObject({ fill: RED, fillName: "b" });
+    expect(shapes.has(other)).toBe(true);
+  });
+
+  it("stay when a frame has a value of its own for one, or nobody asked for them to go", async () => {
+    const { canvasId, bo } = await two();
+    const itemIds = idsOf(await bo.ask(page()));
+    await add(bo, rect(300, { shapeType: "frame", ownColours: { b: BLUE } }));
+    await bo.ask({ type: "items.delete", itemIds, colourIds: ["b"] });
+    expect((await now(canvasId)).canvas.colours).toEqual([brand, ink]);
+  });
+
+  it("are left out when the canvas has that name by now: the items keep their colours", async () => {
+    const { canvasId, bo } = await two();
+    const theirs = { id: "t", name: "BRAND", value: "#ffffff" };
+    await bo.ask({ type: "colour.put", colour: theirs });
+    const [id] = idsOf(await bo.ask(page())) as [string];
+    const { canvas, shapes } = await now(canvasId);
+    expect(canvas.colours).toEqual([theirs, ink]);
+    expect(shapes.get(id)!.fill).toBe(RED);
+  });
+
+  it("are left out when the canvas is full of them", async () => {
+    const { canvasId, bo } = await two();
+    const many = Array.from({ length: LIMITS.coloursMax - 1 }, (_, i) => ({ id: `c${i}`, name: `C${i}`, value: RED }));
+    await bo.ask(page({ colours: many }));
+    await bo.ask(page());
+    expect((await now(canvasId)).canvas.colours).toEqual([...many, brand]);
+  });
+
+  it("are refused, with the items, when one isn't a colour or there are too many", async () => {
+    const { canvasId, bo } = await two();
+    expect(errorOf(await bo.ask(page({ colours: [{ ...brand, value: "red" }] })))).toMatch(/like #3b82f6/);
+    expect(errorOf(await bo.ask(page({ colours: "all" })))).toMatch(/At most 50/);
+    expect(errorOf(await bo.ask(page({ colours: Array.from({ length: 51 }, (_, i) => ({ ...brand, id: `${i}`, name: `${i}` })) })))).toMatch(/At most 50/);
+    const { canvas, shapes } = await now(canvasId);
+    expect([canvas.colours, shapes.size]).toEqual([[], 0]);
+  });
+
+  it("don't come when the items don't", async () => {
+    const { canvasId, bo } = await two();
+    expect((await bo.ask(page({ items: [rect(0, { w: -5 })] }))).type).toBe("error");
+    expect((await now(canvasId)).canvas.colours).toEqual([]);
   });
 });
 

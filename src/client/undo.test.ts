@@ -835,6 +835,19 @@ describe("shapes", () => {
     });
   });
 
+  it("takes the names a page brought away with it, and brings them back as they were by then", () => {
+    const colours = [{ id: "b", name: "Brand", value: "#ff0000" }];
+    const step = { kind: "itemsDelete", itemIds: ["s1"], colours } as const;
+    const state = on(shape({}));
+    expect(messageFor({ ...step, itemIds: ["s1"], colours }, state)).toEqual({ type: "items.delete", itemIds: ["s1"], colourIds: ["b"] });
+    const renamed = [{ ...colours[0]!, name: "House red" }];
+    const redo = inverse({ ...step, itemIds: ["s1"], colours }, { ...state, canvas: { colours: renamed } as unknown as Canvas })!;
+    expect(redo).toEqual({ kind: "itemsRestore", itemIds: ["s1"], colours: renamed });
+    expect(messageFor(redo, on(shape({ id: "gone" })))).toEqual({ type: "items.restore", itemIds: ["s1"], colours: renamed });
+    expect(inverse(redo, on(shape({ id: "gone" })))).toEqual({ kind: "itemsDelete", itemIds: ["s1"], colours: renamed });
+    expect(inverse({ ...step, itemIds: ["s1"], colours }, on(shape({ id: "gone" })))).toMatchObject({ colours });
+  });
+
   it("undoes a colour with the name it comes from, and leaves one from that name already", () => {
     const named = (extra: Partial<Shape> = {}) => on(shape({ fill: "#ff0000", fillName: "brand", ...extra }));
     const undo = undoFor({ type: "shape.update", shapeId: "s1", fill: "#00ff00" }, named())!.step;

@@ -98,8 +98,9 @@ export type Step =
   /** A named colour is there, like this. */
   | { kind: "colour"; colour: NamedColour }
   | { kind: "colourDelete"; colourId: string }
-  | { kind: "itemsDelete"; itemIds: string[] }
-  | { kind: "itemsRestore"; itemIds: string[] };
+  /** `colours`: the named colours that came with the items, as a web page's do, and go with them if nothing else uses them. */
+  | { kind: "itemsDelete"; itemIds: string[]; colours?: NamedColour[] }
+  | { kind: "itemsRestore"; itemIds: string[]; colours?: NamedColour[] };
 
 /** Where each kind of item is among the canvas's. */
 export const LISTS = {
@@ -567,11 +568,11 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       return { type: "colour.delete", colourId: step.colourId };
     case "itemsDelete": {
       const itemIds = wholeCopies(state, step.itemIds).filter((id) => itemIn(state, id));
-      return itemIds.length ? { type: "items.delete", itemIds } : "unchanged";
+      return itemIds.length ? { type: "items.delete", itemIds, ...(step.colours && { colourIds: step.colours.map((c) => c.id) }) } : "unchanged";
     }
     case "itemsRestore": {
       const itemIds = step.itemIds.filter((id) => !itemIn(state, id));
-      return itemIds.length ? { type: "items.restore", itemIds } : "unchanged";
+      return itemIds.length ? { type: "items.restore", itemIds, ...(step.colours && { colours: step.colours }) } : "unchanged";
     }
   }
 }
@@ -747,9 +748,14 @@ export function inverse(step: Step, state: State): Step | null {
       return step.kind === "colour" ? { kind: "colourDelete", colourId: id } : null;
     }
     case "itemsDelete":
-      return { kind: "itemsRestore", itemIds: wholeCopies(state, step.itemIds) };
+      return {
+        kind: "itemsRestore",
+        itemIds: wholeCopies(state, step.itemIds),
+        // As they are by now.
+        ...(step.colours && { colours: step.colours.map((c) => state.canvas?.colours.find((n) => n.id === c.id) ?? c) }),
+      };
     case "itemsRestore":
-      return { kind: "itemsDelete", itemIds: step.itemIds };
+      return { kind: "itemsDelete", itemIds: step.itemIds, ...(step.colours && { colours: step.colours }) };
   }
 }
 
