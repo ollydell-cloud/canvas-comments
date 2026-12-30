@@ -464,7 +464,7 @@ sidebar_label: Project structure
 ├── .claude/settings.json      Claude Code's shared settings: lets agents branch, commit, push and call gh api without a permission prompt
 ├── .oxlintrc.json             Lint rules (npm run lint)
 ├── .prettierrc.json           Code formatting (npm run format), and .prettierignore: what it leaves alone
-├── browser-tests/             The app in Chrome, one or two people at once: comments, items, frames, web pages, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
+├── browser-tests/             The app in Chrome, one or two people at once: comments, items, frames, web pages, phones, selection, clipboard, drawing, dashboard, connection; helpers in browserkit.ts (npm run test:browser)
 ├── vitest.browser.config.ts   Their settings
 ├── vitest.config.ts           Unit tests: src/**/*.test.ts and scripts/**/*.test.mjs, in Node (npm test)
 ├── LICENSE.md                 Functional Source License 1.1, MIT Future License (FSL-1.1-MIT)

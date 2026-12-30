@@ -103,7 +103,12 @@ export function CommentPins({
             <span className="grid size-8 place-items-center rounded-full rounded-bl-none border-2 border-dashed border-accent bg-card text-lg leading-none text-accent shadow-md">
               +
             </span>
-            <div className="absolute top-0 left-10 w-72 rounded-xl border border-line bg-card p-3 shadow-lg" role="dialog" aria-label="New comment">
+            {/* On phones, as wide as fits beside the tools (leftMargin() in InfiniteCanvas.tsx). */}
+            <div
+              className="absolute top-0 left-10 w-[min(18rem,calc(100vw-8.25rem))] rounded-xl border border-line bg-card p-3 shadow-lg small-phone:w-[min(18rem,calc(100vw-10.5rem))] short:w-[17rem]"
+              role="dialog"
+              aria-label="New comment"
+            >
               <Composer
                 autoFocus
                 placeholder="Add a comment, or ask @Claude…"

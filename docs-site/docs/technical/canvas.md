@@ -156,6 +156,7 @@ The component exposes `CanvasHandle` through `ref`:
 | `centre()` | The world point at the centre of the view, and the zoom |
 | `focus(x, y, zoom?)` | Centre a world point, at `zoom` if given. Used when opening a thread from the list, at the commenter's saved zoom |
 | `revealRect(rect)` | Pan just enough to bring a screen rectangle fully into view, within `REVEAL_MARGIN`; no movement if it's already in view. Used for the new comment box |
+| `endReveal(back)` | That box has closed. With `back` (it was cancelled), the canvas goes back to where it was, unless someone has moved it since |
 | `reveal(bounds)` | Bring a world rectangle fully into view (`revealBounds()`): no movement if it's already in view, a pan if it fits at this zoom, else zoom out to fit it; never zooms in. Used for models just taken apart |
 | `captureFrame(frame, elements)` | A frame and the elements of what's in it, as a PNG `Blob`; rejects with what to tell the person. Used for **Download as image** |
 | `captureItems()` | A picture of the items, without comments, as a data URL; null on a blank canvas or if it fails. Used for thumbnails |
@@ -464,7 +465,7 @@ The dashboard shows a picture of each canvas's items, without its comments. `src
 
 - Each pin sits in a zero-size element (`Pinned` in `CommentPins.tsx`) moved to the anchor point by `translate(x, y) scale(calc(1 / var(--zoom)))`. Its content is aligned bottom-left, so the pin's tip is exactly on the point and the pin a constant 32 px on screen at every zoom.
 - The point is in the transform, not in `left` and `top`, on purpose. Chrome snaps layout positions to whole pixels of the world, before the zoom magnifies them. With `left`/`top`, a pin placed at world x 48.34 was drawn, and clickable, at 48: at 64× that is 21 px on screen, up to 32 px. Transforms aren't snapped. `getBoundingClientRect()` doesn't show the error (it reports the unsnapped position); a screenshot or `elementFromPoint()` does. After the change, the tip is within 1 px of the click at every zoom. Canvas items aren't affected: their positions are whole numbers.
-- The new comment box uses the same positioning. When it opens, the app calls `revealRect` with the screen rectangle of the marker and box, so the canvas moves only if part of it would be hidden. `revealShift()` works out the pan for both this and the pinned thread card.
+- The new comment box uses the same positioning. When it opens, the app calls `revealRect` with the screen rectangle of the marker and box, so the canvas moves only if part of it would be hidden, and back again if the comment is cancelled. On phones the box is as wide as fits beside the tools, whose width `leftMargin()` knows. `revealShift()` works out the pan for both this and the pinned thread card.
 - Which pins are shown follows the list filter (Open, Resolved or All), and the selected thread is always shown.
 - Each pin is a memoised `PinAt`, so a change to one thread re-renders its pin only. See [Re-rendering](client.md#re-rendering) for the props that keep it stable.
 

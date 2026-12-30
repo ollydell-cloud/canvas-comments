@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ThemeButton } from "./theme.js";
 import { type Canvas, type CanvasOptions, type CanvasSummary, type CanvasTemplate, LIMITS, thumbnailUrl } from "../shared/protocol.js";
 import { AccountsContext, Avatar, AvatarContext } from "./avatar.js";
@@ -729,6 +729,13 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
   const button = useRef<HTMLButtonElement>(null);
   const owner = canvas.createdBy === actions.me;
   const menuId = useId();
+  const menu = useRef<HTMLSpanElement>(null);
+  // On a phone, or after a long name, there may not be room for all of it to the right.
+  useLayoutEffect(() => {
+    if (!open || !menu.current) return;
+    const past = menu.current.getBoundingClientRect().right + 8 - document.documentElement.clientWidth;
+    if (past > 0) menu.current.style.translate = `${-past}px`;
+  }, [open]);
 
   // Close on a click elsewhere, or Escape (focus back on the button).
   useEffect(() => {
@@ -778,6 +785,7 @@ export function CanvasMenu({ canvas, threads, actions, onRenameHere, onOptionsHe
       </Tooltip>
       {open && (
         <span
+          ref={menu}
           id={menuId}
           role="menu"
           className={`absolute top-full ${here ? "left-0" : "right-0"} z-20 mt-1 block min-w-40 rounded-md border border-line bg-card py-1 text-left text-[13px] shadow-lg`}
