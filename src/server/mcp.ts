@@ -1,4 +1,6 @@
 import type http from "node:http";
+import { byName, type OwnColoursPatch, readable } from "../shared/colours.js";
+import type { ColourEdit } from "./colours.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -149,7 +151,22 @@ export interface McpWrites {
     copies: readonly CopyEntry[],
   ): Promise<{ copies: { frame: Shape; items: { id: string; of: string }[] }[]; joins: ReadonlyMap<string, Join> }>;
   /** Copies a frame with what's in it, beside it, each with changes of its own: all or none. Each with its items, by the item each is a copy of. */
-  copyFrame(author: string, canvasId: string, frameId: string, copies: readonly FrameCopy[]): Promise<{ frame: Shape; items: { id: string; of: string }[] }[]>;
+  copyFrame(
+    author: string,
+    canvasId: string,
+    frameId: string,
+    copies: readonly (FrameCopy & { colours?: Record<string, string> })[],
+  ): Promise<{ frame: Shape; items: { id: string; of: string }[] }[]>;
+  /**
+   * Adds, changes, renames and deletes named colours, and gives frames values of their own for them: all or none. Answers the canvas's
+   * colours, and how many shapes took a name, or were left as someone has locked them or is working on them.
+   */
+  setColours(
+    author: string,
+    canvasId: string,
+    edits: readonly ColourEdit[],
+    frames: readonly { frame: string; colours: Record<string, string | null> }[],
+  ): Promise<{ colours: readonly NamedColour[]; named: number; left: number }>;
   /**
    * Has a new 3D model made from a description by an AI service (modelMaker.ts), with the author's own key: answers
    * once it's begun, with the model on the canvas as being made. It's swapped in when it's ready.
@@ -329,6 +346,8 @@ export type NewItem =
  */
 export interface ItemChanges {
   style?: ShapeStyle;
+  /** Changes to a frame's own values for named colours, by the colours' ids. */
+  ownColours?: OwnColoursPatch;
   /** A frame's auto-layout: the parts given, or null to take it away. */
   layout?: Partial<FrameLayout> | null;
   /** A path's points, with the box they're drawn in (x, y, w, h), and whether it's closed. */
@@ -489,6 +508,8 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     claims: data.claims(canvasId),
     /** The frames, each with the items in it: they move with it. */
     frames: framesView(data, canvasId, boxes),
+    /** The named colours: shapes that use one have its name instead of a colour. */
+    colours: coloursView(data.colours(canvasId)),
     /** Items people have hidden, and locked, in the layers panel. */
     ...hiddenAndLocked(data, canvasId, boxes),
     region: region ? place(region) : null,
@@ -527,7 +548,7 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     shapes: data
       .shapes(canvasId)
       .filter((s) => inRegion(shapeBox(s)))
-      .map((s) => shapeView(s)),
+      .map((s) => shapeView(s, data.colours(canvasId))),
     strokes: data
       .strokes(canvasId)
       .filter(inRegion)
@@ -536,6 +557,9 @@ export function readCanvas(data: McpData, origin: string, canvasId: string, incl
     otherItems: boxes.filter((b) => b.kind === "template" && inRegion(b)).map((b) => ({ id: b.id, kind: b.kind, ...place(b) })),
   };
 }
+
+/** The canvas's named colours as the tools show them. */
+const coloursView = (colours: readonly NamedColour[]) => byName(colours).map((c) => ({ name: c.name, color: c.value }));
 
 /** The ids of the canvas's items that are hidden, and that are locked: not deleted ones, which keep theirs. */
 function hiddenAndLocked(data: McpData, canvasId: string, boxes: readonly { id: string }[]) {
@@ -555,7 +579,9 @@ function framesView(data: McpData, canvasId: string, boxes: ReturnType<typeof ca
     const inside = [...owner].filter(([, frame]) => frame === f.id).map(([id]) => id);
     const order = orders.get(f.id) ?? [];
     const links = { ...(f.component && { component: true }), ...(f.copyOf !== null && { linkedCopyOf: f.copyOf }) };
-    return { id: f.id, name: f.text || "Frame", ...links, layout: f.layout, items: [...order, ...inside.filter((id) => !order.includes(id))] };
+    const own = Object.fromEntries(data.colours(canvasId).flatMap((c) => (f.ownColours?.[c.id] ? [[c.name, f.ownColours[c.id]!]] : [])));
+    const colours = Object.keys(own).length > 0 && { colours: own };
+    return { id: f.id, name: f.text || "Frame", ...links, ...colours, layout: f.layout, items: [...order, ...inside.filter((id) => !order.includes(id))] };
   });
 }
 
@@ -951,7 +977,7 @@ export function readTools({ data, origin }: Omit<McpContext, "author">): CanvasT
         `One canvas: its comment threads (open ones only unless includeResolved), each with its comments and replies, ` +
         `and its sticky notes, checklists, Mermaid diagrams, shapes and text boxes, video links, pictures (their names and links), live data widgets, ` +
         `3D models (their library model and look) and highlighter strokes, each with its id, top left corner x, y and size w, h. bounds is the box around everything ` +
-        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, or its frame's w if the component is a row or column, which are then its own; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). Give region to read only what's in one area of a large canvas. ` +
+        `on the canvas; otherItems are things that take space but can't be changed here; frames are boxes that hold the items inside them, which move with them, and with a layout, arrange them in a row or column (items is then their order); a frame with component is followed by its linked copies (linkedCopyOf is the component's id): change the component to change them all, and in a copy change only text and colours, or its frame's w if the component is a row or column, which are then its own; claims are items another assistant (by) is working on, which you can't change until it's done; hiddenItems are the ids of items people have hidden, so nobody sees them on the canvas; lockedItems are the ids of items people have locked, which can't be changed, moved or deleted, only layered (what's in a frame still moves with it). colours are named colours (set_colours): a shape that uses one has its name instead of a colour, and a frame's own colours are what the names are in it. Give region to read only what's in one area of a large canvas. ` +
         `Threads are most recently updated first, at most ${MAX_THREADS}. ${UNTRUSTED}`,
       inputSchema: {
         canvasId: z.string().max(100).describe("The canvas's id, from list_canvases or the end of its /c/<id> link."),
@@ -1223,13 +1249,13 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
       fill: z
         .string()
-        .max(7)
+        .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
         .describe("The fill of a box or closed path, like #dbeafe, or null for none. A new one given a fill has no outline unless you give that too."),
       stroke: z
         .string()
-        .max(7)
+        .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
         .describe("Its outline (a line's colour), like #3b82f6, or null: none for a box or closed path, the text colour for a line or open path."),
@@ -1238,9 +1264,9 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       fontSize: z.number().finite().optional().describe("8 to 400."),
       fontWeight: z.number().optional().describe("400, 600 or 700."),
       align: z.enum(SHAPE_ALIGNS).optional().describe("The text's alignment."),
-      textColor: z.string().max(7).nullable().optional().describe("Like #1d1d1f, or null for the theme's text colour."),
+      textColor: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("Like #1d1d1f, or null for the theme's text colour."),
     })
-    .describe("A shape's look: kind shape only.");
+    .describe("A shape's look: kind shape only. A colour can be a named colour's name (set_colours).");
   const reshaping = (key: keyof ModelShape) => z.number().min(SHAPE_LIMITS[key].min).max(SHAPE_LIMITS[key].max).optional();
   const turn = z.number().min(ORIENTATION_LIMITS.min).max(ORIENTATION_LIMITS.max).optional();
   const look = z
@@ -1363,7 +1389,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         const { canvasId, ...given } = args;
         const { item, into } = newEntry(given);
         const changed = await writes.addItem(author, canvasId, item, into);
-        return { url: link(changed.item.canvasId), item: itemView(changed) };
+        return { url: link(changed.item.canvasId), item: itemView(changed, data.colours(changed.item.canvasId)) };
       }),
   );
 
@@ -1439,11 +1465,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       }),
   );
 
-  const own = z
-    .string()
-    .regex(/^#[0-9a-fA-F]{6}$/)
-    .nullable()
-    .optional();
+  const own = z.string().max(LIMITS.colourNameMax).nullable().optional();
   add(
     "add_linked_copies",
     {
@@ -1488,7 +1510,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
                 )
                 .max(LIMITS.componentItemsMax)
                 .optional()
-                .describe("Words and colours (#rrggbb, or null for none) of this copy's own. The rest follows the component."),
+                .describe("Words and colours (#rrggbb, a named colour's name, or null for none) of this copy's own. The rest follows the component."),
             }),
           )
           .min(1)
@@ -1514,6 +1536,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         `Copies a frame with everything in it, as ${author}, up to ${FRAME_COPIES_MAX} times in one change, which undo_last_change takes back whole. ` +
         "Use it when someone asks for versions, variations or alternatives of a page, a screen or a card, instead of adding its parts again: " +
         "give each copy a name that says what's different, and in changes only what is, by the ids of the items in the frame you copy (get_canvas's frames has them). " +
+        "For other colours, give colours, not a change for each item. If the design has no named ones yet, name its colours with set_colours first. " +
         "The original stays as it is, and each copy can be changed freely afterwards. They're placed for you, in a row beside the original. " +
         "Make versions that really differ, in what comes first, layout, words or colours, not only a shade. " +
         "Items people have hidden aren't copied, nor are comments. If anything is wrong, nothing is added, and the answer says what. " +
@@ -1549,6 +1572,10 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
                 .max(LIMITS.batchMax)
                 .optional()
                 .describe("What's different in this copy: only the fields that change. The rest is as in the original."),
+              colours: z
+                .record(z.string().max(LIMITS.colourNameMax), z.string().max(7))
+                .optional()
+                .describe('What named colours are in this copy: { "Brand": "#475569" }.'),
               leaveOut: z
                 .array(z.string().max(100))
                 .max(LIMITS.batchMax)
@@ -1563,9 +1590,10 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     },
     async ({ canvasId, frame: frameId, copies }) =>
       change(async () => {
-        const wanted = copies.map(({ name, changes = [], leaveOut = [] }) => ({
+        const wanted = copies.map(({ name, changes = [], leaveOut = [], colours }) => ({
           name,
           leaveOut,
+          colours,
           changes: changes.map(({ item, index: at, ...fields }) => ({ item, index: at, fields: withoutUndefined(fields) })),
         }));
         const added = await writes.copyFrame(author, canvasId, frameId, wanted);
@@ -1579,6 +1607,56 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
             return { id: copy.id, name: copy.text, ...placeOf(copy), itemsInside: items.length - 1, items: shown };
           }),
         };
+      }),
+  );
+
+  add(
+    "set_colours",
+    {
+      title: "Set the canvas's named colours",
+      description:
+        `Names colours, as ${author}, and changes them in one place, for every shape, text, line and frame that uses them, in one change. ` +
+        "Use it to recolour a design instead of changing its items. " +
+        "A new name is taken by everything that has its color now, so nothing looks different until you change it: " +
+        'name what it\'s for, such as "Brand", "Text" or "Card", not how it looks. ' +
+        "If anything is wrong, nothing is changed. Answers the canvas's colours, how many shapes took a name (named), and how many are locked or being worked on (left).",
+      inputSchema: {
+        canvasId,
+        colours: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(LIMITS.colourNameMax).describe("A new one, or one from get_canvas's colours."),
+              color: z.string().max(7).optional().describe("Its colour, like #c2410c. Needed for a new name."),
+              newName: z.string().min(1).max(LIMITS.colourNameMax).optional().describe("Renames it."),
+              remove: z.boolean().optional().describe("true deletes the name. What uses it keeps the colour it has."),
+              replace: z
+                .array(z.string().max(7))
+                .max(LIMITS.coloursMax)
+                .optional()
+                .describe("Colours that become this one, such as near shades. Default for a new name: its color."),
+              in: z.string().max(100).optional().describe("A frame's id: only what's in it takes the name."),
+            }),
+          )
+          .max(LIMITS.coloursMax)
+          .optional(),
+        frames: z
+          .array(
+            z.object({
+              frame: z.string().max(100).describe("Its id."),
+              colours: z
+                .record(z.string().max(LIMITS.colourNameMax), z.string().max(7).nullable())
+                .describe('What named colours are in this frame only: { "Brand": "#475569" }. null makes one the canvas\'s again.'),
+            }),
+          )
+          .max(LIMITS.coloursMax)
+          .optional(),
+      },
+      annotations: { title: "Set the canvas's named colours", ...WRITES, destructiveHint: true },
+    },
+    async ({ canvasId, colours = [], frames = [] }) =>
+      change(async () => {
+        const { colours: now, named, left } = await writes.setColours(author, canvasId, colours, frames);
+        return { url: link(canvasId), colours: coloursView(now), named, left };
       }),
   );
 
@@ -1613,7 +1691,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     async ({ canvasId, ...wanted }) =>
       change(async () => {
         const changed = await writes.createModel(author, canvasId, wanted);
-        return { url: link(changed.item.canvasId), item: itemView(changed) };
+        return { url: link(changed.item.canvasId), item: itemView(changed, data.colours(changed.item.canvasId)) };
       }),
   );
 
@@ -1667,7 +1745,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         const into = frame === undefined && index === undefined ? undefined : { frame, index };
         if (into && changes.x !== undefined) throw new UserError("Give an item x and y, or its place in a frame with a layout: one or the other.");
         const changed = await writes.updateItem(author, canvasId, itemId, withoutUndefined(changes), into);
-        return { url: link(changed.item.canvasId), item: itemView(changed) };
+        return { url: link(changed.item.canvasId), item: itemView(changed, data.colours(changed.item.canvasId)) };
       }),
   );
 
@@ -1699,7 +1777,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     async ({ canvasId, itemIds }) =>
       change(async () => {
         const restored = await writes.restoreItems(author, canvasId, itemIds);
-        return { url: link(canvasId), items: restored.map(itemView) };
+        return { url: link(canvasId), items: restored.map((i) => itemView(i, data.colours(canvasId))) };
       }),
   );
 
@@ -1726,7 +1804,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     async ({ canvasId, moves }) =>
       change(async () => {
         const moved = await writes.moveItems(author, canvasId, moves.map(withoutUndefined));
-        return { url: link(canvasId), items: moved.map(itemView) };
+        return { url: link(canvasId), items: moved.map((i) => itemView(i, data.colours(canvasId))) };
       }),
   );
 
@@ -1747,7 +1825,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
     async ({ canvasId, itemIds, to }) =>
       change(async () => {
         const arranged = await writes.arrangeItems(author, canvasId, itemIds, to);
-        return { url: link(canvasId), items: arranged.map(itemView) };
+        return { url: link(canvasId), items: arranged.map((i) => itemView(i, data.colours(canvasId))) };
       }),
   );
 
@@ -1785,7 +1863,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         });
         if (moves.length === 0) return { url: link(canvasId), items: [], note: "They're already lined up that way." };
         const moved = await writes.moveItems(author, canvasId, moves);
-        return { url: link(canvasId), items: moved.map(itemView) };
+        return { url: link(canvasId), items: moved.map((i) => itemView(i, data.colours(canvasId))) };
       }),
   );
 
@@ -2006,7 +2084,8 @@ const placeOf = (item: { x: number; y: number; w?: number; h?: number }) => ({
 const POINTS_SHOWN = 60;
 
 /** A shape as the tools show it: its type, place and size (a line's may point either way), text and look. */
-function shapeView(s: Shape) {
+function shapeView(s: Shape, colours: readonly NamedColour[]) {
+  const { fill, stroke, textColor } = readable(s, colours);
   return {
     id: s.id,
     type: s.type,
@@ -2017,11 +2096,11 @@ function shapeView(s: Shape) {
     text: s.text,
     style: {
       rotation: s.rotation,
-      fill: s.fill,
-      stroke: s.stroke,
+      fill,
+      stroke,
       strokeWidth: s.strokeWidth,
       // A path has no corners, and its name isn't drawn.
-      ...(s.type !== "path" && { radius: s.radius, fontSize: s.fontSize, fontWeight: s.fontWeight, align: s.align, textColor: s.textColor }),
+      ...(s.type !== "path" && { radius: s.radius, fontSize: s.fontSize, fontWeight: s.fontWeight, align: s.align, textColor }),
     },
     ...(s.type === "frame" && { layout: s.layout }),
     // Long ones only by how many there are: an assistant pays for every number.
@@ -2067,7 +2146,8 @@ function modelView(m: CanvasModel) {
 }
 
 /** An item as the item tools answer with it: the fields get_canvas shows, with its kind. */
-export function itemView(changed: ChangedItem) {
+/** `colours`: the canvas's named ones, which a shape's colours are shown by. */
+export function itemView(changed: ChangedItem, colours: readonly NamedColour[] = []) {
   const at = { x: Math.round(changed.item.x), y: Math.round(changed.item.y) };
   switch (changed.kind) {
     case "note": {
@@ -2086,7 +2166,7 @@ export function itemView(changed: ChangedItem) {
       };
     }
     case "shape":
-      return { kind: "shape" as const, ...shapeView(changed.item) };
+      return { kind: "shape" as const, ...shapeView(changed.item, colours) };
     case "diagram": {
       const d = changed.item;
       return { kind: "diagram" as const, id: d.id, ...at, w: Math.round(d.w), h: Math.round(d.h), mermaid: d.source };

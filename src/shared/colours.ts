@@ -117,6 +117,10 @@ export function usesOf(shapes: Iterable<Colours>, colours: readonly NamedColour[
   return uses;
 }
 
+/** A shape's colours for reading: the name where one comes from a named colour, or else the colour. */
+export const readable = (shape: Colours, colours: readonly NamedColour[]): Partial<Pick<Shape, ColourField>> =>
+  Object.fromEntries(COLOUR_FIELDS.flatMap((key) => (shape[key] === undefined ? [] : [[key, nameOf(shape, key, colours)?.name ?? shape[key]] as const])));
+
 export const sameName = (a: string, b: string): boolean => a.localeCompare(b, undefined, { sensitivity: "accent" }) === 0;
 
 /** As they're shown: by name. */

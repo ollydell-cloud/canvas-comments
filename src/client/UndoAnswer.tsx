@@ -41,10 +41,11 @@ export function UndoAnswer({ commentId, author, disabled }: { commentId: string;
   );
 }
 
-const items = (n: number) => (n === 1 ? "1 item" : `${n} items`);
+/** Items, and named colours. */
+const things = (n: number) => (n === 1 ? "1 thing" : `${n} things`);
 
 /** What an undone answer's result says. An item can be in both: put back in part. */
 export function undoneText(undone: number, skipped: number): string {
   if (undone === 0) return skipped ? "Nothing undone: what it changed has been changed again since." : "There was nothing left to undo.";
-  return `Undid its changes to ${items(undone)}.${skipped ? ` Kept what was changed since on ${items(skipped)}.` : ""}`;
+  return `Undid its changes to ${things(undone)}.${skipped ? ` Kept what was changed since on ${things(skipped)}.` : ""}`;
 }

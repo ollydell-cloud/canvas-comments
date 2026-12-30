@@ -313,7 +313,7 @@ The app is public and works without signing in, so `src/server/rateLimit.ts` lim
 | MCP write tools (`add_comment`, `reply`, `resolve_thread`, `add_note`) | The same buckets as the WebSocket messages they match (`threads`, `actions`, `actions`, `notes`), kept per account (`mcp:<name>`) rather than per address, on top of `mcp` | A tool error: "Too many changes. Try again in N s." |
 | `add_items` | Not limited, apart from `mcp`; `undo_last_change` counts once, however many items it puts back | |
 | `colour.put`, `colour.delete` | One of `notes` each: a colour being tried out is sent when it rests | `error`, as for the others |
-| `make_component`, `add_linked_copies`, `copy_frame` | One of `notes` each, however many copies: a component has at most 50, and `copy_frame` makes at most 5 | |
+| `make_component`, `add_linked_copies`, `copy_frame`, `set_colours` | One of `notes` each, however many copies: a component has at most 50, and `copy_frame` makes at most 5 | |
 
 Each limit is a `TokenBucket`: it holds up to the burst size and refills steadily, so normal use never notices it. `RateLimiter` keeps one bucket per visitor and kind, and the heartbeat drops buckets that have refilled.
 

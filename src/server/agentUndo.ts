@@ -49,6 +49,16 @@ export function undoFields<F extends object>(before: F, after: F, current: F): {
   for (const keys of groups) putBack(keys, b, a, c, target);
   for (const key of Object.keys(a)) {
     if (grouped.has(key)) continue;
+    if (key === "ownColours") {
+      // Each of a frame's own values by itself, as a change to them: null takes one away.
+      const [from, was, now] = [b[key], a[key], c[key]].map((own) => (own ?? {}) as Fields) as [Fields, Fields, Fields];
+      const inner: Fields = {};
+      for (const k of new Set([...Object.keys(from), ...Object.keys(was)]))
+        putBack([k], { [k]: from[k] ?? null }, { [k]: was[k] ?? null }, { [k]: now[k] ?? null }, inner);
+      delete target[key];
+      if (Object.keys(inner).length > 0) target[key] = inner;
+      continue;
+    }
     if (!NESTED.includes(key)) {
       putBack([key], b, a, c, target);
       continue;

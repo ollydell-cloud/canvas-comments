@@ -71,6 +71,8 @@ The same page can have other colours in each frame, for example to compare a war
 - **A frame in a frame** goes by the inner one, for the colours that one has.
 - **A linked copy** can have its own too. Select the copy by its name.
 
+An [AI assistant](ai-assistants.md#what-it-can-do-with-an-access-token) can do all this for you: ask for a few versions of a page in other colours.
+
 ## Move, resize and turn
 
 - **Move:** drag the shape. With **Snap to grid** on, it lines up with the grid.

@@ -367,6 +367,7 @@ A canvas has a list of named colours (`colours`), and a shape's fill, outline an
 - **In the app:** `ColourChoice.tsx` has the colours to choose from in the shape editor, with **Name this colour**. `ColourList.tsx` is the list in the layers panel, where they're changed. The options bar shows the first few, as squares. `FrameColours.tsx` has a selected frame's own values, for the names used in it. **Change Brand…** goes to where the shape's colour is set: that frame (`settingFrame()`), or the list.
 - **Undo:** the steps `colour` (it's there, like this) and `colourDelete`. A shape's own steps have each colour with its name (`withBothOfColours()`), and one from the same name counts as unchanged, whatever it looks like by then. A frame's own values are undone one by one, so someone else's in the same frame stay.
 - **Pasting** on another canvas takes the name there with the same words and value, or none (`itemsFor()` in `clipboard.ts`). A frame's own values go along for those names.
+- **Assistants** set and use them by name: [MCP endpoint, Named colours](mcp.md#named-colours).
 - **As a web page,** they're variables: `:root { --brand: #c2410c; }` and `var(--brand)` (`Palette` in `frameHtml.ts`). A frame with values of its own sets them again in its class, which CSS then applies as the canvas does.
 - **Tests:** `colours.test.ts`; `components.test.ts`, whose random changes name, change and delete colours too, and give frames their own; `colourMessages.test.ts` on the running server; `browser-tests/colours.test.ts`.
 

@@ -321,7 +321,7 @@ sidebar_label: Project structure
 │           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
 │   │   ├── itemMessages.ts    What people's messages about items do: one goes to its kind's SharedItems; a selection, hiding and locking, the eraser, taking models apart and frames' layouts are here; ItemServer: what they need from index.ts
 │   │   ├── itemMessages.test.ts Tests for messages that touch several items at once, over real connections
-│   │   ├── colours.ts         Rules for named colours: cleaning, limits, putColour()
+│   │   ├── colours.ts         Rules for named colours: cleaning, limits, putColour(), and for assistants: names in place of colours, editedColours()
 │   │   ├── colourMessages.ts  What people's messages about named colours do; ColourServer: what they need from the server
 │   │   ├── colourMessages.test.ts Tests for named colours on the running server: following, linked copies, undo by assistants
 │   │   ├── componentMessages.ts What people's messages about components and linked copies do; ComponentServer: what they need from the server
