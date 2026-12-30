@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canStretch, flowOrders, Homes, type Join, LAYOUT_DEFAULTS, type LaidItem, layOut, mergedLayout, shiftToIndex } from "./autoLayout.js";
-import { framesOf } from "./frames.js";
+import { carried, framesOf } from "./frames.js";
 import { type FrameLayout, LAYOUT_ALIGNS, LAYOUT_JUSTIFIES } from "./protocol.js";
 
 const column: FrameLayout = { ...LAYOUT_DEFAULTS, direction: "column", gap: 10, padding: 20, align: "start" };
@@ -17,12 +17,13 @@ const frame = (id: string, x: number, y: number, w: number, h: number, layout: F
   layout,
 });
 
+const tenth = (v: number) => Math.round(v * 10) / 10; // as the server keeps places
 /** The items after the layouts have had their say. */
 function laid(before: LaidItem[] | null, after: LaidItem[], joins?: Map<string, Join>, homes?: Homes): LaidItem[] {
   const by = layOut(before, after, joins, homes);
   const done = after.map((i) => {
     const c = by.get(i.id);
-    return c ? { ...i, x: i.x + c.dx, y: i.y + c.dy, ...c.size, ...(c.own !== undefined && { own: c.own }) } : i;
+    return c ? { ...i, x: tenth(i.x + c.dx), y: tenth(i.y + c.dy), ...c.size, ...(c.own !== undefined && { own: c.own }) } : i;
   });
   expect(layOut(done, done).size).toBe(0); // it stays put from then on
   return done;
@@ -478,6 +479,179 @@ describe("a layout's fields", () => {
   });
 });
 
+describe("frames that overlap", () => {
+  const holdsWhat = (items: LaidItem[]) => Object.fromEntries([...framesOf(items)].sort());
+  const change = (before: LaidItem[], homes: Homes, ...changes: Parameters<typeof set>[1][]) => {
+    const after = set(before, ...changes);
+    homes.record(before, after);
+    return laid(before, after, undefined, homes);
+  };
+  /** A page with a card with words in it, twice: q as far right as `x`. */
+  const pages = (x: number, layout: FrameLayout | null) =>
+    laid(
+      null,
+      ["p", "q"].flatMap((p, i) => [
+        frame(p, i * x, 0, 400, 300, layout),
+        frame(`${p}card`, i * x + 20, 20, 200, 100, layout && row),
+        box(`${p}words`, i * x + 40, 40),
+      ]),
+    );
+  const own = { pcard: "p", pwords: "pcard", qcard: "q", qwords: "qcard" };
+
+  it.each([
+    ["laid out", column],
+    ["without a layout", null],
+  ])("keep what's theirs, %s", (_, layout) => {
+    const homes = new Homes();
+    const start = pages(1000, layout);
+    expect(start.every((i) => !Object.values(i.own ?? {}).some((size) => Object.keys(size).length === 0))).toBe(true); // nothing to note
+    const all = ["p", "pcard", "pwords"];
+    const by = (items: LaidItem[], dx: number, dy: number) => all.map((id) => ({ id, x: at(items, id)[0]! + dx, y: at(items, id)[1]! + dy }));
+    const over = change(start, homes, ...by(start, 760, 12));
+    expect(holdsWhat(over)).toEqual(own);
+    expect(["q", "qcard", "qwords"].map((id) => at(over, id))).toEqual(["q", "qcard", "qwords"].map((id) => at(start, id)));
+    // Also when something else changes, and when the page is taken away again.
+    const still = change([...over, box("note", -500, 0)], homes, { id: "note", x: -400 });
+    expect(holdsWhat(still)).toEqual(own);
+    const back = change(over, homes, ...by(over, -760, -12));
+    expect(plain(back)).toEqual(plain(start));
+  });
+
+  it("still give up what's dragged into the other, or drawn a frame round", () => {
+    const homes = new Homes();
+    const start = pages(410, null);
+    expect(holdsWhat(change(start, homes, { id: "pwords", x: 640, y: 200 })).pwords).toBe("q");
+    const round = [...start, frame("new", 30, 30, 120, 70, null)];
+    homes.record(start, round);
+    expect(holdsWhat(laid(start, round, undefined, homes)).pwords).toBe("new");
+  });
+
+  it("don't lose words to a card that's dropped on them in the same column", () => {
+    const start = laid(null, [frame("f", 0, 0, 400, 300), box("a", 20, 20, 60, 20), frame("card", 20, 50, 200, 100, row), box("in", 40, 70)]);
+    const homes = new Homes();
+    const [x] = at(start, "card") as [number];
+    const after = change(start, homes, { id: "card", x, y: 0 }, { id: "in", x: x + 20, y: 20 });
+    expect(holdsWhat(after)).toEqual({ a: "f", card: "f", in: "card" });
+  });
+
+  it("take a frame beside them when they're made larger over it by hand, not when they're dropped on it", () => {
+    const homes = new Homes();
+    const start = laid(null, [frame("big", 0, 0, 400, 300, null), frame("card", 600, 0, 100, 100, null)]);
+    expect(holdsWhat(change(start, homes, { id: "big", w: 800 }))).toEqual({ card: "big" });
+    const over = change(start, homes, { id: "big", x: 400, y: -100 });
+    expect(holdsWhat(over)).toEqual({});
+    expect(over[1]!.own).toEqual({ card: {} });
+    expect(holdsWhat(change(over, homes, { id: "big", w: 410 }))).toEqual({}); // it lay over it already
+    expect(holdsWhat(change(over, homes, { id: "card", x: 610 }))).toEqual({ card: "big" }); // moved in it now
+  });
+
+  it("don't take in what's put back where it lay beside them, unless they're made larger since, or it's long ago", () => {
+    const start = laid(null, [frame("big", 400, -100, 400, 300, null), frame("card", 600, 0, 100, 100, null)]).map((i) =>
+      i.id === "card" ? { ...i, own: { card: {} } } : i,
+    );
+    const there = (between: (away: LaidItem[], homes: Homes) => LaidItem[]) => {
+      const homes = new Homes();
+      const away = between(change(start, homes, { id: "card", x: 2000 }), homes);
+      return holdsWhat(change(away, homes, { id: "card", x: 600 }));
+    };
+    expect(there((away) => away)).toEqual({});
+    expect(there((away, homes) => change(away, homes, { id: "big", w: 500 }))).toEqual({ card: "big" });
+    const often = (away: LaidItem[], homes: Homes) => {
+      let now = [...away, box("other", 0, 900)];
+      for (let n = 1; n <= 60; n++) now = change(now, homes, { id: "other", x: n * 10 });
+      return now;
+    };
+    expect(there(often)).toEqual({ card: "big" });
+  });
+
+  it("give back a card in another frame, when a column that was dropped on it goes back", () => {
+    const homes = new Homes();
+    const start = laid(null, [
+      frame("page", 0, 0, 1000, 1000, null),
+      frame("card", 100, 100, 100, 100, null),
+      box("words", 110, 110, 50, 20),
+      frame("f", 2000, 0, 300, 400),
+      box("a", 2020, 20, 100, 400),
+    ]);
+    const over = change(start, homes, { id: "f", x: 60, y: 60 }, { id: "a", x: 80, y: 80 });
+    expect(holdsWhat(over)).toMatchObject({ card: "f", words: "card" });
+    expect(plain(change(over, homes, { id: "f", x: 2000, y: 0 }, { id: "a", x: at(start, "a")[0], y: at(start, "a")[1] }))).toEqual(plain(start));
+  });
+
+  it("note what they keep though they lose as many at once", () => {
+    const homes = new Homes();
+    const start = laid(null, [frame("small", 0, 0, 200, 200, { ...column, align: "stretch" }), box("a", 20, 20), frame("big", 1000, 0, 900, 900, null)]);
+    expect(start[0]!.own).toEqual({ a: { w: 100 } });
+    expect(change(start, homes, { id: "a", x: 5000 }, { id: "big", x: -300, y: -300 })[0]!.own).toEqual({ small: {} });
+  });
+
+  it("have a restored item back in the one that kept it", () => {
+    const homes = new Homes();
+    const start = pages(1000, null);
+    const over = change(start, homes, ...["p", "pcard", "pwords"].map((id) => ({ id, x: at(start, id)[0]! + 995 })));
+    const without = laid(
+      over,
+      over.filter((i) => i.id !== "pwords"),
+      undefined,
+      homes,
+    );
+    expect(holdsWhat(laid(without, [...without, over.find((i) => i.id === "pwords")!], undefined, homes)).pwords).toBe("pcard");
+  });
+});
+
+describe("a frame that grew for something", () => {
+  const start = laid(null, [frame("f", 0, 0, 300, 400), box("a", 20, 20), box("wide", 900, 0, 500, 40), box("wider", 900, 300, 700, 40)]);
+  /** Puts items in f by name, or changes some. */
+  const put = (before: LaidItem[], homes: Homes, into: string[], ...changes: Parameters<typeof set>[1][]) => {
+    const after = set(before, ...changes);
+    homes.record(before, after);
+    return laid(before, after, new Map(into.map((id) => [id, { frame: "f" }])), homes);
+  };
+  const width = (items: LaidItem[]) => at(items, "f")[2];
+  const out = (id: string) => ({ id, x: 900, y: 900 });
+
+  it("gets its own width back when that's taken out", () => {
+    const homes = new Homes();
+    const one = put(start, homes, ["wide"]);
+    const both = put(one, homes, ["wider"]);
+    expect([width(one), width(both)]).toEqual([540, 740]);
+    expect(width(put(both, new Homes(), [], out("wider")))).toBe(740); // not known: as after a restart
+    const less = put(both, homes, [], out("wider"));
+    expect(width(less)).toBe(540);
+    expect(width(put(less, homes, [], out("wide")))).toBe(300);
+  });
+
+  it("keeps it while that's there, whatever else goes", () => {
+    const homes = new Homes();
+    const wide = put(laid(null, set(start, { id: "f", layout: { ...column, align: "stretch" } })), homes, ["wide"]);
+    expect(width(wide)).toBe(540);
+    const without = put(wide, homes, [], out("a"));
+    expect(width(without)).toBe(540);
+    expect(width(put(without, homes, [], out("wide")))).toBe(300);
+  });
+
+  it("gets it back when the item gets smaller again", () => {
+    const homes = new Homes();
+    expect(width(put(put(start, homes, ["wide"]), homes, [], { id: "wide", w: 100 }))).toBe(300);
+  });
+
+  it("keeps the width someone gives it since", () => {
+    const homes = new Homes();
+    const given = put(put(start, homes, ["wide"]), homes, [], { id: "f", w: 600 });
+    expect(width(put(given, homes, [], out("wide")))).toBe(600);
+    const one = put(start, homes, ["wide"]);
+    expect(width(put(one, homes, [], { id: "f", w: 600 }, out("wide")))).toBe(600); // both at once
+  });
+
+  it("goes back along it too, when its length is fixed", () => {
+    const homes = new Homes();
+    const fixed = laid(null, set(start, { id: "f", h: 130, layout: { ...column, length: "fixed" } }));
+    const more = put(fixed, homes, ["wide"], { id: "wide", h: 200 });
+    expect(at(more, "f")[3]).toBe(300);
+    expect(at(put(more, homes, [], out("wide")), "f")[3]).toBe(130);
+  });
+});
+
 describe("random pages", () => {
   /** The same pages every time. */
   let seed = 7;
@@ -521,6 +695,87 @@ describe("random pages", () => {
       homes.record(without, back);
       const again = laid(without, back, undefined, homes);
       expect(again.map((i) => at(again, i.id))).toEqual(page.map((i) => at(page, i.id)));
+    }
+  });
+
+  /** Items that lay like this all along. */
+  const side = (items: LaidItem[]) => laid(items, items);
+  /** A page as in the test above, with its items' ids after `p`, its frame at a place. */
+  const anyPage = (p: string, x: number): LaidItem[] => {
+    const items = [frame(p, x, 0, between(300, 900), between(200, 700), random() < 0.8 ? anyLayout() : null)];
+    const joins = new Map<string, Join>();
+    for (let n = between(1, 9); n > 0; n--) {
+      const [w, h] = [between(20, 250), between(20, 200)];
+      const into = one(items.filter((i) => i.layout));
+      if (!into) break;
+      joins.set(`${p}${n}`, { frame: into.id });
+      items.push(random() < 0.4 ? frame(`${p}${n}`, 0, 0, w, h, anyLayout()) : { ...box(`${p}${n}`, 0, 0, w, h), stretchy: random() < 0.7 });
+    }
+    return laid([], items, joins);
+  };
+  it("keep what's theirs when one is dragged over another, and are as they were when that's undone", () => {
+    let over = 0;
+    for (let t = 0; t < 1500; t++) {
+      const [p, q] = [anyPage("p", 0), anyPage("q", 5000)];
+      const start = side([...p, ...q, box("note", between(5000, 5600), between(-300, 900), 60, 60)]);
+      const mine = start.filter((i) => i.id.startsWith("p"));
+      const homes = new Homes();
+      const [dx, dy] = [between(4300, 5700), between(-500, 500)];
+      const dropped = set(start, ...mine.map((i) => ({ id: i.id, x: i.x + dx, y: i.y + dy })));
+      homes.record(start, dropped);
+      const after = laid(start, dropped, undefined, homes);
+      const [was, is] = [framesOf(start), framesOf(after)];
+      for (const { id } of start) if (!["p", "q", "note"].includes(id)) expect(is.get(id)).toBe(was.get(id));
+      if (after.some((i) => Object.values(i.own ?? {}).some((size) => Object.keys(size).length === 0))) over++;
+
+      const undone = set(after, ...mine.map((i) => ({ id: i.id, x: i.x, y: i.y })));
+      homes.record(after, undone);
+      expect(plain(laid(after, undone, undefined, homes))).toEqual(plain(start));
+    }
+    expect(over).toBeGreaterThan(100); // where places alone would have been wrong
+  });
+  it("are as they were when dragging something in is undone", () => {
+    for (let t = 0; t < 1000; t++) {
+      const start = side([...anyPage("p", 0), { ...box("new", 5000, 0, between(20, 1200), between(20, 900)), stretchy: random() < 0.7 }]);
+      const into = one(start.filter((i) => i.frame));
+      const homes = new Homes();
+      const dropped = set(start, { id: "new", x: into.x + between(0, into.w), y: into.y + between(0, into.h) });
+      homes.record(start, dropped);
+      const after = laid(start, dropped, undefined, homes);
+      const undone = set(after, { id: "new", x: 5000, y: 0 });
+      homes.record(after, undone);
+      expect(plain(laid(after, undone, undefined, homes))).toEqual(plain(start));
+    }
+  });
+  it("are as they were when several drags are undone, the last first", () => {
+    for (let t = 0; t < 400; t++) {
+      const start = side([...anyPage("p", 0), ...anyPage("q", 1000), ...anyPage("r", 2000)]);
+      const homes = new Homes();
+      const states = [start];
+      const moved: string[][] = [];
+      for (let n = between(1, 4); n > 0; n--) {
+        const now = states.at(-1)!;
+        const what = one(now.filter((i) => framesOf(now).get(i.id) === undefined || random() < 0.3));
+        // As the app does it: a frame's contents are moved with it.
+        const shift = { dx: between(-1200, 1200), dy: between(-400, 400) };
+        const by = carried(now, new Map([[what.id, shift]]));
+        const after = set(now, ...[...by].map(([id, { dx, dy }]) => ({ id, x: at(now, id)[0]! + dx, y: at(now, id)[1]! + dy })));
+        homes.record(now, after);
+        states.push(laid(now, after, undefined, homes));
+        moved.push([...by.keys()]);
+      }
+      while (states.length > 1) {
+        const now = states.pop()!;
+        const before = states.at(-1)!;
+        const ids = moved.pop()!;
+        // One lies where it did already, by chance: what it's in can't be told.
+        if (ids.some((id) => at(now, id).join() === at(before, id).join())) break;
+        const undone = set(now, ...ids.map((id) => ({ id, x: at(before, id)[0]!, y: at(before, id)[1]! })));
+        homes.record(now, undone);
+        const back = laid(now, undone, undefined, homes);
+        expect(back.map((i) => [i.id, ...at(back, i.id)])).toEqual(before.map((i) => [i.id, ...at(before, i.id)]));
+        states[states.length - 1] = back;
+      }
     }
   });
 });

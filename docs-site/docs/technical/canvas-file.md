@@ -41,7 +41,7 @@ Readable JSON, named `<canvas name>.canvas.json` (`src/shared/canvasFile.ts`):
 | `items` | From the lowest layer up, so there's no `z`. Each has an `id`, a `kind`, `hidden` or `locked` when it is, and the fields in `FILE_FIELDS`, which mean what they do in [the data model](data-model.md) |
 | `files` | The uploaded pictures and 3D models that the items and the background use, by name: the SHA-256 of what's in them, and their type |
 
-- **Ids** are only for items to point to each other: `ownSizes`, `copyOf` and `parts` of a frame. In a file written by hand they can be any words of letters, digits, `-` and `_`.
+- **Ids** are only for items to point to each other: `ownSizes` (with an empty `{}` for an item the frame keeps where another frame lies too), `copyOf` and `parts` of a frame. In a file written by hand they can be any words of letters, digits, `-` and `_`.
 - **Fields that are off** (`null` or `false`, such as `layout` or `component`) are left out. A file written by hand can also leave out what a new item has a default for.
 - **A stroke's** `points` are from its corner, `x` and `y`. **A checklist's** tasks are `text` and `done`.
 - **For Git:** each item is a line, the fields have a fixed order, and there's no date. Saving a canvas twice gives the same file. Opening one gives everything new ids, so a file saved from the new canvas differs in those.

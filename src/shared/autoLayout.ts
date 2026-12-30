@@ -1,11 +1,12 @@
-import { type Framed, framesOf } from "./frames.js";
+import { type Framed, framesOf, holds, keepersOf } from "./frames.js";
 import type { FrameLayout, OwnSizes, Shape } from "./protocol.js";
 
 /**
  * Auto-layout: a frame with a `layout` keeps what's in it in a row or a column, or in several when it wraps. The server
  * works out the places after every change (relayout() in index.ts), so everyone sees the same. Their order isn't
  * stored: it's where the items are, and an item that's moved goes where it was dropped. A stretched item's own size
- * is kept by its frame (`own`), and it gets it back when it's no longer stretched. Pure. See DECISIONS.md (157, 161).
+ * is kept by its frame (`own`), and it gets it back when it's no longer stretched. Which frame an item is in is settled here
+ * too, also for frames without a layout. Pure. See DECISIONS.md (157, 161, 180).
  */
 
 export interface LaidItem extends Framed {
@@ -13,7 +14,7 @@ export interface LaidItem extends Framed {
   layout?: FrameLayout | null;
   /** The layout a linked copy's frame has from its component: what's in it lies in that order, but isn't laid out here (withLinks()). */
   follows?: FrameLayout | null;
-  /** A frame's: the sizes the items it stretches had of their own. */
+  /** A frame's: the sizes the items it stretches had of their own, and with none, items it keeps where another frame lies too. */
   own?: OwnSizes | null;
   /** Left where it is by a layout, though it's in the frame: a highlighter stroke, drawn over the others. */
   loose?: boolean;
@@ -87,7 +88,13 @@ interface Solved {
   needW: number;
   needH: number;
   kids: { id: string; dx: number; dy: number; fw?: number; fh?: number }[];
+  /** The sides that aren't as long as they were made, for what's in it. */
+  grew?: Grown;
 }
+
+type Side = "w" | "h";
+/** What a frame's sides were before they grew for what was put in it (or fitted it, when it was empty), how long they got, and what for: items, with the room each took. */
+type Grown = Partial<Record<Side, { own: number; to: number; by: ReadonlyMap<string, number> }>>;
 
 /**
  * Works out sizes and places from what's in each frame (`lists`: laid out ones, in order; `contents`: what's in
@@ -100,7 +107,8 @@ class Solver {
     private readonly sizeOf: (id: string) => { w: number; h: number },
     private readonly lists: ReadonlyMap<string, readonly string[]>,
     private readonly contents: ReadonlyMap<string, readonly string[]>,
-    private readonly known: (frame: string, id: string, side: "w" | "h") => boolean,
+    private readonly known: (frame: string, id: string, side: Side) => boolean,
+    private readonly grown: ReadonlyMap<string, Grown> = new Map(),
   ) {}
 
   /** An item's size, given a width or height by the frame it's in, or not. */
@@ -112,7 +120,10 @@ class Solver {
       if (!solved) this.done.set(key, (solved = this.solve(id, list, fw, fh)));
       return solved;
     }
-    const own = this.sizeOf(id);
+    const own = { ...this.sizeOf(id) };
+    // Nothing is left in it.
+    for (const [s, g] of Object.entries(this.items.get(id)!.layout ? (this.grown.get(id) ?? {}) : {}) as [Side, Grown[Side] & object][])
+      if (near(own[s], g.to)) own[s] = g.own;
     let [needW, needH] = [Math.min(own.w, STRETCHED_MIN), Math.min(own.h, STRETCHED_MIN)];
     // A frame without a layout reaches round what's in it.
     const frame = this.items.get(id)!;
@@ -130,7 +141,7 @@ class Solver {
     const row = l.direction === "row";
     const [side, crossSide] = row ? (["w", "h"] as const) : (["h", "w"] as const);
     const [forced, forcedCross] = row ? [fw, fh] : [fh, fw];
-    const own = this.sizeOf(id);
+    const own = { ...this.sizeOf(id) };
     const fits = l.length === "fit" && !l.wrap && forced === undefined;
     const fills = l.justify === "stretch" && !fits;
     /** An item as this frame sees it: along (`main`) and across (`cross`). */
@@ -140,6 +151,29 @@ class Solver {
     };
     const stretches = l.align === "stretch";
     const kids = list.map((kid) => ({ id: kid, stretchy: this.items.get(kid)!.stretchy === true, ...sized(kid) }));
+    // Longer than it was made, for something that's gone since, or smaller again: back to what it was.
+    const grown = this.grown.get(id);
+    const rooms = { [side]: new Map(kids.map((k) => [k.id, k.main])), [crossSide]: new Map(kids.map((k) => [k.id, k.cross])) } as Record<
+      Side,
+      Map<string, number>
+    >;
+    const since: Grown = {};
+    for (const s of [side, crossSide]) {
+      const g = grown?.[s];
+      if (!g || !near(own[s], g.to)) continue;
+      since[s] = g;
+      if (![...g.by].every(([of, size]) => near(rooms[s].get(of) ?? -1, size))) own[s] = g.own;
+    }
+    /** What to remember of a side that's this long now. */
+    const grew = (s: Side, now: number) => {
+      const made = since[s]?.own ?? own[s];
+      if (s === side ? fits : l.wrap) return since[s] ? { [s]: { own: made, to: now, by: rooms[s] } } : {};
+      if (now <= Math.ceil(own[s]) && !near(own[s], since[s]?.to ?? -1)) return {};
+      if (now <= Math.ceil(own[s])) return { [s]: since[s]! };
+      // Along, any of them leaves room; across, only those that didn't fit.
+      const by = [...rooms[s]].filter(([, size]) => s === side || size + 2 * l.padding > made);
+      return { [s]: { own: made, to: now, by: new Map(by) } };
+    };
     /** The room an item needs across: a stretched one what it can't do without, but its own size when it's new, so the frame grows for it. */
     const needsAcross = (k: { id: string; stretchy: boolean }, s: { cross: number; needCross: number }) =>
       stretches && !l.wrap && k.stretchy && this.known(id, k.id, crossSide) ? s.needCross : s.cross;
@@ -204,7 +238,10 @@ class Solver {
       }
       crossAt += crosses[n]! + l.gap;
     });
-    return row ? { w: length, h: cross, needW: need, needH: needCross, kids: placed } : { w: cross, h: length, needW: needCross, needH: need, kids: placed };
+    const longer = { ...(forced === undefined && grew(side, length)), ...(forcedCross === undefined && grew(crossSide, cross)) };
+    return row
+      ? { w: length, h: cross, needW: need, needH: needCross, kids: placed, grew: longer }
+      : { w: cross, h: length, needW: needCross, needH: need, kids: placed, grew: longer };
   }
 
   /** Where `id` would be in `frame`, from its corner, put at `index` of `list`. `forced`: the frame is stretched itself, to its size now. */
@@ -236,6 +273,12 @@ function shared(room: number, least: readonly number[], most: number): number[] 
   }
 }
 
+/** Whether an item is `round` or in it, or in a frame that is. */
+function isIn(owner: ReadonlyMap<string, string>, id: string, round: string | undefined): boolean {
+  for (let f: string | undefined = id; f !== undefined; f = owner.get(f)) if (f === round) return true;
+  return false;
+}
+
 /** Whether an item stayed where it was, or only went where its frame did. */
 function stayed(i: string, f: string, before: ReadonlyMap<string, LaidItem>, now: ReadonlyMap<string, LaidItem>): boolean {
   const [a, b, fa, fb] = [before.get(i), now.get(i), before.get(f), now.get(f)];
@@ -245,35 +288,96 @@ function stayed(i: string, f: string, before: ReadonlyMap<string, LaidItem>, now
 
 /** The places an item left that are remembered, at most. */
 const HOMES_MAX = 30;
+/** The changes since which it's remembered where all frames were, at most: each may be hundreds. */
+const CHANGES_MAX = 50;
 
 /**
  * Where items were when they were taken out of a laid out frame, or moved in it. Undo puts an item back exactly there, but something
  * else may lie there by then: another item, or a frame that would take it in. This says which frame it belongs to, and where in its order.
+ * It also has how large frames were before they grew for what was put in them, and what a frame that's dropped took in, so that
+ * undoing those leaves nothing behind.
  */
 export class Homes {
   private readonly left = new Map<string, Map<string, Required<Join>>>();
+  /** The frames that are longer than they were made (Solved.grew). */
+  readonly grown = new Map<string, Grown>();
+  /** What a laid out frame had in it, in order, where it lay before it was moved. */
+  private readonly rows = new Map<string, Map<string, { id: string; x: number; y: number }[]>>();
+  /** Where an item lay, that has been moved since: in which frame, if any, and where all frames were then. */
+  private readonly lay = new Map<string, Map<string, { owner?: string; frames: ReadonlyMap<string, LaidItem> }>>();
+  /** Those frames, a map for each change that moved something, the oldest first. */
+  private readonly changes: Map<string, LaidItem>[] = [];
+  /** Items a laid out frame took in when it was dropped on them: where they lay, in which frame if any, and where it came from. */
+  readonly taken = new Map<string, { x: number; y: number; frame: string; from: { x: number; y: number }; home?: string }>();
 
   /** Remembers what a change took out of its place. */
   record(before: readonly LaidItem[], after: readonly LaidItem[]): void {
     const [was, now] = [new Map(before.map((i) => [i.id, i])), new Map(after.map((i) => [i.id, i]))];
-    for (const [frame, order] of flowOrders(before))
+    const owner = framesOf(before);
+    const frames = new Map(before.flatMap((i) => (i.frame ? [[i.id, i] as const] : [])));
+    for (const { id, x, y } of before) {
+      const item = now.get(id);
+      if (!item || (near(item.x, x) && near(item.y, y))) continue;
+      const places = this.lay.get(id) ?? new Map<string, { owner?: string; frames: ReadonlyMap<string, LaidItem> }>();
+      remember(places, placeKey(x, y), { owner: owner.get(id), frames });
+      this.lay.set(id, places);
+      if (this.changes.at(-1) !== frames) this.changes.push(frames);
+    }
+    // Emptied, as items' places still point to it.
+    if (this.changes.length > CHANGES_MAX) this.changes.shift()!.clear();
+    for (const [frame, order] of flowOrders(before)) {
+      const [old, f] = [was.get(frame)!, now.get(frame)];
+      if (f && !(near(f.x, old.x) && near(f.y, old.y))) {
+        const places = this.rows.get(frame) ?? new Map<string, { id: string; x: number; y: number }[]>();
+        remember(
+          places,
+          placeKey(old.x, old.y),
+          order.map((id) => ({ id, x: was.get(id)!.x, y: was.get(id)!.y })),
+        );
+        this.rows.set(frame, places);
+      }
       order.forEach((id, index) => {
         const { x, y } = was.get(id)!;
         const item = now.get(id);
         if (item && ((near(item.x, x) && near(item.y, y)) || stayed(id, frame, was, now))) return;
         const places = this.left.get(id) ?? new Map<string, Required<Join>>();
-        const place = placeKey(x, y);
-        places.delete(place); // the latest last
-        places.set(place, { frame, index });
-        if (places.size > HOMES_MAX) places.delete(places.keys().next().value!);
+        remember(places, placeKey(x, y), { frame, index });
         this.left.set(id, places);
       });
+    }
+  }
+
+  /**
+   * For an item that's put back where it lay when it wasn't in a frame, though that lies in the same place still (a layout may have
+   * made it larger since): the frame it was in, if any.
+   */
+  apartFrom(item: LaidItem, frame: LaidItem): { owner?: string } | undefined {
+    const lay = this.lay.get(item.id)?.get(placeKey(item.x, item.y));
+    const old = lay?.frames.get(frame.id);
+    if (!lay || !old || lay.owner === frame.id || !near(old.x, frame.x) || !near(old.y, frame.y)) return undefined;
+    return (near(old.w, frame.w) && near(old.h, frame.h)) || frame.layout ? lay : undefined;
+  }
+
+  /** The order in a frame that's put back where it was, with all in it that's still there; undefined for any other. */
+  orderAt(frame: LaidItem, now: ReadonlyMap<string, LaidItem>): string[] | undefined {
+    const row = this.rows
+      .get(frame.id)
+      ?.get(placeKey(frame.x, frame.y))
+      ?.filter(({ id }) => now.has(id));
+    return row?.every(({ id, x, y }) => near(now.get(id)!.x, x) && near(now.get(id)!.y, y)) ? row.map(({ id }) => id) : undefined;
   }
 
   /** The frame an item that's put here was in when it lay here before. */
   at(id: string, x: number, y: number): Required<Join> | undefined {
     return this.left.get(id)?.get(placeKey(x, y));
   }
+}
+
+/** Keeps a place's latest, and only so many places. */
+function remember<T>(places: Map<string, T>, place: string, what: T): void {
+  places.delete(place); // the latest last
+  places.set(place, what);
+  if (places.size > HOMES_MAX) places.delete(places.keys().next().value!);
 }
 
 const placeKey = (x: number, y: number) => `${tenth(x)},${tenth(y)}`;
@@ -325,11 +429,13 @@ function layOnce(
   const was = new Map((before ?? []).map((i) => [i.id, i]));
   const now = new Map(after.map((i) => [i.id, { ...i }]));
   const wasIn = framesOf(before ?? []);
+  // New here, or brought back, with the frame that kept it.
+  for (const [id, f] of keepersOf(after)) if (!was.has(id) && now.has(id) && id !== f.id) wasIn.set(id, f.id);
   /** The frame that keeps each stretched item's own size, a frame that's gone since included. */
   const keeper = new Map<string, LaidItem>();
   for (const f of [...after, ...(before ?? []).filter((i) => !now.has(i.id))])
     for (const id of Object.keys(f.own ?? {})) if (now.has(id) && (!keeper.has(id) || wasIn.get(id) === f.id)) keeper.set(id, f);
-  if (frames.length === 0 && keeper.size === 0) return out;
+  if (!after.some((i) => i.frame) && keeper.size === 0) return out;
 
   /** An item's own size, whatever it's stretched to. */
   const sizeOf = (id: string) => {
@@ -351,12 +457,10 @@ function layOnce(
   const owner = framesOf(
     after.filter((i) => !placeless.has(i.id)),
     held,
+    true,
   );
   /** Whether frame `a` is `of` or round it. */
-  const isRound = (a: string | undefined, of: string): boolean => {
-    for (let f: string | undefined = of; f !== undefined; f = owner.get(f)) if (f === a) return true;
-    return false;
-  };
+  const isRound = (a: string | undefined, of: string): boolean => isIn(owner, of, a);
 
   /** Items put back where they lay in a laid out frame. */
   const back = new Map<string, Required<Join>>();
@@ -366,7 +470,67 @@ function layOnce(
       const home = joins.has(id) || (b && near(b.x, x) && near(b.y, y)) ? undefined : homes.at(id, x, y);
       if (home && now.get(home.frame)?.layout) back.set(id, home);
     }
-  for (const [id, { frame }] of back) if (!isRound(id, frame)) owner.set(id, frame);
+  // And all that's put back with its frame, though that may be too small for it by now.
+  for (const f of frames) {
+    const old = was.get(f.id);
+    if (!old || (near(old.x, f.x) && near(old.y, f.y))) continue;
+    homes?.orderAt(f, now)?.forEach((id, index) => {
+      if (!joins.has(id)) back.set(id, { frame: f.id, index });
+    });
+  }
+  for (const [id, { frame }] of back) {
+    // The frame got smaller without it, so it looks as if it's in it instead.
+    if (isRound(id, frame) && !isIn(wasIn, frame, id)) {
+      const round = wasIn.get(frame);
+      if (round === undefined || !now.has(round)) owner.delete(frame);
+      else owner.set(frame, round);
+    }
+    if (!isRound(id, frame)) owner.set(id, frame);
+  }
+
+  // A frame that lay by itself still does when a larger one is dropped on it, or has grown over it: only one that's made larger by hand takes it.
+  const alone = new Set<string>();
+  for (const { id, frame, own } of after) {
+    if (!was.has(id) && own?.[id]) alone.add(id); // as in a canvas's file
+    const [f, old] = [now.get(owner.get(id) ?? ""), was.get(owner.get(id) ?? "")];
+    if (!frame || !f || !old || !was.has(id) || wasIn.has(id) || joins.has(id) || !stayed(id, f.id, was, now)) continue;
+    if ((near(f.w, old.w) && near(f.h, old.h)) || was.get(id)!.own?.[id]) alone.add(id);
+  }
+  for (const id of alone) owner.delete(id);
+  // The frame that took it in when it was dropped goes back to where it came from.
+  const released = new Map<string, { x: number; y: number }>();
+  for (const [id, { x, y, frame, from, home }] of homes?.taken ?? []) {
+    const [f, old] = [now.get(frame), was.get(frame)];
+    const isBack = f && old && near(f.x, from.x) && near(f.y, from.y) && !(near(old.x, from.x) && near(old.y, from.y));
+    if (!isBack || !now.has(id) || !stayed(id, frame, was, now)) continue;
+    released.set(id, { x, y });
+    if (home !== undefined && now.has(home)) owner.set(id, home);
+    else owner.delete(id);
+  }
+
+  /** Whether an item was moved back to where it lay beside this frame, not in it (Homes.apartFrom()). */
+  const apart = (item: LaidItem, frame: LaidItem) => {
+    const old = was.get(item.id);
+    return !old || (near(old.x, item.x) && near(old.y, item.y)) ? undefined : homes?.apartFrom(item, frame);
+  };
+  for (const item of after) {
+    const f = now.get(owner.get(item.id) ?? "");
+    const lay = f && !joins.has(item.id) && !back.has(item.id) ? apart(item, f) : undefined;
+    if (!lay) continue;
+    const own = now.get(lay.owner ?? "");
+    if (own && !isRound(item.id, own.id) && holds(own, held(item))) owner.set(item.id, own.id);
+    else owner.delete(item.id);
+  }
+
+  // Two frames that overlap: what's in one stays in it, whichever is smaller where it lies.
+  for (const item of [...after].sort((a, b) => b.w * b.h - a.w * a.h)) {
+    const [f, at] = [now.get(wasIn.get(item.id) ?? ""), owner.get(item.id)];
+    if (!f?.frame || at === undefined || at === f.id || item.holder !== undefined || joins.has(item.id) || back.has(item.id) || released.has(item.id)) continue;
+    const still = stayed(item.id, f.id, was, now);
+    // A frame inside its own takes it, as one drawn round some items does; not one that's dropped on it in a row or column, which gets a place beside it.
+    if (isRound(f.id, at) && !(f.layout && still && was.has(at))) continue;
+    if (!isRound(item.id, f.id) && holds(f, held(item))) owner.set(item.id, f.id);
+  }
 
   // Only made larger or smaller where it lies: still in its frame, also when its middle is now over the frame beside it.
   for (const item of after) {
@@ -384,7 +548,7 @@ function layOnce(
     const box = along(f, l);
     let end = box.at + l.padding;
     for (const item of after) {
-      if (item.id === f.id || joins.has(item.id) || back.has(item.id)) continue;
+      if (item.id === f.id || joins.has(item.id) || back.has(item.id) || released.has(item.id)) continue;
       const at = owner.get(item.id);
       if (at !== f.id) {
         // Only from outside, or from a frame round this one; never a frame this one is in.
@@ -406,12 +570,31 @@ function layOnce(
         if (at < box.at || at + size > box.at + box.size || crossAt < box.crossAt + l.padding - 1 || crossAt > nextLine + 1) continue;
       } else if (at < box.at || at > end + 1 || crossSize > box.crossSize || middle < box.crossAt || middle >= box.crossAt + box.crossSize) continue;
       if (was.has(item.id) && stayed(item.id, f.id, was, now) && was.has(f.id)) continue; // it was lying there already
+      if (apart(item, f)) continue;
       owner.set(item.id, f.id);
       end = Math.max(end, at + size + l.gap);
       nextLine = Math.max(nextLine, crossAt + crossSize + l.gap);
     }
   }
   for (const [id, join] of joins) if (now.has(id) && now.has(join.frame) && !isRound(id, join.frame)) owner.set(id, join.frame);
+
+  for (const { id, x, y } of after) {
+    const [at, old] = [owner.get(id), was.get(id)];
+    const f = was.get(at ?? "");
+    // Still where it was, and its frame isn't: dropped on it.
+    if (
+      homes &&
+      old &&
+      f &&
+      now.get(f.id)!.layout &&
+      wasIn.get(id) !== at &&
+      near(old.x, x) &&
+      near(old.y, y) &&
+      (!near(f.x, now.get(f.id)!.x) || !near(f.y, now.get(f.id)!.y))
+    )
+      homes.taken.set(id, { x, y, frame: f.id, from: { x: f.x, y: f.y }, home: wasIn.get(id) });
+    else if (homes?.taken.has(id) && at !== homes.taken.get(id)!.frame) homes.taken.delete(id);
+  }
 
   // 2. Their order in each, innermost first: an inner frame's size is known when it's put in another.
   const contents = contentsOf(owner);
@@ -434,7 +617,7 @@ function layOnce(
     );
     if (list.length === 0) list.push(...added.map((i) => i.id));
     else {
-      const solver = new Solver(now, sizeOf, lists, contents, known);
+      const solver = new Solver(now, sizeOf, lists, contents, known, homes?.grown);
       const forced = isForced(keeper.get(id), id, l);
       for (const item of added) list.splice(placeFor(solver, frame, list, item, forced), 0, item.id);
     }
@@ -444,16 +627,27 @@ function layOnce(
   }
 
   // 3. Everything in its place, from the outside in.
-  const solver = new Solver(new Map([...now].map(([id, i]) => [id, { ...i }])), sizeOf, lists, contents, known);
+  const solver = new Solver(new Map([...now].map(([id, i]) => [id, { ...i }])), sizeOf, lists, contents, known, homes?.grown);
   const owns = new Map<string, OwnSizes>();
+  const hadSome = new Set(wasIn.values());
   const put = (id: string, x: number, y: number, fw?: number, fh?: number) => {
     const item = now.get(id)!;
     const [dx, dy] = [x - item.x, y - item.y];
     const solved = solver.size(id, fw, fh);
+    const size = sizeOf(id);
     Object.assign(item, { x, y, w: solved.w, h: solved.h });
     const placed = new Set(solved.kids.map((k) => k.id));
-    for (const child of contents.get(id) ?? []) if (!placed.has(child)) put(child, now.get(child)!.x + dx, now.get(child)!.y + dy);
+    for (const child of contents.get(id) ?? [])
+      if (!placed.has(child)) put(child, released.get(child)?.x ?? now.get(child)!.x + dx, released.get(child)?.y ?? now.get(child)!.y + dy);
     if (item.layout) {
+      // A new frame is as small as can be, to grow with what's put in it.
+      const grew = was.has(id) ? { ...solved.grew } : {};
+      if (was.has(id) && solved.kids.length > 0 && !hadSome.has(id))
+        for (const s of ["w", "h"] as const)
+          if ((s === "w" ? fw : fh) === undefined && !near(size[s], solved[s]))
+            grew[s] ??= { own: size[s], to: solved[s], by: new Map(solved.kids.map((k) => [k.id, -1])) };
+      if (Object.keys(grew).length > 0) homes?.grown.set(id, grew);
+      else homes?.grown.delete(id);
       const own: OwnSizes = {};
       for (const k of solved.kids) {
         // A section made in the frame has had no other size worth going back to: it keeps the one it's given.
@@ -465,18 +659,31 @@ function layOnce(
     }
     for (const k of solved.kids) put(k.id, x + k.dx, y + k.dy, k.fw, k.fh);
   };
-  for (const item of after) if (!owner.has(item.id)) put(item.id, item.x, item.y);
+  for (const { id, x, y } of after) if (!owner.has(id)) put(id, released.get(id)?.x ?? x, released.get(id)?.y ?? y);
+
+  // What a frame keeps though it lies in another too: places alone wouldn't tell. Of two as large, neither is the smaller.
+  const kept = new Map<string, OwnSizes>();
+  const there = [...now.values()];
+  const areas = new Map<number, LaidItem[]>();
+  for (const f of there) if (f.frame) areas.set(f.w * f.h, [...(areas.get(f.w * f.h) ?? []), f]);
+  for (const [id, at] of framesOf(there, undefined, true)) {
+    const [item, f] = [now.get(id)!, now.get(owner.get(id) ?? "")];
+    if (item.holder !== undefined) continue;
+    const other = f && (f.id !== at || areas.get(f.w * f.h)!.some((g) => g !== f && holds(g, item)));
+    if (!f && item.frame && (was.has(id) || alone.has(id))) kept.set(id, { ...kept.get(id), [id]: {} });
+    else if (other && holds(f, item)) kept.set(f.id, { ...kept.get(f.id), [id]: {} });
+  }
 
   for (const item of after) {
     const laid = now.get(item.id)!;
     const [dx, dy] = [tenth(laid.x - item.x), tenth(laid.y - item.y)];
     const size = tenth(laid.w) !== tenth(item.w) || tenth(laid.h) !== tenth(item.h) ? { w: laid.w, h: laid.h } : undefined;
     let own: OwnSizes | null | undefined;
-    if (item.frame && (item.own || owns.has(item.id))) {
+    if (item.frame && (item.own || owns.has(item.id) || kept.has(item.id))) {
       const gone = Object.entries(item.own ?? {})
         .filter(([id]) => !now.has(id))
         .slice(-GONE_MAX);
-      const next = { ...Object.fromEntries(gone), ...owns.get(item.id) };
+      const next = { ...Object.fromEntries(gone), ...kept.get(item.id), ...owns.get(item.id) };
       if (!sameOwn(next, item.own ?? {})) own = Object.keys(next).length > 0 ? next : null;
     }
     if (dx !== 0 || dy !== 0 || size || own !== undefined) out.set(item.id, { dx, dy, ...(size && { size }), ...(own !== undefined && { own }) });
@@ -486,7 +693,7 @@ function layOnce(
 
 const sameOwn = (a: OwnSizes, b: OwnSizes): boolean => {
   const ids = Object.keys(a);
-  return ids.length === Object.keys(b).length && ids.every((id) => a[id]!.w === b[id]?.w && a[id]!.h === b[id]?.h);
+  return ids.length === Object.keys(b).length && ids.every((id) => b[id] && a[id]!.w === b[id].w && a[id]!.h === b[id].h);
 };
 
 /** Whether a frame's length is what the frame round it gives it. */
