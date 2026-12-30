@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderTool } from "./aiProviders.js";
 import { DEFAULT_CONTEXT, type OllamaMessage, type OllamaSettings, answerWithOllama, fitMessages, ollamaSettings } from "./ollama.js";
 
@@ -287,9 +287,69 @@ describe("answerWithOllama", () => {
     expect(await why([done()])).toContain("gave no answer");
   });
 
+  describe("one that may be asleep", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+    const refused = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    /** An Ollama whose first requests fail, each with one of `failures`, and which then answers. */
+    const waking = (failures: (Error | number)[]) => {
+      const awake = ollama([words("Awake")]);
+      const at: number[] = [];
+      const fetchFn = ((...args: Parameters<typeof fetch>) => {
+        at.push(Date.now());
+        const failure = failures.shift();
+        if (failure === undefined) return awake.fetchFn(...args);
+        return typeof failure === "number" ? Promise.resolve(new Response("", { status: failure })) : Promise.reject(failure);
+      }) as typeof fetch;
+      return { fetchFn, at };
+    };
+    const asked = async (from: OllamaSettings, fetchFn: typeof fetch) => {
+      const said = answerWithOllama(from, conversation, fetchFn).then((a) => a.text, String);
+      await vi.advanceTimersByTimeAsync(200_000);
+      return said;
+    };
+
+    it("is asked again until it's awake", async () => {
+      const { fetchFn, at } = waking([refused, 502, refused]);
+      expect(await asked(settings, fetchFn)).toBe("Awake");
+      expect(at).toHaveLength(4);
+      expect(at[3]! - at[0]!).toBeGreaterThan(3000);
+    });
+
+    it("is given up on after a minute, whatever it says", async () => {
+      for (const [failure, why] of [
+        [refused, "Couldn't reach Ollama"],
+        [502, "couldn't answer just now"],
+      ] as const) {
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const { fetchFn, at } = waking(Array.from({ length: 500 }, () => failure));
+        expect(await asked(settings, fetchFn)).toContain(why);
+        expect(at.at(-1)! - at[0]!).toBeGreaterThan(55_000);
+        expect(at.at(-1)! - at[0]!).toBeLessThan(65_000);
+      }
+    });
+
+    it("isn't waited for on this computer, when it's stopped, or when it's only slow", async () => {
+      for (const url of ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434"]) {
+        const local = waking([refused]);
+        expect(await asked({ ...settings, url }, local.fetchFn)).toContain("Couldn't reach Ollama");
+        expect(local.at).toHaveLength(1);
+      }
+      const near = waking([refused]);
+      expect(await asked({ ...settings, url: "http://localhost.example.com" }, near.fetchFn)).toBe("Awake");
+      const stopped = waking([new DOMException("stopped", "AbortError")]);
+      await asked(settings, stopped.fetchFn);
+      expect(stopped.at).toHaveLength(1);
+      const slow = waking([new DOMException("timed out", "TimeoutError")]);
+      expect(await asked(settings, slow.fetchFn)).toContain("took too long");
+      expect(slow.at).toHaveLength(1);
+    });
+  });
+
   it("tells one it can't reach from one that's too slow", async () => {
+    const local = { ...settings, url: "http://localhost:11434" };
     const failing = (err: unknown) => (() => Promise.reject(err as Error)) as unknown as typeof fetch;
-    const why = (err: unknown) => answerWithOllama(settings, conversation, failing(err)).then(String, String);
+    const why = (err: unknown) => answerWithOllama(local, conversation, failing(err)).then(String, String);
     expect(await why(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }))).toContain("Couldn't reach Ollama");
     expect(await why(new DOMException("timed out", "TimeoutError"))).toContain("took too long");
     expect(await why(new TypeError("fetch failed", { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } }))).toContain("took too long");

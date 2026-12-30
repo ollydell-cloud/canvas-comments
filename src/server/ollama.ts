@@ -45,6 +45,11 @@ const TOOLS_SHARE = 2 / 3;
 const QUESTION_TIMEOUT_MS = 15 * 60_000;
 /** How long to wait for its list of models, or to hear what one can do. */
 const LOOKUP_TIMEOUT_MS = 15_000;
+/** How long a question waits for a sleeping Ollama to wake, and how often it tries. */
+const WAKE_MS = 60_000;
+const WAKE_RETRY_MS = 1_500;
+/** An Ollama on this computer. */
+const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i;
 
 /** The settings, or null without `OLLAMA_URL`. `warn` is told of ones that can't be used. */
 export function ollamaSettings(env: Record<string, string | undefined> = process.env, warn: (problem: string) => void = console.warn): OllamaSettings | null {
@@ -177,28 +182,53 @@ const tookTooLong = (err: unknown): boolean =>
   err instanceof Error &&
   (err.name === "TimeoutError" || ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"].includes((err.cause as { code?: string } | undefined)?.code ?? ""));
 
+/** Whether a request was stopped by the person who asked (mention.stop). */
+const wasStopped = (err: unknown): boolean => err instanceof Error && err.name === "AbortError";
+
 class Ollama {
+  /** Until when a failed request may only mean that it's still waking: from the question's first one that failed. */
+  private wakeUntil: number | null = null;
+
   constructor(
     private readonly settings: OllamaSettings,
     private readonly fetchFn: Fetch,
   ) {}
 
-  private async request(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+  /**
+   * One request. A service that sleeps while nobody asks, as Ollama can on Railway, is woken by the
+   * first one, which itself fails: so it's sent again until there's an answer, for WAKE_MS in all for
+   * a question. Not for an Ollama on this computer: that one isn't running.
+   */
+  private async request(path: string, body: unknown, signal: () => AbortSignal): Promise<Response> {
     const { url, apiKey } = this.settings;
-    try {
-      return await this.fetchFn(`${url}${path}`, {
-        method: body === undefined ? "GET" : "POST",
-        headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
-        ...(body !== undefined && { body: JSON.stringify(body) }),
-        signal,
-      });
-    } catch (err) {
-      throw new AiError(tookTooLong(err) ? problem.slow : problem.unreachable);
+    for (;;) {
+      let failed: unknown;
+      try {
+        const res = await this.fetchFn(`${url}${path}`, {
+          method: body === undefined ? "GET" : "POST",
+          headers: { ...(body !== undefined && { "content-type": "application/json" }), ...(apiKey && { authorization: `Bearer ${apiKey}` }) },
+          ...(body !== undefined && { body: JSON.stringify(body) }),
+          signal: signal(),
+        });
+        if (res.status !== 502 || !this.mayBeWaking()) return res;
+        void res.body?.cancel();
+      } catch (err) {
+        failed = err;
+      }
+      if (failed !== undefined && (tookTooLong(failed) || wasStopped(failed) || !this.mayBeWaking())) {
+        throw new AiError(tookTooLong(failed) ? problem.slow : problem.unreachable);
+      }
+      await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_MS));
     }
   }
 
+  private mayBeWaking(): boolean {
+    this.wakeUntil ??= Date.now() + WAKE_MS;
+    return !LOCAL.test(this.settings.url) && Date.now() < this.wakeUntil;
+  }
+
   private async lookup(path: string, body: unknown, model: string): Promise<unknown> {
-    const res = await this.request(path, body, AbortSignal.timeout(LOOKUP_TIMEOUT_MS));
+    const res = await this.request(path, body, () => AbortSignal.timeout(LOOKUP_TIMEOUT_MS));
     try {
       const text = await res.text();
       if (!res.ok) throw problemFrom(res.status, errorIn(text), model);
@@ -225,7 +255,7 @@ class Ollama {
 
   /** One round: the model's next message, whole. It's streamed only so a slow one isn't cut off. */
   async chat(body: Record<string, unknown>, model: string, signal: AbortSignal): Promise<{ message: OllamaMessage; ranOut: boolean }> {
-    const res = await this.request("/api/chat", body, signal);
+    const res = await this.request("/api/chat", body, () => signal);
     if (!res.ok) throw problemFrom(res.status, errorIn(await res.text().catch(() => "")), model);
     const message: OllamaMessage = { role: "assistant", content: "" };
     const calls: ToolCall[] = [];

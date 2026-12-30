@@ -184,23 +184,32 @@ Where people can sign in, only those who have can ask it. Anyone can sign in to 
 
 ### On Railway
 
-Use the prices on Railway's own page to work out the cost: a model stays in memory for a while after each question.
+This is how it's set up in production. Railway charges for the memory a service holds, and Ollama holds about 2 GB even before anyone asks (5 GB with this model loaded), so let it sleep.
 
-1. **New service:** in the same Railway project, **New → Docker Image**, `ollama/ollama`. Name it `ollama`.
-2. **Volume** mounted at `/root/.ollama`, for the models. Without it, they're downloaded again after each deploy.
-3. **Variables on `ollama`:** `OLLAMA_HOST=[::]:11434`, so that it answers on Railway's private network; `OLLAMA_NO_CLOUD=1`, so that nothing is passed on to Ollama's own cloud; and `OLLAMA_KEEP_ALIVE=10m`, how long a model stays in memory.
-4. **No public domain** for it: Ollama has no password.
-5. **Get a model:** open a shell in the service (`railway ssh`) and run `ollama pull llama3.2:3b`.
-6. **Variables on the canvas service:**
+1. **New service:** in the same Railway project, **New → Docker Image**, `ollama/ollama` with a version, such as `ollama/ollama:0.40.26`. Name it `ollama`, and give it the canvas service's region.
+2. **Volume** of 5 GB mounted at `/root/.ollama`, for the models. Without it, they're downloaded again after each deploy.
+3. **Variables on `ollama`:** `OLLAMA_HOST=[::]:11434`, so that it answers on Railway's private network; `PORT=11434`; `OLLAMA_NO_CLOUD=1`, so that nothing is passed on to Ollama's own cloud; `OLLAMA_KEEP_ALIVE=10m`, how long a model stays in memory; `OLLAMA_CONTEXT_LENGTH=8192`; `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_MAX_LOADED_MODELS=1`.
+4. **Custom Start Command,** which gets the model if it isn't there yet:
+
+   ```bash
+   /bin/sh -c "ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama show llama3.2:3b >/dev/null 2>&1 || ollama pull llama3.2:3b; echo MODEL_READY; wait"
+   ```
+
+5. **Resource limits:** 6 GB of memory and 8 processors.
+6. **Serverless** on: it sleeps some minutes after the last question, and the next one wakes it (the app waits: [Ollama](ai-assistant.md#ollama), When it's asleep).
+7. **No public domain** for it: Ollama has no password.
+8. **Variables on the canvas service:**
 
    | Variable | Value |
    |---|---|
    | `OLLAMA_URL` | `http://ollama.railway.internal:11434` |
    | `OLLAMA_MODEL` | `llama3.2:3b` |
    | `OLLAMA_CONTEXT` | `8192`: a small model answers questions only, and needs less memory |
-   | `OLLAMA_THREADS` | The processors the `ollama` service may use, such as `8`. Without it, Ollama counts the whole machine's and can be many times slower |
+   | `OLLAMA_THREADS` | The processors the `ollama` service may use: `8`. Without it, Ollama counts the whole machine's and can be many times slower |
 
-7. **Check:** `GET /api/config` includes `"ollama":"signed-in"`. Then open a canvas, choose **Ollama** in the assistant's panel, and ask something.
+9. **Check:** `GET /api/config` includes `"ollama":"signed-in"`. Then open a canvas, choose **Ollama** in the assistant's panel, and ask something. The first question about a busy canvas took a minute, nearly all of it reading the canvas (about 120 tokens a second).
+
+**Set a usage limit** for the workspace too (**Usage → Set Usage Limits**). At the hard limit Railway stops everything, the app included, so leave room and set an email alert below it.
 
 ### On your own computer, for the app on Railway
 
