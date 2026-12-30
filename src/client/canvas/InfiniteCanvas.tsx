@@ -132,8 +132,8 @@ const ANCHORED_GAP = 12;
 const PIN_SIZE = 32;
 // Top clears the rolled-up comments panel (Pinned view); bottom the zoom and playback controls; left the tools.
 const REVEAL_MARGIN = { top: 64, right: 16, bottom: 72, left: 72 };
-/** The left margin: on low phones the tools are in two columns, and in three on their side (`small-phone` and `short` in styles.css). */
-const leftMargin = () => (window.innerHeight <= 500 ? 130 : window.innerWidth < 640 && window.innerHeight <= 720 ? 108 : REVEAL_MARGIN.left);
+/** The left margin: on a phone on its side the tools are in two columns (`short` in styles.css). */
+const leftMargin = () => (window.innerHeight <= 500 ? 98 : REVEAL_MARGIN.left);
 
 /**
  * How far to pan so a rectangle (in viewport coordinates) is inside the viewport's margins:
@@ -1124,25 +1124,28 @@ export function InfiniteCanvas({
         aria-label="Canvas controls"
         className="absolute bottom-4 left-4 flex items-center overflow-hidden rounded-lg border border-line bg-card text-sm shadow-sm"
       >
-        <Tooltip label="Zoom out" keys={["−"]}>
-          <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out">
-            −
-          </button>
-        </Tooltip>
-        {/* Text and label are written by render(), so zooming doesn't re-render React. */}
-        <Tooltip label="Reset to 100%" keys={["0"]}>
-          <button
-            ref={zoomLabelRef}
-            className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`}
-            onClick={resetZoom}
-          />
-        </Tooltip>
-        <Tooltip label="Zoom in" keys={["+"]}>
-          <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in">
-            +
-          </button>
-        </Tooltip>
-        <span className="h-5 w-px bg-line" />
+        {/* Not on phones, which zoom with two fingers. */}
+        <div className="flex items-center compact:hidden">
+          <Tooltip label="Zoom out" keys={["−"]}>
+            <button className={control} onClick={() => zoomBy(1 / BUTTON_ZOOM_STEP)} disabled={atMin} aria-label="Zoom out">
+              −
+            </button>
+          </Tooltip>
+          {/* Text and label are written by render(), so zooming doesn't re-render React. */}
+          <Tooltip label="Reset to 100%" keys={["0"]}>
+            <button
+              ref={zoomLabelRef}
+              className={`${control} w-16 tabular-nums bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_22%,transparent)_var(--zoom-fill,0%),transparent_0)]`}
+              onClick={resetZoom}
+            />
+          </Tooltip>
+          <Tooltip label="Zoom in" keys={["+"]}>
+            <button className={control} onClick={() => zoomBy(BUTTON_ZOOM_STEP)} disabled={atMax} aria-label="Zoom in">
+              +
+            </button>
+          </Tooltip>
+          <span className="h-5 w-px bg-line" />
+        </div>
         <Tooltip label="Zoom to fit" keys={["1"]} detail="Show everything on the canvas">
           <button className={control} onClick={fit} aria-label="Zoom to fit">
             Fit

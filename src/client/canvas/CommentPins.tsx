@@ -105,7 +105,7 @@ export function CommentPins({
             </span>
             {/* On phones, as wide as fits beside the tools (leftMargin() in InfiniteCanvas.tsx). */}
             <div
-              className="absolute top-0 left-10 w-[min(18rem,calc(100vw-8.25rem))] rounded-xl border border-line bg-card p-3 shadow-lg small-phone:w-[min(18rem,calc(100vw-10.5rem))] short:w-[17rem]"
+              className="absolute top-0 left-10 w-[min(18rem,calc(100vw-8.25rem))] rounded-xl border border-line bg-card p-3 shadow-lg short:w-[17rem]"
               role="dialog"
               aria-label="New comment"
             >

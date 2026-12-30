@@ -61,6 +61,12 @@ export function useTheme(): Theme {
 const NEXT: Record<ThemeChoice, ThemeChoice> = { system: "light", light: "dark", dark: "system" };
 const LABEL: Record<ThemeChoice, string> = { system: "System", light: "Light", dark: "Dark" };
 
+/** The chosen theme's name, and what chooses the next: System → Light → Dark → System. */
+export function useThemeChoice() {
+  const current = useSyncExternalStore(subscribeTheme, getChoice);
+  return { label: LABEL[current], toNext: () => setThemeChoice(NEXT[current]) };
+}
+
 /** The theme button in the top bar: each click steps System → Light → Dark → System. */
 export function ThemeButton() {
   const current = useSyncExternalStore(subscribeTheme, getChoice);

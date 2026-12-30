@@ -2192,6 +2192,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** a canvas can hold many more than 1,000 shapes.
 
+### 182. A phone shows what's used most, on one row each
+
+**Decision:** On a phone, either way up, the canvas page shows six tools, a selected item's colour, edit and delete, one row at the top, and **Fit** and **Map**. The rest is behind **More** and ⋯, by name. The comments panel starts closed. Nothing changes on a computer.
+
+**Why:**
+- **The canvas was what had the least room.** With a box selected on a phone 390 px wide, its options were four rows, and the top was two. All 15 tools stood in two or three columns, as pictures without names, since a phone has no tooltips.
+- **The same controls in another place,** not a second version of the app: the bar's own buttons go in the panel, and say their names there. A new option is in both by itself.
+- **By size, not by touch:** a tablet has the room, and a very small window on a computer hasn't.
+
+**Cost:** What's under ⋯ takes one tap more, and has to be looked for once. There are no zoom buttons on a phone, only two fingers.
+
+**Revisit when:** people keep opening **More** for the same tool.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

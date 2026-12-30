@@ -27,7 +27,7 @@ You can also drag on top of most items. With the **Comment** tool, a short click
 | Mouse | Hold **⌘** (Mac) or **Ctrl** (Windows) and scroll. |
 | Touch screen | Pinch with two fingers. |
 | Keyboard | Press **+** or **−**. |
-| Zoom controls | Select **+** or **−** at the bottom left. |
+| Zoom controls | Select **+** or **−** at the bottom left (not on a phone). |
 
 Pinching and scrolling zoom towards the spot under your pointer, so you can zoom straight into a detail.
 

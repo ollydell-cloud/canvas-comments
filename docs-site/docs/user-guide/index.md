@@ -60,12 +60,14 @@ On the name screen, **Home page** at the bottom also takes you to the home page 
 
 ## What's on the screen
 
+This is a computer's screen. A phone shows less at once: see [On a phone](#on-a-phone).
+
 - **The canvas** fills most of the window. A canvas with demo items holds two 3D models, a sticky note, a picture and a checklist; a blank one is an empty grid. Comments appear on it as small pins.
 - **The header** along the top shows:
   - **Dashboard**, which goes back to the list of canvases, and the canvas's name, with its **⋯** menu: **Rename…**, **Background and grid…**, **Share…**, **Copy this canvas**, and for your own canvases **Lock** and **Delete…**. See [Canvases](canvases.md).
   - **Live**, **Connecting…**, **Reconnecting…** or **Offline**: whether you're connected. Comments update live only while it says **Live**. See [When you're offline](conversations.md#when-youre-offline).
   - **Who's online**: avatars of the people who have this canvas open (up to four, then a count), and how many there are. Hover over it to see their names. Their mouse pointers show on the canvas too (see [Moving around the canvas](canvas.md#see-where-others-are-pointing)).
-  - Your avatar and name, **change** to change them, and **sign out**. On a phone, only **change** and **sign out** show.
+  - Your avatar and name, **change** to change them, and **sign out**.
   - **Threads in**: **Panel** or **Pinned**, where a thread opens when you select it (on wider screens). See [Panel or pinned threads](thread-views.md).
   - **Shortcuts**, which lists the keyboard shortcuts.
   - **System**, **Light** or **Dark**: the theme. **System** follows your device's light or dark setting. Click it to step through the three; the app remembers your choice on this device. It's on the dashboard too.
@@ -78,6 +80,18 @@ On the name screen, **Home page** at the bottom also takes you to the home page 
 - **Play comments**, the play button beside the filters at the top of the comments list, plays the comments back in the order they were written.
 
 ![A canvas with 3D vases, a sticky note and a checklist, comment pins, two other people's pointers, and a thread open in the comments panel](img/canvas-page.jpg)
+
+### On a phone
+
+A phone shows what you use most. The rest is one tap away:
+
+- **The top row** has **Dashboard**, the canvas's name, a green dot while you're connected, and who's here. Its **⋯** menu also has **History**, **Theme**, **Help**, **Change your name…** and **Sign out**.
+- **The toolbar** has **Select**, **Comment**, **Sticky note**, **Text**, **Shape** and **Frame**. The others are under **⋯** below them, by name.
+- **What you select** gets a bar with its colour (the round button), its edit button and **Delete**. Everything else you can change is under the bar's **⋯**.
+- **At the bottom left** are **Fit** and **Map**. Zoom with two fingers.
+- **At the right** are **Layers** and the **AI assistant**, and **Comments** below them. With the phone on its side, **Comments** is in the top row on most phones.
+
+![The same canvas on a phone twice: as it opens, and with a box selected and its other options open under ⋯](img/phone.jpg)
 
 ## When the app is updated
 
