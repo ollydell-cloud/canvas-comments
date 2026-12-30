@@ -2092,7 +2092,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Cut to fit here:** Ollama drops what's too long in silence, and an answer about half a canvas looks like one about all of it. Now the model is told what's missing, and Ollama refuses the rest.
 - **All the tools or none:** a shorter list for small models would be a second one to keep right, and they'd get most changes wrong anyway.
 
-- **First where there's a choice:** a comment box's **Ask** button and the panel start with Ollama where the server has it, before services people have keys for. It costs the person nothing, and whoever runs the server chose to have it.
+- **Last where there's a choice:** a comment box's **Ask** button and the panel start with a service the person has a key for, and with Ollama for those without. It was the other way round for a few hours, as Ollama costs people nothing. On Railway, though, a first answer took about a minute, and the model couldn't change a canvas.
 
 **Cost:** Railway has no graphics cards, so only small models are quick enough there, for questions rather than changes. One model for everyone, with no choice in the app. Checked with the real Ollama (0.40.26) and a tiny model made for the test, which shows that the two understand each other, not how well any real model does.
 
