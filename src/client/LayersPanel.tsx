@@ -1,11 +1,12 @@
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { ComponentMark } from "./ComponentButtons.js";
 import { CloseButton } from "./CloseButton.js";
+import { ColourList, type ColourListProps } from "./ColourList.js";
 import { dropPlace, flagTargets, type LayerRow, layerRows, type TreeItem } from "./layerTree.js";
 import { Tooltip } from "./Tooltip.js";
 import type { ComponentEntry } from "./useComponents.js";
 
-interface Props {
+interface Props extends ColourListProps {
   /** Every item on the canvas, hidden ones too, bottom first. */
   items: readonly TreeItem[];
   frames: ReadonlyMap<string, string>;
@@ -50,6 +51,10 @@ export function LayersPanel({
   onPlace,
   components,
   onAddCopy,
+  colours,
+  colourUses,
+  onColour,
+  onDeleteColour,
   onClose,
 }: Props) {
   const [folded, setFolded] = useState<ReadonlySet<string>>(NONE);
@@ -101,6 +106,7 @@ export function LayersPanel({
         <CloseButton label="Close layers" onClick={onClose} />
       </div>
       {components.length > 0 && <ComponentList components={components} readOnly={readOnly} onSelect={onSelect} onAddCopy={onAddCopy} />}
+      {colours.length > 0 && <ColourList {...{ colours, colourUses, onColour, onDeleteColour, readOnly }} />}
       {rows.length === 0 ? (
         <p className="px-3 py-4 text-muted">Nothing here yet. What you add to the canvas is listed here, front first.</p>
       ) : (

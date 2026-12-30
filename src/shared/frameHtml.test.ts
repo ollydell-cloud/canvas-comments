@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canStretch, type LaidItem } from "./autoLayout.js";
 import { type OnCanvas, frameHtml, leftOut, picturesIn } from "./frameHtml.js";
-import type { CanvasImage, FrameLayout, Shape } from "./protocol.js";
+import type { CanvasImage, FrameLayout, NamedColour, Shape } from "./protocol.js";
 
 const LAYOUT: FrameLayout = { direction: "column", gap: 16, padding: 24, align: "start", length: "fit", justify: "start", wrap: false };
 const shape = (id: string, x: number, y: number, w: number, h: number, more: Partial<Shape> = {}): Shape =>
@@ -22,6 +22,9 @@ const shape = (id: string, x: number, y: number, w: number, h: number, more: Par
     fontWeight: 400,
     align: "left",
     textColor: null,
+    fillName: null,
+    strokeName: null,
+    textColorName: null,
     layout: null,
     ownSizes: null,
     points: null,
@@ -35,7 +38,7 @@ const words = (id: string, x: number, y: number, w: number, h: number, text: str
   shape(id, x, y, w, h, { type: "text", text, ...more });
 
 /** A canvas with these on it, the first the lowest. */
-function canvas(shapes: Shape[], images: CanvasImage[] = [], hidden: string[] = []): OnCanvas {
+function canvas(shapes: Shape[], images: CanvasImage[] = [], hidden: string[] = [], colours: NamedColour[] = []): OnCanvas {
   const boxes = [
     ...shapes.map((s): LaidItem => ({
       id: s.id,
@@ -49,7 +52,7 @@ function canvas(shapes: Shape[], images: CanvasImage[] = [], hidden: string[] = 
     })),
     ...images.map((i): LaidItem => ({ id: i.id, x: i.x, y: i.y, w: i.w, h: i.h, frame: false })),
   ];
-  return { boxes, shapes, images, hidden: new Set(hidden), layers: new Map(boxes.map((b, i) => [b.id, i])) };
+  return { boxes, shapes, images, hidden: new Set(hidden), layers: new Map(boxes.map((b, i) => [b.id, i])), colours };
 }
 const page = (on: OnCanvas, id = "Page") => frameHtml(id, on, (file) => `pictures/${file}`)!;
 const bodyOf = (html: string) => /<body>\n([\s\S]*)<\/body>/.exec(html)![1]!;
@@ -260,4 +263,42 @@ it("says what a page leaves out", () => {
   expect(leftOut(["shape", "picture"])).toBeNull();
   expect(leftOut(["note", "shape"])).toBe("1 sticky note");
   expect(leftOut(["asset", "note", "note", "stroke"])).toBe("2 sticky notes, 1 3D model and 1 highlighter line");
+});
+
+describe("named colours", () => {
+  const colour = (id: string, name: string, value = "#ff0000"): NamedColour => ({ id, name, value });
+
+  it("are variables, once each, used wherever a shape takes its colour from one", () => {
+    const html = page(
+      canvas(
+        [
+          frame("Page", 0, 0, 400, 400, { fill: "#ffffff", fillName: "paper" }),
+          shape("box", 0, 0, 40, 40, { fill: "#ff0000", fillName: "b", stroke: "#ff0000", strokeName: "b", strokeWidth: 2 }),
+          words("w", 0, 100, 200, 30, "Hello", { textColor: "#ff0000", textColorName: "b" }),
+          shape("plain", 100, 0, 40, 40, { fill: "#ff0000", fillName: "deleted" }),
+        ],
+        [],
+        [],
+        [colour("b", "Brand"), colour("paper", "Paper", "#ffffff"), colour("unused", "Unused")],
+      ),
+    );
+    expect(html).toContain(":root {\n  --brand: #ff0000;\n  --paper: #ffffff;\n}\n");
+    expect(html).toContain("background-color: var(--paper)");
+    expect(html).toContain("background-color: var(--brand)");
+    expect(html).toContain("solid var(--brand)");
+    expect(html).toContain("  color: var(--brand)");
+    expect(html).toContain("background-color: #ff0000");
+    expect(html).not.toContain("unused");
+  });
+
+  it("have names a style sheet can have, whatever they're called, no two the same", () => {
+    const names = ["Vår blå", "var-bla", "2 !", "}</style><script>", "日本"];
+    const colours = names.map((name, i) => colour(`c${i}`, name));
+    const shapes = colours.map((c, i) => shape(`s${i}`, i * 50, 0, 40, 40, { fill: "#ff0000", fillName: c.id }));
+    const html = page(canvas([frame("Page", 0, 0, 400, 400), ...shapes], [], [], colours));
+    expect([...html.matchAll(/^ {2}--(\S+): /gm)].map((m) => m[1])).toEqual(["var-bla", "var-bla-2", "colour", "style-script", "colour-2"]);
+    expect(html).not.toContain("<script>");
+  });
+
+  it("aren't in a page without any", () => expect(page(canvas([frame("Page", 0, 0, 400, 400)]))).not.toContain(":root"));
 });

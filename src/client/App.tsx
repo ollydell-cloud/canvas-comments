@@ -83,6 +83,8 @@ import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
+import { unnamed, usesOf } from "../shared/colours.js";
+import type { NamedColour } from "../shared/protocol.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
 import { useApiKeys } from "./useApiKeys.js";
@@ -113,7 +115,7 @@ import { followedText, useComponents, useLinks } from "./useComponents.js";
 import { FRAME_DEFAULT_SIZE } from "../shared/shapeLook.js";
 import { frameHtml, leftOut, picturesIn } from "../shared/frameHtml.js";
 import { type Arrange, arrangeOptions, arrangedZ, layerRanks, placedZ } from "../shared/layers.js";
-import { besideOf, type Copied } from "./canvas/clipboard.js";
+import { besideOf, type Copied, itemsFor } from "./canvas/clipboard.js";
 
 const VIEW_KEY = "canvas-comments:view";
 /** Where an open thread is shown: in the side panel, or in a card beside its pin. */
@@ -176,6 +178,7 @@ export function App() {
 }
 
 const NO_IDS: readonly string[] = [];
+const NO_COLOURS: readonly NamedColour[] = [];
 /** A kind's items without the hidden ones: the same list when none is, so nothing is drawn again. */
 function useShown<T extends { id: string }>(items: T[], hidden: ReadonlySet<string>): T[] {
   return useMemo(() => (items.some((i) => hidden.has(i.id)) ? items.filter((i) => !hidden.has(i.id)) : items), [items, hidden]);
@@ -204,6 +207,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     strokes: useShown(live.strokes, hidden),
   };
   const canvasName = rt.canvas?.name;
+  const namedColours = live.canvas?.colours ?? NO_COLOURS;
+  const colourUses = useMemo(() => usesOf(live.shapes, namedColours), [live.shapes, namedColours]);
   useEffect(fixPageZoom, []);
   useEffect(() => {
     document.title = canvasName ? `${canvasName} · Canvas Comments` : "Canvas Comments";
@@ -968,7 +973,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const [downloadingFrame, setDownloadingFrame] = useState(false);
   /** A frame as a web page, its pictures in it. */
   const framePage = async (id: string): Promise<string> => {
-    const on = { boxes: framed, shapes: live.shapes, images: live.images, hidden, layers };
+    const on = { boxes: framed, shapes: live.shapes, images: live.images, hidden, layers, colours: namedColours };
     const pictures = await Promise.all(
       picturesIn(id, on).map(async (file) => {
         const res = await fetch(imageUrl(file));
@@ -1584,7 +1589,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     // Here, components and linked copies are pasted as linked copies.
     const linked = copy.canvasId === canvasId ? copy.links.filter((l) => links.copies.has(l.componentId) && live.shapes.some((s) => s.id === l.shapeId)) : [];
     if (linked.length > 0) return pasteLinked(copy, linked);
-    createItems(copy.items)?.then(
+    createItems(copy.canvasId === canvasId ? copy.items : itemsFor(copy, namedColours))?.then(
       (added) => {
         const picked = copy.picked.flatMap((i) => (added[i] ? [added[i]] : []));
         if (copy.beside) canvas.current?.reveal({ x: copy.x, y: copy.y, ...copy.beside }); // it may be out of view
@@ -1616,6 +1621,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     selectedIds,
     contents,
     boxes,
+    colours: namedColours,
     isFree,
     centre: () => (canAdd && canvas.current?.centre()) || null,
     under: (x, y) => (canAdd && overCanvas(x, y) && canvas.current?.pointAt(x, y)) || null,
@@ -2254,6 +2260,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onArrange={arrangeSelected}
                             onEditDiagram={editDiagram}
                             onDownloadDiagram={downloadDiagram}
+                            colours={namedColours}
                             frameDownloads={{ onDownload: downloadFrame, busy: downloadingFrame, pageLeavesOut }}
                             onAddWebPage={() => setAddingPage(true)}
                             component={components.options}
@@ -2284,6 +2291,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         readOnly={notesReadOnly}
                         components={components.list}
                         onAddCopy={components.addHere}
+                        colours={namedColours}
+                        colourUses={colourUses}
+                        onColour={changes.putColour}
+                        onDeleteColour={changes.deleteColour}
                         onSelect={pickLayer}
                         onHide={(ids, hide) => changes.setFlags(ids.filter((id) => hidden.has(id) !== hide).map((id) => ({ id, hidden: hide })))}
                         onLock={(ids, lock) => changes.setFlags(ids.filter((id) => lockedIds.has(id) !== lock).map((id) => ({ id, locked: lock })))}
@@ -2315,6 +2326,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onlyColours={links.parts.has(selectedShape.id)}
                         onPreview={setShapePreview}
                         onChange={updateShape}
+                        colours={namedColours}
+                        lookLike={(value) => live.shapes.filter((s) => unnamed(s, value, namedColours).length > 0).length}
+                        onName={(name, value, use) => changes.putColour({ id: crypto.randomUUID(), name, value }, use)}
+                        onEditColours={() => {
+                          setShapeLookId(null);
+                          setShowLayers(true);
+                        }}
                         onClose={() => setShapeLookId(null)}
                       />
                     </div>

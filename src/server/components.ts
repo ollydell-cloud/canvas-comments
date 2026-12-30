@@ -1,4 +1,5 @@
-import { type Edit, type Kind, linkOf, ownFieldsOf, trespasses, widthRefusal } from "../shared/components.js";
+import { type Edit, type Kind, linkOf, ownFieldsOf, trespasses, widthRefusal, withNames } from "../shared/components.js";
+import { offNames } from "../shared/colours.js";
 import { type AddedItem, type ClientMessage, LIMITS, type OwnField, type Shape } from "../shared/protocol.js";
 import { cleanChecklistFields } from "./checklists.js";
 import { cleanDiagramFields } from "./diagrams.js";
@@ -108,7 +109,7 @@ const CLEAN: Record<Kind, (fields: Record<string, unknown>, item: AddedItem["ite
 
 /** Refuses fields an item can't have of its own. */
 function refuseOthers({ kind }: AddedItem, isFrame: boolean, fields: readonly string[]): void {
-  const allowed: readonly string[] = ownFieldsOf(kind, isFrame);
+  const allowed: readonly string[] = withNames(ownFieldsOf(kind, isFrame));
   if (fields.some((key) => !allowed.includes(key))) throw new UserError("Only words and colours can be a linked copy's own.");
 }
 
@@ -116,7 +117,7 @@ function refuseOthers({ kind }: AddedItem, isFrame: boolean, fields: readonly st
 export function cleanOwn(item: AddedItem, isFrame: boolean, fields: Record<string, unknown>): object {
   const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
   refuseOthers(item, isFrame, Object.keys(given));
-  return CLEAN[item.kind](given, item.item);
+  return offNames(item.item as Partial<Shape>, CLEAN[item.kind](given, item.item));
 }
 
 /** `component.own`'s changes, checked but for the values, which the items' own rules clean. Items gone since are left out. */

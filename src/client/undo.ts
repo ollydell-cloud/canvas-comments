@@ -21,9 +21,11 @@ import type {
   OwnChange,
   OwnField,
   OwnValues,
+  NamedColour,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
-import { type Kind, type Link, linkOf, ownFieldsOf, sameValue } from "../shared/components.js";
+import { COLOUR_FIELDS, NAME_FIELD, sameField, withoutName } from "../shared/colours.js";
+import { type Kind, type Link, linkOf, ownFieldsOf, withNames } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
 /**
@@ -93,6 +95,9 @@ export type Step =
   | { kind: "items"; items: ItemPlacementChange[] }
   /** Items hidden, shown, locked or unlocked (items.flags), each to what it was. */
   | { kind: "flags"; canvasId: string; items: ItemFlagChange[] }
+  /** A named colour is there, like this. */
+  | { kind: "colour"; colour: NamedColour }
+  | { kind: "colourDelete"; colourId: string }
   | { kind: "itemsDelete"; itemIds: string[] }
   | { kind: "itemsRestore"; itemIds: string[] };
 
@@ -156,26 +161,27 @@ export function followingLink(state: Pick<State, "shapes">, id: string): Link | 
 }
 
 /** The fields a change to them names, whatever their values. */
+const ownKeys = (values: object): OwnField[] => [...new Set(Object.keys(values).map((key) => withoutName(key) as OwnField))];
 const ownValues = ({ own = {}, follow = [] }: OwnChange): OwnValues => ({ ...own, ...Object.fromEntries(follow.map((key) => [key, null])) });
-const valueOf = ({ item }: AddedItem, key: OwnField): unknown => (item as unknown as Record<string, unknown>)[key];
+const valueOf = ({ item }: AddedItem, key: string): unknown => (item as unknown as Record<string, unknown>)[key];
 /** Those of these values that an item doesn't have now. */
 const ownDiffering = (found: AddedItem, values: OwnValues): OwnValues =>
-  Object.fromEntries(Object.entries(values).filter(([key, value]) => !sameValue(valueOf(found, key as OwnField), value)));
+  Object.fromEntries(Object.entries(values).filter(([key]) => !sameField(withoutName(key), found.item, values)));
 
 /** What takes an item's words, colours and width back to how they are now, its own or not. */
 function ownNow(link: Link, found: AddedItem, keys: readonly OwnField[]): OwnChange & { was: OwnValues } {
   const { own } = link.copy.parts![link.of]!;
-  const values = (list: readonly OwnField[]): OwnValues => Object.fromEntries(list.map((key) => [key, valueOf(found, key)]));
+  const values = (list: readonly OwnField[]): OwnValues => Object.fromEntries(withNames(list).map((key) => [key, valueOf(found, key)]));
   return { id: found.item.id, own: values(keys.filter((k) => own.includes(k))), follow: keys.filter((k) => !own.includes(k)), was: values(keys) };
 }
 
 /** The step back from a change to what a linked copy can have of its own, or null if it's another change. */
 function ownStep(state: State, id: string, fields: object): Step | null {
-  const keys = Object.keys(fields);
+  const keys = ownKeys(fields);
   const found = foundIn(state, id);
   const link = found && followingLink(state, id);
-  if (!link || !keys.every((key) => ownFieldsOf(found.kind, link.copy.id === id).includes(key as OwnField))) return null;
-  return { kind: "own", copyId: link.copy.id, parts: [ownNow(link, found, keys as OwnField[])] };
+  if (!link || !keys.every((key) => ownFieldsOf(found.kind, link.copy.id === id).includes(key))) return null;
+  return { kind: "own", copyId: link.copy.id, parts: [ownNow(link, found, keys)] };
 }
 
 /** These items, and all of each linked copy among them: it goes and comes back whole, with what it has been given since. */
@@ -197,11 +203,24 @@ export type VideoFields = Partial<Pick<Video, "url" | "x" | "y" | "w" | "h" | "z
 export type ShapeFields = Omit<ShapeFieldsInput, "type"> & { shapeType?: ShapeType };
 /** A shape's fields as shape.update names them, to compare and copy. */
 const shapeView = (shape: Shape): ShapeFields => ({ ...shape, shapeType: shape.type });
+/** A colour and the name it comes from go together: a colour given without one comes from none. */
+const withBothOfColours = (shape: Shape, fields: ShapeFields): ShapeFields => {
+  const both = { ...fields };
+  for (const key of COLOUR_FIELDS) {
+    const name = NAME_FIELD[key];
+    if (!(key in fields || name in fields)) continue;
+    both[key] = key in fields ? fields[key] : shape[key];
+    both[name] = name in fields ? fields[name] : fields[key] === shape[key] ? shape[name] : null;
+  }
+  return both;
+};
 /** A shape's fields that differ from `fields`: a path's points and curves are compared one by one, and go together. */
 const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
-  const { points, curves = null, ...rest } = fields;
+  const { points, curves = null, ...rest } = withBothOfColours(shape, fields);
+  for (const key of COLOUR_FIELDS) if (key in rest && sameField(key, shape, rest)) for (const k of [key, NAME_FIELD[key]] as const) delete rest[k];
   const same = points === undefined || JSON.stringify([points, curves]) === JSON.stringify([shape.points, shape.curves]);
-  return { ...differing(shapeView(shape), rest), ...(!same && { points, curves }) };
+  const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => COLOUR_FIELDS.includes(withoutName(key) as never)));
+  return { ...differing(shapeView(shape), rest), ...colours, ...(!same && { points, curves }) };
 };
 
 /** The parts of a picture a step can set: not its file. */
@@ -534,6 +553,14 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       const items = state.canvas?.id === step.canvasId ? flagsToSet(state.canvas, step.items) : step.items;
       return items.length ? { type: "items.flags", items } : "unchanged";
     }
+    case "colour": {
+      const { id, name, value } = step.colour;
+      if (state.canvas?.colours.some((c) => c.id === id && c.name === name && c.value === value)) return "unchanged";
+      return { type: "colour.put", colour: step.colour };
+    }
+    case "colourDelete":
+      if (state.canvas && !state.canvas.colours.some((c) => c.id === step.colourId)) return "unchanged";
+      return { type: "colour.delete", colourId: step.colourId };
     case "itemsDelete": {
       const itemIds = wholeCopies(state, step.itemIds).filter((id) => itemIn(state, id));
       return itemIds.length ? { type: "items.delete", itemIds } : "unchanged";
@@ -612,7 +639,7 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "imageDelete", imageId: step.imageId };
     case "shape": {
       const shape = state.shapes.get(step.shapeId);
-      return shape ? { ...step, fields: currentOf(shapeView(shape), withBothCoordinates(shape, step.fields)) } : null;
+      return shape ? { ...step, fields: currentOf(shapeView(shape), withBothOfColours(shape, withBothCoordinates(shape, step.fields))) } : null;
     }
     case "layout": {
       const frame = state.shapes.get(step.shapeId);
@@ -630,12 +657,12 @@ export function inverse(step: Step, state: State): Step | null {
       const parts = step.parts.flatMap(({ id, was }) => {
         const found = foundIn(state, id);
         const link = found && linkOf(state.shapes.values(), id);
-        return link ? [ownNow(link, found, Object.keys(was) as OwnField[])] : [];
+        return link ? [ownNow(link, found, ownKeys(was))] : [];
       });
       const [first] = step.parts;
       const alone = parts.length === 0 && first ? foundIn(state, first.id) : undefined; // detached since
       if (alone)
-        return { ...step, parts: [{ id: first!.id, was: Object.fromEntries(Object.keys(first!.was).map((key) => [key, valueOf(alone, key as OwnField)])) }] };
+        return { ...step, parts: [{ id: first!.id, was: Object.fromEntries(withNames(ownKeys(first!.was)).map((key) => [key, valueOf(alone, key)])) }] };
       if (parts.length === 0) return null;
       return { ...step, parts };
     }
@@ -702,6 +729,13 @@ export function inverse(step: Step, state: State): Step | null {
         ...(locked !== undefined && { locked: !locked }),
       }));
       return items.length ? { ...step, items } : null;
+    }
+    case "colour":
+    case "colourDelete": {
+      const id = step.kind === "colour" ? step.colour.id : step.colourId;
+      const now = state.canvas?.colours.find((c) => c.id === id);
+      if (now) return { kind: "colour", colour: now };
+      return step.kind === "colour" ? { kind: "colourDelete", colourId: id } : null;
     }
     case "itemsDelete":
       return { kind: "itemsRestore", itemIds: wholeCopies(state, step.itemIds) };
@@ -827,6 +861,15 @@ export function undoFor(msg: Change, state: State): Entry | null {
       const step = inverse({ kind: "items", items: msg.items }, state);
       const moves = msg.items.some((i) => i.x !== undefined);
       return step && { step, label: moves ? "move items" : "layer order" };
+    }
+    case "colour.put": {
+      const was = state.canvas?.colours.find((c) => c.id === msg.colour.id);
+      const step = inverse({ kind: "colour", colour: msg.colour }, state);
+      return step && { step, label: !was ? "name colour" : was.name !== msg.colour.name ? "rename colour" : "change colour" };
+    }
+    case "colour.delete": {
+      const step = inverse({ kind: "colourDelete", colourId: msg.colourId }, state);
+      return step && { step, label: "delete colour" };
     }
     case "items.flags": {
       const step = state.canvas && inverse({ kind: "flags", canvasId: state.canvas.id, items: msg.items }, state);

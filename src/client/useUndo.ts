@@ -24,6 +24,7 @@ import {
   type AddedItem,
   type NewItemMessage,
   type OwnChange,
+  type NamedColour,
 } from "../shared/protocol.js";
 import type { Answer, ModelsChange, Realtime, StrokesChange } from "./useRealtime.js";
 import {
@@ -98,6 +99,8 @@ const UNDOABLE = new Set<ClientMessage["type"]>([
   "component.detach",
   "component.own",
   "items.delete",
+  "colour.put",
+  "colour.delete",
 ]);
 
 /** How long an undo's own notice stays before what follows from it may take its place (tell()). */
@@ -188,6 +191,9 @@ export interface Undo {
   detachCopy: (shapeId: string) => Promise<Answer> | null;
   /** Has items of a linked copy follow its component again in words and colours of their own. */
   resetCopy: (shapeId: string, parts: OwnChange[]) => Promise<Answer> | null;
+  /** Adds a named colour, or changes the one with its id; `use`: what takes a new one at once. */
+  putColour: (colour: NamedColour, use?: ColourUse, merge?: string) => Promise<Answer> | null;
+  deleteColour: (colourId: string) => void;
   /** Shows a notice where undo's go, unless one of those has only just come. */
   tell: (text: string) => void;
   /** Deletes several items of any kinds at once: one undo step. */
@@ -201,6 +207,9 @@ export interface Undo {
   redoLabel: string | null;
   notice: UndoNotice | null;
 }
+
+/** What takes a new named colour at once: one colour of one shape, or every one that looks like it. */
+export type ColourUse = Extract<ClientMessage, { type: "colour.put" }>["use"];
 
 /** What a new widget needs: a place, a feed and a view; a key and size are optional. */
 export interface NewWidget {
@@ -460,6 +469,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
   );
   const detachCopy = useCallback((shapeId: string) => change({ type: "component.detach", shapeId }), [change]);
   const resetCopy = useCallback((shapeId: string, parts: OwnChange[]) => change({ type: "component.own", shapeId, parts }), [change]);
+  const putColour = useCallback(
+    (colour: NamedColour, use?: ColourUse, merge?: string) => change({ type: "colour.put", colour, ...(use && { use }) }, merge),
+    [change],
+  );
+  const deleteColour = useCallback((colourId: string) => void change({ type: "colour.delete", colourId })?.catch(() => {}), [change]);
   const tell = useCallback((text: string) => Date.now() - told.current > TELL_AFTER_MS && announce(text), [announce]);
   const deleteItems = useCallback((itemIds: string[]) => change({ type: "items.delete", itemIds }) !== null, [change]);
   const eraseStrokes = useCallback((path: number[], radius: number) => change({ type: "stroke.erase", path, radius }), [change]);
@@ -561,6 +575,8 @@ export function useUndo(rt: Realtime, me: string): Undo {
     addLinkedCopies,
     detachCopy,
     resetCopy,
+    putColour,
+    deleteColour,
     tell,
     deleteItems,
     createStroke,

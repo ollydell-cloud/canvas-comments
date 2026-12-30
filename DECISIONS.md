@@ -2098,6 +2098,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to choose between models, or small models get good at calling tools.
 
+### 176. Named colours: one list for the canvas, and shapes keep the real colour
+
+**Decision:** A canvas has a list of named colours. A shape's fill, outline and text colour can each come from one, and all that uses it changes with it. How: `docs-site/docs/technical/canvas.md`, Named colours.
+
+**Why:**
+- **Changing a colour was the most work for the least change.** A page for a shop has 6 colours in 33 places. By hand that's 33 choices, and for an assistant thousands of characters.
+- **The real colour stays on the shape,** with the name beside it. Everything that draws, copies, exports or reads shapes works as before, and older files and assistants need to know nothing. The server keeps the two the same after every change.
+- **Three fields, not one with three in it:** undo, linked copies and files all compare and copy a shape field by field.
+- **Starting from a colour that's there:** **Name this colour**, with an offer to use it for all that has the same one. An empty list to fill in first would be one more thing to learn, so there's none until there's a name.
+- **Deleting changes nothing on the canvas:** what used the name keeps its colour. Asking for one to use instead is a question most people have no answer to.
+- **Only shapes, text, lines and frames.** Notes and highlights have a few colours on purpose, and 3D models have materials.
+
+**Cost:** A change goes over all the canvas's shapes, at most 1,000. The names are the canvas's, so two canvases for one brand have a list each. A colour can't yet differ from one frame to another by the same name, which versions of a design will want.
+
+**Revisit when:** people want the same page in two sets of colours (values of a frame's own), assistants should set and use names (they see only the real colours for now), or teams ask for one list for several canvases.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

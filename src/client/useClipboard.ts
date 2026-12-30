@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import { type AddedItem, type CanvasImage, type CanvasModel, type Checklist, type Diagram, LIMITS, type Note } from "../shared/protocol.js";
-import type { Shape, Stroke, Video, Widget } from "../shared/protocol.js";
+import type { NamedColour, Shape, Stroke, Video, Widget } from "../shared/protocol.js";
 import { parseVideoLink } from "../shared/video.js";
 import type { Rect } from "./canvas/camera.js";
 import { CLIPBOARD_TYPE, type Copied, copyOf, copyToPaste, keepCopy, PASTE_OFFSET } from "./canvas/clipboard.js";
@@ -29,6 +29,8 @@ interface Options {
   /** What each frame holds, which is copied with it. */
   contents: ReadonlyMap<string, readonly string[]>;
   boxes: ReadonlyMap<string, Rect & { label: string }>;
+  /** The canvas's named colours. */
+  colours: readonly NamedColour[];
   /** Whether no item lies in a box: a frame's copy goes where that's so. */
   isFree: (box: Rect) => boolean;
   /** The middle of the view and its zoom; null when nothing can be added now. */
@@ -55,7 +57,7 @@ const isOurs = (e: ClipboardEvent) =>
  * Copying and pasting on a canvas with ⌘/Ctrl + C and V, and files dropped on it. A copy is kept in this tab
  * (clipboard.ts), and other apps get its text. Only listens and decides what it is: the canvas page adds it.
  */
-export function useClipboard({ items, selectedIds, contents, boxes, isFree, centre, under, onError, ...add }: Options): void {
+export function useClipboard({ items, selectedIds, contents, boxes, colours, isFree, centre, under, onError, ...add }: Options): void {
   const onCopy = useEffectEvent((e: ClipboardEvent) => {
     if (!isOurs(e) || !e.clipboardData) return;
     const all: AddedItem[] = [
@@ -69,7 +71,7 @@ export function useClipboard({ items, selectedIds, contents, boxes, isFree, cent
       ...items.models.map((item) => ({ kind: "model" as const, item })),
       ...items.strokes.map((item) => ({ kind: "stroke" as const, item })),
     ];
-    const copy = copyOf(selectedIds, all, contents, boxes);
+    const copy = copyOf(selectedIds, all, contents, boxes, colours);
     if (!copy) return;
     const count = copy.items.length;
     if (count > LIMITS.batchMax || JSON.stringify(copy.items).length > LIMITS.messageBytesMax * 0.9)

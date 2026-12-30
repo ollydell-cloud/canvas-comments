@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cameFrom, componentRefusal, componentsOn, followed, ownAfter, ownFieldsOf, widthRefusal } from "../shared/components.js";
+import { cameFrom, componentRefusal, componentsOn, followed, ownAfter, ownFieldsOf, widthRefusal, withNames } from "../shared/components.js";
 import type { LaidItem } from "../shared/autoLayout.js";
 import { type AddedItem, type Canvas, type ClientMessage, type HistoryType, LIMITS } from "../shared/protocol.js";
 import { cleanCopies, cleanOwn, cleanOwnChanges, isComponent, newPart } from "./components.js";
@@ -197,7 +197,7 @@ export function makeCopies(
       part.own = [...words, ...part.own];
       Object.assign(
         mine.get(part.id)!.item,
-        structuredClone(Object.fromEntries(words.map((key) => [key, (from.item as unknown as Record<string, unknown>)[key]]))),
+        structuredClone(Object.fromEntries(withNames(words).map((key) => [key, (from.item as unknown as Record<string, unknown>)[key]]))),
       );
     }
     for (const { of, fields } of wantedOwn) {

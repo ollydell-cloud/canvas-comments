@@ -257,6 +257,7 @@ export async function openCanvas<To>(server: CanvasServer<To>, opened: OpenedCan
   const canvas = createCanvas(author, opened.name, opened.template, 0, { ...DEFAULT_CANVAS_OPTIONS, ...opened.options });
   canvas.hiddenItems = opened.hidden;
   canvas.lockedItems = opened.locked;
+  canvas.colours = opened.colours;
   await server.addTemplateThumbnail(canvas);
   await server.canvases.save(canvas);
   try {

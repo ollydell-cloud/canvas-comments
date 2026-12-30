@@ -63,6 +63,9 @@ export const LIMITS = {
   /** A checklist's narrowest and widest, in world units; its height follows its tasks (checklistHeight()). */
   checklistWidthMin: 200,
   checklistWidthMax: 1200,
+  /** Named colours on one canvas, and the characters in a name. */
+  coloursMax: 50,
+  colourNameMax: 40,
   /** Highlighter strokes on one canvas, the points in one (after the client simplifies it), and a stroke's thinnest and thickest, in world units. */
   strokesMax: 2000,
   strokePointsMax: 1000,
@@ -992,7 +995,9 @@ export const OWN_FIELDS = {
 export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w";
 /** Values for some of them. */
 export type OwnValues = Partial<
-  Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "w"> & Pick<Checklist, "title" | "tasks"> & Pick<Diagram, "source"> & { color: string }
+  Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w"> &
+    Pick<Checklist, "title" | "tasks"> &
+    Pick<Diagram, "source"> & { color: string }
 >;
 /**
  * A linked copy's items by the component's item each stands for, both frames included, and what each has of its own. `w`: on the
@@ -1031,6 +1036,13 @@ export interface Shape {
   align: (typeof SHAPE_ALIGNS)[number];
   /** `#rrggbb`, or null for the theme's text colour. */
   textColor: string | null;
+  /**
+   * The named colours its fill, stroke and textColor come from (Canvas.colours), by their ids; null for ordinary colours.
+   * One that isn't on the canvas any more counts for nothing (shared/colours.ts).
+   */
+  fillName: string | null;
+  strokeName: string | null;
+  textColorName: string | null;
   /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
   layout: FrameLayout | null;
   /** The items a frame's layout stretches, with the size each gets back when it's taken out. Worked out by the server; null for none. */
@@ -1291,6 +1303,17 @@ export interface Canvas {
   hiddenItems: string[];
   /** Items nobody can change, move or delete until they're unlocked, by id (items.flags). Their layer can still change. */
   lockedItems: string[];
+  /** Its named colours, which shapes can take theirs from (colour.put). */
+  colours: NamedColour[];
+}
+
+/** A colour with a name: change it, and all that uses it changes (shared/colours.ts). */
+export interface NamedColour {
+  id: string;
+  /** At most LIMITS.colourNameMax characters; no two on a canvas have the same. */
+  name: string;
+  /** `#rrggbb`. */
+  value: string;
 }
 
 export const THUMBNAIL_TYPES = ["webp", "png", "jpeg"] as const;
@@ -1308,7 +1331,7 @@ export interface CanvasThumbnail {
 export const thumbnailUrl = (canvasId: string, t: CanvasThumbnail) => `/thumbnails/${encodeURIComponent(canvasId)}?v=${encodeURIComponent(t.at)}`;
 
 /** A canvas as listed on the index: with its thread counts and when anything last changed. */
-export interface CanvasSummary extends Omit<Canvas, "hiddenItems" | "lockedItems"> {
+export interface CanvasSummary extends Omit<Canvas, "hiddenItems" | "lockedItems" | "colours"> {
   threads: number;
   open: number;
   /** The latest of the canvas's creation and its threads' updates. */
@@ -1497,7 +1520,11 @@ export type HistoryType =
   | "items.hidden"
   | "items.shown"
   | "items.locked"
-  | "items.unlocked";
+  | "items.unlocked"
+  | "colour.added"
+  | "colour.changed"
+  | "colour.renamed"
+  | "colour.deleted";
 
 /** Which release the server runs (src/server/release.ts). */
 export interface Release {
@@ -1893,6 +1920,14 @@ export type ClientMessage =
    * locked. Ids not on the canvas are skipped. At most LIMITS.batchMax. Answered with canvas.upsert, or `ok` when nothing changed.
    */
   | { type: "items.flags"; items: ItemFlagChange[]; requestId?: string }
+  /**
+   * Adds a named colour to the canvas they're on, with an id of the sender's making, or changes the one with that id: all
+   * that uses it follows. `use`, for a new one: what takes it at once, being that colour already: every shape on the
+   * canvas ("everywhere"), or one colour of one shape. Answered with canvas.upsert.
+   */
+  | { type: "colour.put"; colour: NamedColour; use?: "everywhere" | { shapeId: string; field: "fill" | "stroke" | "textColor" }; requestId?: string }
+  /** Takes a named colour away: what used it keeps the colour it has, and takes the name again if colour.put brings it back. Answered with canvas.upsert. */
+  | { type: "colour.delete"; colourId: string; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */
   | { type: "assistant.create"; x: number; y: number; provider?: AiProvider; w?: number; h?: number; requestId?: string }
   /** Changes an assistant's provider, position, size or layer (any of them). Answered with assistant.upsert. Comments pinned to it move with it. */

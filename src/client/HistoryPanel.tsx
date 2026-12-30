@@ -416,6 +416,14 @@ function describe(entry: HistoryEntry, subject: ReactNode): ReactNode {
       return <>made a component{subject && <>:{subject}</>}</>;
     case "component.unmade":
       return <>made a component an ordinary frame{subject && <>:{subject}</>}</>;
+    case "colour.added":
+      return <>named a colour: {subject}</>;
+    case "colour.changed":
+      return <>changed the colour {subject}</>;
+    case "colour.renamed":
+      return <>renamed a colour: {subject}</>;
+    case "colour.deleted":
+      return <>deleted the colour {subject}</>;
     case "component.copied":
       return <>added a linked copy{subject && <>:{subject}</>}</>;
     case "component.reset":

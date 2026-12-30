@@ -1,7 +1,8 @@
 import { inOrder, type LaidItem } from "./autoLayout.js";
 import { framesOf } from "./frames.js";
 import { drawnOutline, pathData } from "./path.js";
-import type { CanvasImage, FrameLayout, Shape } from "./protocol.js";
+import { type ColourField, nameOf } from "./colours.js";
+import type { CanvasImage, FrameLayout, NamedColour, Shape } from "./protocol.js";
 
 /**
  * A frame as a web page (**Download as HTML**): one document of plain HTML and CSS that looks like the frame, in the light
@@ -18,6 +19,8 @@ export interface OnCanvas {
   hidden: ReadonlySet<string>;
   /** Each item's place in the stack, from the bottom (layerRanks()). */
   layers: ReadonlyMap<string, number>;
+  /** The canvas's named colours, which become variables in the style sheet. */
+  colours: readonly NamedColour[];
 }
 
 /** The light theme's colours, for what has none of its own (client/tokens.css). */
@@ -75,6 +78,52 @@ function treeOf(frameId: string, { boxes, shapes, images, hidden, layers }: OnCa
   return (root && nodeOf(root)[0]) ?? null;
 }
 
+/** A name as an identifier in a style sheet: "Vår blå" as "var-bla". */
+const identifier = (name: string): string =>
+  name
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^[-0-9]+|-+$/g, "")
+    .slice(0, 30)
+    .replace(/-+$/, "");
+
+/** The first of name, name-2, name-3, … that isn't taken. */
+function freeName(base: string, taken: ReadonlySet<string>): string {
+  let free = base;
+  for (let n = 2; taken.has(free); n++) free = `${base}-${n}`;
+  return free;
+}
+
+/** The colours in the style sheet: a named one as a variable, so it's changed in one place, as on the canvas. */
+class Palette {
+  private readonly names = new Map<string, string>();
+  private readonly used = new Set<NamedColour>();
+
+  constructor(private readonly colours: readonly NamedColour[]) {
+    const taken = new Set<string>();
+    for (const { id, name } of colours) {
+      const free = freeName(identifier(name) || "colour", taken);
+      taken.add(free);
+      this.names.set(id, free);
+    }
+  }
+
+  /** One of a shape's colours, which it has. */
+  of(shape: Shape, field: ColourField): string {
+    const named = nameOf(shape, field, this.colours);
+    if (!named) return color(shape[field]!);
+    this.used.add(named);
+    return `var(--${this.names.get(named.id)!})`;
+  }
+
+  toString(): string {
+    const lines = this.colours.flatMap((c) => (this.used.has(c) ? [`  --${this.names.get(c.id)!}: ${color(c.value)};\n`] : []));
+    return lines.length > 0 ? `:root {\n${lines.join("")}}\n` : "";
+  }
+}
+
 /** The style sheet's classes: the same rules get the same class, named after the first that has them. */
 class Classes {
   private readonly byRules = new Map<string, string>();
@@ -86,17 +135,7 @@ class Classes {
       .join("\n");
     const had = this.byRules.get(rules);
     if (had) return had;
-    const base =
-      name
-        .normalize("NFD")
-        .toLowerCase()
-        .replace(/\p{M}/gu, "")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^[-0-9]+|-+$/g, "")
-        .slice(0, 30)
-        .replace(/-+$/, "") || "frame";
-    let free = base;
-    for (let n = 2; this.names.has(free); n++) free = `${base}-${n}`;
+    const free = freeName(identifier(name) || "frame", this.names);
     this.names.add(free);
     this.byRules.set(rules, free);
     return free;
@@ -146,12 +185,13 @@ function placed(node: Node, parent: Node | null, tall: boolean): Css {
 }
 
 /** `page`: the outermost, which has only an outline of its own, not the thin line that shows where a frame is. */
-function frameCss({ layout, fill, stroke, strokeWidth, radius }: Shape, page: boolean): Css {
+function frameCss(shape: Shape, page: boolean, palette: Palette): Css {
+  const { layout, fill, stroke, strokeWidth, radius } = shape;
   const line = stroke ? strokeWidth : page ? 0 : 1;
   return {
-    "background-color": fill ? color(fill) : THEME.card,
+    "background-color": fill ? palette.of(shape, "fill") : THEME.card,
     // Over the background and under what's in it, taking no room, as on the canvas.
-    ...(line > 0 && { "box-shadow": `inset 0 0 0 ${px(line)} ${stroke ? color(stroke) : THEME.line}` }),
+    ...(line > 0 && { "box-shadow": `inset 0 0 0 ${px(line)} ${stroke ? palette.of(shape, "stroke") : THEME.line}` }),
     ...(radius > 0 && { "border-radius": px(radius) }),
     ...(layout && {
       display: "flex",
@@ -165,13 +205,16 @@ function frameCss({ layout, fill, stroke, strokeWidth, radius }: Shape, page: bo
   };
 }
 
-const textCss = ({ text, fontSize, fontWeight, textColor, align }: Shape): Css => ({
-  ...(/\n|\s\s|^\s|\s$/.test(text) && { "white-space": "pre-wrap" }),
-  "font-size": px(fontSize),
-  "font-weight": fontWeight,
-  ...(textColor && { color: color(textColor) }),
-  ...(align !== "left" && { "text-align": align }),
-});
+const textCss = (shape: Shape, palette: Palette): Css => {
+  const { text, fontSize, fontWeight, textColor, align } = shape;
+  return {
+    ...(/\n|\s\s|^\s|\s$/.test(text) && { "white-space": "pre-wrap" }),
+    "font-size": px(fontSize),
+    "font-weight": fontWeight,
+    ...(textColor && { color: palette.of(shape, "textColor") }),
+    ...(align !== "left" && { "text-align": align }),
+  };
+};
 
 /** The page's heading: its largest text, if any is smaller. */
 function headingOf(root: Node): string | null {
@@ -191,6 +234,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
   const root = treeOf(frameId, on);
   if (root?.kind !== "shape" || root.shape.type !== "frame") return null;
   const classes = new Classes();
+  const palette = new Palette(on.colours);
   const heading = headingOf(root);
 
   const write = (node: Node, parent: Node | null, depth: number): string => {
@@ -208,8 +252,8 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
 
     if (shape.type === "line" || shape.type === "path") {
       const [w, h] = [Math.max(box.w, 1), Math.max(box.h, 1)];
-      const stroke = shape.stroke ? color(shape.stroke) : shape.closed ? "none" : THEME.text;
-      const look = `fill="${shape.closed && shape.fill ? color(shape.fill) : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+      const stroke = shape.stroke ? palette.of(shape, "stroke") : shape.closed ? "none" : THEME.text;
+      const look = `fill="${shape.closed && shape.fill ? palette.of(shape, "fill") : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
       const [x1, y1] = [shape.x - box.x, shape.y - box.y];
       const drawn =
         shape.type === "line"
@@ -235,7 +279,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
       if (fits) delete at["min-height"];
       if (columns) at.height = px(box.h);
       const relative: Css = !own && at.position === undefined ? { position: "relative" } : {};
-      const name = classes.add(shape.text || "frame", { ...relative, ...at, ...frameCss(shape, parent === null) });
+      const name = classes.add(shape.text || "frame", { ...relative, ...at, ...frameCss(shape, parent === null, palette) });
       const also = columns ? " columns" : own?.direction === "row" && !isWrapping(own) ? " row" : "";
       const tag = parent === null ? "main" : parent === root ? "section" : "div";
       const kids = node.kids.map((k) => write(k, node, depth + 1));
@@ -247,12 +291,12 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
     const above = Math.max(0, Math.min(BOX_PADDING, (box.h - shape.fontSize * 1.25) / 2 - (shape.stroke ? shape.strokeWidth : 0)));
     const css: Css = {
       ...placed(node, parent, true),
-      ...(!isText && shape.fill && { "background-color": color(shape.fill) }),
-      ...(shape.stroke && shape.strokeWidth > 0 && { border: `${px(shape.strokeWidth)} solid ${color(shape.stroke)}` }),
+      ...(!isText && shape.fill && { "background-color": palette.of(shape, "fill") }),
+      ...(shape.stroke && shape.strokeWidth > 0 && { border: `${px(shape.strokeWidth)} solid ${palette.of(shape, "stroke")}` }),
       ...(shape.type === "ellipse" ? { "border-radius": "50%" } : !isText && shape.radius > 0 && { "border-radius": px(shape.radius) }),
-      ...(isText && shape.fill && { "background-color": color(shape.fill) }),
+      ...(isText && shape.fill && { "background-color": palette.of(shape, "fill") }),
       ...(!isText && shape.text && { padding: `${px(above)} ${px(BOX_PADDING)}` }),
-      ...(shape.text && { "align-content": "center", ...textCss(shape) }),
+      ...(shape.text && { "align-content": "center", ...textCss(shape, palette) }),
       ...turned,
     };
     const tag = !isText ? "div" : shape.id === heading ? "h1" : "p";
@@ -262,6 +306,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
 
   const body = write(root, null, 1);
   const { fill, text } = root.shape;
+  const background = fill ? palette.of(root.shape, "fill") : THEME.card;
   return `<!doctype html>
 <html>
 <head>
@@ -269,13 +314,13 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escaped(text.trim() || "Frame")}</title>
 <style>
-* {
+${palette.toString()}* {
   box-sizing: border-box;
   min-width: 0;
   margin: 0;
 }
 body {
-  background-color: ${fill ? color(fill) : THEME.card};
+  background-color: ${background};
   color: ${THEME.text};
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.25;

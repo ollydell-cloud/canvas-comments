@@ -1,5 +1,17 @@
+import { byName, COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, nameOf } from "./colours.js";
 import { keptFile, PENDING_ASSET } from "./modelLibrary.js";
-import { type AddedItem, type Canvas, type CanvasOptions, type CanvasTemplate, isWallpaperFile, LIMITS, type OwnSizes, type CopyParts } from "./protocol.js";
+import {
+  type AddedItem,
+  type Canvas,
+  type CanvasOptions,
+  type CanvasTemplate,
+  isWallpaperFile,
+  LIMITS,
+  type NamedColour,
+  type OwnSizes,
+  type CopyParts,
+  type Shape,
+} from "./protocol.js";
 
 /**
  * A whole canvas as one file, <name>.canvas.json: readable JSON, laid out so that Git shows what changed. The server
@@ -8,7 +20,7 @@ import { type AddedItem, type Canvas, type CanvasOptions, type CanvasTemplate, i
  */
 export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
 /** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
-export const CANVAS_FILE_VERSION = 1;
+export const CANVAS_FILE_VERSION = 2; // 2: named colours, and only a file with them has it
 export const CANVAS_FILE_ENDING = ".canvas.json";
 
 export type FileKind = AddedItem["kind"];
@@ -19,7 +31,7 @@ export interface CanvasDocument {
   format: typeof CANVAS_FILE_FORMAT;
   version: number;
   name: string;
-  canvas: { template: CanvasTemplate } & CanvasOptions;
+  canvas: { template: CanvasTemplate; colours?: NamedColour[] } & CanvasOptions;
   /** From the lowest layer up. */
   items: FileItem[];
 }
@@ -34,7 +46,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   checklist: ["x", "y", "w", "title", "tasks"],
   diagram: ["x", "y", "w", "h", "source"],
   shape:
-    "type x y w h rotation text fill stroke strokeWidth radius textColor fontSize fontWeight align points curves closed layout ownSizes component copyOf parts".split(
+    "type x y w h rotation text fill fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves closed layout ownSizes component copyOf parts".split(
       " ",
     ),
   image: ["x", "y", "w", "h", "file", "name"],
@@ -44,7 +56,22 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   stroke: ["x", "y", "color", "width", "points"],
 };
 /** Fields left out of the file when they're null or false, as that's what they are for a new item. */
-const LEFT_OUT = new Set(["points", "curves", "closed", "layout", "ownSizes", "component", "copyOf", "parts", "name", "part", "piece", "wireframe", "key"]);
+const LEFT_OUT = new Set([
+  "points",
+  "curves",
+  "closed",
+  "layout",
+  "ownSizes",
+  "component",
+  "copyOf",
+  "parts",
+  "name",
+  "part",
+  "piece",
+  "wireframe",
+  "key",
+  ...NAME_FIELDS,
+]);
 
 /** The uploaded file an item shows, or null. */
 export const fileOf = ({ kind, item }: AddedItem): string | null => (kind === "image" ? item.file : kind === "model" ? keptFile(item.assetId) : null);
@@ -61,7 +88,7 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
     const { id } = f.item;
     const values = { ...f.item } as unknown as Record<string, unknown>;
     if (f.kind === "checklist") values.tasks = f.item.tasks.map(({ text, done }) => ({ text, done })); // their ids are only for comments
-    if (f.kind === "shape") Object.assign(values, linksIn(f.item, ids, components));
+    if (f.kind === "shape") Object.assign(values, linksIn(f.item, ids, components), namesIn(f.item, canvas.colours));
     const fields = FILE_FIELDS[f.kind].flatMap((key) => {
       const value = values[key];
       return value === undefined || (LEFT_OUT.has(key) && (value === null || value === false)) ? [] : [[key, value] as const];
@@ -69,12 +96,23 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
     return { id, kind: f.kind, ...(hidden.has(id) && { hidden: true }), ...(locked.has(id) && { locked: true }), ...Object.fromEntries(fields) } as FileItem;
   });
   const { template, background, wallpaper, grid, snap } = canvas;
+  const colours = byName(canvas.colours).map(({ id, name, value }) => ({ id, name, value }));
   const files = [...kept.map(fileOf), wallpaper && isWallpaperFile(wallpaper) ? wallpaper : null].filter((name) => name !== null);
   return {
-    document: { format: CANVAS_FILE_FORMAT, version: CANVAS_FILE_VERSION, name: canvas.name, canvas: { template, background, wallpaper, grid, snap }, items },
+    document: {
+      format: CANVAS_FILE_FORMAT,
+      version: colours.length > 0 ? CANVAS_FILE_VERSION : 1,
+      name: canvas.name,
+      canvas: { template, background, wallpaper, grid, snap, ...(colours.length > 0 && { colours }) },
+      items,
+    },
     files: [...new Set(files)].sort(),
   };
 }
+
+/** A shape's named colours, without those that have been deleted. */
+const namesIn = (shape: Shape, colours: readonly NamedColour[]) =>
+  Object.fromEntries(COLOUR_FIELDS.map((key) => [NAME_FIELD[key], nameOf(shape, key, colours)?.id ?? null]));
 
 /** A shape's links to other items, without those that aren't in the file: a copy whose component has gone is an ordinary frame there. */
 function linksIn(

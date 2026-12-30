@@ -66,6 +66,7 @@ Use these in the interface, the docs and the code, with one meaning each.
 | **Thread** | A comment and its replies. Its **pin** is where it sits on the canvas, or the item it's about |
 | **Frame** | A titled box that holds the items lying inside it, and can arrange them in a row or column |
 | **Component** | A frame that's reused: its linked copies change when it does |
+| **Named colour** | A colour with a name, such as “Brand”: change it, and all that uses it changes. Not "variable" or "token" |
 | **Linked copy** | A copy that follows its component, apart from words, colours and a width of its own. Not "instance" |
 | **Widget** | An item that shows live data, from a **feed** |
 | **Assistant** | An AI that takes part. Claude, ChatGPT, Gemini and OpenRouter are built in, and answer with the asker's own key. So is Ollama, where the server has one, without a key |

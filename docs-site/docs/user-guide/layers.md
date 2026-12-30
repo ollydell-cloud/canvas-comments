@@ -19,6 +19,14 @@ Open it with the **Layers** button beside **Map** at the bottom left, or press *
 
 If the canvas has any [components](shapes-and-text.md#components), they're listed at the top of the panel, with how many linked copies each has. Click one to go to it, or its **+** to add a linked copy where you are.
 
+## Colours
+
+If the canvas has [named colours](shapes-and-text.md#named-colours), they're listed too, with how many shapes use each.
+
+- **Change one:** click its square and pick another colour. Everything that uses it changes, for everyone.
+- **Rename it:** click its name and type.
+- **Delete it** with the bin: what uses it keeps the colour it has.
+
 ## Change what's in front
 
 Drag an item by the dots at the end of its row, and drop it where the line shows. With the keyboard, move to the dots with **Tab** and press **↑** or **↓**.

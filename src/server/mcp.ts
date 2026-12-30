@@ -20,6 +20,7 @@ import {
   type Canvas,
   type CanvasModel,
   type CanvasSummary,
+  type NamedColour,
   type Checklist,
   type FrameLayout,
   LAYOUT_ALIGNS,
@@ -108,6 +109,8 @@ export interface McpData {
   keyedFeeds(): readonly string[];
   /** Items assistants are working on now (claims.ts). */
   claims(canvasId: string): ItemClaim[];
+  /** The canvas's named colours. */
+  colours(canvasId: string): readonly NamedColour[];
   /** The items hidden from everyone, and those locked, by id (flags.ts). */
   flags(canvasId: string): { hidden: readonly string[]; locked: readonly string[] };
 }
@@ -252,6 +255,10 @@ export interface ShapeStyle {
   fontWeight?: number;
   align?: "left" | "center" | "right";
   textColor?: string | null;
+  /** The names they come from: only for putting a shape back as it was. */
+  fillName?: string | null;
+  strokeName?: string | null;
+  textColorName?: string | null;
 }
 
 /**
@@ -564,7 +571,11 @@ export function frameCode(data: McpData, origin: string, canvasId: string, frame
   const hidden = new Set(data.flags(canvasId).hidden);
   const boxes = canvasBoxes(data, canvasId, canvas.template).map((b) => ({ ...b, frame: b.frame === true }));
   const inside = new Set(frameContents(boxes).get(frameId));
-  const html = frameHtml(frameId, { boxes, shapes, images, hidden, layers: layerRanks([...shapes, ...images]) }, (file) => `${origin}/api/images/${file}`)!;
+  const html = frameHtml(
+    frameId,
+    { boxes, shapes, images, hidden, layers: layerRanks([...shapes, ...images]), colours: data.colours(canvasId) },
+    (file) => `${origin}/api/images/${file}`,
+  )!;
   const kinds = boxes.filter((b) => inside.has(b.id) && !hidden.has(b.id)).map((b) => (b.kind === "model" ? "asset" : b.kind));
   return { about: { name: frame.text || "Frame", w: round(frame.w), h: round(frame.h), leftOut: leftOut(kinds) }, html };
 }

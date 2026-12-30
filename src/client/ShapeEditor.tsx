@@ -1,18 +1,20 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { LIMITS, type Shape } from "../shared/protocol.js";
+import { type ColourField, type NameField, nameOf } from "../shared/colours.js";
+import { LIMITS, type NamedColour, type Shape } from "../shared/protocol.js";
 import { SHAPE_FILLS, SHAPE_LINE_COLORS } from "./CanvasToolbar.js";
 import { CloseButton } from "./CloseButton.js";
+import { ColourChoice } from "./ColourChoice.js";
 import { SliderRow } from "./ModelEditor.js";
 import { shapeName, type ShapePreview } from "./canvas/Shapes.js";
 import { wrapDegrees } from "./canvas/orientation.js";
-import { Tooltip } from "./Tooltip.js";
 import { btnLink } from "./ui.js";
 import type { ShapeFields } from "./undo.js";
+import type { ColourUse } from "./useUndo.js";
 
 /** How long a change rests before it's sent, as in the model editor: dragging a slider sends once, when it stops. */
 const SEND_AFTER_MS = 300;
 
-type Fields = Pick<ShapeFields, "fill" | "stroke" | "strokeWidth" | "radius" | "textColor" | "rotation">;
+type Fields = Pick<ShapeFields, ColourField | NameField | "strokeWidth" | "radius" | "rotation">;
 
 interface Props {
   shape: Shape;
@@ -20,6 +22,13 @@ interface Props {
   onPreview: (preview: ShapePreview | null) => void;
   /** Sends a change; changes with the same merge key are undone together. */
   onChange: (id: string, fields: ShapeFields, merge?: string) => Promise<unknown> | null;
+  /** The canvas's named colours. */
+  colours: readonly NamedColour[];
+  /** How many shapes have a colour like this that comes from no name. */
+  lookLike: (colour: string) => number;
+  /** Names a colour, for those that take it at once. */
+  onName: (name: string, colour: string, use: ColourUse) => Promise<unknown> | null;
+  onEditColours: () => void;
   /** It's in a linked copy: only its colours can be changed here. */
   onlyColours: boolean;
   onClose: () => void;
@@ -32,7 +41,7 @@ let sessions = 0;
  * way it's turned; a line's colour and thickness. Changes show at once and are sent when they rest;
  * a run of changes to the same thing is one undo step.
  */
-export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }: Props) {
+export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, onlyColours, onPreview, onChange, onClose }: Props) {
   const titleId = useId();
   const [draft, setDraft] = useState<Fields>({});
   const pending = useRef<{ fields: Fields; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -75,8 +84,23 @@ export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }
   const roundest = Math.min(LIMITS.shapeRadiusMax, Math.max(1, Math.round(Math.min(shape.w, shape.h) / 2)));
   const turn = wrapDegrees(shown.rotation);
   // An outline chosen for a shape without a thickness gets one, and a thickness for one without a colour does too.
-  const setStroke = (stroke: string | null) => change(stroke && shown.strokeWidth === 0 ? { stroke, strokeWidth: 2 } : { stroke });
-  const setWidth = (strokeWidth: number) => change(!isLine && strokeWidth > 0 && shown.stroke === null ? { strokeWidth, stroke: "#3b82f6" } : { strokeWidth });
+  const setStroke = (stroke: string | null, strokeName: string | null) =>
+    change({ stroke, strokeName, ...(stroke && shown.strokeWidth === 0 && { strokeWidth: 2 }) });
+  const setWidth = (strokeWidth: number) =>
+    change(!isLine && strokeWidth > 0 && shown.stroke === null ? { strokeWidth, stroke: "#3b82f6", strokeName: null } : { strokeWidth });
+
+  /** What the choice for one of its colours needs. */
+  const choice = (field: ColourField) => ({
+    labelClass: label,
+    named: colours,
+    now: nameOf(shown, field, colours),
+    lookLike,
+    onEditColours,
+    onName(name: string, colour: string, everywhere: boolean) {
+      send(); // the shape has to have it first
+      onName(name, colour, everywhere ? "everywhere" : { shapeId: shape.id, field })?.catch(() => {});
+    },
+  });
 
   return (
     <section
@@ -98,13 +122,22 @@ export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }
         <CloseButton label="Close the shape editor" onClick={onClose} className="-mr-1" />
       </div>
 
-      {!isLine && <Colours heading="Fill" labelClass={label} colours={SHAPE_FILLS} none="No fill" value={shown.fill} onChange={(fill) => change({ fill })} />}
+      {!isLine && (
+        <ColourChoice
+          heading="Fill"
+          {...choice("fill")}
+          colours={SHAPE_FILLS}
+          none="No fill"
+          value={shown.fill}
+          onChange={(fill, fillName) => change({ fill, fillName })}
+        />
+      )}
 
       {/* An outline without a thickness would need one. */}
       {(!onlyColours || shape.strokeWidth > 0) && (
-        <Colours
+        <ColourChoice
           heading={isLine ? "Colour" : "Outline"}
-          labelClass={label}
+          {...choice("stroke")}
           colours={SHAPE_LINE_COLORS}
           none={isLine ? "Default colour" : "No outline"}
           value={!isLine && shown.strokeWidth === 0 ? null : shown.stroke}
@@ -137,13 +170,13 @@ export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }
       {(!isLine || isPath) && (
         <>
           {!isPath && (
-            <Colours
+            <ColourChoice
               heading="Text colour"
-              labelClass={label}
+              {...choice("textColor")}
               colours={[...SHAPE_LINE_COLORS, "#ffffff"]}
               none="Default colour"
               value={shown.textColor}
-              onChange={(textColor) => change({ textColor })}
+              onChange={(textColor, textColorName) => change({ textColor, textColorName })}
             />
           )}
           {!onlyColours && (
@@ -169,60 +202,5 @@ export function ShapeEditor({ shape, onlyColours, onPreview, onChange, onClose }
         </>
       )}
     </section>
-  );
-}
-
-/** A choice of colours: none, a few to pick with one click, and any other with the colour picker. */
-function Colours({
-  heading,
-  labelClass,
-  colours,
-  none,
-  value,
-  onChange,
-}: {
-  heading: string;
-  labelClass: string;
-  colours: readonly string[];
-  /** What having no colour of its own is called: "No fill". */
-  none: string;
-  value: string | null;
-  onChange: (colour: string | null) => void;
-}) {
-  const ring = "ring-2 ring-accent ring-offset-2 ring-offset-card";
-  const other = value !== null && !colours.includes(value);
-  return (
-    <>
-      <h3 className={`${labelClass} mt-3`}>{heading}</h3>
-      <div role="radiogroup" aria-label={heading} className="mt-1.5 flex flex-wrap items-center gap-1.5">
-        {[null, ...colours].map((c) => (
-          <Tooltip key={c ?? "none"} label={c ?? none}>
-            <button
-              role="radio"
-              aria-checked={value === c}
-              aria-label={c ?? none}
-              onClick={() => onChange(c)}
-              className={`size-6 cursor-pointer rounded-full border border-line ${value === c ? ring : ""} ${c === null ? "bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]" : ""}`}
-              style={c ? { backgroundColor: c } : undefined}
-            />
-          </Tooltip>
-        ))}
-        <Tooltip label="Any colour">
-          <label
-            className={`relative grid size-6 cursor-pointer place-items-center rounded-full border border-line text-xs hover:border-accent ${other ? ring : "text-muted"}`}
-            style={other ? { backgroundColor: value } : undefined}
-          >
-            {!other && <span aria-hidden="true">+</span>}
-            <input
-              type="color"
-              aria-label={`${heading}: any colour`}
-              className="absolute inset-0 cursor-pointer opacity-0"
-              value={value ?? "#3b82f6"}
-              onChange={(e) => onChange(e.target.value.toLowerCase())}
-            />
-          </label>
-        </Tooltip>
-      </div>
-    </>
   );
 }

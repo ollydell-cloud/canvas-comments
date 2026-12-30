@@ -40,6 +40,7 @@ npm run seed         # test users, threads and replies in ./data; --help for opt
 | Several items at once | `src/server/items.ts`, `itemMessages.ts` | A message that takes several ids, or an area, must refuse locked items itself |
 | Frames, rows and columns | `src/shared/frames.ts`, `autoLayout.ts` | Whatever moves items goes through `carried()`; server code that adds, moves, resizes or deletes them runs in `withLayouts()`, one change at a time per canvas, so nothing slow in there |
 | Components and linked copies | `src/shared/components.ts`, `src/server/componentMessages.ts`, `followOriginals()` in `index.ts` | What copies get is worked out from how things are now, never from what changed. A tool or message that changes items needs `requireOwn()` |
+| Named colours | `src/shared/colours.ts`, `src/server/colourMessages.ts`, `followColours()` in `index.ts` | A shape's colour and its name (`fill`, `fillName`) go together in whatever compares, copies or undoes them |
 | AI assistants' tools | `src/server/mcp.ts`, `MCP_WRITES` in `index.ts` | Same rules, `broadcast()` and `record()` as the matching message, plus `claimToChange()`, `refuseLocked()` and a line in `MCP_WRITES` |
 | The assistant in the app | `src/server/assistants.ts`, `aiProviders.ts`, `ollama.ts`; `AssistantPanel.tsx` | Show answers as plain text, never HTML. Never send a person's API key to a browser, or log it |
 | 3D models made by Tripo | `src/server/modelMaker.ts`, `modelJobs.ts` | Each one costs the person credits: never retry a start (`technical/ai-assistant.md`) |

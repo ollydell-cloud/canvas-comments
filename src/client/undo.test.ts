@@ -32,6 +32,7 @@ const CANVAS: Canvas = {
   robots: 0,
   hiddenItems: [],
   lockedItems: [],
+  colours: [],
 };
 
 function comment(id: string, author: string, body: string, extra: Partial<Comment> = {}): Comment {
@@ -701,6 +702,9 @@ describe("shapes", () => {
     fontWeight: 400,
     align: "center",
     textColor: null,
+    fillName: null,
+    strokeName: null,
+    textColorName: null,
     z: 0,
     createdBy: "Ann",
     createdAt: at,
@@ -727,7 +731,7 @@ describe("shapes", () => {
       label: "move shape",
     });
     expect(undoFor({ type: "shape.update", shapeId: "s1", shapeType: "ellipse", fill: null }, on(shape()))).toEqual({
-      step: { kind: "shape", shapeId: "s1", fields: { shapeType: "rect", fill: "#dbeafe" } },
+      step: { kind: "shape", shapeId: "s1", fields: { shapeType: "rect", fill: "#dbeafe", fillName: null } },
       label: "shape type",
     });
     expect(undoFor({ type: "shape.update", shapeId: "s1", text: "Go" }, on(shape()))?.label).toBe("shape text");
@@ -830,6 +834,47 @@ describe("shapes", () => {
     });
   });
 
+  it("undoes a colour with the name it comes from, and leaves one from that name already", () => {
+    const named = (extra: Partial<Shape> = {}) => on(shape({ fill: "#ff0000", fillName: "brand", ...extra }));
+    const undo = undoFor({ type: "shape.update", shapeId: "s1", fill: "#00ff00" }, named())!.step;
+    expect(undo).toEqual({ kind: "shape", shapeId: "s1", fields: { fill: "#ff0000", fillName: "brand" } });
+    const plain = on(shape({ fill: "#00ff00" }));
+    expect(messageFor(undo, plain)).toEqual({ type: "shape.update", shapeId: "s1", fill: "#ff0000", fillName: "brand" });
+    expect(inverse(undo, plain)).toEqual({ kind: "shape", shapeId: "s1", fields: { fill: "#00ff00", fillName: null } });
+    // The name's colour is another one by now: nothing to do.
+    expect(messageFor(undo, named({ fill: "#0000ff" }))).toBe("unchanged");
+    // The same colour, but from no name any more.
+    expect(messageFor(undo, on(shape({ fill: "#ff0000" })))).toMatchObject({ fillName: "brand" });
+    // Taking a name off a colour that stays is undone too.
+    expect(undoFor({ type: "shape.update", shapeId: "s1", fillName: null }, named())!.step).toEqual(undo);
+  });
+
+  it("undoes a linked copy's own colour with its name", () => {
+    const withFill = (own: OwnField[], fill: string, fillName: string | null, component = true) => {
+      const all = linked(own, "Plan", component);
+      (all.shapes as Map<string, Shape>).set("mine", shape({ id: "mine", fill, fillName }));
+      return all;
+    };
+    const first = undoFor({ type: "shape.update", shapeId: "mine", fill: "#ff0000", fillName: "brand" }, withFill([], "#00ff00", null))!.step;
+    expect(first).toMatchObject({ kind: "own", parts: [{ follow: ["fill"], was: { fill: "#00ff00", fillName: null } }] });
+    expect(messageFor(first, withFill(["fill"], "#ff0000", "brand"))).toEqual({
+      type: "component.own",
+      shapeId: "copy",
+      parts: [{ id: "mine", own: {}, follow: ["fill"] }],
+    });
+    const redo = inverse(first, withFill(["fill"], "#ff0000", "brand"))!;
+    expect(messageFor(redo, withFill([], "#00ff00", null))).toMatchObject({ parts: [{ own: { fill: "#ff0000", fillName: "brand" } }] });
+    // Detached since: the colour goes back itself, with its name.
+    expect(messageFor(first, withFill(["fill"], "#ff0000", "brand", false))).toEqual({
+      type: "shape.update",
+      shapeId: "mine",
+      fill: "#00ff00",
+      fillName: null,
+    });
+    const reset = undoFor({ type: "component.own", shapeId: "copy", parts: [{ id: "mine", follow: ["fill"] }] }, withFill(["fill"], "#ff0000", "brand"))!;
+    expect(reset.step).toMatchObject({ parts: [{ own: { fill: "#ff0000", fillName: "brand" } }] });
+  });
+
   it("undoes making a component and detaching a copy, and redoes them", () => {
     const made = undoFor({ type: "component.make", shapeId: "card" }, linked([], "Plan", false))!.step;
     expect(messageFor(made, linked([]))).toEqual({ type: "component.unmake", shapeId: "card" });
@@ -894,6 +939,31 @@ describe("pictures", () => {
       step: { kind: "options", canvasId: "c1", options: { wallpaper: null } },
       label: "background picture",
     });
+  });
+});
+
+describe("named colours", () => {
+  const brand = { id: "b", name: "Brand", value: "#ff0000" };
+  const having = (...colours: (typeof brand)[]) => state([], { ...CANVAS, colours });
+
+  it("undoes naming one by deleting it, and redoes it with the same id, for what had it", () => {
+    const undo = undoFor({ type: "colour.put", colour: brand, use: "everywhere" }, having())!;
+    expect(undo).toEqual({ step: { kind: "colourDelete", colourId: "b" }, label: "name colour" });
+    expect(messageFor(undo.step, having(brand))).toEqual({ type: "colour.delete", colourId: "b" });
+    expect(messageFor(undo.step, having())).toBe("unchanged");
+    expect(messageFor(inverse(undo.step, having(brand))!, having())).toEqual({ type: "colour.put", colour: brand });
+  });
+
+  it("undoes changing, renaming and deleting one", () => {
+    const blue = { ...brand, value: "#0000ff" };
+    const undo = undoFor({ type: "colour.put", colour: blue }, having(brand))!;
+    expect(undo).toEqual({ step: { kind: "colour", colour: brand }, label: "change colour" });
+    expect(messageFor(undo.step, having(blue))).toEqual({ type: "colour.put", colour: brand });
+    expect(messageFor(undo.step, having(brand))).toBe("unchanged");
+    expect(inverse(undo.step, having(blue))).toEqual({ kind: "colour", colour: blue });
+    expect(undoFor({ type: "colour.put", colour: { ...brand, name: "Ink" } }, having(brand))!.label).toBe("rename colour");
+    expect(undoFor({ type: "colour.delete", colourId: "b" }, having(brand))).toEqual({ step: { kind: "colour", colour: brand }, label: "delete colour" });
+    expect(undoFor({ type: "colour.delete", colourId: "b" }, having())).toBeNull();
   });
 });
 

@@ -147,6 +147,8 @@ channels:
       itemsDelete: { $ref: "#/components/messages/itemsDelete" }
       itemsRestore: { $ref: "#/components/messages/itemsRestore" }
       itemsFlags: { $ref: "#/components/messages/itemsFlags" }
+      colourPut: { $ref: "#/components/messages/colourPut" }
+      colourDelete: { $ref: "#/components/messages/colourDelete" }
       frameLayout: { $ref: "#/components/messages/frameLayout" }
       componentMake: { $ref: "#/components/messages/componentMake" }
       componentUnmake: { $ref: "#/components/messages/componentUnmake" }
@@ -794,6 +796,16 @@ operations:
     title: Hide, show, lock or unlock items of any kinds
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/itemsFlags" }]
+  receiveColourPut:
+    action: receive
+    title: Add or change a named colour
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/colourPut" }]
+  receiveColourDelete:
+    action: receive
+    title: Take a named colour away
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/colourDelete" }]
     reply:
       channel: { $ref: "#/channels/socket" }
       messages:
@@ -2077,6 +2089,9 @@ components:
           fontWeight: { enum: [400, 600, 700] }
           align: { enum: [left, center, right] }
           textColor: { $ref: "#/components/schemas/ShapeColor" }
+          fillName: { $ref: "#/components/schemas/ColourName" }
+          strokeName: { $ref: "#/components/schemas/ColourName" }
+          textColorName: { $ref: "#/components/schemas/ColourName" }
           z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     shapeUpdate:
@@ -2111,6 +2126,9 @@ components:
           fontWeight: { enum: [400, 600, 700] }
           align: { enum: [left, center, right] }
           textColor: { $ref: "#/components/schemas/ShapeColor" }
+          fillName: { $ref: "#/components/schemas/ColourName" }
+          strokeName: { $ref: "#/components/schemas/ColourName" }
+          textColorName: { $ref: "#/components/schemas/ColourName" }
           z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     shapeDelete:
@@ -2345,6 +2363,9 @@ components:
                     fill: { $ref: "#/components/schemas/ShapeColor" }
                     stroke: { $ref: "#/components/schemas/ShapeColor" }
                     textColor: { $ref: "#/components/schemas/ShapeColor" }
+                    fillName: { $ref: "#/components/schemas/ColourName" }
+                    strokeName: { $ref: "#/components/schemas/ColourName" }
+                    textColorName: { $ref: "#/components/schemas/ColourName" }
                     color: { type: string, description: A note's or highlight's colour. }
                     title: { type: string }
                     tasks: { $ref: "#/components/schemas/Checklist/properties/tasks" }
@@ -2374,6 +2395,39 @@ components:
                 id: { $ref: "#/components/schemas/Id" }
                 hidden: { type: boolean }
                 locked: { type: boolean }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    colourPut:
+      name: colour.put
+      title: colour.put
+      summary: Add a named colour to the canvas, or change the one with its id and everything that uses it. Refused when another has the name, or past 50. Answered with canvas.upsert, or ok when nothing changed; the shapes come as items.change.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, colour]
+        properties:
+          type: { const: colour.put }
+          colour: { $ref: "#/components/schemas/NamedColour" }
+          use:
+            description: "What takes a new one at once, if it's that colour already and has no other name: every shape, or one colour of one shape."
+            oneOf:
+              - const: everywhere
+              - type: object
+                required: [shapeId, field]
+                properties:
+                  shapeId: { $ref: "#/components/schemas/Id" }
+                  field: { enum: [fill, stroke, textColor] }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    colourDelete:
+      name: colour.delete
+      title: colour.delete
+      summary: Take a named colour away. What used it keeps the colour it has, and takes the name again if colour.put brings it back. Answered with canvas.upsert, or ok if it's gone already.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, colourId]
+        properties:
+          type: { const: colour.delete }
+          colourId: { type: string }
           requestId: { $ref: "#/components/schemas/RequestId" }
     assistantCreate:
       name: assistant.create
@@ -3626,6 +3680,16 @@ components:
     ShapeColor:
       oneOf: [{ type: string, pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }]
       description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).
+    ColourName:
+      oneOf: [{ type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }, { type: "null" }]
+      description: The named colour that a shape's colour comes from, by its id (Canvas, colours), or null. The shape has the colour itself too. One that isn't on the canvas counts for nothing.
+    NamedColour:
+      type: object
+      required: [id, name, value]
+      properties:
+        id: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
+        name: { type: string, maxLength: 40, description: "No two on a canvas have the same, whatever the capitals." }
+        value: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
     ShapeLength:
       type: number
       minimum: -20000
@@ -3637,7 +3701,7 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3679,6 +3743,9 @@ components:
         fontWeight: { enum: [400, 600, 700] }
         align: { enum: [left, center, right] }
         textColor: { $ref: "#/components/schemas/ShapeColor" }
+        fillName: { $ref: "#/components/schemas/ColourName" }
+        strokeName: { $ref: "#/components/schemas/ColourName" }
+        textColorName: { $ref: "#/components/schemas/ColourName" }
         z: { type: number }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { type: string, format: date-time }
@@ -3915,6 +3982,7 @@ components:
         snap: { type: boolean, description: Whether items moved or added snap to the 24-pixel grid. }
         hiddenItems: { type: array, items: { $ref: "#/components/schemas/Id" }, description: Items hidden from everyone (items.flags). Not in the canvases list. }
         lockedItems: { type: array, items: { $ref: "#/components/schemas/Id" }, description: "Items that can't be changed, moved or deleted until they're unlocked (items.flags). Not in the canvases list." }
+        colours: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/NamedColour" }, description: Named colours that shapes can take theirs from (colour.put). Not in the canvases list. }
     CanvasBackground:
       type: string
       description: The background colour; default follows the light or dark theme (CANVAS_BACKGROUNDS).
@@ -4060,6 +4128,10 @@ components:
         - component.reset
         - component.detached
         - component.attached
+        - colour.added
+        - colour.changed
+        - colour.renamed
+        - colour.deleted
         - assistant.added
         - assistant.changed
         - assistant.moved

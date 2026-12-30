@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { PENDING_ASSET } from "../../shared/modelLibrary.js";
 import type { AddedItem } from "../../shared/protocol.js";
-import { clearCopied, type Copied, copyOf, copyToPaste, createMessageFor, keepCopy } from "./clipboard.js";
+import { clearCopied, type Copied, copyOf, copyToPaste, createMessageFor, itemsFor, keepCopy } from "./clipboard.js";
 
 /** An item as the canvas has it, as far as copying cares; its layer is its place in the list given to copying(). */
 const item = (kind: AddedItem["kind"], id: string, fields: object) => ({ kind, item: { id, x: 0, y: 0, z: 0, ...fields } }) as unknown as AddedItem;
@@ -129,5 +129,37 @@ describe("pasting", () => {
     token = keep(frame);
     expect(copyToPaste(token, "", 24, ({ x }) => x > 500)).toMatchObject({ x: 610, y: 0 });
     expect(copyToPaste(token, "", 24, () => false)).not.toBeNull();
+  });
+});
+
+describe("named colours", () => {
+  const brand = { id: "b", name: "Brand", value: "#ff0000" };
+  const box = item("shape", "s", {
+    type: "rect",
+    text: "",
+    w: 50,
+    h: 60,
+    fill: "#ff0000",
+    fillName: "b",
+    stroke: "#ff0000",
+    strokeName: "gone",
+    textColor: null,
+    textColorName: null,
+  });
+  const fillsOn = (there: (typeof brand)[]) => {
+    const [msg] = itemsFor(copyOf(["s"], [box, note], new Map(), new Map(), [brand])!, there);
+    return msg as { fill?: string; fillName?: string | null; strokeName?: string | null };
+  };
+
+  it("go with a copy, and are left out of one that has none", () => {
+    expect(createMessageFor(box)).toMatchObject({ fill: "#ff0000", fillName: "b" });
+    expect(Object.keys(createMessageFor(shape))).not.toContain("fillName");
+    expect(createMessageFor(box)).not.toHaveProperty("textColorName");
+  });
+
+  it("are another canvas's there, when it has the same name and colour", () => {
+    expect(fillsOn([{ ...brand, id: "theirs", name: "brand" }])).toMatchObject({ fill: "#ff0000", fillName: "theirs", strokeName: null });
+    expect(fillsOn([{ ...brand, value: "#00ff00" }])).toMatchObject({ fill: "#ff0000", fillName: null });
+    expect(fillsOn([])).toMatchObject({ fill: "#ff0000", fillName: null });
   });
 });

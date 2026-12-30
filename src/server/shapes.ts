@@ -15,6 +15,8 @@ import {
   type ShapeType,
 } from "../shared/protocol.js";
 import { mergedLayout } from "../shared/autoLayout.js";
+import { NAME_FIELDS, offNames } from "../shared/colours.js";
+import { isColourId } from "./colours.js";
 import { fromCorner, keptCurves } from "../shared/path.js";
 import { SHAPE_DEFAULTS, pathLook, retypedFields } from "../shared/shapeLook.js";
 import { excerpt } from "./history.js";
@@ -47,6 +49,12 @@ export function cleanShapeColor(value: unknown, what: string): string | null {
   if (value === null) return null;
   if (typeof value !== "string" || !SHAPE_COLOR.test(value.toLowerCase())) throw new UserError(`A shape's ${what} must be a colour like #3b82f6, or none.`);
   return value.toLowerCase();
+}
+
+/** The named colour a colour comes from, by its id, or null. It needn't be there: its deletion may be undone. */
+function cleanNameId(value: unknown): string | null {
+  if (value !== null && !isColourId(value)) throw new UserError("A colour's name is the id of one of the canvas's colours, or none.");
+  return value;
 }
 
 /** A number in [min, max], rounded to `step` (1: whole units). */
@@ -152,6 +160,7 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     fields.align = msg.align as Shape["align"];
   }
   if (msg.textColor !== undefined) fields.textColor = cleanShapeColor(msg.textColor, "text colour");
+  for (const key of NAME_FIELDS) if (msg[key] !== undefined) fields[key] = cleanNameId(msg[key]);
   return fields;
 }
 
@@ -165,6 +174,9 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     id: randomUUID(),
     canvasId,
     ...(type === "path" ? pathLook(fields.closed ?? false) : SHAPE_DEFAULTS[type]),
+    fillName: null,
+    strokeName: null,
+    textColorName: null,
     layout: null,
     ownSizes: null,
     component: false,
@@ -189,10 +201,25 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
   } as StoredShape;
 }
 
-const LOOK = ["type", "rotation", "fill", "stroke", "strokeWidth", "radius", "text", "fontSize", "fontWeight", "align", "textColor", "closed"] as const;
+const LOOK = [
+  "type",
+  "rotation",
+  "fill",
+  "stroke",
+  "strokeWidth",
+  "radius",
+  "text",
+  "fontSize",
+  "fontWeight",
+  "align",
+  "textColor",
+  "closed",
+  ...NAME_FIELDS,
+] as const;
 
 /** Applies a shape.update's fields, and says what changed. A box's size must stay positive if its type changes. */
-export function updateShape(shape: StoredShape, fields: ShapeFields, author: string, now = new Date()): ShapeChange[] {
+export function updateShape(shape: StoredShape, given: ShapeFields, author: string, now = new Date()): ShapeChange[] {
+  const fields = offNames(shape, given);
   if (fields.type !== undefined && fields.type !== shape.type && (fields.type === "frame" || shape.type === "frame")) {
     throw new UserError(shape.type === "frame" ? "A frame can't become another shape." : "A shape can't become a frame: add a frame round it instead.");
   }

@@ -139,6 +139,8 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage, openCanvas } from "./canvasMessages.js";
+import { type ColourServer, handleColourMessage, isColourMessage } from "./colourMessages.js";
+import { recoloured, sameField, withTheirNames } from "../shared/colours.js";
 import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
 import { editsOf, newPart, refuseTrespass, restoredBy } from "./components.js";
 import {
@@ -1074,6 +1076,8 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "items.restore": "notes",
   "items.flags": "notes",
   "frame.layout": "notes",
+  "colour.put": "notes", // sent when a colour being tried out rests
+  "colour.delete": "notes",
   "component.make": "notes",
   "component.unmake": "notes",
   "component.copy": "notes", // one, as items.create is one change; how many a component can have holds it back
@@ -2570,8 +2574,9 @@ const modelJobs = new ModelJobs({
 });
 modelJobs.resume(models.unfinished());
 
-/** An item as an assistant's change left it, for undoing that: a 3D model that was still being made then and has come along since isn't changed by anyone. */
+/** An item as an assistant's change left it, for undoing that: a 3D model that was still being made then and has come along since, or a shape whose named colour is another now, isn't changed by anyone. */
 function asMade(after: McpItem, current: McpItem): McpItem["item"] {
+  if (after.kind === "shape" && current.kind === "shape") return { ...after.item, ...withTheirNames(after.item, current.item) };
   if (after.kind !== "model" || current.kind !== "model" || after.item.assetId !== PENDING_ASSET) return after.item;
   const { assetId, generation, job } = current.item;
   return assetId === PENDING_ASSET || isGenerated(assetId) ? { ...after.item, assetId, generation, job } : after.item;
@@ -2671,6 +2676,7 @@ async function layingOut<T>(
       return result;
     } finally {
       change.laying = true;
+      await followColours(author, canvasId);
       const known = change.placed ? [...(before ?? []), ...change.placed] : before;
       const moved = await relayout(author, canvasId, known, into);
       // Linked copies follow once their components are laid out. A copy that got larger makes room for itself in a layout round it.
@@ -2716,6 +2722,42 @@ async function relayout(author: string, canvasId: string, before: LaidItem[] | n
   }
   return moved;
 }
+
+// ---------- Named colours (shared/colours.ts) ----------
+
+/** Gives every shape the colours its names have now, without a line in the history, or its being changed by anyone: before linked copies follow. */
+async function followColours(author: string, canvasId: string): Promise<void> {
+  const colours = canvases.get(canvasId)?.colours ?? [];
+  if (colours.length === 0) return;
+  const changed = shapes.liveItems(canvasId).filter((shape) => {
+    const fields = recoloured(shape, colours);
+    if (fields) Object.assign(shape, fields);
+    return fields !== null;
+  });
+  if (changed.length > 0) await sendShapes(canvasId, changed, author);
+}
+
+/** Saves shapes that aren't changed by anyone, only by what they follow, and tells everyone, in one message. */
+async function sendShapes(canvasId: string, changed: readonly StoredShape[], by: string): Promise<void> {
+  await shapes.putAll(canvasId, changed);
+  broadcast({ type: "items.change", items: changed.map((item) => mcpPublic({ kind: "shape", item })), removed: [], by }, canvasId);
+}
+
+/** What people's messages about named colours need of the server (colourMessages.ts). */
+const COLOUR_SERVER: ColourServer<Asker> = {
+  requireCanvas: ({ ws }) => currentCanvas(ws),
+  saveCanvas: (canvas) => canvases.save(canvas),
+  shapesOn: (canvasId) => shapes.liveItems(canvasId),
+  sendNames: sendShapes,
+  publish: (canvasId, change, to) => publish(to.ws, canvasId, change, to.requestId),
+  async record(canvasId, type, by, name) {
+    const last = (await history.read(canvasId)).at(-1);
+    // A colour being tried out is one change.
+    if (type === "colour.changed" && last?.type === type && last.subject === name && last.by === by && Date.now() - Date.parse(last.at) < EDIT_WINDOW_MS)
+      return;
+    await record(canvasId, type, by, { subject: name });
+  },
+};
 
 // ---------- Components (shared/components.ts) ----------
 
@@ -2947,7 +2989,27 @@ function fieldsOf(f: McpItem): AssistantChanges {
     case "diagram":
       return { x: f.item.x, y: f.item.y, z: f.item.z, w: f.item.w, h: f.item.h, mermaid: f.item.source };
     case "shape": {
-      const { x, y, z, w, h, text, type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor } = f.item;
+      const {
+        x,
+        y,
+        z,
+        w,
+        h,
+        text,
+        type,
+        rotation,
+        fill,
+        stroke,
+        strokeWidth,
+        radius,
+        fontSize,
+        fontWeight,
+        align,
+        textColor,
+        fillName,
+        strokeName,
+        textColorName,
+      } = f.item;
       return {
         x,
         y,
@@ -2955,7 +3017,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         w,
         h,
         text,
-        style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor },
+        style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName },
         layout: f.item.layout,
         points: f.item.points,
         curves: f.item.curves,
@@ -3031,7 +3093,7 @@ function followAgain({ before, after }: BatchStep, current: McpItem): void {
   if (!link) return;
   const part = link.copy.parts![link.of]!;
   const [was, left, now] = [before.item, after.item, current.item].map((item) => item as unknown as Record<string, unknown>);
-  const undone = ownFieldsOf(current.kind, link.copy.id === id).filter((key) => !sameValue(was![key], left![key]) && sameValue(now![key], was![key]));
+  const undone = ownFieldsOf(current.kind, link.copy.id === id).filter((key) => !sameField(key, was!, left!) && sameField(key, now!, was!));
   part.own = part.own.filter((key) => !undone.includes(key) || before.own!.includes(key));
   if (!part.own.includes("w")) delete part.w;
   layoutRun.getStore()?.links.add(link.copy);
@@ -3055,7 +3117,7 @@ function untouchedCopy(copy: StoredShape, steps: readonly BatchStep[], locked: R
   if (!placed && (copy.x !== was.x || copy.y !== was.y)) return false;
   return Object.values(copy.parts!).every(({ id, own }) => {
     const item = mcpItem(copy.canvasId, id)?.item as Record<string, unknown> | undefined;
-    return !item || (!locked.has(id) && own.every((key) => left.has(id) && sameValue(item[key], left.get(id)![key])));
+    return !item || (!locked.has(id) && own.every((key) => left.has(id) && sameField(key, item, left.get(id)!)));
   });
 }
 
@@ -3193,6 +3255,7 @@ const MCP_DATA: McpData = {
   },
   keyedFeeds: () => CLIENT_CONFIG.keyedFeeds,
   claims: (id) => claims.on(id),
+  colours: (id) => canvases.get(id)?.colours ?? [],
   flags: (id) => {
     const canvas = canvases.get(id);
     return { hidden: canvas?.hiddenItems ?? [], locked: canvas?.lockedItems ?? [] };
@@ -4036,7 +4099,7 @@ const COMPONENT_SERVER: ComponentServer<Asker> = {
 };
 
 /** Messages that can change what's in a laid out frame, or a component. */
-const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|component|items|strokes|models)\./;
+const CHANGES_ITEMS = /^(note|diagram|widget|model|checklist|stroke|video|image|shape|frame|component|items|strokes|models|colour)\./;
 
 /** `carried`: items moved by the frame they're in, which a lock on them doesn't stop (items.update). */
 async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<string>): Promise<void> {
@@ -4115,6 +4178,7 @@ async function handle(ws: WebSocket, msg: ClientMessage, carried?: ReadonlySet<s
   const to: Asker = { ws, requestId: cleanRequestId((msg as { requestId?: unknown }).requestId) };
   if (isThreadMessage(msg)) return handleThreadMessage(THREAD_SERVER, msg, author, to);
   if (isCanvasMessage(msg)) return handleCanvasMessage(CANVAS_SERVER, msg, author, to);
+  if (isColourMessage(msg)) return handleColourMessage(COLOUR_SERVER, msg, author, to);
   if (isComponentMessage(msg)) return handleComponentMessage(COMPONENT_SERVER, msg, author, to);
   if (isItemMessage(msg)) return handleItemMessage(ITEM_SERVER, msg, author, to);
   switch (msg.type) {

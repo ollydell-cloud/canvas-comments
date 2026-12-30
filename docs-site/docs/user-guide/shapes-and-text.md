@@ -27,7 +27,7 @@ Select a shape to open a bar with its options:
 
 **Edit shape** opens an editor at the top left of the canvas (at the bottom on a phone):
 
-- **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none.
+- **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none. **Name this colour** lets you [change it everywhere at once](#named-colours).
 - **Thickness**: how thick the outline is, or the line.
 - **Corners** (rectangles): from square to fully round.
 - **Angle**: turn it, from −180° to 179°. **Reset** makes it level again.
@@ -35,6 +35,24 @@ Select a shape to open a bar with its options:
 For a line, it has its **Colour** and **Thickness**. Changes show at once, for everyone. Close the editor with its **×** or by pressing **Esc**.
 
 To write in a shape, double-click it. Your text is saved as you type. Press **Escape** or click elsewhere when you're done.
+
+## Named colours
+
+Give a colour a name, such as “Brand”, and you can change it in one place for everything that uses it.
+
+1. Select a shape in that colour, and choose **Edit shape** in the bar.
+2. Next to **Fill**, **Outline** or **Text colour**, choose **Name this colour** and type a name.
+3. If other shapes have the same colour, leave **Use it for all … shapes in this colour** ticked to change them together from now on.
+4. Select **Name**.
+
+![The shape editor with the named colours Brand, Card and Ink, on a page for a shop](./img/named-colours.jpg)
+
+- **Use it:** named colours come first wherever you choose a colour for a shape, text, a line or a frame. In the bar they're squares.
+- **Change it:** choose **Change Brand…** in the editor, or open [Layers](layers.md#colours), and pick another colour. Everything that uses it changes, for everyone, [linked copies](#components) too.
+- **Stop using it:** give the shape another colour. Only that shape changes.
+- **Delete it** in Layers: what uses it keeps the colour it has. **Undo** brings the name back.
+
+A canvas can have 50, and they stay on it: a copy of the canvas gets its own, and so does one [saved as a file](canvases.md). Notes, highlighter lines and 3D models have their own colours.
 
 ## Move, resize and turn
 
@@ -89,7 +107,7 @@ Select a frame, choose **Download** in the bar, then **Download as HTML**. You g
 
 - **What's in it:** frames, shapes, text and pictures. The pictures are inside the file, so it works without the canvas. Notes, checklists, diagrams, videos, widgets, 3D models and highlighter lines are left out, and the menu says how many of them there are. Hidden items and comments are left out too.
 - **Its width:** a frame with a row or column gets narrower with the window, up to its own width, and on a phone its rows go on in new lines. A frame without one keeps its size, with everything in its place.
-- **Its colours** are those of the light theme, where you haven't chosen any.
+- **Its colours** are those of the light theme, where you haven't chosen any. [Named colours](#named-colours) keep their names in the code, so a developer can change each in one place.
 - **Its text** is shown in full, also where the frame cuts it off. The largest becomes the page's heading.
 
 A coding assistant that's [connected to your canvases](ai-assistants.md) can get the same page by itself: ask it to build the frame in your project.

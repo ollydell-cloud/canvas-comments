@@ -16,6 +16,7 @@ const CANVAS: Canvas = {
   robots: 0,
   hiddenItems: [],
   lockedItems: [],
+  colours: [],
   ...DEFAULT_CANVAS_OPTIONS,
 };
 

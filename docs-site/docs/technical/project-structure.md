@@ -42,6 +42,7 @@ sidebar_label: Project structure
 │   │   ├── pageItems.ts       A web page as items (Add a web page): pageItems(), and finding rows and columns; pageItems.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
+│   │   ├── colours.ts         Named colours: which field has the name of which colour, what a shape's colours should be, when it loses a name; colours.test.ts beside it
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
 │   │   ├── canvasFile.ts      A canvas as a file: its format and version, FILE_FIELDS (what's kept of each kind), and writing it as text
 │   │   ├── components.test.ts Tests for them, with random changes and undos
@@ -249,6 +250,8 @@ sidebar_label: Project structure
 │       ├── ConfirmDialog.tsx  Styled confirmation dialog (native <dialog>)
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
 │       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
+│       ├── ColourChoice.tsx   A choice of colours in the shape editor: named ones, ordinary ones, any; and Name this colour
+│       ├── ColourList.tsx     The named colours in the layers panel: change, rename, delete
 │       ├── ShapeEditor.tsx    The selected shape's colours, outline, corners and angle
 │       ├── ModelEditor.tsx    The selected 3D model's colour, finish and shape (stretch, pinch, bulge, twist)
 │       ├── PersonPanel.tsx    One person's activity and online state; PersonButton makes names open it
@@ -316,6 +319,9 @@ sidebar_label: Project structure
 │           ├── items.test.ts       Tests that the items match their shared positions and preview fingerprints
 │   │   ├── itemMessages.ts    What people's messages about items do: one goes to its kind's SharedItems; a selection, hiding and locking, the eraser, taking models apart and frames' layouts are here; ItemServer: what they need from index.ts
 │   │   ├── itemMessages.test.ts Tests for messages that touch several items at once, over real connections
+│   │   ├── colours.ts         Rules for named colours: cleaning, limits, putColour()
+│   │   ├── colourMessages.ts  What people's messages about named colours do; ColourServer: what they need from the server
+│   │   ├── colourMessages.test.ts Tests for named colours on the running server: following, linked copies, undo by assistants
 │   │   ├── componentMessages.ts What people's messages about components and linked copies do; ComponentServer: what they need from the server
 │   │   ├── componentMessages.test.ts Tests for components on the running server: following, refusing, every kind of item, one in another, own widths, limits, undo by assistants, restarts, copied canvases, people changing things at once
 │   │   ├── frameCopies.ts     Copies of a frame with changes of their own, for copy_frame: copyOfFrame(); frameCopies.test.ts beside it, on the running server

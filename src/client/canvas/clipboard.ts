@@ -1,6 +1,7 @@
+import { NAME_FIELDS, namesThere } from "../../shared/colours.js";
 import { boundsOf } from "../../shared/arrange.js";
 import { PENDING_ASSET } from "../../shared/modelLibrary.js";
-import type { AddedItem, NewItemMessage, Shape } from "../../shared/protocol.js";
+import type { AddedItem, NamedColour, NewItemMessage, Shape } from "../../shared/protocol.js";
 
 /** What copying one selected item or several keeps, with what's in the frames among them: enough to add them again, with one items.create. */
 export interface Copied {
@@ -19,6 +20,8 @@ export interface Copied {
   /** Their text, for other apps. */
   text: string;
   canvasId: string;
+  /** The canvas's named colours then: pasted on another, shapes take those it has the same of. */
+  colours: readonly NamedColour[];
   /**
    * The components and linked copies that were selected: pasted on the same canvas, each is a linked copy. `at`: its
    * frame's place in `items`; `covers`: the places of what a linked copy brings itself.
@@ -35,6 +38,7 @@ export function copyOf(
   all: readonly AddedItem[],
   inside: ReadonlyMap<string, readonly string[]>,
   boxes: ReadonlyMap<string, Box & { label: string }>,
+  colours: readonly NamedColour[] = [],
 ): Copied | null {
   const wanted = new Set(ids.flatMap((id) => [id, ...(inside.get(id) ?? [])]));
   const found = all
@@ -52,6 +56,7 @@ export function copyOf(
     picked: found.flatMap(({ item }, i) => (ids.includes(item.id) ? [i] : [])),
     beside: hasFrame ? { w: bounds.w, h: bounds.h } : null,
     canvasId: only!.item.canvasId,
+    colours,
     links: ids.flatMap((id) => {
       const frame = shapes.get(id);
       if (!frame || !(frame.component || frame.copyOf)) return [];
@@ -86,7 +91,8 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
       return { type: "diagram.create", x, y, w: i.w, h: i.h, source: i.source };
     case "shape": {
       const { type, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, layout, points, curves, closed } = i;
-      const look = { fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor };
+      const names = Object.fromEntries(NAME_FIELDS.flatMap((key) => (i[key] ? [[key, i[key]]] : [])));
+      const look = { fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ...names };
       return {
         type: "shape.create",
         shapeType: type,
@@ -114,6 +120,10 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
       return { type: "stroke.create", points: i.points.map((p, k) => p + (k % 2 === 0 ? x : y)), color: i.color, width: i.width };
   }
 }
+
+/** A copy's messages for the canvas it's pasted on, by that one's named colours. */
+export const itemsFor = ({ items, colours }: Copied, there: readonly NamedColour[]): NewItemMessage[] =>
+  items.map((msg) => (msg.type === "shape.create" ? namesThere(msg, colours, there) : msg));
 
 /** A new item's message, moved. */
 const shifted = (msg: NewItemMessage, dx: number, dy: number): NewItemMessage =>

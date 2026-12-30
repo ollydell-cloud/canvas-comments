@@ -585,6 +585,44 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.context().close();
 }
 
+// Named colours: the shape editor beside a page for a shop.
+{
+  const { Maya: maya } = people;
+  const { canvas } = await maya.ask({ type: "canvas.create", name: "Mug shop", template: "blank" });
+  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 760 }, deviceScaleFactor: 2 });
+  await page.goto(`${base}/c/${canvas.id}`);
+  await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  maya.send({ type: "hello", author: "Maya", canvasId: canvas.id });
+  await wait(300);
+  const [ink, light, brand] = ["#7c2d12", "#fed7aa", "#c2410c"];
+  const shape = (shapeType, x, y, w, h, text, more) => ({ type: "shape.create", shapeType, x: x + 160, y, w, h, text, stroke: null, align: "left", ...more });
+  const mug = (x, name) => shape("rect", x, -90, 180, 130, name, { fill: light, textColor: ink, align: "center", radius: 14 });
+  await maya.ask({
+    type: "items.create",
+    items: [
+      shape("frame", -190, -250, 640, 440, "Mug shop", { fill: "#fffbeb" }),
+      shape("text", -160, -225, 400, 50, "New mugs this week", { fontSize: 36, fontWeight: 700, textColor: ink }),
+      shape("text", -160, -165, 500, 28, "Thrown by hand, fired on Friday.", { fontSize: 18, textColor: ink }),
+      ...[
+        [-160, "Tall"],
+        [40, "Wide"],
+        [240, "Small"],
+      ].map(([x, name]) => mug(x, name)),
+      shape("rect", -160, 80, 180, 56, "Order now", { fill: brand, textColor: "#ffffff", align: "center", fontWeight: 700, radius: 28 }),
+    ],
+  });
+  for (const [name, value] of Object.entries({ Brand: brand, Card: light, Ink: ink }))
+    await maya.ask({ type: "colour.put", colour: { id: name.toLowerCase(), name, value }, use: "everywhere" });
+  await page.getByText("Order now", { exact: true }).click();
+  await page.getByRole("button", { name: "Edit shape" }).click();
+  await page.getByRole("button", { name: "Change Brand…" }).waitFor();
+  await page.mouse.move(1200, 200);
+  await wait(500);
+  await save("named-colours", page);
+  await page.context().close();
+}
+
 // Components: a price card and two linked copies of it, one with its own words and one wider, on a canvas of its own. Last: Maya moves there.
 {
   const { Maya: maya } = people;
