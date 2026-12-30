@@ -2179,6 +2179,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people expect to choose which frame an item is in.
 
+### 181. A canvas's picture is made in pieces, from only the styles in use
+
+**Decision:** The thumbnail is still a real picture made in the browser (37), but the copy it's made from has only the CSS properties that some style sheet or element on the page sets, and it's made in pieces of 8 ms while the person goes on. It stops when they change or select something, and is hurried when they leave.
+
+**Why:**
+- **Large canvases froze.** With 820 items, everyone's page stood still for over 2 seconds, 1.5 seconds after each change, and for 11 on a slow machine. Nearly all of it went to copying about 400 properties for each of 2,700 elements.
+- **What nothing sets needn't be copied:** it's as the browser has it, in the copy too. The list comes from the page's own style sheets, so a new style is in it by itself.
+- **Not drawn from the items' data,** as the map is: that would be a second way to draw each kind of item, to keep like the first.
+
+**Cost:** About a quarter of a second is still one piece, with 820 items. The picture takes longer to be ready on a slow machine, about 8 seconds, and starts over if something changes meanwhile.
+
+**Revisit when:** a canvas can hold many more than 1,000 shapes.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

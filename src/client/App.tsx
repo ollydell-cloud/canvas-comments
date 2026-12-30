@@ -39,7 +39,7 @@ import { alignBoxes, distributeBoxes, encloses, groupZ, touches } from "../share
 import { boundsOf } from "./canvas/camera.js";
 import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
-import { itemsKey as fingerprint } from "./canvas/thumbnail.js";
+import { itemsKey as fingerprint, Pace } from "./canvas/thumbnail.js";
 import { btnLink, btnSecondary } from "./ui.js";
 import { Tooltip } from "./Tooltip.js";
 import { CloseButton } from "./CloseButton.js";
@@ -562,11 +562,9 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const itemsKey = fingerprint(allItems);
   const thumbnailKey = rt.canvas?.thumbnail?.key ?? null;
   const thumbnailDue = !!itemsKey && itemsKey !== thumbnailKey && rt.status === "open" && !readOnly;
-  /** The fingerprint being captured or sent, so a timer and leaving don't both send it. */
-  const sending = useRef<string | null>(null);
-  const sendThumbnail = useEffectEvent(async (key: string) => {
-    if (key !== itemsKey || !thumbnailDue || sending.current === key) return;
-    sending.current = key;
+  const anySelected = selecting.anySelected || !!editing || !!editingChecklist;
+  /** Makes the picture and sends it. Answers whether there was one. */
+  const captureAndSend = async (key: string, pace: Pace): Promise<boolean> => {
     // Nothing selected or focused in the picture: no selection rings, resize handles or a widget's
     // edit controls. The selection comes back afterwards, unless another was made meanwhile.
     const focused = document.activeElement;
@@ -576,20 +574,32 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     )
       focused.blur();
     const putBack = selecting.setAside();
-    const image = await canvas.current?.captureItems().catch(() => null);
+    const image = await canvas.current?.captureItems(pace).catch(() => null);
     putBack();
     if (image) rt.notify({ type: "canvas.thumbnail", canvasId, key, image });
-    else sending.current = null;
+    return !!image;
+  };
+  /** The fingerprint being captured or sent, so a timer and leaving don't both send it, with its capture. */
+  const sending = useRef<{ key: string; pace: Pace; done: Promise<void> } | null>(null);
+  const isStill = useEffectEvent((key: string) => canvas.current !== null && key === itemsKey && !anySelected);
+  /** `leaving`: at once. Otherwise bit by bit, while the person goes on, and not at all if they change or select something meanwhile. */
+  const sendThumbnail = useEffectEvent((key: string, leaving: boolean): Promise<void> | undefined => {
+    if (key !== itemsKey || !thumbnailDue) return;
+    const pace = sending.current?.key === key ? sending.current.pace : new Pace(() => isStill(key));
+    if (leaving) pace.hurry();
+    if (sending.current?.key === key) return sending.current.done;
+    const now = { key, pace, done: captureAndSend(key, pace).then((sent) => void (!sent && sending.current === now && (sending.current = null))) };
+    sending.current = now;
+    return now.done;
   });
   // Captured on a timer only when nothing is selected or being written in; leaving the canvas or
   // hiding its tab captures at once, deselecting first.
-  const anySelected = selecting.anySelected || !!editing || !!editingChecklist;
   useEffect(() => {
     if (!thumbnailDue || !itemsKey) return;
-    const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey), THUMBNAIL_DELAY_MS);
-    const onHide = () => document.visibilityState === "hidden" && void sendThumbnail(itemsKey);
+    const timer = anySelected ? undefined : setTimeout(() => void sendThumbnail(itemsKey, false), THUMBNAIL_DELAY_MS);
+    const onHide = () => document.visibilityState === "hidden" && void sendThumbnail(itemsKey, true);
     document.addEventListener("visibilitychange", onHide);
-    const removeBeforeLeave = setBeforeLeave(() => sendThumbnail(itemsKey));
+    const removeBeforeLeave = setBeforeLeave(() => sendThumbnail(itemsKey, true) ?? null);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onHide);

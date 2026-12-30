@@ -76,17 +76,69 @@ async function untilReady(roots: readonly Element[]): Promise<boolean> {
   return true;
 }
 
+/** How long a capture works before it lets the page draw and answer the person, in milliseconds. */
+const WORK_MS = 8;
+
+/** A capture that's under way while the person goes on: it pauses all the time, until it's hurried. */
+export class Pace {
+  private hurried = false;
+  private since = performance.now();
+  /** `wanted`: whether the picture is still worth making. If not, the capture stops with an error. */
+  constructor(private readonly wanted: () => boolean) {}
+
+  /** No more pauses, nor stopping, as when the person leaves. */
+  hurry(): void {
+    this.hurried = true;
+  }
+
+  /** Called after each element that's copied. */
+  async rest(): Promise<void> {
+    if (this.hurried || performance.now() - this.since < WORK_MS) return;
+    // The library compares styles with those in an empty page, which may still be loading.
+    do await sleep(0);
+    while ([...document.querySelectorAll<HTMLIFrameElement>("iframe[id^=__SANDBOX__]")].some((f) => !f.contentDocument?.body));
+    if (!this.hurried && !this.wanted()) throw new Error("The items have changed.");
+    this.since = performance.now();
+  }
+}
+
+/**
+ * The CSS properties that something on the page sets, in a style sheet or on an element under `root`: all others are as the
+ * browser has them, also in a copy. A copy with only these looks the same and takes a fifth of the time. Null if a style
+ * sheet can't be read: then all are copied.
+ */
+function stylesUsed(root: Element): string[] | null {
+  const names = new Set<string>();
+  const add = (style: CSSStyleDeclaration) => {
+    for (let i = 0; i < style.length; i++) if (!style.item(i).startsWith("--")) names.add(style.item(i)); // var() is worked out already
+  };
+  const addRules = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      const { style, cssRules } = rule as Partial<CSSStyleRule>; // any rule, such as @media or @layer, can have others in it
+      if (style) add(style);
+      if (cssRules) addRules(cssRules);
+    }
+  };
+  try {
+    for (const sheet of document.styleSheets) addRules(sheet.cssRules);
+  } catch {
+    return null;
+  }
+  for (const el of [document.documentElement, document.body, ...root.querySelectorAll<HTMLElement | SVGElement>("[style]")]) add(el.style);
+  return [...names];
+}
+
 /** What a copy leaves out or changes. */
 interface CopyOptions {
   /** The only items copied, for drawing just their 3D models and maps, at the picture's own scale. */
   elements?: readonly HTMLElement[];
   filter?: (node: Node) => boolean;
-  onCloneEachNode?: (node: Node) => void;
+  onCloneEachNode?: (node: Node) => void | Promise<void>;
 }
 
 /** Draws what `layer` shows of the world rectangle `b` on a new, transparent canvas, `scale` pixels to a world unit. */
 async function copyLayer(layer: HTMLElement, b: Rect, scale: number, { elements, ...copy }: CopyOptions = {}): Promise<HTMLCanvasElement> {
-  const { domToCanvas } = await import("modern-screenshot");
+  const { createContext, destroyContext, domToCanvas } = await import("modern-screenshot");
   // Point each 3D model's toDataURL at a fresh frame while the copy is made.
   const canvases = allIn<HTMLCanvasElement>(elements ?? [layer], "canvas");
   for (const canvas of canvases) {
@@ -98,8 +150,9 @@ async function copyLayer(layer: HTMLElement, b: Rect, scale: number, { elements,
   try {
     // Transparent. A background colour can't be asked of the copy: it would fill only the layer's own box, which starts
     // at the world's origin, so items left of or above it would be on transparent pixels, which JPEG makes black.
-    return await domToCanvas(layer, {
+    const context = await createContext(layer, {
       ...copy,
+      includeStyleProperties: stylesUsed(layer),
       width: b.w,
       height: b.h,
       scale,
@@ -107,6 +160,11 @@ async function copyLayer(layer: HTMLElement, b: Rect, scale: number, { elements,
       style: { transform: `translate(${-b.x}px, ${-b.y}px)`, position: "static" } as Partial<CSSStyleDeclaration>,
       backgroundColor: null,
     });
+    try {
+      return await domToCanvas(context);
+    } finally {
+      destroyContext(context); // also when it's stopped halfway: it has an empty page for comparing styles with
+    }
   } finally {
     delete layer.dataset.capturing;
     for (const canvas of canvases) delete (canvas as { toDataURL?: unknown }).toDataURL;
@@ -117,14 +175,14 @@ const bytesOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.index
 
 /**
  * A picture of the items in `layer` (the items only, in world space), as a data URL: WebP, or
- * JPEG on browsers that can't make WebP. Null if it isn't ready in time or is too large to send.
+ * JPEG on browsers that can't make WebP. Null if it isn't ready in time or is too large to send. `pace`: made bit by bit.
  */
-export async function captureItems(layer: HTMLElement, items: CanvasItem[]): Promise<string | null> {
+export async function captureItems(layer: HTMLElement, items: CanvasItem[], pace?: Pace): Promise<string | null> {
   if (items.length === 0) return null;
   if (!(await untilReady([layer]))) return null;
   const b = frameOf(items);
   // Drawn once, then encoded.
-  const picture = await copyLayer(layer, b, WIDTH / b.w);
+  const picture = await copyLayer(layer, b, WIDTH / b.w, pace && { onCloneEachNode: () => pace.rest() });
   // Busy canvases (hundreds of items) don't fit at the first quality: try lower ones first.
   for (const quality of WEBP_QUALITIES) {
     const image = picture.toDataURL("image/webp", quality);
