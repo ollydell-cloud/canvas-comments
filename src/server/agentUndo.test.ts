@@ -15,6 +15,17 @@ describe("undoFields", () => {
     expect(undoFields(before, after, styled("#00f", null))).toEqual({ fields: null, kept: true });
   });
 
+  it("puts back a frame's own colours one by one, as a change to them", () => {
+    const own = (ownColours: Record<string, string> | null) => ({ ...shape, ownColours });
+    expect(undoFields(own(null), own({ b: "#f00" }), own({ b: "#f00", i: "#111" }))).toEqual({ fields: { ...shape, ownColours: { b: null } }, kept: false });
+    expect(undoFields(own({ b: "#0f0", i: "#111" }), own({ i: "#222" }), own({ i: "#333" }))).toEqual({
+      fields: { ...shape, ownColours: { b: "#0f0" } },
+      kept: true,
+    });
+    // Something else changed: nothing is said of them.
+    expect(undoFields({ ...own({ b: "#f00" }), x: 5 }, own({ b: "#f00" }), own({ b: "#f00" }))).toEqual({ fields: { ...shape, x: 5 }, kept: false });
+  });
+
   it("puts back what was changed when nobody has changed the item since", () => {
     const after = styled({ fill: "#00f" }, { x: 50, y: 60 });
     expect(undoFields(shape, after, after)).toEqual({ fields: shape, kept: false });

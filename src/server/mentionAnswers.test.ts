@@ -57,6 +57,32 @@ describe("an assistant asked in a comment", () => {
     expect((await now()).shapes).toEqual([]);
   });
 
+  it("makes versions in other colours by naming them, and Undo takes back the names too", async () => {
+    const shop = [
+      { kind: "shape", ref: "shop", text: "Shop", style: { shapeType: "frame", fill: "#fffaf0" }, layout: LAYOUT, x: 0, y: 0, w: 400 },
+      { kind: "shape", frame: "shop", text: "Buy", style: { fill: "#c2410c", textColor: "#ffffff" } },
+    ];
+    ai.answer = (a) => {
+      const first = a.results[0] && (JSON.parse(a.results[0]) as { items: { id: string }[] }).items[0]!.id;
+      const calls = [
+        { name: "add_items", args: { items: shop } },
+        { name: "set_colours", args: { colours: [{ name: "Brand", color: "#c2410c" }] } },
+        { name: "copy_frame", args: { frame: first, copies: [{ name: "Calm", colours: { Brand: "#475569" } }] } },
+        { name: "set_colours", args: { colours: [{ name: "Brand", color: "#16a34a" }] } },
+      ];
+      const next = calls[a.results.length];
+      return next ? { calls: [next] } : { text: "Two versions." };
+    };
+    const thread = await ask("@OpenRouter make a shop page, and a calmer one");
+    const reply = (await ada.sees("thread.upsert", (m) => m.thread.id === thread && m.thread.comments.length > 1)).thread.comments[1]!;
+    const fills = async () => (await now()).shapes.filter((s) => s.text === "Buy").map((s) => s.fill);
+    expect(await fills()).toEqual(["#16a34a", "#475569"]);
+    expect(await ada.ask({ type: "agent.undo", commentId: reply.id })).toMatchObject({ type: "agent.undone", undone: 5, skipped: 0 });
+    expect((await now()).shapes).toEqual([]);
+    const zoe = await server.person("Zoe", canvasId);
+    expect((await zoe.sees("snapshot")).canvas).toMatchObject({ colours: [] });
+  });
+
   it("can read a frame's code", async () => {
     ai.answer = (a) => {
       if (a.results.length === 0) return { calls: [{ name: "add_items", args: { items: page } }] };

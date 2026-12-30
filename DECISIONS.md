@@ -2112,7 +2112,7 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Cost:** A change goes over all the canvas's shapes, at most 1,000. The names are the canvas's, so two canvases for one brand have a list each. A colour could at first not differ from one frame to another by the same name; decision 177 changed that.
 
-**Revisit when:** assistants should set and use names (they see only the real colours for now), or teams ask for one list for several canvases.
+**Revisit when:** teams ask for one list for several canvases.
 
 ### 177. A frame's own values for named colours
 
@@ -2128,6 +2128,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 **Cost:** The same colour set for three frames is set three times. A change goes through which item is in which frame, once any frame has values of its own.
 
 **Revisit when:** people give many frames the same values, such as a dark version of every page.
+
+### 178. Named colours for assistants: one tool, and names wherever a colour goes
+
+**Decision:** Assistants get `set_colours`, can give a name wherever a tool takes a shape's colour, and can give each of `copy_frame`'s copies colours of its own. How: `docs-site/docs/technical/mcp.md`, Named colours.
+
+**Why:**
+- **Recolouring was the most an assistant had to write.** A shop page with 33 places for 6 colours took about 2,100 characters for each version, a long page 12,400. Now naming 6 colours takes about 220, and each version about 130.
+- **Naming comes first, and changes nothing people see.** A new name goes on what has the colour already, so an assistant can name a design's colours in one call without listing its items. Pages from the web have no names, and near shades that are meant to be one, hence `replace`.
+- **Shapes are shown with the name instead of the colour.** With both, assistants would give back the colour and take shapes off their names without meaning to.
+- **One tool, not four,** as every tool's description is sent with every question.
+- **Undone as one change with the items,** as people see one change.
+
+**Cost:** `get_canvas` no longer says a named fill's colour beside the shape: it's in the list, or the frame's own. The tools' descriptions got about 2,800 characters longer (5%), and only just fit an Ollama with the default room now.
+
+**Revisit when:** assistants often leave a design without names and recolour item by item.
 
 ## Not done yet
 

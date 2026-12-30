@@ -631,6 +631,10 @@ function fakeWrites() {
       calls.push(["copyFrame", author, canvasId, frameId, copies]);
       return copies.map(({ name }, i) => ({ frame: { ...someFrame, canvasId, id: `version${i}`, type: "frame" as const, text: name }, items: [] }));
     },
+    async setColours(author, canvasId, edits, frames) {
+      calls.push(["setColours", author, canvasId, edits, frames]);
+      return { colours: [], named: 0, left: 0 };
+    },
     async createModel(author, canvasId, wanted) {
       calls.push(["createModel", author, canvasId, wanted]);
       const model = createModel(canvasId, author, { x: wanted.x, y: wanted.y, assetId: PENDING_ASSET, name: wanted.name });
@@ -816,6 +820,7 @@ describe("handleMcp over HTTP", () => {
       "resolve_thread",
       "restore_items",
       "search_comments",
+      "set_colours",
       "undo_last_change",
       "update_item",
     ]);

@@ -41,6 +41,11 @@ const CHARS_PER_TOKEN = 3.5;
 const SHORTER_TRIES = 3;
 /** The most of the room the tools may take; when they need more, the model only answers questions. */
 const TOOLS_SHARE = 2 / 3;
+/** The most characters the tools' descriptions can have for a model with this much room to get them. */
+export const toolsMax = (context: number): number => Math.floor(roomFor(context) * TOOLS_SHARE);
+/** The most tokens of an answer, and the characters that leaves for the question and all that goes with it. */
+const answerMaxFor = (context: number) => Math.min(ANSWER_MAX, Math.floor(context / 4));
+const roomFor = (context: number) => Math.floor((context - answerMaxFor(context)) * CHARS_PER_TOKEN);
 /** How long one question may take in all, tool calls included: a model on a processor is slow. */
 const QUESTION_TIMEOUT_MS = 15 * 60_000;
 /** How long to wait for its list of models, or to hear what one can do. */
@@ -290,6 +295,10 @@ class Ollama {
   }
 }
 
+/** The tools as Ollama is told of them. */
+export const describedTools = (tools: readonly ProviderTool[]) =>
+  tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }));
+
 /**
  * Asks Ollama to answer the conversation's last question. `conversation` gives what it's told with
  * tools or without: it gets them only when its model can call tools and they leave room for the
@@ -303,11 +312,11 @@ export async function answerWithOllama(
 ): Promise<Answer> {
   const ollama = new Ollama(settings, fetchFn);
   const model = await ollama.model();
-  const answerMax = Math.min(ANSWER_MAX, Math.floor(settings.context / 4));
-  const room = Math.floor((settings.context - answerMax) * CHARS_PER_TOKEN);
-  const described = tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }));
+  const answerMax = answerMaxFor(settings.context);
+  const room = roomFor(settings.context);
+  const described = describedTools(tools);
   const toolsSize = JSON.stringify(described).length;
-  const withTools = tools.length > 0 && toolsSize <= room * TOOLS_SHARE && (await ollama.callsTools(model));
+  const withTools = tools.length > 0 && toolsSize <= toolsMax(settings.context) && (await ollama.callsTools(model));
 
   const { system, turns } = conversation(withTools);
   const messages: OllamaMessage[] = [{ role: "system", content: system }, ...turns.map((t) => ({ role: t.role, content: t.text }))];

@@ -22,6 +22,8 @@ import {
   type ImageFileType,
   type ServerMessage,
   type Comment,
+  type NamedColour,
+  type Shape,
   type Thread,
   type Typing,
   NOTE_SIZE,
@@ -139,8 +141,20 @@ import {
   updateAssistant,
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage, openCanvas } from "./canvasMessages.js";
+import { colourNamed, editedColours, type Taking, withNamed } from "./colours.js";
 import { type ColourServer, handleColourMessage, isColourMessage } from "./colourMessages.js";
-import { coloursAt, recoloured, sameField, withTheirNames } from "../shared/colours.js";
+import {
+  COLOUR_FIELDS,
+  coloursAt,
+  NAME_FIELD,
+  nameOf,
+  type OwnColoursPatch,
+  patched,
+  sameName,
+  recoloured,
+  sameField,
+  withTheirNames,
+} from "../shared/colours.js";
 import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
 import { editsOf, newPart, refuseTrespass, restoredBy } from "./components.js";
 import {
@@ -179,6 +193,7 @@ import {
   type Into,
   type NewEntry,
   type NewItem,
+  type ShapeStyle,
   PICTURES_MAX,
   type ReadyPicture,
   type ItemMove,
@@ -1564,8 +1579,8 @@ const WRITES: McpWrites = {
     const boxes = framedItems(canvas.id);
     const copies = await makeEach(
       wanted,
-      async (copy) =>
-        copyOfFrame(found.item, copy, author, {
+      async (copy) => {
+        const made = copyOfFrame(found.item, copy, author, {
           items,
           boxes,
           hidden: new Set(canvas.hiddenItems),
@@ -1585,7 +1600,10 @@ const WRITES: McpWrites = {
               after,
               joins,
             ),
-        }),
+        });
+        if (copy.colours) made.frame.ownColours = patched(made.frame.ownColours, ownColoursOf(copy.colours, canvas.colours));
+        return made;
+      },
       "Copy",
     );
     // Beside the frame in one row, in free space.
@@ -1605,6 +1623,50 @@ const WRITES: McpWrites = {
     layoutRun.getStore()!.placed = boxesWith(made);
     agentAdded(canvas.id, author, made);
     return copies.map(({ frame, of }) => ({ frame: publicShape(frame), items: [...of].map(([id, from]) => ({ id, of: from })) }));
+  },
+  async setColours(author, canvasId, edits, wanted) {
+    limitWrite(author, "notes"); // one, as for a person's change to one: what follows is worked out from it
+    const canvas = requireCanvas(canvasId);
+    requireUnlocked(canvas, author);
+    // Everything that can be wrong first.
+    const was = canvas.colours;
+    const { colours, taking } = editedColours(was, edits, randomUUID);
+    const frames = wanted.map(({ frame, colours: own }) => ({ found: requireFrame(canvas.id, frame), ownColours: ownColoursOf(own, colours) }));
+    if (edits.length === 0 && frames.length === 0) throw new UserError("Say which colours to change: colours, frames, or both.");
+    const ids = frames.map((f) => f.found.item.id);
+    refuseLocked(canvas, ids);
+    requireOwn(
+      canvas.id,
+      frames.map(({ found, ownColours }) => ({ id: found.item.id, fields: { ownColours } })),
+    );
+    const { takers, left } = takersOf(canvas, taking, colours);
+    claimToChange(canvas.id, author, ids);
+
+    const steps: BatchStep[] = [];
+    const colourSteps = [...new Set([...was, ...colours].map((c) => c.id))].flatMap((id): ColourStep[] => {
+      const [before, after] = [was, colours].map((list) => list.find((c) => c.id === id) ?? null) as [NamedColour | null, NamedColour | null];
+      return sameColour(before, after) ? [] : [{ before, after }];
+    });
+    if (colourSteps.length > 0) await saveColours(canvas, colours, colourSteps, author);
+    if (takers.size > 0) {
+      for (const [item, names] of takers) {
+        const before = snapshot({ kind: "shape", item });
+        Object.assign(item, names);
+        steps.push({ before, after: snapshot({ kind: "shape", item }) });
+      }
+      await sendShapes(canvas.id, [...takers.keys()], author);
+    }
+    for (const { found, ownColours } of frames) {
+      const before = snapshot(found);
+      if (await applyItemChanges(author, found, { ownColours })) steps.push({ before, after: snapshot(found) });
+    }
+    if (steps.length > 0 || colourSteps.length > 0) {
+      coloursIn.set(steps, colourSteps);
+      keepChange(canvas.id, author, steps);
+      const shown = [...frames.map((f) => f.found), ...[...takers.keys()].map((item): McpItem => ({ kind: "shape", item }))];
+      if (shown.length > 0) agentShowed(canvas.id, author, "editing", shown);
+    }
+    return { colours, named: takers.size, left };
   },
   async createModel(author, canvasId, wanted) {
     limitWrite(author, "notes");
@@ -1971,7 +2033,7 @@ const MCP_WRITES: McpWrites = {
       await withLayouts(
         author,
         canvasId,
-        () => WRITES.addItem(author, canvasId, entry!.item, into),
+        () => WRITES.addItem(author, canvasId, withStyle(canvasId, entry!.item), into),
         (added) => joining(into, added.item.id, canvasId) ?? NO_JOINS,
       ),
     );
@@ -1981,7 +2043,12 @@ const MCP_WRITES: McpWrites = {
     const { items } = await withLayouts(
       author,
       canvasId,
-      () => WRITES.addItems(author, canvasId, entries),
+      () =>
+        WRITES.addItems(
+          author,
+          canvasId,
+          entries.map((e) => ({ ...e, item: withStyle(canvasId, e.item) })),
+        ),
       (added) => added.joins,
     );
     return { items: items.map(asLaid), joins: NO_JOINS };
@@ -1991,7 +2058,14 @@ const MCP_WRITES: McpWrites = {
     const added = await withLayouts(
       author,
       canvasId,
-      () => WRITES.addCopies(author, canvasId, entries),
+      () => {
+        const colours = canvases.get(canvasId)?.colours ?? [];
+        return WRITES.addCopies(
+          author,
+          canvasId,
+          entries.map((e) => ({ ...e, own: e.own.map((o) => ({ ...o, fields: withNamed(o.fields, colours) })) })),
+        );
+      },
       (result) => result.joins,
     );
     const now = added.copies.map(({ frame, items }) => ({
@@ -2001,17 +2075,27 @@ const MCP_WRITES: McpWrites = {
     return { copies: now, joins: NO_JOINS };
   },
   copyFrame: async (author, canvasId, frameId, wanted) =>
-    (await withLayouts(author, canvasId, () => WRITES.copyFrame(author, canvasId, frameId, wanted))).map(({ frame, items }) => ({
+    (
+      await withLayouts(author, canvasId, () =>
+        WRITES.copyFrame(
+          author,
+          canvasId,
+          frameId,
+          wanted.map((c) => ({ ...c, changes: c.changes.map((change) => ({ ...change, fields: withStyle(canvasId, change.fields) })) })),
+        ),
+      )
+    ).map(({ frame, items }) => ({
       frame: publicShape(shapes.find(canvasId, frame.id) ?? { ...frame, deletedAt: null, deletedBy: null }),
       items,
     })),
+  setColours: (author, canvasId, edits, frames) => withLayouts(author, canvasId, () => WRITES.setColours(author, canvasId, edits, frames)),
   createModel: async (author, canvasId, wanted) => asLaid(await WRITES.createModel(author, canvasId, wanted)), // it runs its own, once the service has answered
   updateItem: async (author, canvasId, itemId, changes, into) =>
     asLaid(
       await withLayouts(
         author,
         canvasId,
-        () => WRITES.updateItem(author, canvasId, itemId, changes, into),
+        () => WRITES.updateItem(author, canvasId, itemId, withStyle(canvasId, changes), into),
         () => joining(into, itemId, canvasId) ?? NO_JOINS,
       ),
     ),
@@ -2020,6 +2104,12 @@ const MCP_WRITES: McpWrites = {
   moveItems: async (author, canvasId, moves) => (await withLayouts(author, canvasId, () => WRITES.moveItems(author, canvasId, moves))).map(asLaid),
   arrangeItems: async (author, canvasId, ids, to) => (await withLayouts(author, canvasId, () => WRITES.arrangeItems(author, canvasId, ids, to))).map(asLaid),
 };
+
+/** What an assistant gives an item, with colours it names (set_colours) as those. In the change's own turn, so they're there. */
+function withStyle<T extends { style?: ShapeStyle } | object>(canvasId: string, given: T): T {
+  const { style } = given as { style?: ShapeStyle };
+  return style ? { ...given, style: withNamed(style, canvases.get(canvasId)?.colours ?? []) } : given;
+}
 
 /** An item of any kind as stored (deleted ones too), with its kind: what the MCP item tools change. */
 type McpItem = {
@@ -2495,6 +2585,7 @@ function refuseFields(
       | "view"
       | "key"
       | "style"
+      | "ownColours"
       | "layout"
       | "points"
       | "curves"
@@ -2512,7 +2603,7 @@ function refuseFields(
     note: ["text", "color"],
     checklist: ["w", "title", "tasks"],
     diagram: ["w", "h", "mermaid"],
-    shape: ["w", "h", "text", "style", "layout", "points", "curves", "closed", "smooth", "corners"],
+    shape: ["w", "h", "text", "style", "ownColours", "layout", "points", "curves", "closed", "smooth", "corners"],
     image: sized,
     video: ["w", "h", "url"],
     widget: ["w", "h", "feed", "view", "key"],
@@ -2725,6 +2816,98 @@ async function relayout(author: string, canvasId: string, before: LaidItem[] | n
 }
 
 // ---------- Named colours (shared/colours.ts) ----------
+
+/** An assistant's change to one of a canvas's named colours: as it was, and as it left it. Null: there was none, or it was deleted. */
+interface ColourStep {
+  before: NamedColour | null;
+  after: NamedColour | null;
+}
+/** The changes to named colours among an assistant's changes, by their steps: those are for items only. */
+const coloursIn = new WeakMap<readonly BatchStep[], ColourStep[]>();
+
+const sameColour = (a: NamedColour | null | undefined, b: NamedColour | null | undefined) => (a ?? null) === (b ?? null) || (!!a && !!b && sameValue(a, b));
+
+/** Saves a canvas's named colours as an assistant's change, or undoing one, leaves them, and tells everyone, with a line in the history for each. */
+async function saveColours(canvas: Canvas, colours: NamedColour[], steps: readonly ColourStep[], author: string): Promise<void> {
+  canvas.colours = colours;
+  await canvases.save(canvas);
+  broadcast({ type: "canvas.upsert", canvas }, canvas.id);
+  broadcastCanvases();
+  for (const { before, after } of steps) {
+    const type = !before ? "colour.added" : !after ? "colour.deleted" : before.value !== after.value ? "colour.changed" : "colour.renamed";
+    await COLOUR_SERVER.record(canvas.id, type, author, (after ?? before)!.name);
+  }
+}
+
+/** Undoes an assistant's changes to named colours, latest first, but for those someone has changed since. Answers how many were, and weren't. */
+async function putColoursBack(canvas: Canvas, steps: readonly ColourStep[], author: string): Promise<{ undone: number; skipped: number }> {
+  let colours = [...canvas.colours];
+  const done: ColourStep[] = [];
+  const left = new Set<string>();
+  for (const { before, after } of [...steps].reverse()) {
+    const now = colours.find((c) => c.id === (after ?? before)!.id);
+    const others = colours.filter((c) => c !== now);
+    // Its name may be another one's by now, or the canvas full.
+    const fits = !before || (others.length < LIMITS.coloursMax && !others.some((c) => sameName(c.name, before.name)));
+    if (!sameColour(now, after) || !fits) {
+      left.add((after ?? before)!.id);
+      continue;
+    }
+    colours = !before ? others : now ? colours.map((c) => (c === now ? before : c)) : [...colours, before];
+    done.push({ before: after, after: before });
+  }
+  if (done.length > 0) await saveColours(canvas, colours, done, author);
+  // One that was changed twice is one.
+  return { undone: new Set(done.map((d) => (d.after ?? d.before)!.id)).size, skipped: left.size };
+}
+
+/** A frame on the canvas, by the id an assistant gives. */
+function requireFrame(canvasId: string, id: string): McpItem & { kind: "shape" } {
+  const found = liveItem(canvasId, id);
+  if (found.kind !== "shape" || found.item.type !== "frame") throw new UserError(`${id} isn't a frame: only a frame has colours of its own.`);
+  return found;
+}
+
+/** A frame's own values as an assistant gives them, by name, as a change to them by id, checked. */
+const ownColoursOf = (given: Record<string, string | null>, colours: readonly NamedColour[]): OwnColoursPatch =>
+  cleanShapeFields({ ownColours: Object.fromEntries(Object.entries(given).map(([name, value]) => [colourNamed(name, colours).id, value])) }, "frame")
+    .ownColours!;
+
+/**
+ * The shapes whose colours an assistant gives a name, each with its new names; `left`: how many aren't, as they're locked, or another
+ * assistant is working on them. What's in a linked copy gets its names from the component.
+ */
+function takersOf(canvas: Canvas, taking: readonly Taking[], colours: readonly NamedColour[]): { takers: Map<StoredShape, Partial<Shape>>; left: number } {
+  const takers = new Map<StoredShape, Partial<Shape>>();
+  const left = new Set<string>();
+  if (taking.length === 0) return { takers, left: 0 };
+  const live = shapes.liveItems(canvas.id);
+  const contents = frameContents(framedItems(canvas.id));
+  const key = actingAs.getStore()?.key;
+  const components = new Set(live.filter((s) => s.component).map((s) => s.id));
+  const following = linkedParts(live.filter((s) => s.copyOf !== null && components.has(s.copyOf)));
+  for (const { colour, replace, in: frame } of taking) {
+    const inside = frame === undefined ? null : new Set([requireFrame(canvas.id, frame).item.id, ...contents.get(frame)!]);
+    for (const shape of live) {
+      if (inside && !inside.has(shape.id)) continue;
+      const copy = following.get(shape.id);
+      const own = copy && Object.values(copy.parts!).find((p) => p.id === shape.id)!.own;
+      const had = takers.get(shape);
+      const fields = COLOUR_FIELDS.filter(
+        (field) =>
+          shape[field] !== null &&
+          replace.includes(shape[field]) &&
+          !nameOf(shape, field, colours) &&
+          had?.[NAME_FIELD[field]] === undefined &&
+          (!own || own.includes(field)),
+      );
+      if (fields.length === 0) continue;
+      if (canvas.lockedItems.includes(shape.id) || (key && claims.heldByOther(canvas.id, [shape.id], key))) left.add(shape.id);
+      else takers.set(shape, { ...had, ...Object.fromEntries(fields.map((field) => [NAME_FIELD[field], colour.id])) });
+    }
+  }
+  return { takers, left: left.size };
+}
 
 /** Gives every shape the colours its names have now, without a line in the history, or its being changed by anyone. */
 async function followColours(author: string, canvasId: string): Promise<void> {
@@ -3021,6 +3204,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         h,
         text,
         style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName },
+        ownColours: f.item.ownColours,
         layout: f.item.layout,
         points: f.item.points,
         curves: f.item.curves,
@@ -3050,7 +3234,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
 async function undoBatch(owner: string, canvasId: string, which: { id?: string; name?: string }): Promise<Undone> {
   const steps = lastBatches.take(canvasId, owner, which);
   if (!steps) throw new UserError("There's nothing of this assistant's to undo here: its last change was undone already, or was over 30 minutes ago.");
-  const result = await undoSteps(owner, canvasId, steps);
+  const result = await undoSteps(owner, canvasId, steps, coloursIn.get(steps));
   if (result.undone > 0) forgetChange(steps); // otherwise its whole answer can still be undone later
   return result;
 }
@@ -3066,7 +3250,12 @@ async function undoAnswer(owner: string, canvasId: string, commentId: string): P
   if (undoing.has(commentId)) throw new UserError("It's being undone already.");
   undoing.add(commentId);
   try {
-    const result = await undoSteps(owner, canvasId, netSteps<McpItem["item"], BatchStep>(changes.flat()));
+    const result = await undoSteps(
+      owner,
+      canvasId,
+      netSteps<McpItem["item"], BatchStep>(changes.flat()),
+      changes.flatMap((c) => coloursIn.get(c) ?? []),
+    );
     if (result.undone > 0 || result.skipped === 0) [...changes].forEach(forgetChange);
     return result;
   } finally {
@@ -3084,9 +3273,21 @@ interface Undone {
   boxes: WorldBox[];
 }
 
-/** Undoes these steps, latest first. */
-const undoSteps = (owner: string, canvasId: string, steps: readonly BatchStep[]): Promise<Undone> =>
-  savingOnce(() => withLayouts(owner, canvasId, () => putBack(owner, canvasId, steps), undefined, true));
+/** Undoes these steps, latest first, and then `colours`, the changes to named colours that came with them. */
+const undoSteps = (owner: string, canvasId: string, steps: readonly BatchStep[], colours: readonly ColourStep[] = []): Promise<Undone> =>
+  savingOnce(() =>
+    withLayouts(
+      owner,
+      canvasId,
+      async () => {
+        const items = await putBack(owner, canvasId, steps);
+        const { undone, skipped } = await putColoursBack(requireCanvas(canvasId), colours, owner);
+        return { ...items, undone: items.undone + undone, skipped: items.skipped + skipped };
+      },
+      undefined,
+      true,
+    ),
+  );
 
 /** Undoing a change to an item of a linked copy: what wasn't its own before follows the component again. */
 function followAgain({ before, after }: BatchStep, current: McpItem): void {
@@ -3507,7 +3708,7 @@ async function summonFromComment(ws: WebSocket, thread: Thread, comment: Comment
 function pinnedView(canvasId: string, objectId: string | null): unknown {
   if (!objectId) return null;
   const found = mcpItem(canvasId, objectId);
-  if (found) return itemView(mcpPublic(found));
+  if (found) return itemView(mcpPublic(found), canvases.get(canvasId)?.colours);
   const kind =
     (videos.find(canvasId, objectId) && "video") ||
     (images.find(canvasId, objectId) && "picture") ||
@@ -3552,7 +3753,7 @@ async function reopenForMention(ws: WebSocket, thread: Thread, author: string): 
 function pinnedText(canvasId: string, objectId: string | null): string | null {
   if (!objectId) return null;
   const found = mcpItem(canvasId, objectId);
-  if (found) return JSON.stringify(itemView(mcpPublic(found)));
+  if (found) return JSON.stringify(itemView(mcpPublic(found), canvases.get(canvasId)?.colours));
   if (assistants.find(canvasId, objectId)) return null; // from when assistants were items: nothing is there now
   return `one of the canvas type's fixed items (id ${objectId}), which your tools can't change`;
 }

@@ -8,9 +8,11 @@ import { type Person, TestServer } from "./testkit.js";
 
 let server: TestServer;
 let token: string;
+let grace: string;
 beforeAll(async () => {
   server = await TestServer.start();
-  token = (await server.tokens({ Ada: "edit" })).Ada!;
+  const tokens = await server.tokens({ Ada: "edit", Grace: "edit" });
+  [token, grace] = [tokens.Ada!, tokens.Grace!];
 }, 60_000);
 afterEach(() => server.clear());
 afterAll(() => server?.stop());
@@ -458,5 +460,187 @@ describe("assistants and named colours", () => {
     const ada = await server.assistant(token);
     const [, page] = await ada.texts("get_frame_html", { canvasId, frameId: of });
     expect(page).toContain("var(--brand)");
+  });
+});
+
+describe("set_colours", () => {
+  type Colours = { colours: { name: string; color: string }[]; named: number; left: number };
+  type Read = { colours: Colours["colours"]; frames: { id: string; colours?: object }[]; shapes: { id: string; style: { fill: string; stroke: string } }[] };
+  /** A page in two colours, and an assistant. */
+  async function page() {
+    const all = await two();
+    const [frame, a, b] = (await add(
+      all.bo,
+      { type: "shape.create", shapeType: "frame", x: 0, y: 0, w: 300, h: 200, text: "Shop" },
+      rect(20, { fill: RED, stroke: BLUE }),
+      rect(100, { fill: "#fe0000" }),
+    )) as [string, string, string];
+    const ada = await server.assistant(token);
+    const set = (args: object) => ada.call("set_colours", { canvasId: all.canvasId, ...args }) as Promise<Colours>;
+    const undo = () => ada.call("undo_last_change", { canvasId: all.canvasId });
+    const shape = async (id: string) => (await now(all.canvasId)).shapes.get(id)!;
+    return { ...all, frame, a, b, ada, set, undo, shape };
+  }
+
+  it("names what has a colour, near shades too, and is undone whole", async () => {
+    const { canvasId, eve, a, b, set, undo, shape } = await page();
+    await eve.settled();
+    const from = eve.mark();
+    const colours = [
+      { name: "Brand", color: RED, replace: [RED, "#FE0000"] },
+      { name: "Line", color: BLUE },
+    ];
+    expect(await set({ colours })).toMatchObject({ colours: [{ name: "Brand", color: RED }, { name: "Line", color: BLUE }], named: 2, left: 0 }); // prettier-ignore
+    await eve.sees("canvas.upsert", (m) => m.canvas.colours.length === 2);
+    await eve.settled();
+    expect(lines(eve, from)).toEqual([
+      ["colour.added", "Brand"],
+      ["colour.added", "Line"],
+    ]);
+    const { colours: made } = (await now(canvasId)).canvas;
+    expect(await shape(a)).toMatchObject({ fill: RED, fillName: made[0]!.id, strokeName: made[1]!.id });
+    expect(await shape(b)).toMatchObject({ fill: RED, fillName: made[0]!.id }); // a near shade becomes it
+    expect(await undo()).toMatchObject({ undone: 4, skipped: 0 });
+    expect((await now(canvasId)).canvas.colours).toEqual([]);
+    expect(await shape(a)).toMatchObject({ fill: RED, fillName: null, strokeName: null });
+    expect(await shape(b)).toMatchObject({ fill: "#fe0000", fillName: null });
+  });
+
+  it("changes, renames and deletes, and undoes only what nobody has changed since", async () => {
+    const { canvasId, bo, a, set, undo, shape } = await page();
+    await set({ colours: [{ name: "Brand", color: RED }, { name: "Line", color: BLUE }] }); // prettier-ignore
+    await set({ colours: [{ name: "brand", color: "#00FF00", newName: "Main" }, { name: "Line", remove: true }] }); // prettier-ignore
+    expect(await shape(a)).toMatchObject({ fill: "#00ff00", stroke: BLUE });
+    const main = (await now(canvasId)).canvas.colours;
+    expect(main).toMatchObject([{ name: "Main", value: "#00ff00" }]);
+    await bo.ask({ type: "colour.put", colour: { ...main[0]!, value: "#123456" } });
+    expect(await undo()).toMatchObject({ undone: 1, skipped: 1 });
+    expect((await now(canvasId)).canvas.colours.map((c) => [c.name, c.value])).toEqual([
+      ["Main", "#123456"],
+      ["Line", BLUE],
+    ]);
+    // Its name is another one's by then: it stays away.
+    await set({ colours: [{ name: "Line", remove: true }] });
+    await bo.ask({ type: "colour.put", colour: { id: "l2", name: "line", value: RED } });
+    expect(await undo()).toMatchObject({ undone: 0, skipped: 1 });
+  });
+
+  it("gives a frame its own values, one by one, and puts back only those", async () => {
+    const { canvasId, bo, ada, frame, a, set, undo, shape } = await page();
+    await set({ colours: [{ name: "Brand", color: RED }, { name: "Line", color: BLUE }] }); // prettier-ignore
+    expect(await set({ frames: [{ frame, colours: { brand: "#475569" } }] })).toMatchObject({ named: 0 });
+    expect(await shape(a)).toMatchObject({ fill: "#475569", stroke: BLUE });
+    const read = (await ada.call("get_canvas", { canvasId })) as Read;
+    expect(read.colours).toEqual([{ name: "Brand", color: RED }, { name: "Line", color: BLUE }]); // prettier-ignore
+    expect(read.frames[0]!.colours).toEqual({ Brand: "#475569" });
+    expect(read.shapes.find((s) => s.id === a)!.style).toMatchObject({ fill: "Brand", stroke: "Line" });
+    const line = (await now(canvasId)).canvas.colours[1]!.id;
+    await bo.ask({ type: "shape.update", shapeId: frame, ownColours: { [line]: "#ffff00" } });
+    expect(await undo()).toMatchObject({ undone: 1, skipped: 0 });
+    expect(await shape(a)).toMatchObject({ fill: RED, stroke: "#ffff00" });
+    // Taken away, and put back.
+    await set({ frames: [{ frame, colours: { Line: null } }] });
+    expect((await shape(frame)).ownColours).toBeNull();
+    await undo();
+    expect((await shape(frame)).ownColours).toEqual({ [line]: "#ffff00" });
+  });
+
+  it("leaves what's locked or in a linked copy, keeps to a frame, and takes no name off", async () => {
+    const { canvasId, bo, frame, a, b, set, shape } = await page();
+    const [outside] = (await add(bo, rect(900, { fill: RED }))) as [string];
+    await bo.ask({ type: "component.make", shapeId: frame });
+    const answer = await bo.ask({ type: "component.copy", copies: [{ shapeId: frame, x: 2000, y: 0 }] });
+    const copyId = (answer as { items: { item: Shape }[] }).items.find(({ item }) => item.copyOf)!.item.id;
+    await bo.ask({ type: "items.flags", items: [{ id: b, locked: true }] });
+    expect(await set({ colours: [{ name: "Brand", color: RED, replace: [RED, "#fe0000"], in: frame }] })).toMatchObject({ named: 1, left: 1 });
+    expect((await shape(outside)).fillName).toBeNull();
+    expect((await shape(b)).fill).toBe("#fe0000");
+    const { shapes } = await now(canvasId);
+    const part = shapes.get(shapes.get(copyId)!.parts![a]!.id)!;
+    expect(part).toMatchObject({ fill: RED, fillName: (await shape(a)).fillName });
+    expect(shapes.get(copyId)!.parts![a]!.own).toEqual([]);
+    expect(await set({ colours: [{ name: "Alarm", color: RED }] })).toMatchObject({ named: 1 }); // the one outside
+    expect((await shape(a)).fillName).toBe(part.fillName);
+  });
+
+  it("leaves what another assistant is working on, and what a colour that has a name already only looks like", async () => {
+    const { canvasId, bo, frame, a, b, set, shape } = await page();
+    await (await server.assistant(grace)).call("claim_items", { canvasId, itemIds: [a] });
+    expect(await set({ colours: [{ name: "Brand", color: RED, replace: [RED, "#fe0000"] }] })).toMatchObject({ named: 1, left: 1 });
+    expect((await shape(a)).fillName).toBeNull();
+    await bo.ask({ type: "shape.update", shapeId: a, fill: "#00ff00" });
+    expect(await set({ colours: [{ name: "Brand", color: "#00ff00" }] })).toMatchObject({ named: 0, left: 0 });
+    expect((await shape(b)).fill).toBe("#00ff00");
+    // A linked copy's part is its component's to name.
+    await bo.ask({ type: "component.make", shapeId: frame });
+    await bo.ask({ type: "component.copy", copies: [{ shapeId: frame, x: 2000, y: 0 }] });
+    await bo.ask({ type: "shape.update", shapeId: b, stroke: "#abcdef" });
+    expect(await set({ colours: [{ name: "Line", color: "#abcdef" }] })).toMatchObject({ named: 1 });
+  });
+
+  it("changes nothing when any of it is wrong", async () => {
+    const { canvasId, bo, frame, a, set } = await page();
+    const good = { name: "Brand", color: RED };
+    const why = (args: object) => set(args).then(() => "nothing", (err: Error) => err.message); // prettier-ignore
+    expect(await why({})).toContain("Say which colours");
+    expect(await why({ colours: [good, { name: "Line" }] })).toContain("There's no colour called Line yet: give its color");
+    expect(await why({ colours: [good, { name: "Line", color: "blue" }] })).toContain("like #3b82f6");
+    expect(await why({ colours: [good, { name: "Ink", color: BLUE, newName: "brand" }] })).toContain("called Brand already");
+    expect(await why({ colours: [good, { name: "Line", remove: true }] })).toContain("only Brand");
+    expect(await why({ colours: [good, { ...good, name: "Ink", in: a }] })).toContain("isn't a frame");
+    expect(await why({ colours: [good], frames: [{ frame, colours: { Ink: RED } }] })).toContain("no colour called Ink");
+    expect(await why({ colours: [good], frames: [{ frame, colours: { Brand: "blue" } }] })).toContain("must be a colour like");
+    expect(await why({ colours: [good], frames: [{ frame: "gone", colours: { Brand: RED } }] })).toContain("no item with the id gone");
+    await bo.ask({ type: "items.flags", items: [{ id: frame, locked: true }] });
+    expect(await why({ colours: [good], frames: [{ frame, colours: { Brand: BLUE } }] })).toContain("locked");
+    expect((await now(canvasId)).canvas.colours).toEqual([]);
+    await (await server.person("Olga", canvasId)).ask({ type: "canvas.lock", canvasId, locked: true });
+    expect(await why({ colours: [good] })).toContain("locked");
+  });
+
+  it("makes names work wherever a shape's colour goes", async () => {
+    const { canvasId, ada, frame, a, set, undo, shape } = await page();
+    await set({ colours: [{ name: "Brand", color: RED }, { name: "Paper", color: "#fffaf0" }] }); // prettier-ignore
+    const id = async (name: string) => (await now(canvasId)).canvas.colours.find((c) => c.name === name)!.id;
+    const paper = await id("Paper");
+    const updated = await ada.call("update_item", { canvasId, itemId: a, style: { fill: "paper", stroke: null } });
+    expect(updated).toMatchObject({ item: { style: { fill: "Paper", stroke: null } } });
+    expect(await shape(a)).toMatchObject({ fill: "#fffaf0", fillName: paper });
+    await undo();
+    expect(await shape(a)).toMatchObject({ fill: RED, fillName: await id("Brand") });
+    const one = (await ada.call("add_item", { canvasId, kind: "shape", x: 700, y: 0, style: { fill: "Brand" } })) as { item: { id: string } };
+    expect(await shape(one.item.id)).toMatchObject({ fill: RED, fillName: await id("Brand") });
+    const more = (await ada.call("add_items", { canvasId, items: [{ kind: "shape", x: 800, y: 0, text: "Hi", style: { textColor: "Paper" } }] })) as {
+      items: { id: string }[];
+    };
+    expect(await shape(more.items[0]!.id)).toMatchObject({ textColor: "#fffaf0", textColorName: paper });
+    await expect(ada.call("update_item", { canvasId, itemId: a, style: { fill: "Red" } })).rejects.toThrow(
+      "There's no colour called Red on this canvas, only Brand, Paper. Give a colour like #3b82f6, or add the name with set_colours first.",
+    );
+    await ada.call("make_component", { canvasId, itemId: frame });
+    await ada.call("add_linked_copies", { canvasId, copies: [{ component: frame, x: 3000, y: 0, changes: [{ item: a, fill: "Paper" }] }] });
+    const { shapes } = await now(canvasId);
+    const copy = [...shapes.values()].find((s) => s.copyOf === frame)!;
+    expect(shapes.get(copy.parts![a]!.id)).toMatchObject({ fill: "#fffaf0", fillName: paper });
+  });
+
+  it("gives copies of a frame colours of their own", async () => {
+    const { canvasId, ada, frame, a, set, undo } = await page();
+    await set({ colours: [{ name: "Brand", color: RED }] });
+    const copies = [{ name: "Calm", colours: { Brand: "#475569" } }, { name: "Fresh", colours: { brand: "#16a34a" }, changes: [{ item: a, style: { stroke: "Brand" } }] }]; // prettier-ignore
+    const made = (await ada.call("copy_frame", { canvasId, frame, copies })) as { copies: { items: { id: string; of: string }[] }[] };
+    const { shapes } = await now(canvasId);
+    const button = (i: number) => shapes.get(made.copies[i]!.items.find((x) => x.of === a)!.id)!;
+    expect(button(0)).toMatchObject({ fill: "#475569", stroke: BLUE });
+    expect(button(1)).toMatchObject({ fill: "#16a34a", stroke: "#16a34a" });
+    expect(shapes.get(a)!.fill).toBe(RED);
+    await expect(ada.call("copy_frame", { canvasId, frame, copies: [{ name: "X", colours: { Ink: RED } }] })).rejects.toThrow("no colour called Ink");
+    await undo();
+    expect((await now(canvasId)).shapes.size).toBe(3);
+    // On top of those the frame has.
+    await set({ colours: [{ name: "Line", color: BLUE }], frames: [{ frame, colours: { Line: "#ffff00" } }] });
+    await ada.call("copy_frame", { canvasId, frame, copies: [{ name: "Calm", colours: { Brand: "#475569" } }] });
+    const own = [...(await now(canvasId)).shapes.values()].find((s) => s.text === "Calm")!.ownColours!;
+    expect(Object.values(own).sort()).toEqual(["#475569", "#ffff00"]);
   });
 });

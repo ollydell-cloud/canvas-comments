@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 import { ASSISTANT_TOOLS, assistantTools, changeSummary } from "./assistantTools.js";
-import type { CanvasTool, ToolResult } from "./mcp.js";
+import { type CanvasTool, readTools, type ToolResult, writeTools } from "./mcp.js";
+import { DEFAULT_CONTEXT, describedTools, toolsMax } from "./ollama.js";
 
 const ok = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 
@@ -72,4 +73,11 @@ describe("changeSummary", () => {
       "On this canvas, it added an item (2 times), moved items and replied.",
     );
   });
+});
+
+it("the tools are short enough for an Ollama with the default room: over it, it can't change a canvas any more", () => {
+  const ctx = { data: {}, writes: {}, origin: "" } as unknown as Parameters<typeof writeTools>[0] & Parameters<typeof readTools>[0];
+  const tools = assistantTools([...readTools(ctx), ...writeTools(ctx, "Someone with a long name", "edit")], "c", () => true);
+  expect(tools).toHaveLength(ASSISTANT_TOOLS.length);
+  expect(JSON.stringify(describedTools(tools)).length).toBeLessThanOrEqual(toolsMax(DEFAULT_CONTEXT));
 });
