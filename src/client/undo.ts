@@ -24,7 +24,7 @@ import type {
   NamedColour,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
-import { COLOUR_FIELDS, NAME_FIELD, sameField, withoutName } from "../shared/colours.js";
+import { COLOUR_FIELDS, NAME_FIELD, type OwnColours, patchTo, sameField, withoutName } from "../shared/colours.js";
 import { type Kind, type Link, linkOf, ownFieldsOf, withNames } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
@@ -165,8 +165,11 @@ const ownKeys = (values: object): OwnField[] => [...new Set(Object.keys(values).
 const ownValues = ({ own = {}, follow = [] }: OwnChange): OwnValues => ({ ...own, ...Object.fromEntries(follow.map((key) => [key, null])) });
 const valueOf = ({ item }: AddedItem, key: string): unknown => (item as unknown as Record<string, unknown>)[key];
 /** Those of these values that an item doesn't have now. */
-const ownDiffering = (found: AddedItem, values: OwnValues): OwnValues =>
-  Object.fromEntries(Object.entries(values).filter(([key]) => !sameField(withoutName(key), found.item, values)));
+const ownDiffering = (found: AddedItem, values: OwnValues): OwnValues => {
+  const { ownColours, ...rest } = Object.fromEntries(Object.entries(values).filter(([key]) => !sameField(withoutName(key), found.item, values))) as OwnValues;
+  // A change to those it has now.
+  return { ...rest, ...(ownColours !== undefined && { ownColours: patchTo((found.item as Shape).ownColours, ownColours as OwnColours | null) }) };
+};
 
 /** What takes an item's words, colours and width back to how they are now, its own or not. */
 function ownNow(link: Link, found: AddedItem, keys: readonly OwnField[]): OwnChange & { was: OwnValues } {
@@ -216,11 +219,12 @@ const withBothOfColours = (shape: Shape, fields: ShapeFields): ShapeFields => {
 };
 /** A shape's fields that differ from `fields`: a path's points and curves are compared one by one, and go together. */
 const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
-  const { points, curves = null, ...rest } = withBothOfColours(shape, fields);
+  const { points, curves = null, ownColours, ...rest } = withBothOfColours(shape, fields);
+  const own = Object.entries(ownColours ?? {}).filter(([id, value]) => (shape.ownColours?.[id] ?? null) !== value);
   for (const key of COLOUR_FIELDS) if (key in rest && sameField(key, shape, rest)) for (const k of [key, NAME_FIELD[key]] as const) delete rest[k];
   const same = points === undefined || JSON.stringify([points, curves]) === JSON.stringify([shape.points, shape.curves]);
   const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => COLOUR_FIELDS.includes(withoutName(key) as never)));
-  return { ...differing(shapeView(shape), rest), ...colours, ...(!same && { points, curves }) };
+  return { ...differing(shapeView(shape), rest), ...colours, ...(own.length > 0 && { ownColours: Object.fromEntries(own) }), ...(!same && { points, curves }) };
 };
 
 /** The parts of a picture a step can set: not its file. */
@@ -639,7 +643,12 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "imageDelete", imageId: step.imageId };
     case "shape": {
       const shape = state.shapes.get(step.shapeId);
-      return shape ? { ...step, fields: currentOf(shapeView(shape), withBothOfColours(shape, withBothCoordinates(shape, step.fields))) } : null;
+      if (!shape) return null;
+      const fields = currentOf(shapeView(shape), withBothOfColours(shape, withBothCoordinates(shape, step.fields)));
+      if (!step.fields.ownColours) return { ...step, fields };
+      // Only the ones the step sets: someone else may have changed others in the same frame.
+      const own = Object.keys(step.fields.ownColours).map((id) => [id, shape.ownColours?.[id] ?? null]);
+      return { ...step, fields: { ...fields, ownColours: Object.fromEntries(own) } };
     }
     case "layout": {
       const frame = state.shapes.get(step.shapeId);
@@ -844,7 +853,9 @@ export function undoFor(msg: Change, state: State): Entry | null {
                       ? "move shape"
                       : "z" in fields
                         ? "layer order"
-                        : "shape style";
+                        : "ownColours" in fields
+                          ? "frame colours"
+                          : "shape style";
       return step && { step, label };
     }
     case "component.make":

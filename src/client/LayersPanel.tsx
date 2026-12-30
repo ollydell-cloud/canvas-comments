@@ -53,6 +53,7 @@ export function LayersPanel({
   onAddCopy,
   colours,
   colourUses,
+  coloursInFrames,
   onColour,
   onDeleteColour,
   onClose,
@@ -106,7 +107,7 @@ export function LayersPanel({
         <CloseButton label="Close layers" onClick={onClose} />
       </div>
       {components.length > 0 && <ComponentList components={components} readOnly={readOnly} onSelect={onSelect} onAddCopy={onAddCopy} />}
-      {colours.length > 0 && <ColourList {...{ colours, colourUses, onColour, onDeleteColour, readOnly }} />}
+      {colours.length > 0 && <ColourList {...{ colours, colourUses, coloursInFrames, onColour, onDeleteColour, readOnly }} />}
       {rows.length === 0 ? (
         <p className="px-3 py-4 text-muted">Nothing here yet. What you add to the canvas is listed here, front first.</p>
       ) : (

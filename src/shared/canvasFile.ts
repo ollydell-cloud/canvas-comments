@@ -1,4 +1,4 @@
-import { byName, COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, nameOf } from "./colours.js";
+import { byName, COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, nameOf, patched } from "./colours.js";
 import { keptFile, PENDING_ASSET } from "./modelLibrary.js";
 import {
   type AddedItem,
@@ -20,7 +20,7 @@ import {
  */
 export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
 /** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
-export const CANVAS_FILE_VERSION = 2; // 2: named colours, and only a file with them has it
+export const CANVAS_FILE_VERSION = 3; // 2: named colours; 3: a frame's own values for them. A file has the lowest that says what's in it
 export const CANVAS_FILE_ENDING = ".canvas.json";
 
 export type FileKind = AddedItem["kind"];
@@ -46,7 +46,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   checklist: ["x", "y", "w", "title", "tasks"],
   diagram: ["x", "y", "w", "h", "source"],
   shape:
-    "type x y w h rotation text fill fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves closed layout ownSizes component copyOf parts".split(
+    "type x y w h rotation text fill fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves closed layout ownSizes ownColours component copyOf parts".split(
       " ",
     ),
   image: ["x", "y", "w", "h", "file", "name"],
@@ -62,6 +62,7 @@ const LEFT_OUT = new Set([
   "closed",
   "layout",
   "ownSizes",
+  "ownColours",
   "component",
   "copyOf",
   "parts",
@@ -101,7 +102,7 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
   return {
     document: {
       format: CANVAS_FILE_FORMAT,
-      version: colours.length > 0 ? CANVAS_FILE_VERSION : 1,
+      version: items.some((i) => "ownColours" in i) ? 3 : colours.length > 0 ? 2 : 1,
       name: canvas.name,
       canvas: { template, background, wallpaper, grid, snap, ...(colours.length > 0 && { colours }) },
       items,
@@ -111,8 +112,10 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
 }
 
 /** A shape's named colours, without those that have been deleted. */
-const namesIn = (shape: Shape, colours: readonly NamedColour[]) =>
-  Object.fromEntries(COLOUR_FIELDS.map((key) => [NAME_FIELD[key], nameOf(shape, key, colours)?.id ?? null]));
+const namesIn = (shape: Shape, colours: readonly NamedColour[]) => ({
+  ...Object.fromEntries(COLOUR_FIELDS.map((key) => [NAME_FIELD[key], nameOf(shape, key, colours)?.id ?? null])),
+  ownColours: patched(null, Object.fromEntries(Object.entries(shape.ownColours ?? {}).filter(([id]) => colours.some((c) => c.id === id)))),
+});
 
 /** A shape's links to other items, without those that aren't in the file: a copy whose component has gone is an ordinary frame there. */
 function linksIn(

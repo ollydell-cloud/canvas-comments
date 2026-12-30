@@ -1,16 +1,16 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useState } from "react";
 import { byName, sameName } from "../shared/colours.js";
 import { LIMITS, type NamedColour } from "../shared/protocol.js";
+import { ColourSquare } from "./ColourSquare.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { Tooltip } from "./Tooltip.js";
-
-/** How long a colour being tried out rests before it's sent, as in the shape editor. */
-const SEND_AFTER_MS = 300;
 
 export interface ColourListProps {
   /** The canvas's named colours, and how many shapes use each, by its id. */
   colours: readonly NamedColour[];
   colourUses: ReadonlyMap<string, number>;
+  /** The ids of those that some frame has a value of its own for. */
+  coloursInFrames: ReadonlySet<string>;
   /** Changes one; changes with the same merge key are undone together. */
   onColour: (colour: NamedColour, use?: undefined, merge?: string) => Promise<unknown> | null;
   onDeleteColour: (id: string) => void;
@@ -18,7 +18,7 @@ export interface ColourListProps {
 }
 
 /** The canvas's named colours above the layers: change one here, and everything that uses it changes. */
-export function ColourList({ colours, colourUses, onColour, onDeleteColour, readOnly }: ColourListProps) {
+export function ColourList({ colours, colourUses, coloursInFrames, onColour, onDeleteColour, readOnly }: ColourListProps) {
   const [deleting, setDeleting] = useState<NamedColour | null>(null);
   const uses = deleting ? (colourUses.get(deleting.id) ?? 0) : 0;
   return (
@@ -31,6 +31,7 @@ export function ColourList({ colours, colourUses, onColour, onDeleteColour, read
             colour={colour}
             uses={colourUses.get(colour.id) ?? 0}
             isTaken={(name) => colours.some((c) => c.id !== colour.id && sameName(c.name, name))}
+            inFrames={coloursInFrames.has(colour.id)}
             readOnly={readOnly}
             onChange={onColour}
             onDelete={() => (colourUses.get(colour.id) ? setDeleting(colour) : onDeleteColour(colour.id))}
@@ -53,12 +54,11 @@ export function ColourList({ colours, colourUses, onColour, onDeleteColour, read
   );
 }
 
-let sessions = 0;
-
 function ColourRow({
   colour,
   uses,
   isTaken,
+  inFrames,
   readOnly,
   onChange,
   onDelete,
@@ -66,34 +66,11 @@ function ColourRow({
   colour: NamedColour;
   uses: number;
   isTaken: (name: string) => boolean;
+  inFrames: boolean;
   readOnly: boolean;
   onChange: ColourListProps["onColour"];
   onDelete: () => void;
 }) {
-  const [value, setValue] = useState<string | null>(null);
-  const pending = useRef<{ value: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-  const [merge] = useState(() => `colour-${++sessions}`);
-
-  const send = () => {
-    const p = pending.current;
-    if (!p) return;
-    clearTimeout(p.timer);
-    pending.current = null;
-    // It shows what was picked until the server has it, unless something newer is on its way.
-    const done = () => pending.current ?? setValue(null);
-    const sent = onChange({ ...colour, value: p.value }, undefined, merge);
-    if (!sent) done();
-    else void sent.catch(() => {}).finally(done);
-  };
-  const pick = (picked: string) => {
-    setValue(picked);
-    if (pending.current) clearTimeout(pending.current.timer);
-    pending.current = { value: picked, timer: setTimeout(send, SEND_AFTER_MS) };
-  };
-  // Closing sends what's waiting.
-  const flush = useEffectEvent(send);
-  useEffect(() => () => flush(), []);
-
   /** Renames it, or puts the old name back in the box if it can't be that. */
   const rename = (box: HTMLInputElement) => {
     const name = box.value.replace(/\s+/g, " ").trim();
@@ -103,21 +80,14 @@ function ColourRow({
 
   return (
     <li className="group flex h-8 items-center gap-2 rounded-md pl-2 hover:bg-bg [@media(hover:none)]:h-10">
-      <Tooltip side="bottom" label={readOnly ? (value ?? colour.value) : "Change it everywhere"}>
-        <label
-          className={`relative size-5 shrink-0 rounded-md border border-line focus-within:ring-2 focus-within:ring-accent ${readOnly ? "" : "cursor-pointer"}`}
-          style={{ backgroundColor: value ?? colour.value }}
-        >
-          <input
-            type="color"
-            aria-label={`Change ${colour.name} everywhere`}
-            disabled={readOnly}
-            className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-default"
-            value={value ?? colour.value}
-            onChange={(e) => pick(e.target.value.toLowerCase())}
-          />
-        </label>
-      </Tooltip>
+      <ColourSquare
+        value={colour.value}
+        name={`Change ${colour.name} everywhere`}
+        label="Change it everywhere"
+        detail={inFrames ? "But in frames with their own" : undefined}
+        disabled={readOnly}
+        onPick={(value, merge) => onChange({ ...colour, value }, undefined, merge)}
+      />
       {readOnly ? (
         <span className="min-w-0 flex-1 truncate">{colour.name}</span>
       ) : (

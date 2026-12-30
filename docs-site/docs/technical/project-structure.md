@@ -42,7 +42,7 @@ sidebar_label: Project structure
 │   │   ├── pageItems.ts       A web page as items (Add a web page): pageItems(), and finding rows and columns; pageItems.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
-│   │   ├── colours.ts         Named colours: which field has the name of which colour, what a shape's colours should be, when it loses a name; colours.test.ts beside it
+│   │   ├── colours.ts         Named colours: which field has the name of which colour, what a shape's colours should be, when it loses a name, a frame's own values; colours.test.ts beside it
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
 │   │   ├── canvasFile.ts      A canvas as a file: its format and version, FILE_FIELDS (what's kept of each kind), and writing it as text
 │   │   ├── components.test.ts Tests for them, with random changes and undos
@@ -251,6 +251,8 @@ sidebar_label: Project structure
 │       ├── HistoryPanel.tsx   The canvas's history, in a panel on the right
 │       ├── ModelBrowser.tsx   The 3D model library: search, categories and a picture of each model
 │       ├── ColourChoice.tsx   A choice of colours in the shape editor: named ones, ordinary ones, any; and Name this colour
+│       ├── ColourSquare.tsx   A named colour as a square with the browser's colour picker, sent when it rests
+│       ├── FrameColours.tsx   A frame's own values for the named colours in it
 │       ├── ColourList.tsx     The named colours in the layers panel: change, rename, delete
 │       ├── ShapeEditor.tsx    The selected shape's colours, outline, corners and angle
 │       ├── ModelEditor.tsx    The selected 3D model's colour, finish and shape (stretch, pinch, bulge, twist)

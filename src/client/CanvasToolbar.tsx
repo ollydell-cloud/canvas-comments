@@ -89,6 +89,8 @@ interface ContextProps {
   /** Opens or closes the shape editor for the selected shape. */
   onEditShapeLook: () => void;
   editingShapeLook: boolean;
+  /** The selected frame has named colours in it, which it can have values of its own for: the editor is for those. */
+  frameHasColours: boolean;
   /** Opens the link dialog for the selected video. */
   onChangeVideo: () => void;
   /** The highlighter's colour, shown when no stroke is selected. */
@@ -518,6 +520,7 @@ export function ContextToolbar({
   onPenFinish,
   onEditShapeLook,
   editingShapeLook,
+  frameHasColours,
   onChangeVideo,
   highlighterColor,
   onHighlighterColor,
@@ -725,6 +728,7 @@ export function ContextToolbar({
           onCurve={onCurveShape}
           onEditLook={onEditShapeLook}
           editingLook={editingShapeLook}
+          frameHasColours={frameHasColours}
           disabled={disabled}
         />
       ) : selectedImage ? (
@@ -1115,6 +1119,7 @@ function ShapeOptions({
   onCurve,
   onEditLook,
   editingLook,
+  frameHasColours,
   disabled,
 }: {
   shape: Shape;
@@ -1131,6 +1136,7 @@ function ShapeOptions({
   /** Opens or closes the shape editor (ShapeEditor.tsx). */
   onEditLook: () => void;
   editingLook: boolean;
+  frameHasColours: boolean;
   /** A frame's auto-layout, or none. */
   onLayout: (layout: FrameLayout | null) => void;
   component: ComponentOptions | null;
@@ -1190,6 +1196,24 @@ function ShapeOptions({
         <div role="radiogroup" aria-label="Fill" className="flex items-center">
           {swatches("fill", "Default fill", SHAPE_FILLS)}
         </div>
+        {frameHasColours && (
+          <Tooltip label="Colours in this frame" detail="Its own values for named colours">
+            <button
+              className={BUTTON}
+              onClick={onEditLook}
+              aria-label="Colours in this frame"
+              aria-pressed={editingLook}
+              aria-haspopup="dialog"
+              disabled={disabled}
+            >
+              <svg className="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <circle cx="12" cy="8.5" r="4.7" />
+                <circle cx="8.5" cy="14.8" r="4.7" />
+                <circle cx="15.5" cy="14.8" r="4.7" />
+              </svg>
+            </button>
+          </Tooltip>
+        )}
         <span className="mx-1 h-6 w-px bg-line" />
         {/* A linked copy's layout is its component's. */}
         {!isLinked && (

@@ -2110,9 +2110,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **Deleting changes nothing on the canvas:** what used the name keeps its colour. Asking for one to use instead is a question most people have no answer to.
 - **Only shapes, text, lines and frames.** Notes and highlights have a few colours on purpose, and 3D models have materials.
 
-**Cost:** A change goes over all the canvas's shapes, at most 1,000. The names are the canvas's, so two canvases for one brand have a list each. A colour can't yet differ from one frame to another by the same name, which versions of a design will want.
+**Cost:** A change goes over all the canvas's shapes, at most 1,000. The names are the canvas's, so two canvases for one brand have a list each. A colour could at first not differ from one frame to another by the same name; decision 177 changed that.
 
-**Revisit when:** people want the same page in two sets of colours (values of a frame's own), assistants should set and use names (they see only the real colours for now), or teams ask for one list for several canvases.
+**Revisit when:** assistants should set and use names (they see only the real colours for now), or teams ask for one list for several canvases.
+
+### 177. A frame's own values for named colours
+
+**Decision:** A frame can have values of its own for the canvas's named colours. What's in it takes those of the nearest frame that has one, or else the canvas's. How: `docs-site/docs/technical/canvas.md`, Named colours.
+
+**Why:**
+- **Versions of a design need it.** With one value for the whole canvas, changing Brand in one version changes them all.
+- **No sets to manage.** Figma and pen.dev have named sets of values (light, dark), and a frame picks one. Here the frame has the values itself, which is one thing less to learn, and it's all that a few versions beside each other need.
+- **By where things are, as for all that frames do** (decision 146): dragging something into a version gives it that version's colours. That's also why the colours are worked out last, after layouts and linked copies.
+- **Shown only where it's of use:** the button is there for a frame with named colours in it.
+- **Changed one by one in `shape.update`,** not as a whole, so two people changing different colours of a frame both keep theirs, and each undoes only their own.
+
+**Cost:** The same colour set for three frames is set three times. A change goes through which item is in which frame, once any frame has values of its own.
+
+**Revisit when:** people give many frames the same values, such as a dark version of every page.
 
 ## Not done yet
 

@@ -17,7 +17,7 @@ import {
   withLinks,
 } from "./components.js";
 import { PENDING_ASSET } from "./modelLibrary.js";
-import { offNames, recoloured, withoutName } from "./colours.js";
+import { COLOUR_FIELDS, coloursAt, NAME_FIELD, offNames, patched, recoloured, withoutName } from "./colours.js";
 import { frameContents, framesOf } from "./frames.js";
 import { byLayer } from "./layers.js";
 import { type AddedItem, type FrameLayout, type NamedColour, type OwnField, type Shape } from "./protocol.js";
@@ -44,6 +44,7 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   fillName: null,
   strokeName: null,
   textColorName: null,
+  ownColours: null,
   layout: null,
   ownSizes: null,
   points: null,
@@ -150,12 +151,16 @@ class Board {
   settle(): void {
     for (let n = 0; n < 12; n++) {
       const laid = this.boxes();
-      // As the server does, before linked copies follow.
-      for (const s of this.shapes()) this.set(s.id, recoloured(s, this.colours) ?? {});
-      if (!this.follow()) return;
+      if (!this.follow()) return this.recolour();
       this.layOut(laid);
     }
     throw new Error("It doesn't settle.");
+  }
+
+  /** As the server does, once all is where it ends up. */
+  private recolour(): void {
+    const at = coloursAt(this.colours, this.shapes(), framesOf(this.boxes()));
+    for (const s of this.shapes()) this.set(s.id, recoloured(s, at(s.id)) ?? {});
   }
 
   private layOut(before: LaidItem[]): void {
@@ -196,12 +201,15 @@ class Board {
   /** What an item of a component looks like, from its corner, and the same of the item of a copy. `placed`: not in a copy with its own width. */
   private looks(s: Shape, corner: Shape, own: readonly OwnField[], placed: boolean) {
     const { x, y, w, h, type, rotation, strokeWidth, radius, fontSize, layout } = s;
-    const words = Object.fromEntries(
+    const words: Record<string, unknown> = Object.fromEntries(
       ["text", "fill", "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
         key,
         own.includes(withoutName(key) as OwnField) ? "its own" : s[key as keyof Shape],
       ]),
     );
+    // The same name can be another colour where a copy is.
+    for (const key of COLOUR_FIELDS) if (s[NAME_FIELD[key]] && !own.includes(key)) words[key] = "its name's";
+    if (!own.includes("ownColours")) words.ownColours = s.ownColours;
     const place = placed && { x: Math.round((x - corner.x) * 10), y: Math.round((y - corner.y) * 10), w, h };
     return { ...place, type, rotation, strokeWidth, radius, fontSize, layout, ...words };
   }
@@ -210,6 +218,15 @@ class Board {
   check(): void {
     const parts = new Set<string>();
     const { contents } = this.on();
+    // Every colour from a name is what the nearest frame with a value for it says, or else the canvas.
+    const owner = framesOf(this.boxes());
+    for (const s of this.shapes()) {
+      const canvas = this.colours.find((c) => c.id === s.fillName);
+      if (!canvas) continue;
+      let f: string | undefined = s.id;
+      while (f !== undefined && !this.get(f).ownColours?.[canvas.id]) f = owner.get(f);
+      expect(s.fill).toBe(f === undefined ? canvas.value : this.get(f).ownColours![canvas.id]);
+    }
     for (const copy of this.shapes().filter((s) => s.copyOf !== null && contents.has(s.copyOf))) {
       const of = this.get(copy.copyOf!);
       const originals = [of, ...this.inside(of.id)];
@@ -581,7 +598,13 @@ describe("components, changed at random", () => {
           board.settle();
           return true;
         });
-      } else if (kind < 0.35 && only) set(item, { text: `Said ${n}` });
+      } else if (kind < 0.345) {
+        // A frame gets a colour of its own for a name, or gives it up.
+        const id = pick(["card", "button", "page", ...copies.map((c) => c.id)]);
+        const now = board.get(id).ownColours;
+        const name = pick(names);
+        set(id, { ownColours: patched(now, { [name]: now?.[name] ? null : plain() }) });
+      } else if (kind < 0.36 && only) set(item, { text: `Said ${n}` });
       else if (kind < 0.35) set(item, item === "card" ? { w: 300 + some(60) } : { w: 20 + some(200), h: 20 + some(60) });
       else if (kind < 0.4) set("card", { w: 250 + some(200), h: 200 + some(200) });
       else if (kind < 0.5) set(item, { ...colour(), text: `Words ${n}` });

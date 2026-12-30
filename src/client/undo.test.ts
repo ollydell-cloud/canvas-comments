@@ -705,6 +705,7 @@ describe("shapes", () => {
     fillName: null,
     strokeName: null,
     textColorName: null,
+    ownColours: null,
     z: 0,
     createdBy: "Ann",
     createdAt: at,
@@ -847,6 +848,37 @@ describe("shapes", () => {
     expect(messageFor(undo, on(shape({ fill: "#ff0000" })))).toMatchObject({ fillName: "brand" });
     // Taking a name off a colour that stays is undone too.
     expect(undoFor({ type: "shape.update", shapeId: "s1", fillName: null }, named())!.step).toEqual(undo);
+  });
+
+  it("undoes a frame's own value for a named colour, and leaves its others as they are by then", () => {
+    const framed = (ownColours: Record<string, string> | null) => on(shape({ type: "frame", ownColours }));
+    const undo = undoFor({ type: "shape.update", shapeId: "s1", ownColours: { b: "#0000ff" } }, framed(null))!;
+    expect(undo).toEqual({ step: { kind: "shape", shapeId: "s1", fields: { ownColours: { b: null } } }, label: "frame colours" });
+    const since = framed({ b: "#0000ff", i: "#222222" });
+    expect(messageFor(undo.step, since)).toEqual({ type: "shape.update", shapeId: "s1", ownColours: { b: null } });
+    expect(messageFor(undo.step, framed({ i: "#222222" }))).toBe("unchanged");
+    expect(inverse(undo.step, since)).toEqual({ kind: "shape", shapeId: "s1", fields: { ownColours: { b: "#0000ff" } } });
+  });
+
+  it("undoes a linked copy's own values, and a reset of them", () => {
+    const withOwn = (own: OwnField[], ownColours: Record<string, string> | null, component = true) => {
+      const all = linked([], "Plan", component);
+      const copy = all.shapes.get("copy")!;
+      (all.shapes as Map<string, Shape>).set("copy", { ...copy, ownColours, parts: { ...copy.parts, card: { id: "copy", own } } });
+      return all;
+    };
+    const undo = undoFor({ type: "shape.update", shapeId: "copy", ownColours: { b: "#0000ff" } }, withOwn([], null))!.step;
+    expect(messageFor(undo, withOwn(["ownColours"], { b: "#0000ff" }))).toMatchObject({
+      type: "component.own",
+      parts: [{ id: "copy", follow: ["ownColours"] }],
+    });
+    expect(messageFor(undo, withOwn(["ownColours"], { b: "#0000ff" }, false))).toMatchObject({ type: "shape.update", ownColours: { b: null } });
+    const reset = undoFor(
+      { type: "component.own", shapeId: "copy", parts: [{ id: "copy", follow: ["ownColours"] }] },
+      withOwn(["ownColours"], { b: "#0000ff" }),
+    )!;
+    // The component's own by then goes, as the copy's had only the one.
+    expect(messageFor(reset.step, withOwn([], { i: "#222222" }))).toMatchObject({ parts: [{ id: "copy", own: { ownColours: { i: null, b: "#0000ff" } } }] });
   });
 
   it("undoes a linked copy's own colour with its name", () => {

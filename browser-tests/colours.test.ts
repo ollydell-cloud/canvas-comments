@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "playwright-core";
-import { App, polling, shows } from "./browserkit.js";
+import { App, drag, polling, shows } from "./browserkit.js";
 
 /** Named colours: named in the shape editor, changed in the layers panel, seen by everyone. */
 
@@ -15,6 +15,38 @@ const filled = (page: Page, rgb: string) =>
   }).length`);
 
 describe("named colours", () => {
+  it("can be others in one frame, which what's moved into it takes", async () => {
+    const { canvasId, pages } = await app.together("Bo", "Eve");
+    const [bo, eve] = pages;
+    const maker = await app.server.person("Olga", canvasId);
+    const base = { type: "shape.create", stroke: null } as const;
+    const rect = (x: number, text: string) => ({ ...base, shapeType: "rect", x, y: -50, w: 100, h: 60, text, fill: "#ff0000" }) as const;
+    await maker.ask({
+      type: "items.create",
+      items: [{ ...base, shapeType: "frame", x: 0, y: -100, w: 250, h: 200, text: "Calm" }, rect(-250, "One"), rect(20, "Two")],
+    });
+    await maker.ask({ type: "colour.put", colour: { id: "b", name: "Brand", value: "#ff0000" }, use: "everywhere" });
+    await bo.locator("[data-frame-name]").first().click();
+    await press(bo, "Colours in this frame");
+    await bo.getByLabel("Change Brand in this frame").fill("#0000ff");
+    for (const page of pages) await expect.poll(() => filled(page, "rgb(0, 0, 255)"), polling).toBe(1);
+    expect(await filled(eve, "rgb(255, 0, 0)")).toBe(1);
+
+    const at = (await eve.getByText("One", { exact: true }).boundingBox())!;
+    const to = (await eve.getByText("Two", { exact: true }).boundingBox())!;
+    await drag(eve, { x: at.x + 5, y: at.y + 5 }, { x: to.x + 105, y: to.y + 65 });
+    await expect.poll(() => filled(bo, "rgb(0, 0, 255)"), polling).toBe(2);
+
+    // From a shape in it, its colour is changed where it comes from: the frame.
+    await eve.getByText("Two", { exact: true }).click();
+    await press(eve, "Edit shape");
+    await press(eve, "Change Brand…");
+    await press(eve, "Reset Brand");
+    await expect.poll(() => filled(bo, "rgb(255, 0, 0)"), polling).toBe(2);
+    await eve.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => filled(bo, "rgb(0, 0, 255)"), polling).toBe(2);
+  });
+
   it("change all that uses them, on everyone's screen, and are undone", async () => {
     const { canvasId, pages } = await app.together("Bo", "Eve");
     const [bo, eve] = pages;

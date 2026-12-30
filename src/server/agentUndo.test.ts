@@ -9,6 +9,8 @@ describe("undoFields", () => {
     const styled = (fill: string, fillName: string | null) => ({ ...shape, style: { ...shape.style, fill, fillName } });
     const [before, after] = [styled("#f00", "brand"), styled("#0f0", null)];
     expect(undoFields(before, after, after)).toEqual({ fields: before, kept: false });
+    // The name is another colour where it is now: that's nobody's change to it.
+    expect(undoFields(after, before, styled("#00f", "brand"))).toEqual({ fields: after, kept: false });
     // Someone gave it another colour since: the name doesn't come back over that.
     expect(undoFields(before, after, styled("#00f", null))).toEqual({ fields: null, kept: true });
   });

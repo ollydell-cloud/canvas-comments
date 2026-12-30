@@ -1,5 +1,6 @@
 // Types and limits shared by the server and the browser client.
 
+import type { OwnColoursPatch } from "./colours.js";
 import { type Airport, AIRPORTS } from "./airports.js";
 import { distanceKm } from "./geo.js";
 import type { Finish, ModelOrientation, ModelShape } from "./modelLibrary.js";
@@ -992,12 +993,12 @@ export const OWN_FIELDS = {
   model: [],
 } as const satisfies Record<AddedItem["kind"], readonly string[]>;
 /** `w`: the copy itself can have a width of its own, if its component is laid out so that it can. */
-export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w";
+export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w" | "ownColours";
 /** Values for some of them. */
 export type OwnValues = Partial<
   Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w"> &
     Pick<Checklist, "title" | "tasks"> &
-    Pick<Diagram, "source"> & { color: string }
+    Pick<Diagram, "source"> & { color: string; ownColours: OwnColoursPatch }
 >;
 /**
  * A linked copy's items by the component's item each stands for, both frames included, and what each has of its own. `w`: on the
@@ -1043,6 +1044,8 @@ export interface Shape {
   fillName: string | null;
   strokeName: string | null;
   textColorName: string | null;
+  /** A frame's own values for the canvas's named colours, by their ids: what's in it takes these. Null for none, and other types. */
+  ownColours: Record<string, string> | null;
   /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
   layout: FrameLayout | null;
   /** The items a frame's layout stretches, with the size each gets back when it's taken out. Worked out by the server; null for none. */
@@ -1077,7 +1080,10 @@ export interface Shape {
 export type ShapeServerField = "id" | "canvasId" | "ownSizes" | "component" | "copyOf" | "parts" | "createdBy" | "createdAt" | "updatedBy" | "updatedAt";
 
 /** The fields a shape.create or shape.update can set: everything but its id, canvas and who and when. */
-export type ShapeFieldsInput = Partial<Omit<Shape, ShapeServerField>>;
+export type ShapeFieldsInput = Partial<Omit<Shape, ShapeServerField | "ownColours">> & {
+  /** Changes to a frame's own values: those given, where null takes one away. Null takes them all away. */
+  ownColours?: OwnColoursPatch;
+};
 
 /** A new diagram's size, in world units, until its first drawing sets its own. */
 export const DIAGRAM_DEFAULT_SIZE = { w: 480, h: 320 } as const;

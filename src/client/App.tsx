@@ -83,7 +83,8 @@ import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
-import { unnamed, usesOf } from "../shared/colours.js";
+import { coloursInFrame, FrameColours } from "./FrameColours.js";
+import { coloursAt, settingFrame, unnamed, usesOf } from "../shared/colours.js";
 import type { NamedColour } from "../shared/protocol.js";
 import type { TreeItem } from "./layerTree.js";
 import { ApiKeysDialog } from "./ApiKeys.js";
@@ -927,6 +928,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   }, [everyItem, live.shapes]);
   const contents = useMemo(() => frameContents(framed), [framed]);
   const links = useLinks(live.shapes);
+  /** The named colours that some frame has a value of its own for; and with the values they have for an item, by its id. */
+  const coloursInFrames = useMemo(() => new Set(live.shapes.flatMap((s) => Object.keys(s.ownColours ?? {}))), [live.shapes]);
+  const holders = useMemo(() => (coloursInFrames.size > 0 ? framesOf(framed) : new Map<string, string>()), [coloursInFrames, framed]);
+  const valuesAt = useMemo(() => coloursAt(namedColours, live.shapes, holders), [namedColours, live.shapes, holders]);
   /** A frame being deleted that has something in it, or linked copies: asks what to do with that. */
   const [deletingFrame, setDeletingFrame] = useState<string | null>(null);
   /** Adds a rectangle (Shape tool), a text box (Text tool, then writing in it) or a frame centred on a world point. */
@@ -1239,14 +1244,35 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
     const z = placedZ(everyStacked, id, where, other);
     if (z.size) void updateItems([...z].map(([itemId, value]) => ({ id: itemId, z: value })))?.catch(() => {});
   };
+  const selectedColours = valuesAt(selectedShape?.id);
+  /** Those the selected frame can have values of its own for: in a linked copy, only its own frame can. */
+  const frameColours =
+    selectedShape?.type === "frame" && (links.parts.get(selectedShape.id)?.id ?? selectedShape.id) === selectedShape.id
+      ? coloursInFrame(selectedShape, contents.get(selectedShape.id) ?? NO_IDS, live.shapes, selectedColours)
+      : [];
+  /** Goes to where a colour of an item is changed: the frame that has its own value for it, or the layers panel. */
+  const editColour = (itemId: string, colourId: string) => {
+    const frame = settingFrame(itemId, colourId, live.shapes, holders);
+    setShapeLookId(null);
+    if (frame === null) return setShowLayers(true);
+    // In a linked copy, one of its component's.
+    const copy = links.parts.get(frame);
+    const of = copy && copy.id !== frame && Object.entries(copy.parts!).find(([, p]) => p.id === frame)?.[0];
+    pickLayer(of || frame, false);
+    setShapeLookId(of || frame);
+  };
   /** Whose look is open in an editor, where the layers panel would be. */
   const editingLook =
     notesReadOnly || playback || selectedLocked
       ? null
       : selectedModel && selectedModel.assetId !== PENDING_ASSET && modelEditor
         ? "model"
-        : selectedShape && selectedShape.type !== "frame" && shapeLookId === selectedShape.id
-          ? "shape"
+        : selectedShape && shapeLookId === selectedShape.id
+          ? selectedShape.type !== "frame"
+            ? "shape"
+            : frameColours.length > 0
+              ? "frame"
+              : null
           : null;
   /** Linked copies outside a selection that stop following when it's deleted. */
   const leftBehind = (ids: readonly string[]) =>
@@ -2240,6 +2266,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onPenBack={pen.back}
                             onPenFinish={pen.finish}
                             onEditShapeLook={() => selectedShape && setShapeLookId((was) => (was === selectedShape.id ? null : selectedShape.id))}
+                            frameHasColours={frameColours.length > 0}
                             editingShapeLook={selectedShape !== null && shapeLookId === selectedShape.id}
                             onChangeVideo={() => setVideoDialog({ place: null })}
                             highlighterColor={highlighter.color}
@@ -2260,7 +2287,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             onArrange={arrangeSelected}
                             onEditDiagram={editDiagram}
                             onDownloadDiagram={downloadDiagram}
-                            colours={namedColours}
+                            colours={selectedColours}
                             frameDownloads={{ onDownload: downloadFrame, busy: downloadingFrame, pageLeavesOut }}
                             onAddWebPage={() => setAddingPage(true)}
                             component={components.options}
@@ -2293,6 +2320,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onAddCopy={components.addHere}
                         colours={namedColours}
                         colourUses={colourUses}
+                        coloursInFrames={coloursInFrames}
                         onColour={changes.putColour}
                         onDeleteColour={changes.deleteColour}
                         onSelect={pickLayer}
@@ -2326,13 +2354,22 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         onlyColours={links.parts.has(selectedShape.id)}
                         onPreview={setShapePreview}
                         onChange={updateShape}
-                        colours={namedColours}
+                        colours={selectedColours}
                         lookLike={(value) => live.shapes.filter((s) => unnamed(s, value, namedColours).length > 0).length}
                         onName={(name, value, use) => changes.putColour({ id: crypto.randomUUID(), name, value }, use)}
-                        onEditColours={() => {
-                          setShapeLookId(null);
-                          setShowLayers(true);
-                        }}
+                        onEditColours={(id) => editColour(selectedShape.id, id)}
+                        onClose={() => setShapeLookId(null)}
+                      />
+                    </div>
+                  )}
+                  {editingLook === "frame" && selectedShape && (
+                    // Where the shape editor goes.
+                    <div className="pointer-events-none absolute top-3 bottom-3 left-[4.5rem] z-20 flex flex-col items-start @max-[57rem]:top-20 max-sm:inset-x-2 max-sm:top-auto! max-sm:bottom-2 max-sm:items-center">
+                      <FrameColours
+                        key={selectedShape.id}
+                        frame={selectedShape}
+                        colours={frameColours}
+                        onChange={updateShape}
                         onClose={() => setShapeLookId(null)}
                       />
                     </div>
