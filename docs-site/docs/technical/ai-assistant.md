@@ -54,6 +54,8 @@ Open a canvas, press `A` and ask. No sign-in or `KEYS_SECRET` is needed. **On Ra
 
 **How it's asked:** `POST /api/chat`, streamed, with the tools as functions; each round sends back the model's message (its thinking included) and a `tool` message per call. A question may take 15 minutes in all, and 5 minutes to its first word (Node's own limit for `fetch`).
 
+**When it's asleep:** Railway can put a service to sleep while nobody uses it, and the request that wakes it fails. So a request that can't connect, or gets a 502, is sent again every 1.5 seconds, for up to a minute for each question (`WAKE_MS`). An Ollama on the server's own computer (`localhost`) isn't waited for: there, it isn't running.
+
 **When it goes wrong,** people read what to do in plain words, such as that the model isn't there. Ollama's own message is only in the server's log.
 
 ## Keys

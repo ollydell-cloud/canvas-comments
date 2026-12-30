@@ -77,7 +77,7 @@ sidebar_label: Project structure
 │   │   ├── assistants.test.ts Tests for the AI assistant rules and what's sent to a provider
 │   │   ├── aiProviders.ts     Asking Anthropic (the SDK), OpenAI, Gemini and OpenRouter with a person's key and model: answer(), checkKey(), modelFor() (AI_MODEL_*), problems in words
 │   │   ├── aiProviders.test.ts Tests for each provider's request and answer, against a fake fetch
-│   │   ├── ollama.ts          Asking the server's own Ollama (OLLAMA_*): ollamaSettings(), answerWithOllama(), and what's cut to fit its model (fitMessages())
+│   │   ├── ollama.ts          Asking the server's own Ollama (OLLAMA_*): ollamaSettings(), answerWithOllama(), waiting for one that sleeps, and what's cut to fit its model (fitMessages())
 │   │   ├── ollama.test.ts     Tests for its settings, what's cut, its requests, tool calls and problems, against a fake fetch
 │   │   ├── ollamaAnswers.test.ts Tests for who can ask it, on a real server with a stand-in for it
 │   │   ├── videos.test.ts     Tests for the video rules
