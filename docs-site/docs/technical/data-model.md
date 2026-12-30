@@ -199,7 +199,7 @@ interface Shape {
   textColorName: string | null;
   ownColours: Record<string, string> | null; // a frame's own values for named colours, by their ids; what's in it takes these. Null for none, and for other types
   layout: { direction: "row" | "column"; gap: number; padding: number; align: "start" | "center" | "end" | "stretch"; length: "fit" | "fixed"; justify: "start" | "center" | "end" | "between" | "stretch"; wrap: boolean } | null; // a frame's auto-layout; null for other types. gap and padding 0–1000; wrap only with a fixed length
-  ownSizes: Record<string, { w?: number; h?: number }> | null; // the items a frame's layout stretches, by id, with the size each gets back; set only by the server
+  ownSizes: Record<string, { w?: number; h?: number }> | null; // the items a frame's layout stretches, by id, with the size each gets back; and with none, items it keeps where another frame lies too (itself: it lies in one but isn't in it); set only by the server
   component: boolean;      // a frame that linked copies follow; set only by the server, like the next two
   copyOf: string | null;   // a linked copy's component, by its id, though that may be deleted; null for others
   parts: Record<string, { id: string; own: OwnField[]; w?: number }> | null; // a linked copy's items by the component's item each stands for, both frames included, and what each has of its own; kept when it's detached

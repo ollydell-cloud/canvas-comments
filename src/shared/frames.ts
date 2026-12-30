@@ -1,8 +1,9 @@
 /**
  * What's in a frame. A frame is a shape (type `frame`) that holds the items inside it: they move
- * with it. Nothing is stored for that: an item is in a frame when it's drawn inside it, and frames are
- * drawn under everything else (layers.ts), so what you see in one is what it holds. Shared by the client
- * and the item tools (index.ts, mcp.ts). See DECISIONS.md (146).
+ * with it. An item is in a frame when it's drawn inside it, and frames are drawn under everything else (layers.ts),
+ * so what you see in one is what it holds. Only where frames overlap can't that be told from places: a frame then
+ * lists the items it keeps (`own`), worked out by the server after each change (layOut() in autoLayout.ts). Shared by
+ * the client and the item tools (index.ts, mcp.ts). See DECISIONS.md (146, 180).
  */
 
 /** An item's box, and whether it's a frame. */
@@ -15,6 +16,11 @@ export interface Framed {
   frame: boolean;
   /** The frame a linked copy's item is in, whatever it lies on (withLinks() in components.ts). Left out for others. */
   holder?: string;
+  /**
+   * A frame's: items it keeps though another frame lies there too, by their ids (Shape.ownSizes, which has more of its items).
+   * Itself, when it lies in another but isn't in it.
+   */
+  own?: Readonly<Record<string, unknown>> | null;
 }
 
 /** How far an item moves. */
@@ -27,7 +33,7 @@ export interface Shift {
  * Whether `item` can be in `frame`: its middle is inside, and it's no bigger either way, so a picture a small
  * frame lies on isn't in it. A frame is only in a larger one, so two are never in each other.
  */
-function holds(frame: Framed, item: Framed): boolean {
+export function holds(frame: Framed, item: Framed): boolean {
   if (frame.id === item.id || item.w > frame.w || item.h > frame.h) return false;
   if (item.frame && item.w * item.h >= frame.w * frame.h) return false;
   const [x, y] = [item.x + item.w / 2, item.y + item.h / 2];
@@ -36,23 +42,32 @@ function holds(frame: Framed, item: Framed): boolean {
 
 /**
  * Each item's frame: the smallest it's in, so one inside two belongs to the inner. Items in none are left out. `held`: an item
- * as it's told what it's in, if that isn't as it's drawn (auto-layout's stretched items).
+ * as it's told what it's in, if that isn't as it's drawn (auto-layout's stretched items). `byPlace`: only by where they lie,
+ * whatever a frame keeps.
  */
-export function framesOf<T extends Framed>(items: readonly T[], held: (item: T) => Framed = (item) => item): Map<string, string> {
+export function framesOf<T extends Framed>(items: readonly T[], held: (item: T) => Framed = (item) => item, byPlace = false): Map<string, string> {
   const frames = items.filter((i) => i.frame).sort((a, b) => a.w * a.h - b.w * b.h || (a.id < b.id ? -1 : 1));
   const owner = new Map<string, string>();
   if (frames.length === 0) return owner;
+  const keepers = byPlace ? new Map<string, T>() : keepersOf(frames);
   for (const item of items) {
     if (item.holder !== undefined) {
       owner.set(item.id, item.holder);
       continue;
     }
     const box = held(item);
-    const frame = frames.find((f) => holds(f, box));
+    const keeper = keepers.get(item.id);
+    if (keeper?.id === item.id) continue;
+    // Only while it's inside: then no two frames are ever in each other.
+    const frame = keeper && holds(keeper, box) ? keeper : frames.find((f) => holds(f, box));
     if (frame) owner.set(item.id, frame.id);
   }
   return owner;
 }
+
+/** The frame that keeps each item that one does. */
+export const keepersOf = <T extends Framed>(frames: readonly T[]): Map<string, T> =>
+  new Map(frames.flatMap((f) => Object.keys(f.own ?? {}).map((id) => [id, f] as const)));
 
 /** Everything in each frame, what's in the frames inside it included. Every frame is there, empty ones too. */
 export function frameContents(items: readonly Framed[]): Map<string, string[]> {

@@ -327,6 +327,7 @@ sidebar_label: Project structure
 │   │   ├── colourMessages.test.ts Tests for named colours on the running server: following, linked copies, undo by assistants
 │   │   ├── componentMessages.ts What people's messages about components and linked copies do; ComponentServer: what they need from the server
 │   │   ├── componentMessages.test.ts Tests for components on the running server: following, refusing, every kind of item, one in another, own widths, limits, undo by assistants, restarts, copied canvases, people changing things at once
+│   │   ├── frameOverlap.test.ts  Pages dragged over each other, on the running server
 │   │   ├── frameCopies.ts     Copies of a frame with changes of their own, for copy_frame: copyOfFrame(); frameCopies.test.ts beside it, on the running server
 │   │   ├── components.ts      Rules for components: refuseTrespass() (what a linked copy refuses), cleaning, newPart()
 │           ├── Model3D.tsx         three.js models of the canvas types (lazy-loaded chunk)

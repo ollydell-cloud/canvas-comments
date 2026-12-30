@@ -1048,7 +1048,10 @@ export interface Shape {
   ownColours: Record<string, string> | null;
   /** A frame's auto-layout, or null: what's in it stays where it's put. Always null for other types. */
   layout: FrameLayout | null;
-  /** The items a frame's layout stretches, with the size each gets back when it's taken out. Worked out by the server; null for none. */
+  /**
+   * The items a frame's layout stretches, with the size each gets back when it's taken out. Without a size, those it keeps where
+   * another frame lies too, or itself when it lies in one but isn't in it (shared/frames.ts). Worked out by the server; null for none.
+   */
   ownSizes: OwnSizes | null;
   /**
    * A path's points, x0, y0, x1, y1, …, the leftmost at x 0 and the topmost at y 0, drawn stretched to w × h

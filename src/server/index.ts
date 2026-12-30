@@ -2726,8 +2726,8 @@ interface LayoutRun {
 }
 const layoutRun = new AsyncLocalStorage<LayoutRun>();
 
-/** A canvas's items for its layouts, or null when no frame on it has one: then there's nothing to do. */
-const laidItems = (canvasId: string): LaidItem[] | null => (shapes.live(canvasId).some((s) => s.layout) ? framedItems(canvasId) : null);
+/** A canvas's items for its layouts, and to settle what's in which frame; or null when it has no frames: then there's nothing to do. */
+const laidItems = (canvasId: string): LaidItem[] | null => (shapes.live(canvasId).some((s) => s.type === "frame") ? framedItems(canvasId) : null);
 
 /**
  * Makes a change (`run`), then has the canvas's layouts arrange their frames again, as `author`: every change to

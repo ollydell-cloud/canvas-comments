@@ -3722,7 +3722,7 @@ components:
         curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
         closed: { type: boolean, description: "Whether a path goes back to its first point; false for other types." }
         ownSizes:
-          description: "The items a frame's layout stretches, by id, with the width or height each gets back. Set by the server."
+          description: "The items a frame's layout stretches, by id, with the width or height each gets back. With neither, an item the frame keeps though another frame lies there too, or itself if it lies in one but isn't in it. Set by the server."
           oneOf:
             - type: object
               additionalProperties: { type: object, properties: { w: { type: number }, h: { type: number } } }

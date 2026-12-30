@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { expect, it } from "vitest";
-import { App, isLive, shows } from "./browserkit.js";
+import { App, drag, isAt, isLive, placeOf, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -53,4 +53,36 @@ it("a frame is saved and copied as a web page, which says what it leaves out", a
   await shows(page.getByText("Fresh <b>bread</b>", { exact: true }));
   expect(await page.getByRole("main").boundingBox()).toMatchObject({ width: 500, height: 300 });
   expect(await page.getByText("Is this right?").count()).toBe(0);
+});
+
+it("a page dragged over another leaves both whole, and Undo puts it back", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const olga = await app.server.person("Olga", canvasId);
+  const at = { type: "shape.create", y: 0 } as const;
+  const layout = { direction: "column", gap: 10, padding: 20, align: "start", length: "fit", justify: "start", wrap: false } as const;
+  const words = (page: string, x: number) => [
+    { ...at, shapeType: "frame", x, w: page === "One" ? 600 : 300, h: 300, text: page, layout } as const,
+    { ...at, shapeType: "text", x: x + 20, y: 20, w: 200, h: 40, text: `${page} title` } as const,
+    { ...at, shapeType: "rect", x: x + 20, y: 90, w: 200, h: 60, text: `${page} button` } as const,
+  ];
+  await olga.ask({ type: "items.create", items: [...words("One", 700), ...words("Two", 300)] });
+  const page = await app.open("Bo", `/c/${canvasId}`);
+  await isLive(page);
+  const names = ["One title", "One button", "Two title", "Two button"];
+  const places = () => Promise.all(names.map((text) => placeOf(page.getByText(text, { exact: true }))));
+  const start = await places();
+  const label = await page.getByText("One", { exact: true }).first().boundingBox();
+  const from = { x: label!.x + 10, y: label!.y + label!.height / 2 };
+  // One is the wider, so by places alone what's over Two would be Two's.
+  const shift = (start[2]!.x - start[0]!.x) * 0.9;
+  await drag(page, from, { x: from.x + shift, y: from.y + 10 });
+  await isAt(page.getByText("One title", { exact: true }), { x: start[0]!.x + shift, y: start[0]!.y + 10 });
+  await olga.ask({ type: "note.create", x: -600, y: 0, color: "yellow", text: "Something else" });
+  await shows(page.getByText("Something else"));
+  const over = await places();
+  expect(over[1]!.x - over[0]!.x).toBeCloseTo(start[1]!.x - start[0]!.x, 0);
+  expect(over.slice(2)).toEqual(start.slice(2));
+
+  await page.keyboard.press("ControlOrMeta+z");
+  for (const [i, text] of names.entries()) await isAt(page.getByText(text, { exact: true }), start[i]!);
 });

@@ -87,6 +87,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 
 - **Add one:** select **Frame** in the toolbar, or press **F**, then click where it goes. Or select several items and choose **Frame them** in the bar to add a frame round them.
 - **Put something in:** drag it into the frame, or add it there with any tool. It's in the frame when its middle is inside and it's no bigger than the frame. Drag it out to take it out.
+- **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
@@ -103,7 +104,7 @@ A frame can keep what's in it lined up and evenly spaced. Select it and choose *
 - **Add or take away:** drop something in the frame, or just past its end, and the rest make room. Drag it out or delete it, and they close up.
 - **Gap** is the space between items, and **Padding** the space to the frame's edges.
 - **Line them up:** the button after **Padding** puts items at the left, centre or right of a column, or at the top, middle or bottom of a row. Press it again for **Stretched to the frame's width** (or **height**): shapes, text and frames then reach from side to side.
-- **Size:** a column is as tall as its items need, and a row as wide. The other way, the frame keeps the size you give it, and grows if an item needs more.
+- **Size:** a column is as tall as its items need, and a row as wide. The other way, the frame keeps the size you give it, and grows if an item needs more. It gets its own size back when you take that item out.
 - **Fixed height** (a column) or **Fixed width** (a row) keeps the size you give it that way too. It still grows if its items don't fit. Another button then says where they stand: at one end, in the middle, spread out from end to end, or stretched to fill the frame evenly.
 - **Wrap** goes on in a new line when a row is full, for a grid of cards. Make the frame narrower or wider, and the cards move to fit. The frame is as high as its lines need.
 - **Both ways:** put rows in a column, or columns in a row. For a page, use a column stretched to its width with a row for each section: change the page's width, and everything in it follows.

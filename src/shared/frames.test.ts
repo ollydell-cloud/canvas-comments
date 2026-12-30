@@ -59,4 +59,15 @@ describe("carried", () => {
     );
     expect(Object.fromEntries(all)).toEqual({ outer: far, inner: near, a: near, b: own });
   });
+
+  it("goes by what a frame keeps where two overlap, only while that's inside", () => {
+    const frames = [
+      { id: "wide", x: 0, y: 0, w: 400, h: 200, frame: true, own: { item: {} } },
+      { id: "small", x: 100, y: 0, w: 200, h: 200, frame: true, own: { small: {} } },
+    ];
+    const item = (x: number) => ({ id: "item", x, y: 50, w: 20, h: 20, frame: false });
+    expect([...framesOf([...frames, item(150)])]).toEqual([["item", "wide"]]); // and small lies by itself
+    expect([...framesOf([...frames, item(150)], undefined, true)]).toEqual([["small", "wide"], ["item", "small"]]); // prettier-ignore
+    expect(framesOf([...frames, item(900)]).has("item")).toBe(false);
+  });
 });

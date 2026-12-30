@@ -2160,6 +2160,25 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people often delete or rename the names a page brought.
 
+### 180. Items stay in their frame when frames overlap, and Undo puts back what layouts did
+
+**Decision:** An item that isn't moved itself stays in its frame, though a smaller frame lies there too. This is settled after every change by `layOut()`, also for frames without a layout. Where places alone would give another answer, the frame notes the item in its `ownSizes`, without a size. The server also remembers, in memory, more of how things lay before a move (`Homes`), so Undo gives back what layouts changed. This adds to 146 and 157.
+
+**Why:**
+- **Work was lost.** Web pages as items (172) made large frames with rows and columns common. One dragged partly over another had its cards taken by the other's rows, and Undo left 407 of 410 items elsewhere. A page that grew did the same to its neighbour.
+- **The frame lists its items, as 146 foresaw,** but only the few that places get wrong. An ordinary canvas stores nothing new, and an assistant still puts an item in a frame by placing it there.
+- **In `ownSizes`, not a field of its own:** it's a list of a frame's items already, goes along in copies and files, and older versions of the app can still open those files.
+- **The same places give the same answer.** An item put back exactly where it lay, beside a frame that's still there, isn't in it now either.
+- **A frame that grew gets its size back** when what it grew for leaves. Otherwise dragging a wide item in and out made a page wider for good.
+
+**Cost:**
+- **More to work out for each change** on a canvas with frames: about 30 ms with 820 items, when it was 20.
+- **After a restart of the server,** Undo goes by places again, as in 157. What's in which frame is stored, and stays.
+- **A page that grows over a loose item,** such as a note, still takes it in, as there's no frame to note it. So does one that's dropped on it, but then Undo gives it back.
+- **A page dropped with its middle in another** goes in it, as before.
+
+**Revisit when:** people expect to choose which frame an item is in.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
