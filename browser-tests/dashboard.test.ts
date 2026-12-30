@@ -76,3 +76,59 @@ describe("the dashboard", () => {
     await shows(noteWith(bo, "Buy milk"));
   });
 });
+
+describe("a canvas's picture", () => {
+  /** In the page: counts how often it gets a turn while the picture is being made, and does something as soon as that starts. */
+  const watch = (then: "nothing" | "select" | "leave") => `(() => {
+    window.turns = 0;
+    let timer;
+    new MutationObserver((changes) => {
+      for (const { addedNodes, removedNodes } of changes) {
+        const isIt = (n) => n.id?.startsWith("__SANDBOX__");
+        if ([...addedNodes].some(isIt)) {
+          window.made = "started";
+          timer = setInterval(() => window.turns++, 1);
+          const then = "${then}";
+          if (then === "select") document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, metaKey: true, bubbles: true }));
+          if (then === "leave") document.querySelector('a[href="/dashboard"]').click();
+        }
+        if ([...removedNodes].some(isIt)) {
+          clearInterval(timer);
+          window.made = "ended";
+        }
+      }
+    }).observe(document.body, { childList: true });
+  })()`;
+
+  it("is made while the page goes on, stops when something's selected, and is finished when someone leaves", async () => {
+    const canvasId = await app.server.canvas("Olga");
+    const olga = await app.server.person("Olga", canvasId);
+    const rect = (i: number) =>
+      ({ type: "shape.create", shapeType: "rect", x: (i % 20) * 60, y: Math.floor(i / 20) * 60, w: 40, h: 40, text: `${i}` }) as const;
+    await olga.ask({ type: "items.create", items: Array.from({ length: 300 }, (_, i) => rect(i)) });
+    const picture = async () => {
+      const eve = await app.server.person("Eve");
+      const { canvases } = await eve.sees("canvases");
+      eve.leave();
+      return canvases.find((c) => c.id === canvasId)?.thumbnail?.key ?? null;
+    };
+    const bo = await app.open("Bo", `/c/${canvasId}`);
+    await bo.evaluate(watch("nothing"));
+    await isLive(bo);
+    await expect.poll(picture, { ...polling, interval: 300 }).not.toBeNull();
+    expect(await bo.evaluate("window.turns")).toBeGreaterThan(3); // in one go, there'd be none
+    const first = await picture();
+
+    await bo.reload();
+    await isLive(bo);
+    await bo.evaluate(watch("select"));
+    await olga.ask({ type: "note.create", x: -300, y: 0, color: "yellow", text: "Another" });
+    await expect.poll(() => bo.evaluate("window.made"), polling).toBe("ended");
+    expect(await picture()).toBe(first);
+
+    await bo.evaluate(watch("leave"));
+    await bo.keyboard.press("Escape");
+    await expect.poll(picture, { ...polling, interval: 300 }).not.toBe(first);
+    expect(new URL(bo.url()).pathname).toBe("/dashboard");
+  });
+});
