@@ -23,7 +23,7 @@ If the canvas has any [components](shapes-and-text.md#components), they're liste
 
 If the canvas has [named colours](shapes-and-text.md#named-colours), they're listed too, with how many shapes use each.
 
-- **Change one:** click its square and pick another colour. Everything that uses it changes, for everyone.
+- **Change one:** click its square and pick another colour. Everything that uses it changes, for everyone, apart from frames with [their own](shapes-and-text.md#a-frames-own-colours).
 - **Rename it:** click its name and type.
 - **Delete it** with the bin: what uses it keeps the colour it has.
 

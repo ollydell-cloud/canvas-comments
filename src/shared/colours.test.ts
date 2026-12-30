@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { byName, nameOf, namesThere, offNames, recoloured, sameField, sameName, unnamed, usesOf } from "./colours.js";
+import {
+  byName,
+  coloursAt,
+  nameOf,
+  namesThere,
+  offNames,
+  patched,
+  patchTo,
+  recoloured,
+  sameField,
+  sameName,
+  settingFrame,
+  unnamed,
+  usesOf,
+} from "./colours.js";
 
 const brand = { id: "b", name: "Brand", value: "#ff0000" };
 const ink = { id: "i", name: "Ink", value: "#111111" };
@@ -54,6 +68,55 @@ describe("a canvas's named colours", () => {
 
   it("are left alone when pasted shapes have none", () => {
     const plain = { fill: "#ff0000", fillName: null };
-    expect(namesThere(plain, both, both)).toBe(plain);
+    expect(namesThere([plain], both, both)[0]).toBe(plain);
+  });
+
+  it("are pasted with a frame that has values of its own, by the names there", () => {
+    const there = [{ ...brand, id: "theirs" }];
+    const [frame, inFrame, other] = namesThere(
+      [
+        { ownColours: { b: "#0000ff", i: "#222222" } },
+        { fill: "#0000ff", fillName: "b" },
+        { fill: "#00ff00", fillName: "b" }, // it was in a frame that isn't pasted
+      ],
+      both,
+      there,
+    );
+    expect(frame).toEqual({ ownColours: { theirs: "#0000ff" } });
+    expect(inFrame).toEqual({ fill: "#0000ff", fillName: "theirs" });
+    expect(other).toEqual({ fill: "#00ff00", fillName: null });
+  });
+});
+
+describe("a frame's own values", () => {
+  const owner = new Map([
+    ["item", "inner"],
+    ["inner", "outer"],
+    ["beside", "outer"],
+  ]);
+  const shapes: { id: string; ownColours: Record<string, string> | null }[] = [
+    { id: "outer", ownColours: { b: "#0000ff", i: "#222222" } },
+    { id: "inner", ownColours: { b: "#00ff00", gone: "#333333" } },
+    { id: "item", ownColours: null },
+  ];
+  const values = (id: string) => coloursAt(both, shapes, owner)(id).map((c) => c.value);
+
+  it("are those of the nearest frame that has one, name by name, and the frame's own colours take them too", () => {
+    expect(values("item")).toEqual(["#00ff00", "#222222"]);
+    expect(values("inner")).toEqual(["#00ff00", "#222222"]);
+    expect(values("beside")).toEqual(["#0000ff", "#222222"]);
+    expect(values("outside")).toEqual(["#ff0000", "#111111"]);
+    expect(settingFrame("item", "b", shapes, owner)).toBe("inner");
+    expect(settingFrame("item", "i", shapes, owner)).toBe("outer");
+    expect(settingFrame("outer", "b", shapes, owner)).toBe("outer");
+    expect(settingFrame("outside", "b", shapes, owner)).toBeNull();
+  });
+
+  it("are changed one by one, and always in the same order", () => {
+    expect(JSON.stringify(patched({ i: "#1" }, { b: "#2" }))).toBe(JSON.stringify(patched({ b: "#2" }, { i: "#1" })));
+    expect(patched({ i: "#1", b: "#2" }, { b: null })).toEqual({ i: "#1" });
+    expect(patched({ i: "#1" }, { i: null })).toBeNull();
+    expect(patched({ i: "#1" }, null)).toBeNull();
+    expect(patched({ i: "#1", b: "#2" }, patchTo({ i: "#1", b: "#2" }, { b: "#3" }))).toEqual({ b: "#3" });
   });
 });

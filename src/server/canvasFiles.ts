@@ -184,7 +184,10 @@ export async function readCanvasFile(value: unknown, server: FileReader): Promis
   for (const [i, item] of (given as FileItem[]).entries()) await about(i, item, () => link(item, items[i]!, byFileId, taken, ids));
   checkComponents(items, server);
   for (const [i, { kind, item }] of items.entries())
-    if (kind === "shape" && NAME_FIELDS.some((field) => item[field] !== null && !colours.some((c) => c.id === item[field])))
+    if (
+      kind === "shape" &&
+      [...NAME_FIELDS.map((field) => item[field]), ...Object.keys(item.ownColours ?? {})].some((id) => id !== null && !colours.some((c) => c.id === id))
+    )
       throw new UserError(`Item ${i + 1} in the file (shape): it uses a named colour that isn't in the file.`);
 
   const marked = (mark: "hidden" | "locked") => (given as FileItem[]).flatMap((item) => (item[mark] === true ? [ids.get(item.id)!] : []));

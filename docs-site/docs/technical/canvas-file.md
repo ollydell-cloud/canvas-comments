@@ -35,7 +35,7 @@ Readable JSON, named `<canvas name>.canvas.json` (`src/shared/canvasFile.ts`):
 
 | Part | What it is |
 |---|---|
-| `format`, `version` | Always `canvas-comments-canvas`, and `1`, or `2` for a canvas with [named colours](canvas.md#named-colours) |
+| `format`, `version` | Always `canvas-comments-canvas`, and `1`, `2` for a canvas with [named colours](canvas.md#named-colours), or `3` when a frame has values of its own for them |
 | `name` | The canvas's name |
 | `canvas` | Its type and options, with the values of [a canvas](data-model.md), and its named colours as `colours`, if it has any: `[{"id":"brand","name":"Brand","value":"#c2410c"}]` |
 | `items` | From the lowest layer up, so there's no `z`. Each has an `id`, a `kind`, `hidden` or `locked` when it is, and the fields in `FILE_FIELDS`, which mean what they do in [the data model](data-model.md) |
@@ -64,7 +64,7 @@ Someone may have changed the file, or made it to cause harm, so nothing in it is
 
 - **Each item is made as a new one is,** by `makeItem()`, with the same rules and limits.
 - **Fields the app doesn't know are refused,** so nothing disappears silently.
-- **Links go only to items in the file,** and a shape's `fillName`, `strokeName` and `textColorName` only to its `colours`. A linked copy's parts are of the right kind and in no other copy, and no component is inside itself.
+- **Links go only to items in the file,** and a shape's `fillName`, `strokeName` and `textColorName`, and a frame's `ownColours`, only to its `colours`. A linked copy's parts are of the right kind and in no other copy, and no component is inside itself.
 - **All or nothing.** The message names the item: "Item 7 in the file (note): That's not a place on the canvas."
 
 The new canvas belongs to whoever opened it. It starts with `canvas.opened` in its history, and its layouts and linked copies are put right as after any change (`withLayouts()`), in case the file was changed by hand.

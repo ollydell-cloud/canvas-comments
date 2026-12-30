@@ -25,6 +25,7 @@ const shape = (id: string, x: number, y: number, w: number, h: number, more: Par
     fillName: null,
     strokeName: null,
     textColorName: null,
+    ownColours: null,
     layout: null,
     ownSizes: null,
     points: null,
@@ -298,6 +299,29 @@ describe("named colours", () => {
     const html = page(canvas([frame("Page", 0, 0, 400, 400), ...shapes], [], [], colours));
     expect([...html.matchAll(/^ {2}--(\S+): /gm)].map((m) => m[1])).toEqual(["var-bla", "var-bla-2", "colour", "style-script", "colour-2"]);
     expect(html).not.toContain("<script>");
+  });
+
+  it("are other colours in a frame that has its own, and start as they are where the page's frame is", () => {
+    const button = (id: string, x: number, fill: string) => shape(id, x, 20, 40, 40, { fill, fillName: "b" });
+    const shapes = [
+      frame("All", -50, -50, 900, 600, { ownColours: { b: "#00ff00" } }),
+      frame("Page", 0, 0, 600, 400),
+      button("one", 20, "#00ff00"),
+      frame("Calm", 300, 0, 200, 200, { ownColours: { b: "#0000ff" } }),
+      button("two", 320, "#0000ff"),
+      frame("Hidden", 100, 0, 100, 100, { ownColours: { b: "#123456" } }),
+      button("three", 120, "#123456"),
+    ];
+    const html = page(canvas(shapes, [], ["Hidden"], [colour("b", "Brand")]));
+    expect(html).toContain(":root {\n  --brand: #00ff00;\n}");
+    expect(html).toMatch(/\.calm \{\n {2}--brand: #0000ff;/);
+    // The buttons are alike, so they share a class: each gets the colour from the frame round it.
+    expect(html.match(/background-color: var\(--brand\)/g)).toHaveLength(1);
+    expect(html.match(/<div class="box">/g)).toHaveLength(2);
+    expect(html).toContain("background-color: #123456"); // its frame isn't there to say so
+    const calm = page(canvas(shapes, [], [], [colour("b", "Brand")]), "Calm");
+    expect(calm).toContain(":root {\n  --brand: #0000ff;\n}");
+    expect(calm.match(/--brand: /g)).toHaveLength(1); // changed in one place
   });
 
   it("aren't in a page without any", () => expect(page(canvas([frame("Page", 0, 0, 400, 400)]))).not.toContain(":root"));

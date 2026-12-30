@@ -277,6 +277,24 @@ describe("a canvas as a file", () => {
     expect(JSON.parse(await download(made.id))).toMatchObject({ items: [{ fill: "#0000ff", fillName: "b", stroke: "#00ff00" }] });
   });
 
+  it("has a frame's own values, without those for colours that were deleted", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    for (const [id, name] of [
+      ["b", "Brand"],
+      ["g", "Grass"],
+    ] as const)
+      // prettier-ignore
+      await does(bo, { type: "colour.put", colour: { id, name, value: "#ff0000" } });
+    const frame = { type: "shape.create", shapeType: "frame", y: 0, w: 300, h: 200 } as const;
+    await does(bo, { type: "items.create", items: [{ ...frame, x: 0, ownColours: { b: "#0000ff", g: "#00ff00" } }, { ...frame, x: 400, ownColours: { g: "#00ff00" } }] }); // prettier-ignore
+    await does(bo, { type: "colour.delete", colourId: "g" });
+    await bo.settled();
+    const file = JSON.parse(await download(canvasId)) as CanvasFile;
+    expect(file.items.map((i) => i.ownColours)).toEqual([{ b: "#0000ff" }, undefined]);
+    expect((await open(file)).colours).toHaveLength(1);
+  });
+
   it("leaves out comments, who made things, and robots, and says it was opened in the history", async () => {
     const canvasId = await server.canvas("Olga");
     const bo = await server.person("Bosse", canvasId);
@@ -346,12 +364,13 @@ describe("a canvas as a file", () => {
   });
 });
 
-describe("a canvas file of version 2", () => {
-  it("still opens, with its named colours", async () => {
-    const file = JSON.parse(await readFile("src/server/fixtures/version-2.canvas.json", "utf8")) as CanvasFile;
+describe("a canvas file with named colours", () => {
+  it.each([2, 3])("still opens as version %i was", async (version) => {
+    const file = JSON.parse(await readFile(`src/server/fixtures/version-${version}.canvas.json`, "utf8")) as CanvasFile;
     const made = await open(file);
     expect(made.colours).toEqual(file.canvas.colours);
-    const { items } = JSON.parse(await download(made.id)) as CanvasFile;
+    const { items, ...saved } = JSON.parse(await download(made.id)) as CanvasFile;
+    expect(saved.version).toBe(version);
     expect(items).toMatchObject(file.items.map(({ id: _id, ...item }) => item));
   });
 });
@@ -388,6 +407,12 @@ describe("a file that can't be opened", () => {
     ["was made by a newer version", file([], { version: 99 }), "newer version of this app"],
     ["has no name", file([], { name: " " }), "A canvas needs a name."],
     ["uses a named colour it doesn't have", file([rect("r", { fillName: "b" })]), "Item 1 in the file (shape): it uses a named colour that isn't in the file."],
+    [
+      "has a frame with a value for a named colour it doesn't have",
+      file([shape("f", { ownColours: { b: "#ff0000" } })]),
+      "a named colour that isn't in the file",
+    ],
+    ["has a value of its own on what isn't a frame", file([rect("r", { ownColours: { b: "#ff0000" } })]), "Only a frame has colours of its own"],
     ["has colours that aren't a list", withColours({}), "colours that aren't a list"],
     ["has a named colour without a colour", withColours([{ id: "b", name: "Brand", value: "red" }]), "like #3b82f6"],
     ["has something unknown in a named colour", withColours([{ id: "b", name: "Brand", value: "#ff0000", by: "Bo" }]), '"by"'],

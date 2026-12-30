@@ -542,6 +542,7 @@ describe("itemView", () => {
       fillName: null,
       strokeName: null,
       textColorName: null,
+      ownColours: null,
       layout: null,
       ownSizes: null,
       component: false,

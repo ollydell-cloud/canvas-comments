@@ -140,7 +140,7 @@ import {
 } from "./assistants.js";
 import { type CanvasServer, handleCanvasMessage, isCanvasMessage, openCanvas } from "./canvasMessages.js";
 import { type ColourServer, handleColourMessage, isColourMessage } from "./colourMessages.js";
-import { recoloured, sameField, withTheirNames } from "../shared/colours.js";
+import { coloursAt, recoloured, sameField, withTheirNames } from "../shared/colours.js";
 import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
 import { editsOf, newPart, refuseTrespass, restoredBy } from "./components.js";
 import {
@@ -2676,7 +2676,6 @@ async function layingOut<T>(
       return result;
     } finally {
       change.laying = true;
-      await followColours(author, canvasId);
       const known = change.placed ? [...(before ?? []), ...change.placed] : before;
       const moved = await relayout(author, canvasId, known, into);
       // Linked copies follow once their components are laid out. A copy that got larger makes room for itself in a layout round it.
@@ -2687,6 +2686,8 @@ async function layingOut<T>(
         moved.push(...(await relayout(author, canvasId, laid, undefined)));
       }
       if (moved.length > 0 && actingAs.getStore() && !undoing) keepLaid(canvasId, author, change.steps, moved);
+      // Once all is where it ends up: which frame it's in can say what a named colour is.
+      await followColours(author, canvasId);
       for (const show of change.shown) show();
     }
   });
@@ -2725,12 +2726,14 @@ async function relayout(author: string, canvasId: string, before: LaidItem[] | n
 
 // ---------- Named colours (shared/colours.ts) ----------
 
-/** Gives every shape the colours its names have now, without a line in the history, or its being changed by anyone: before linked copies follow. */
+/** Gives every shape the colours its names have now, without a line in the history, or its being changed by anyone. */
 async function followColours(author: string, canvasId: string): Promise<void> {
   const colours = canvases.get(canvasId)?.colours ?? [];
   if (colours.length === 0) return;
-  const changed = shapes.liveItems(canvasId).filter((shape) => {
-    const fields = recoloured(shape, colours);
+  const live = shapes.liveItems(canvasId);
+  const at = live.some((s) => s.ownColours) ? coloursAt(colours, live, framesOf(framedItems(canvasId))) : () => colours;
+  const changed = live.filter((shape) => {
+    const fields = recoloured(shape, at(shape.id));
     if (fields) Object.assign(shape, fields);
     return fields !== null;
   });

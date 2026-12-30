@@ -356,18 +356,19 @@ A frame with `component: true` has **linked copies** that follow it. A copy's it
 
 ### Named colours
 
-A canvas has a list of named colours (`colours`), and a shape's fill, outline and text colour can each come from one. Why it's like this: `DECISIONS.md`, 176.
+A canvas has a list of named colours (`colours`), and a shape's fill, outline and text colour can each come from one. A frame can have values of its own for them. Why it's like this: `DECISIONS.md`, 176 and 177.
 
 - **Shapes keep their real colours:** `fill`, `stroke` and `textColor` are what's drawn, and `fillName`, `strokeName` and `textColorName` say where they come from. So drawing, pictures, the map, the assistants' tools and older code need to know nothing of names.
-- **Following:** `withLayouts()` in `index.ts` runs `followColours()` after every change, before linked copies follow. It gives each shape the colour its names have now (`recoloured()` in `src/shared/colours.ts`), by how things are and not by what changed. So a shape that was deleted, pasted or undone is right too. What follows has no line in the history, and isn't a change by anyone.
+- **Following:** `withLayouts()` in `index.ts` runs `followColours()` at the end of every change, once layouts and linked copies are done, as it goes by where things are. It gives each shape the colour its names have now (`recoloured()` in `src/shared/colours.ts`), by how things are and not by what changed. So a shape that was deleted, pasted or undone is right too. What follows has no line in the history, and isn't a change by anyone.
+- **A frame's own values** (`ownColours`): `coloursAt()` gives the named colours with the values they have for an item, those of the nearest frame that has one, or the canvas's. The frame's own fill and outline take them too. So an item that's dragged into another version of a page gets that version's colours.
 - **Losing a name:** `offNames()` takes a shape off a name when it's given another colour. Giving back the same one, as an assistant does with a whole style, doesn't.
 - **Deleting a name** leaves its id on the shapes, where it counts for nothing. That's all undoing it needs.
-- **In linked copies** a colour and its name are one thing: compared by the name when there is one (`sameField()`), and a copy's own together (`withNames()`).
-- **In the app:** `ColourChoice.tsx` has the colours to choose from in the shape editor, with **Name this colour**. `ColourList.tsx` is the list in the layers panel, where they're changed. The options bar shows the first few, as squares.
-- **Undo:** the steps `colour` (it's there, like this) and `colourDelete`. A shape's own steps have each colour with its name (`withBothOfColours()`), and one from the same name counts as unchanged, whatever it looks like by then.
-- **Pasting** on another canvas takes the name there with the same words and colour, or none (`itemsFor()` in `clipboard.ts`).
-- **As a web page,** they're variables: `:root { --brand: #c2410c; }` and `var(--brand)` (`Palette` in `frameHtml.ts`).
-- **Tests:** `colours.test.ts`; `components.test.ts`, whose random changes name, change and delete colours too; `colourMessages.test.ts` on the running server; `browser-tests/colours.test.ts`.
+- **In linked copies** a colour and its name are one thing: compared by the name when there is one (`sameField()`), and a copy's own together (`withNames()`). A copy in a frame with values of its own rightly looks different from its component, and comparing the colours would have the two overwrite each other forever. A copy can have values of its own for its whole frame, not for frames in it.
+- **In the app:** `ColourChoice.tsx` has the colours to choose from in the shape editor, with **Name this colour**. `ColourList.tsx` is the list in the layers panel, where they're changed. The options bar shows the first few, as squares. `FrameColours.tsx` has a selected frame's own values, for the names used in it. **Change Brand…** goes to where the shape's colour is set: that frame (`settingFrame()`), or the list.
+- **Undo:** the steps `colour` (it's there, like this) and `colourDelete`. A shape's own steps have each colour with its name (`withBothOfColours()`), and one from the same name counts as unchanged, whatever it looks like by then. A frame's own values are undone one by one, so someone else's in the same frame stay.
+- **Pasting** on another canvas takes the name there with the same words and value, or none (`itemsFor()` in `clipboard.ts`). A frame's own values go along for those names.
+- **As a web page,** they're variables: `:root { --brand: #c2410c; }` and `var(--brand)` (`Palette` in `frameHtml.ts`). A frame with values of its own sets them again in its class, which CSS then applies as the canvas does.
+- **Tests:** `colours.test.ts`; `components.test.ts`, whose random changes name, change and delete colours too, and give frames their own; `colourMessages.test.ts` on the running server; `browser-tests/colours.test.ts`.
 
 ### Layers panel
 

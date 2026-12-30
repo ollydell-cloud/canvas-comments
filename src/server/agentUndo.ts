@@ -4,7 +4,7 @@
  * tools name them (fieldsOf() in index.ts). See DECISIONS.md (143) and docs-site/docs/technical/mcp.md, Undo.
  */
 
-import { NAME_FIELD } from "../shared/colours.js";
+import { NAME_FIELD, sameField } from "../shared/colours.js";
 
 type Fields = Record<string, unknown>;
 
@@ -34,8 +34,8 @@ export function undoFields<F extends object>(before: F, after: F, current: F): {
   let undone = false;
   let kept = false;
   const putBack = (keys: readonly string[], from: Fields, was: Fields, now: Fields, into: Fields) => {
-    if (keys.every((k) => same(from[k], was[k]))) return; // not part of the change
-    if (!keys.every((k) => same(now[k], was[k]))) {
+    if (keys.every((k) => sameField(k, from, was))) return; // not part of the change
+    if (!keys.every((k) => sameField(k, now, was))) {
       kept = true;
       return;
     }

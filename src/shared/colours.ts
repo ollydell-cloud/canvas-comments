@@ -3,9 +3,10 @@ import type { NamedColour, Shape } from "./protocol.js";
 /**
  * Named colours: a canvas has a list of them (`colours`), and a shape's fill, outline and text colour can each come from
  * one. The shape keeps the real colour too, so all that draws or reads shapes needs to know nothing of names: after every
- * change the server gives it the colour its name has now (followColours() in index.ts). A name that has been deleted
+ * change the server gives it the colour its name has now (followColours() in index.ts): the canvas's value, or that of the
+ * nearest frame round it with a value of its own (`ownColours`). A name that has been deleted
  * stays on the shape and counts for nothing, so its colour is an ordinary one, and Undo brings the name back to all that
- * had it. Pure. See DECISIONS.md (176).
+ * had it. Pure. See DECISIONS.md (176, 177).
  */
 
 /** Each of a shape's colours, and the field with the name it comes from: a named colour's id, or null. */
@@ -35,6 +36,52 @@ export function sameField(key: string, a: object, b: object): boolean {
 export function offNames<F extends Colours>(shape: Colours, fields: F): F {
   const off = COLOUR_FIELDS.filter((key) => fields[key] !== undefined && fields[key] !== shape[key] && fields[NAME_FIELD[key]] === undefined);
   return off.length === 0 ? fields : { ...fields, ...Object.fromEntries(off.map((key) => [NAME_FIELD[key], null])) };
+}
+
+/** A frame's own values for named colours, by their ids. */
+export type OwnColours = Readonly<Record<string, string>>;
+/** A change to them: null takes one away. Null for the whole takes them all away. */
+export type OwnColoursPatch = Readonly<Record<string, string | null>> | null;
+
+/** A frame's own values after a change, always in the same order; null for none. */
+export function patched(now: OwnColours | null, patch: OwnColoursPatch): Record<string, string> | null {
+  const all = Object.entries({ ...(patch && now), ...patch }).flatMap(([id, value]) => (value === null ? [] : [[id, value] as const]));
+  return all.length === 0 ? null : Object.fromEntries(all.sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** The change that makes one frame's own values another's. */
+export const patchTo = (now: OwnColours | null, wanted: OwnColours | null): Record<string, string | null> => ({
+  ...Object.fromEntries(Object.keys(now ?? {}).map((id) => [id, null])),
+  ...wanted,
+});
+
+type Framing = { id: string; ownColours: OwnColours | null };
+
+/**
+ * The canvas's named colours with the values they have for an item, by its id: those of the nearest frame round it (or itself)
+ * that has its own, or else the canvas's. `owner`: each item's frame (framesOf()).
+ */
+export function coloursAt(colours: readonly NamedColour[], shapes: Iterable<Framing>, owner: ReadonlyMap<string, string>) {
+  const own = new Map([...shapes].flatMap((s) => (s.ownColours ? [[s.id, s.ownColours] as const] : [])));
+  const known = new Map<string, readonly NamedColour[]>();
+  const at = (id: string | undefined): readonly NamedColour[] => {
+    if (id === undefined || own.size === 0) return colours;
+    const had = known.get(id);
+    if (had) return had;
+    const round = at(owner.get(id));
+    const values = own.get(id);
+    const here = values ? round.map((c) => (Object.hasOwn(values, c.id) ? { ...c, value: values[c.id]! } : c)) : round;
+    known.set(id, here);
+    return here;
+  };
+  return at;
+}
+
+/** The frame that says what a named colour is for an item: the nearest with a value of its own. Null when it's the canvas. */
+export function settingFrame(id: string, colourId: string, shapes: Iterable<Framing>, owner: ReadonlyMap<string, string>): string | null {
+  const own = new Set([...shapes].flatMap((s) => (s.ownColours && Object.hasOwn(s.ownColours, colourId) ? [s.id] : [])));
+  for (let at: string | undefined = id; at !== undefined; at = owner.get(at)) if (own.has(at)) return at;
+  return null;
 }
 
 /** The named colour a shape's colour comes from, if that's still there. */
@@ -76,14 +123,27 @@ export const sameName = (a: string, b: string): boolean => a.localeCompare(b, un
 export const byName = (colours: readonly NamedColour[]): NamedColour[] =>
   [...colours].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
 
-/** Shapes' fields pasted on another canvas: a name goes on as the one there with the same name and colour, or not at all. */
-export function namesThere<F extends Colours>(fields: F, from: readonly NamedColour[], there: readonly NamedColour[]): F {
-  const names = COLOUR_FIELDS.flatMap((key) => {
-    const field = NAME_FIELD[key];
-    if (!fields[field]) return [];
-    const was = nameOf(fields, key, from);
-    const same = was && there.find((c) => sameName(c.name, was.name) && c.value === fields[key]);
-    return [[field, same?.id ?? null] as const];
+/**
+ * Shapes' fields for pasting them on another canvas: a name goes on as the one there with the same name and value, or not at
+ * all. A colour that isn't its name's value there keeps its name only if it's the value of a frame pasted with it.
+ */
+export function namesThere<F extends Colours & { ownColours?: OwnColoursPatch }>(
+  all: readonly F[],
+  from: readonly NamedColour[],
+  there: readonly NamedColour[],
+): F[] {
+  const same = new Map(from.flatMap((c) => there.flatMap((t) => (sameName(t.name, c.name) && t.value === c.value ? [[c.id, t] as const] : []))));
+  const inFrames = new Set(all.flatMap(({ ownColours }) => Object.entries(ownColours ?? {}).map((entry) => entry.join())));
+  return all.map((fields) => {
+    const names = COLOUR_FIELDS.flatMap((key) => {
+      const id = fields[NAME_FIELD[key]];
+      if (!id) return [];
+      const to = same.get(id);
+      const looksRight = to?.value === fields[key] || inFrames.has(`${id},${fields[key]}`);
+      return [[NAME_FIELD[key], (looksRight && to?.id) || null] as const];
+    });
+    const own = Object.entries(fields.ownColours ?? {}).flatMap(([id, value]) => (same.has(id) ? [[same.get(id)!.id, value] as const] : []));
+    if (names.length === 0 && !fields.ownColours) return fields;
+    return { ...fields, ...Object.fromEntries(names), ...(fields.ownColours && { ownColours: Object.fromEntries(own) }) };
   });
-  return names.length === 0 ? fields : { ...fields, ...Object.fromEntries(names) };
 }

@@ -2092,6 +2092,7 @@ components:
           fillName: { $ref: "#/components/schemas/ColourName" }
           strokeName: { $ref: "#/components/schemas/ColourName" }
           textColorName: { $ref: "#/components/schemas/ColourName" }
+          ownColours: { $ref: "#/components/schemas/OwnColoursChange" }
           z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     shapeUpdate:
@@ -2129,6 +2130,7 @@ components:
           fillName: { $ref: "#/components/schemas/ColourName" }
           strokeName: { $ref: "#/components/schemas/ColourName" }
           textColorName: { $ref: "#/components/schemas/ColourName" }
+          ownColours: { $ref: "#/components/schemas/OwnColoursChange" }
           z: { $ref: "#/components/schemas/LayerOrder" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     shapeDelete:
@@ -2366,6 +2368,7 @@ components:
                     fillName: { $ref: "#/components/schemas/ColourName" }
                     strokeName: { $ref: "#/components/schemas/ColourName" }
                     textColorName: { $ref: "#/components/schemas/ColourName" }
+                    ownColours: { $ref: "#/components/schemas/OwnColoursChange" }
                     color: { type: string, description: A note's or highlight's colour. }
                     title: { type: string }
                     tasks: { $ref: "#/components/schemas/Checklist/properties/tasks" }
@@ -3683,6 +3686,12 @@ components:
     ColourName:
       oneOf: [{ type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }, { type: "null" }]
       description: The named colour that a shape's colour comes from, by its id (Canvas, colours), or null. The shape has the colour itself too. One that isn't on the canvas counts for nothing.
+    OwnColours:
+      oneOf: [{ type: object, additionalProperties: { type: string, pattern: "^#[0-9a-fA-F]{6}$" } }, { type: "null" }]
+      description: A frame's own values for the canvas's named colours, by their ids. What's in it takes these. Null for none, and for other shapes.
+    OwnColoursChange:
+      oneOf: [{ type: object, minProperties: 1, maxProperties: 50, additionalProperties: { $ref: "#/components/schemas/ShapeColor" } }, { type: "null" }]
+      description: Changes to a frame's own values for named colours, by their ids; null takes one away, and null for the whole takes them all away.
     NamedColour:
       type: object
       required: [id, name, value]
@@ -3696,12 +3705,12 @@ components:
       maximum: 20000
       description: A width or height in world units; a box's from 1, a line's may be 0 or negative.
     OwnField:
-      enum: [text, fill, stroke, textColor, color, title, tasks, source, w]
-      description: "What an item of a linked copy can have of its own, by its kind: a shape's text, fill, stroke and textColor; a note's text and color; a checklist's title and tasks; a diagram's source; a highlight's color. The copy's own frame can also have a width (w)."
+      enum: [text, fill, stroke, textColor, color, title, tasks, source, w, ownColours]
+      description: "What an item of a linked copy can have of its own, by its kind: a shape's text, fill, stroke and textColor; a note's text and color; a checklist's title and tasks; a diagram's source; a highlight's color. The copy's own frame can also have a width (w) and values for named colours (ownColours)."
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3746,6 +3755,7 @@ components:
         fillName: { $ref: "#/components/schemas/ColourName" }
         strokeName: { $ref: "#/components/schemas/ColourName" }
         textColorName: { $ref: "#/components/schemas/ColourName" }
+        ownColours: { $ref: "#/components/schemas/OwnColours" }
         z: { type: number }
         createdBy: { $ref: "#/components/schemas/Author" }
         createdAt: { type: string, format: date-time }

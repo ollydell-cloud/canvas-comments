@@ -15,7 +15,7 @@ import {
   type ShapeType,
 } from "../shared/protocol.js";
 import { mergedLayout } from "../shared/autoLayout.js";
-import { NAME_FIELDS, offNames } from "../shared/colours.js";
+import { NAME_FIELDS, offNames, type OwnColoursPatch, patched } from "../shared/colours.js";
 import { isColourId } from "./colours.js";
 import { fromCorner, keptCurves } from "../shared/path.js";
 import { SHAPE_DEFAULTS, pathLook, retypedFields } from "../shared/shapeLook.js";
@@ -37,7 +37,7 @@ export type StoredShape = Shape & { deletedAt: string | null; deletedBy: string 
 export type ShapeChange = "edited" | "position" | "size" | "order";
 
 /** The fields of a shape.create or shape.update, cleaned; only the ones given. */
-export type ShapeFields = Partial<Omit<Shape, ShapeServerField>>;
+export type ShapeFields = Partial<Omit<Shape, ShapeServerField | "ownColours">> & { ownColours?: OwnColoursPatch };
 
 export function cleanShapeType(value: unknown): ShapeType {
   if (!SHAPE_TYPES.includes(value as ShapeType)) throw new UserError("A shape is a rect, ellipse, line, text, frame or path.");
@@ -55,6 +55,19 @@ export function cleanShapeColor(value: unknown, what: string): string | null {
 function cleanNameId(value: unknown): string | null {
   if (value !== null && !isColourId(value)) throw new UserError("A colour's name is the id of one of the canvas's colours, or none.");
   return value;
+}
+
+/** Changes to a frame's own values for named colours, by the colours' ids; null for one, or all, takes it away. */
+function cleanOwnColours(value: unknown): OwnColoursPatch {
+  if (value === null) return null;
+  const entries = typeof value === "object" && !Array.isArray(value) ? Object.entries(value as object) : [];
+  if (entries.length === 0 || entries.length > LIMITS.coloursMax) throw new UserError("Give a frame's own colours by the ids of named colours.");
+  return Object.fromEntries(
+    entries.map(([id, colour]) => {
+      if (!isColourId(id)) throw new UserError("A frame's own colours go by the ids of named colours.");
+      return [id, cleanShapeColor(colour, "own colour")];
+    }),
+  );
 }
 
 /** A number in [min, max], rounded to `step` (1: whole units). */
@@ -161,6 +174,10 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
   }
   if (msg.textColor !== undefined) fields.textColor = cleanShapeColor(msg.textColor, "text colour");
   for (const key of NAME_FIELDS) if (msg[key] !== undefined) fields[key] = cleanNameId(msg[key]);
+  if (msg.ownColours !== undefined) {
+    fields.ownColours = cleanOwnColours(msg.ownColours);
+    if (fields.ownColours && kind !== "frame") throw new UserError("Only a frame has colours of its own.");
+  }
   return fields;
 }
 
@@ -186,6 +203,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     curves: null,
     closed: false,
     ...fields,
+    ownColours: patched(null, fields.ownColours ?? null),
     type,
     x,
     y,
@@ -236,6 +254,13 @@ export function updateShape(shape: StoredShape, given: ShapeFields, author: stri
   }
   if (fields.layout !== undefined && JSON.stringify(fields.layout) !== JSON.stringify(shape.layout)) {
     shape.layout = fields.layout;
+    edited = true;
+  }
+  const ownColours = fields.ownColours === undefined ? shape.ownColours : patched(shape.ownColours, fields.ownColours);
+  if (JSON.stringify(ownColours) !== JSON.stringify(shape.ownColours)) {
+    // Those of names that have been deleted are kept, for bringing them back, so there may be more than there are names.
+    if (Object.keys(ownColours ?? {}).length > 2 * LIMITS.coloursMax) throw new UserError("That's too many colours for one frame.");
+    shape.ownColours = ownColours;
     edited = true;
   }
   // Redrawn: its box follows its points, which is one change, not a move and a new size too.

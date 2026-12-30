@@ -50,9 +50,26 @@ Give a colour a name, such as “Brand”, and you can change it in one place fo
 - **Use it:** named colours come first wherever you choose a colour for a shape, text, a line or a frame. In the bar they're squares.
 - **Change it:** choose **Change Brand…** in the editor, or open [Layers](layers.md#colours), and pick another colour. Everything that uses it changes, for everyone, [linked copies](#components) too.
 - **Stop using it:** give the shape another colour. Only that shape changes.
+- **Change it in one frame only:** [below](#a-frames-own-colours).
 - **Delete it** in Layers: what uses it keeps the colour it has. **Undo** brings the name back.
 
 A canvas can have 50, and they stay on it: a copy of the canvas gets its own, and so does one [saved as a file](canvases.md). Notes, highlighter lines and 3D models have their own colours.
+
+### A frame's own colours
+
+The same page can have other colours in each frame, for example to compare a warm version with a calm one.
+
+1. Select a frame with named colours in it, by its name.
+2. Choose **Colours in this frame** (three circles) in the bar.
+3. Click a colour's square and pick another one.
+
+![Two versions of a page for a shop, one orange and one grey-blue, with the colours of the second one open](./img/frame-colours.jpg)
+
+- **Only this frame changes,** with everything in it. Changing the colour in Layers leaves it alone.
+- **Move something into the frame,** and it takes the frame's colours. Move it out, and it gets the canvas's again.
+- **Reset** beside a colour makes it the canvas's again.
+- **A frame in a frame** goes by the inner one, for the colours that one has.
+- **A linked copy** can have its own too. Select the copy by its name.
 
 ## Move, resize and turn
 

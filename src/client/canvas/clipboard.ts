@@ -92,7 +92,19 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
     case "shape": {
       const { type, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, layout, points, curves, closed } = i;
       const names = Object.fromEntries(NAME_FIELDS.flatMap((key) => (i[key] ? [[key, i[key]]] : [])));
-      const look = { fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, ...names };
+      const look = {
+        fill,
+        stroke,
+        strokeWidth,
+        radius,
+        text,
+        fontSize,
+        fontWeight,
+        align,
+        textColor,
+        ...names,
+        ...(i.ownColours && { ownColours: i.ownColours }),
+      };
       return {
         type: "shape.create",
         shapeType: type,
@@ -122,8 +134,11 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
 }
 
 /** A copy's messages for the canvas it's pasted on, by that one's named colours. */
-export const itemsFor = ({ items, colours }: Copied, there: readonly NamedColour[]): NewItemMessage[] =>
-  items.map((msg) => (msg.type === "shape.create" ? namesThere(msg, colours, there) : msg));
+export function itemsFor({ items, colours }: Copied, there: readonly NamedColour[]): NewItemMessage[] {
+  const shapes = items.filter((msg) => msg.type === "shape.create");
+  const named = new Map(namesThere(shapes, colours, there).map((msg, i) => [shapes[i] as NewItemMessage, msg]));
+  return items.map((msg) => named.get(msg) ?? msg);
+}
 
 /** A new item's message, moved. */
 const shifted = (msg: NewItemMessage, dx: number, dy: number): NewItemMessage =>

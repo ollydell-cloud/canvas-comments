@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { type ColourField, type NameField, nameOf } from "../shared/colours.js";
+import { type ColourField, NAME_FIELD, type NameField, nameOf } from "../shared/colours.js";
 import { LIMITS, type NamedColour, type Shape } from "../shared/protocol.js";
 import { SHAPE_FILLS, SHAPE_LINE_COLORS } from "./CanvasToolbar.js";
 import { CloseButton } from "./CloseButton.js";
@@ -28,7 +28,8 @@ interface Props {
   lookLike: (colour: string) => number;
   /** Names a colour, for those that take it at once. */
   onName: (name: string, colour: string, use: ColourUse) => Promise<unknown> | null;
-  onEditColours: () => void;
+  /** Goes to where a named colour is changed, by its id. */
+  onEditColours: (id: string) => void;
   /** It's in a linked copy: only its colours can be changed here. */
   onlyColours: boolean;
   onClose: () => void;
@@ -95,7 +96,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
     named: colours,
     now: nameOf(shown, field, colours),
     lookLike,
-    onEditColours,
+    onEditColours: () => onEditColours(shown[NAME_FIELD[field]]!),
     onName(name: string, colour: string, everywhere: boolean) {
       send(); // the shape has to have it first
       onName(name, colour, everywhere ? "everywhere" : { shapeId: shape.id, field })?.catch(() => {});

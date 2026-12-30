@@ -67,7 +67,7 @@ export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
 export const isFrameItem = (item: CanvasItem): boolean => item.kind === "shape" && item.type === "frame";
 
 /** A change shown before it's sent, while its slider is dragged in the shape editor (ShapeEditor.tsx). */
-export type ShapePreview = { id: string } & Omit<ShapeFields, "shapeType">;
+export type ShapePreview = { id: string } & Omit<ShapeFields, "shapeType" | "ownColours">;
 
 export interface ShapeHandlers {
   onSelect: (id: string | null) => void;

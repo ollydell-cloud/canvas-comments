@@ -623,6 +623,43 @@ const dialog = (page) => page.locator("dialog[open]");
   await page.context().close();
 }
 
+// A frame's own colours: two versions of a page, the second one's colours open.
+{
+  const { Maya: maya } = people;
+  const { canvas } = await maya.ask({ type: "canvas.create", name: "Mug shop, two ways", template: "blank" });
+  const page = await priyaPage(browser, "light", { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+  await page.goto(`${base}/c/${canvas.id}`);
+  await page.getByRole("button", { name: "Hide comments" }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  maya.send({ type: "hello", author: "Maya", canvasId: canvas.id });
+  await wait(300);
+  const [ink, light, brand] = ["#7c2d12", "#fed7aa", "#c2410c"];
+  const version = (x, name, more) => {
+    const shape = (shapeType, dx, y, w, h, text, look) => ({ type: "shape.create", shapeType, x: x + dx, y, w, h, text, stroke: null, ...look });
+    return [
+      shape("frame", 0, -210, 340, 400, name, { fill: "#ffffff", ...more }),
+      shape("text", 24, -185, 300, 40, "New mugs", { fontSize: 32, fontWeight: 700, textColor: ink }),
+      shape("rect", 24, -120, 138, 170, "Tall", { fill: light, textColor: ink, radius: 14 }),
+      shape("rect", 178, -120, 138, 170, "Wide", { fill: light, textColor: ink, radius: 14 }),
+      shape("rect", 24, 90, 160, 52, "Order now", { fill: brand, textColor: "#ffffff", fontWeight: 700, radius: 26 }),
+    ];
+  };
+  await maya.ask({ type: "items.create", items: [...version(-90, "Shop"), ...version(280, "Shop, calm")] });
+  for (const [name, value] of Object.entries({ Brand: brand, Card: light, Ink: ink }))
+    await maya.ask({ type: "colour.put", colour: { id: name.toLowerCase(), name, value }, use: "everywhere" });
+  await page.locator("[data-frame-name]").filter({ hasText: "calm" }).click();
+  await page.getByRole("button", { name: "Colours in this frame" }).click();
+  for (const [name, value] of Object.entries({ Brand: "#475569", Card: "#e2e8f0", Ink: "#0f172a" })) {
+    await page.getByLabel(`Change ${name} in this frame`).fill(value);
+    await page.getByRole("button", { name: `Reset ${name}` }).waitFor();
+  }
+  await page.mouse.move(1230, 200);
+  await page.evaluate(() => document.activeElement?.blur());
+  await wait(500);
+  await save("frame-colours", page);
+  await page.context().close();
+}
+
 // Components: a price card and two linked copies of it, one with its own words and one wider, on a canvas of its own. Last: Maya moves there.
 {
   const { Maya: maya } = people;

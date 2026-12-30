@@ -21,7 +21,7 @@ const fieldsOf = (item: AddedItem["item"]) => item as unknown as Fields;
 /** What a copy's item takes from the component's, besides its place in the frame and its layer. */
 const LOOK: Record<Kind, readonly string[]> = {
   shape:
-    "type w h rotation fill stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName layout points curves closed".split(
+    "type w h rotation fill stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout points curves closed".split(
       " ",
     ),
   note: ["text", "color"],
@@ -43,8 +43,8 @@ export interface Link<S extends Shape = Shape> {
 const tenth = (v: number) => Math.round(v * 10) / 10;
 export const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/** What an item in a linked copy can have of its own; `isFrame`: the copy's own frame, which also has a width. */
-export const ownFieldsOf = (kind: Kind, isFrame: boolean): readonly OwnField[] => (isFrame ? [...OWN_FIELDS.shape, "w"] : OWN_FIELDS[kind]);
+/** What an item in a linked copy can have of its own; `isFrame`: the copy's own frame, which also has a width, and values for named colours. */
+export const ownFieldsOf = (kind: Kind, isFrame: boolean): readonly OwnField[] => (isFrame ? [...OWN_FIELDS.shape, "w", "ownColours"] : OWN_FIELDS[kind]);
 
 /** These fields, each colour with the name it comes from: they go together. */
 export const withNames = (keys: readonly OwnField[]): (keyof OwnValues)[] =>
@@ -253,7 +253,7 @@ export function followed(component: Shape, inside: readonly AddedItem[], copy: S
       want.x = tenth(copy.x + from.item.x + (at?.dx ?? 0) - component.x);
       want.y = tenth(copy.y + from.item.y + (at?.dy ?? 0) - component.y);
     }
-    const fields = now ? Object.fromEntries(Object.entries(want).filter(([key, value]) => !sameValue(now[key], value))) : want;
+    const fields = now ? Object.fromEntries(Object.entries(want).filter(([key]) => !sameField(key, now, want))) : want;
     if (state !== "changed" || Object.keys(fields).length > 0) changes.push({ id, kind: from.kind, of: from.item.id, fields, state });
   });
   return { changes, removed, parts: sameParts(was, parts) ? null : parts };
@@ -330,7 +330,13 @@ export function trespasses<S extends Shape>(shapes: readonly S[], edits: readonl
     const isFrame = copy.id === id;
     const whole = edited.has(copy.id);
     // `ticks`: an assistant's, with a checklist's tasks.
-    const changed = differing(fieldsOf(item.item), fields, [...OWN_FIELDS[item.kind], ...NAME_FIELDS, "ticks", ...(whole ? ["x", "y", "z"] : [])]);
+    const changed = differing(fieldsOf(item.item), fields, [
+      ...OWN_FIELDS[item.kind],
+      ...NAME_FIELDS,
+      "ticks",
+      ...(isFrame ? ["ownColours"] : []),
+      ...(whole ? ["x", "y", "z"] : []),
+    ]);
     if (gone && !whole) found.push({ copy, on: "part" });
     else if (changed.length > 0) found.push({ copy, on: !isFrame ? "part" : changed.every((key) => key === "w") ? "width" : "frame" });
   }
