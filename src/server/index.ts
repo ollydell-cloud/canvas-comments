@@ -89,7 +89,7 @@ import { ITEM_KINDS, type ItemKind, makeEach } from "./items.js";
 import { findSpace } from "./layout.js";
 import { cleanShapeFields, cleanShapePoints, cleanShapeType, createShape, publicShape, SHAPE_RULES, shapeBox, type StoredShape } from "./shapes.js";
 import { IMAGE_CONTENT_TYPES, UploadStore, type UploadType } from "./uploads.js";
-import { checkedPicture, cleanPictureLink, fetchPage, fetchPicture, nameFromLink } from "./pictureFetch.js";
+import { checkedPicture, cleanPictureLink, fetchPage, fetchPicture, fetchPictureOrDrawing, nameFromLink } from "./pictureFetch.js";
 import { initialSize } from "../shared/pictures.js";
 import { keepWithin, UploadQuota, waitWords } from "./uploadQuota.js";
 import { cleanStrokeColor, cleanStrokePoints, cleanStrokeWidth, createStroke, publicStroke, type StoredStroke, STROKE_RULES } from "./strokes.js";
@@ -764,13 +764,15 @@ async function takePageLink(req: http.IncomingMessage, res: http.ServerResponse)
 
 /**
  * POST /api/images/fetch, `{ url }`: keeps a picture from another website, for a web page someone adds. The same checks as for
- * assistants' pictures (pictureFetch.ts), and counted like an upload. Answers `{ file }`.
+ * assistants' pictures (pictureFetch.ts), and counted like an upload. Answers `{ file }`, or `{ svg }`, a drawing's code, which isn't kept.
  */
 async function takePictureLink(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const link = await linkIn(req, res, "fileUploads", "picture");
   if (link === null) return;
   try {
-    const { data, type } = await fetchPicture(link);
+    const picture = await fetchPictureOrDrawing(link);
+    if ("svg" in picture) return sendJson(res, 200, picture);
+    const { data, type } = picture;
     const kept = await keepWithin(uploadQuota, uploads, uploaderFrom(req), data, type);
     if (kept.ok) return sendJson(res, 200, { file: kept.file });
     res.setHeader("retry-after", String(kept.retryAfterS));

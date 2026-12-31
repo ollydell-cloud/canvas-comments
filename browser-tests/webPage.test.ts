@@ -1,3 +1,4 @@
+import type { Page } from "playwright-core";
 import { expect, it } from "vitest";
 import { App, type Colour, coloursAt, isLive, shows } from "./browserkit.js";
 
@@ -213,35 +214,27 @@ body{margin:0;overflow-x:hidden;background:#fff}div,img{position:absolute;box-si
 <div style="left:360px;top:180px;width:300px;height:120px;background:url(${photo}) center/cover;border-radius:60px"></div>
 <div style="left:20px;top:1100px;width:60px;height:60px;background:#0ff"></div></div>`;
 
-it("pictures that a page cuts look the same when it's added", async () => {
-  const canvasId = await app.server.canvas("Olga");
-  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
-  await isLive(page);
-  const photo = await page.evaluate<string>(`(() => { const c = document.createElement("canvas"); c.width = 300; c.height = 200; const g = c.getContext("2d");
-    g.fillStyle = "#f00"; g.fillRect(0, 0, 150, 200); g.fillStyle = "#0a0"; g.fillRect(150, 0, 150, 200); return c.toDataURL("image/jpeg", 1); })()`);
+/** Adds a page, and says where the canvas doesn't look as the page does, of places 16 apart in its top left. */
+async function differences(page: Page, code: string, name: string, pictures: number): Promise<string[]> {
   const places = Array.from({ length: 47 }, (_, i) => 5.5 + i * 16).flatMap((x) => Array.from({ length: 20 }, (_, j) => ({ x, y: 2.5 + j * 16 })));
   const plain = await page.context().newPage();
-  await plain.setViewportSize({ width: 1300, height: 900 });
-  await plain.setContent(CROPS(photo));
-  const page1 = await coloursAt(plain, places);
+  await plain.setViewportSize({ width: 1280, height: 900 });
+  await plain.goto(app.server.url + "/healthz"); // for pictures at this address
+  await plain.setContent(code);
+  await plain.waitForFunction("[...document.images].every((i) => i.complete && i.naturalWidth > 0)");
+  const wanted = await coloursAt(plain, places);
   await plain.close();
 
   await page.keyboard.press("f");
   await page.getByRole("button", { name: "Add a web page…" }).click();
-  await page.getByLabel("Or paste its HTML").fill(CROPS(photo));
+  await page.getByLabel("Or paste its HTML").fill(code);
   await page.getByRole("button", { name: "Add page" }).click();
-  await expect.poll(() => page.locator("[data-image] img").count()).toBe(6);
+  await expect.poll(() => page.locator("[data-image] img").count()).toBe(pictures);
   await expect.poll(() => page.evaluate("[...document.querySelectorAll('[data-image] img')].every((i) => i.complete && i.naturalWidth > 0)")).toBe(true);
-  const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as {
-    items: { type?: string; clips?: boolean; h: number }[];
-  };
-  // Two of the three cards cut it off themselves: over the third is a label.
-  expect(items.filter((i) => i.clips)).toHaveLength(2);
-  expect(items[0]!.h).toBe(1200);
   // As large as on the page.
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Zoom \d+%/ }).click();
-  const frame = page.getByRole("img", { name: "Frame: Crops" });
+  const frame = page.getByRole("img", { name: `Frame: ${name}` });
   await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(1280);
   // Its top left in view.
   const view = (await page.getByLabel("Canvas", { exact: true }).boundingBox())!;
@@ -255,7 +248,56 @@ it("pictures that a page cuts look the same when it's added", async () => {
     places.map((p) => ({ x: x + p.x, y: y + p.y })),
   );
   const far = (a: Colour, b: Colour) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!))) > 60;
-  const off = places.filter((_, i) => far(page1[i]!, canvas[i]!));
+  return places.flatMap((p, i) => (far(wanted[i]!, canvas[i]!) ? [`${p.x},${p.y}: ${wanted[i]} and ${canvas[i]}`] : []));
+}
+
+it("pictures that a page cuts look the same when it's added", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
+  await isLive(page);
+  const photo = await page.evaluate<string>(`(() => { const c = document.createElement("canvas"); c.width = 300; c.height = 200; const g = c.getContext("2d");
+    g.fillStyle = "#f00"; g.fillRect(0, 0, 150, 200); g.fillStyle = "#0a0"; g.fillRect(150, 0, 150, 200); return c.toDataURL("image/jpeg", 1); })()`);
   // One on an edge may be either.
-  expect(off.length, off.map((p) => `${p.x},${p.y}`).join(" ")).toBeLessThan(3);
+  const off = await differences(page, CROPS(photo), "Crops", 6);
+  expect(off.length, off.join(" ")).toBeLessThan(3);
+  const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: { clips?: boolean; h: number }[] };
+  // Two of the three cards cut it off themselves: over the third is a label.
+  expect(items.filter((i) => i.clips)).toHaveLength(2);
+  expect(items[0]!.h).toBe(1200);
+});
+
+/**
+ * What real websites do: a background put behind everything from further down, wider than the page; a bar put on top from further up; an outline
+ * among several shadows; and drawings (SVG) at a link, in the page and as a background, that fit or fill boxes of other shapes.
+ */
+const REAL = (link: string) => {
+  const drawing = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path fill="#00f" d="M0 0h20v20H0z"/><path fill="#0a0" d="M20 0h20v20H20z"/></svg>')}`;
+  return `<!doctype html><title>Real</title><style>body{margin:0;height:900px;background:#fff}div,img,main{position:absolute;box-sizing:border-box}</style>
+<div style="left:0;top:0;width:700px;height:60px;z-index:5"><div style="left:20px;top:10px;width:200px;height:80px;background:#ff0"></div></div>
+<main style="left:0;top:0;width:1280px;height:900px">
+<div style="left:40px;top:40px;width:120px;height:120px;background:#0ff"></div>
+<div style="left:300px;top:100px;width:160px;height:60px;border-radius:12px;box-shadow:rgba(0,0,0,.05) 0 1px 2px, inset 0 0 0 0 #f00, inset 0 0 0 6px rgb(0,0,255), rgb(188,193,205) 0 0 0 0"></div>
+<div style="left:0;top:0;width:100%;height:240px;z-index:-1"><div style="left:-300px;top:0;width:2200px;height:240px;background:url(${drawing}) center/cover"></div></div>
+<img src="${link}" style="left:20px;top:250px;width:200px;height:40px"><img src="${link}" style="left:240px;top:250px;width:60px;height:60px">
+<img src="${drawing}" style="left:320px;top:250px;width:60px;height:60px;object-fit:cover;border-radius:50%">
+<div style="left:400px;top:250px;width:160px;height:60px;background:url(${drawing}) center/contain no-repeat"></div>
+<div style="left:600px;top:120px;width:120px;height:120px;z-index:1;background:#0ff"></div><section><div style="left:620px;top:140px;width:80px;height:80px;z-index:2;background:#f00"></div></section></main>`;
+};
+
+it("a page with drawings, and things behind and on top of others, looks the same when it's added", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
+  await isLive(page);
+  const link = "https://drawings.test/logo.svg";
+  // Without a size of its own, and with a script, which never runs.
+  const svg = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 10"><script>top.ran = true</script><path fill="#f00" d="M0 0h25v10H0z"/><path fill="#0a0" d="M25 0h25v10H25z"/></svg>`;
+  await page.context().route(link, (route) => route.fulfill({ contentType: "image/svg+xml", body: svg }));
+  await page.route("**/api/images/fetch", (route) => route.fulfill({ json: { svg } }));
+  const off = await differences(page, REAL(link), "Real", 5);
+  expect(off.length, off.join(" ")).toBeLessThan(3);
+  expect(await page.evaluate("window.ran")).toBeUndefined();
+  // What runs out past the page's sides is cut off there.
+  const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: { clips?: boolean; stroke?: string }[] };
+  expect(items[0]!.clips).toBe(true);
+  expect(items.filter((i) => i.stroke === "#0000ff")).toHaveLength(1);
 });

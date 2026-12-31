@@ -4,7 +4,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LIMITS } from "../shared/protocol.js";
 import { imageSize } from "./imageInfo.js";
 import { imageFileType } from "./images.js";
-import { cleanPageLink, cleanPictureLink, fetchPage, fetchPicture, isPublicAddress, nameFromLink, PICTURE_EDGE_MAX, type LinkNet } from "./pictureFetch.js";
+import {
+  cleanPageLink,
+  cleanPictureLink,
+  fetchPage,
+  fetchPicture,
+  fetchPictureOrDrawing,
+  isPublicAddress,
+  nameFromLink,
+  PICTURE_EDGE_MAX,
+  type LinkNet,
+} from "./pictureFetch.js";
 
 /** Pictures of 37 by 21 pixels, by type. */
 const FILES = [
@@ -109,6 +119,7 @@ describe("fetching a picture", () => {
       if (path === "/odd") return void res.writeHead(200, { "content-type": "text/html; charset=nonsense" }).end("<h1>Café</h1>");
       if (path === "/wide") return void res.writeHead(200, { "content-type": "text/html" }).end(Buffer.from("\ufeff<h1>Café</h1>", "utf16le"));
       if (path === "/page-big") return void res.writeHead(200, { "content-type": "text/html", "content-length": LIMITS.pageBytesMax + 1 }).write("x");
+      if (path === "/says-svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end(PNG);
       if (path === "/svg") return void res.writeHead(200, { "content-type": "image/svg+xml" }).end("<svg/>");
       if (path === "/says-big") return void res.writeHead(200, { "content-length": LIMITS.imageBytesMax + 1 }).write("x");
       if (path === "/endless") {
@@ -189,6 +200,16 @@ describe("fetching a picture", () => {
     ["/broken", "broken"],
   ])("says why not for %s", async (path, why) => {
     await expect(get(`https://pictures.test${path}`)).rejects.toThrow(why);
+  });
+
+  it("can be a drawing for a web page someone adds: its code, only as text, and only when the website says it is one", async () => {
+    const drawing = (path: string) => fetchPictureOrDrawing(`https://pictures.test${path}`, internet);
+    expect(await drawing("/svg")).toEqual({ svg: "<svg/>" });
+    expect(await drawing("/a.png")).toMatchObject({ type: "png" });
+    expect(await drawing("/says-svg")).toMatchObject({ type: "png" });
+    await expect(drawing("/page")).rejects.toThrow("goes to a web page");
+    await expect(drawing("/inside")).rejects.toThrow("public website");
+    await expect(drawing("/endless")).rejects.toThrow("at most 8 MB");
   });
 
   it("gives up on a website that's slow, or isn't there", async () => {

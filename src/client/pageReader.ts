@@ -1,6 +1,6 @@
 import { type PageColour, pageColours, type PageVariable } from "../shared/pageColours.js";
 import { type PageBox, type PageDrawing, type PageFade, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
-import type { Corners } from "../shared/region.js";
+import { type Corners, SQUARE } from "../shared/region.js";
 import { joined } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
 import { readPath } from "../shared/svgPath.js";
@@ -15,7 +15,13 @@ import { inHiddenFrame } from "./hiddenFrame.js";
  */
 
 /** A picture on the page, still to be kept by the server: at an address, or a drawing (SVG) as code. `crop`: only the middle of it shows, in a box of this shape. */
-export type PageSource = { url: string; crop?: { w: number; h: number } } | { svg: string };
+/**
+ * `crop`: only what shows of it when it fills a box of this shape; `fits`: it's a background that doesn't, which only matters for a
+ * drawing; `size`: a drawing's, which is made into a picture for each size it's shown at.
+ */
+export type PageSource = { url: string; crop?: { w: number; h: number }; fits?: true; size?: { w: number; h: number } } | { svg: string };
+/** A link that says it's a drawing. */
+const DRAWING_LINK = /^data:image\/svg|\.svgz?(?:[?#]|$)/i;
 
 export interface ReadPage {
   name: string;
@@ -95,6 +101,8 @@ class Reader {
   private readonly paint = new OffscreenCanvas(1, 1).getContext("2d")!;
   private readonly icons = new Set<Element>();
   private readonly uses: Use[] = [];
+  /** What the page puts behind other things, in the stacking context being read. */
+  private low: { z: number; nodes: PageNode[] }[] = [];
   /** List items whose bullet or number is in their text already. */
   private readonly marked = new Set<Element>();
 
@@ -221,8 +229,32 @@ class Reader {
     return at >= 0 ? at : this.sources.push(source) - 1;
   }
 
-  /** An element and what's in it. `behind`: the colour it's on, null for a picture; `solid`: how see-through what it's in is; `clip`: what of it can show. */
+  /**
+   * An element and what's in it, without what the page puts behind other things (a negative `z-index`): that goes first in the
+   * element it can't be lower than, its stacking context.
+   */
   private element(el: Element, behind: Rgb | null, solid: number, clip: Rect): PageNode[] {
+    const css = this.style(el);
+    const z = levelOf(css, el.parentElement && this.style(el.parentElement));
+    if (el !== this.doc.body && z === null && !isContext(css)) return this.inOrder(el, behind, solid, clip);
+    const outer = this.low;
+    this.low = [];
+    const nodes = this.inOrder(el, behind, solid, clip);
+    const low = this.low.sort((a, b) => a.z - b.z).flatMap((l) => l.nodes);
+    this.low = outer;
+    const [first] = nodes;
+    // On the element's own background.
+    if (nodes.length === 1 && first?.kind === "box") first.kids.splice(first.backs ?? 0, 0, ...low);
+    else nodes.unshift(...low);
+    if (z === null || z >= 0 || nodes.length === 0) return nodes;
+    // It leaves the elements that cut it off, so it's cut off here.
+    const isWhole = clip.x <= 0 && clip.x + clip.w >= this.width;
+    this.low.push({ z, nodes: isWhole ? nodes : [{ ...box(clip), clips: SQUARE, kids: nodes }] });
+    return [];
+  }
+
+  /** `behind`: the colour it's on, null for a picture; `solid`: how see-through what it's in is; `clip`: what of it can show. */
+  private inOrder(el: Element, behind: Rgb | null, solid: number, clip: Rect): PageNode[] {
     if (this.icons.has(el)) return [];
     const css = this.style(el);
     if (css.display === "none") return [];
@@ -265,7 +297,11 @@ class Reader {
         back.push({
           kind: "picture",
           ...at,
-          picture: this.source({ url: link, crop: { w: Math.round(at.w), h: Math.round(at.h) } }),
+          picture: this.source({
+            url: link,
+            crop: { w: Math.round(at.w), h: Math.round(at.h) },
+            ...(css.backgroundSize !== "cover" && { fits: true as const }),
+          }),
           name: "Background",
           ...rounded,
         });
@@ -309,11 +345,14 @@ class Reader {
         ][i] as [number, number, number, number];
         edges.push(drawing({ type: "line", x, y, w, h, stroke: color, strokeWidth: width }, { x, y, w, h }));
       });
-    const ring = shows && !line ? /^(.*\)) 0px 0px 0px ([\d.]+)px inset$/.exec(css.boxShadow) : null;
-    if (ring) {
-      const c = this.colour(ring[1]!);
-      line = { color: hex(over([c[0], c[1], c[2], c[3] * solid], ground)), width: parseFloat(ring[2]!) };
-    }
+    // An outline that's a shadow, maybe one of several.
+    if (shows && !line)
+      for (const [, colour, width] of css.boxShadow.matchAll(/(\w+\([^()]*\)) 0px 0px 0px ([\d.]+)px inset/g)) {
+        const c = this.colour(colour!);
+        if (parseFloat(width!) === 0 || c[3] * solid <= 0.05) continue;
+        line = { color: hex(over([c[0], c[1], c[2], c[3] * solid], ground)), width: parseFloat(width!) };
+        break;
+      }
 
     const { kids } = this.content(el, css, at, onPicture ? null : fill === null ? behind : fill, solid, clip, true, rotation);
     if (kids.length === 1 && kids[0]!.kind === "text" && fill === null && !line && back.length === 0 && edges.length === 0) return kids;
@@ -332,6 +371,7 @@ class Reader {
         rotation,
         ...(cuts && { clips: corners }),
         onPicture,
+        ...(back.length > 0 && { backs: back.length }),
         kids: [...back, ...kids, ...edges],
       },
     ];
@@ -348,12 +388,13 @@ class Reader {
     isBox: boolean,
     rotation: number,
   ): { kids: PageNode[] } {
-    const kids: PageNode[] = [];
+    /** What there is, with the element it's from and how high the page puts that. */
+    const parts: { el: Element | null; z: number; nodes: PageNode[] }[] = [];
     let run: Node[] = [];
     let others = 0;
     const flush = (whole: boolean) => {
       const text = run.length > 0 ? this.text(run, el, css, at, behind, solid, whole, rotation) : null;
-      if (text && inside(text, clip)) kids.push(text);
+      if (text && inside(text, clip)) parts.push({ el: null, z: 0, nodes: [text] });
       run = [];
     };
     const look = (parent: Node) => {
@@ -372,13 +413,23 @@ class Reader {
         else {
           flush(false);
           others++;
-          kids.push(...this.element(child as Element, behind, solid, clip));
+          const nodes = this.element(child as Element, behind, solid, clip);
+          if (nodes.length > 0) parts.push({ el: child as Element, z: levelOf(this.style(child as Element), css) ?? 0, nodes });
         }
       }
     };
     look(el);
     flush(isBox && others === 0 && /^(block|inline-block|list-item|table-cell|flow-root)$/.test(css.display));
-    return { kids };
+    // What's put higher goes after what follows it, unless something in that is as high.
+    for (const part of parts.filter((p) => p.z > 0).sort((a, b) => a.z - b.z))
+      for (let i = parts.indexOf(part); parts[i + 1] && parts[i + 1]!.z < part.z && !this.reaches(parts[i + 1]!.el, part.z); i++)
+        [parts[i], parts[i + 1]] = [parts[i + 1]!, part];
+    return { kids: parts.flatMap((p) => p.nodes) };
+  }
+
+  /** Whether something in an element is put this high, or higher. */
+  private reaches(el: Element | null, z: number): boolean {
+    return el !== null && [...el.querySelectorAll("*")].some((e) => (levelOf(this.style(e), this.style(e.parentElement!)) ?? 0) >= z);
   }
 
   /** Only words: an element that's part of a sentence, with nothing else in it. */
@@ -521,7 +572,8 @@ class Reader {
       const url = tag === "IMG" ? img.currentSrc || img.src : img.poster;
       if (!/^(data:|https?:)/.test(url)) return [];
       const cropped = css.objectFit === "cover" || css.objectFit === "none";
-      const picture = this.source({ url, ...(cropped && { crop: { w: Math.round(at.w), h: Math.round(at.h) } }) });
+      const size = { w: Math.round(at.w), h: Math.round(at.h) };
+      const picture = this.source({ url, ...(cropped ? { crop: size } : DRAWING_LINK.test(url) && { size }) });
       const corners = cornersOf(css, at);
       const name = (el.getAttribute("alt") ?? "").trim() || "Picture";
       return [{ kind: "picture", ...at, picture, name, ...(corners.some((r) => r > 0) && { corners }) } satisfies PagePicture];
@@ -740,6 +792,21 @@ function trial(written: string, i: number): string {
   if (written.endsWith("%") && /^\d/.test(written)) return [`${(i * 7) % 360}`, "61%", `${41 + Math.floor(i / 180)}%`].join(between);
   return /^\d/.test(written) ? [r, g, b].join(between) : `rgb(${r}, ${g}, ${b})`;
 }
+
+/** How high the page puts an element (`z-index`), or null when it doesn't say. `around`: the style of what it's in. */
+function levelOf(css: CSSStyleDeclaration, around: CSSStyleDeclaration | null): number | null {
+  const counts = css.position !== "static" || /flex|grid/.test(around?.display ?? "");
+  return counts && css.zIndex !== "auto" ? Number(css.zIndex) : null;
+}
+
+/** Whether nothing in an element can be behind it, for another reason than its own `z-index`. */
+const isContext = (css: CSSStyleDeclaration): boolean =>
+  css.position === "fixed" ||
+  css.position === "sticky" ||
+  Number(css.opacity) < 1 ||
+  css.isolation === "isolate" ||
+  css.mixBlendMode !== "normal" ||
+  [css.transform, css.translate, css.rotate, css.scale, css.filter, css.backdropFilter, css.perspective, css.clipPath].some((v) => v && v !== "none");
 
 /** How round an element's corners are drawn: as asked, or less where they'd meet. */
 function cornersOf(css: CSSStyleDeclaration, { w, h }: Rect): Corners {
