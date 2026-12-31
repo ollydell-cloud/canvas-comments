@@ -159,6 +159,10 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     fields.closed = msg.closed;
   }
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
+  if (msg.fillOpacity !== undefined) {
+    // Rounded first: 0.05 may come as a hair less.
+    fields.fillOpacity = Math.round(inRange(msg.fillOpacity, LIMITS.shapeOpacityMin, 1, "fill's opacity", 0.01) * 100) / 100;
+  }
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.5);
   if (msg.radius !== undefined) fields.radius = inRange(msg.radius, 0, LIMITS.shapeRadiusMax, "corner radius");
@@ -223,6 +227,7 @@ const LOOK = [
   "type",
   "rotation",
   "fill",
+  "fillOpacity",
   "stroke",
   "strokeWidth",
   "radius",

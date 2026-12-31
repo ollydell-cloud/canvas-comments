@@ -33,6 +33,7 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   h: 40,
   rotation: 0,
   fill: "#ffffff",
+  fillOpacity: 1,
   stroke: null,
   strokeWidth: 0,
   radius: 0,
@@ -202,7 +203,7 @@ class Board {
   private looks(s: Shape, corner: Shape, own: readonly OwnField[], placed: boolean) {
     const { x, y, w, h, type, rotation, strokeWidth, radius, fontSize, layout } = s;
     const words: Record<string, unknown> = Object.fromEntries(
-      ["text", "fill", "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
+      ["text", "fill", "fillOpacity", "stroke", "textColor", "fillName", "strokeName", "textColorName", "color"].map((key) => [
         key,
         own.includes(withoutName(key) as OwnField) ? "its own" : s[key as keyof Shape],
       ]),
@@ -296,6 +297,19 @@ describe("components", () => {
     expect(board.get(copy).parts!.title!.own).toEqual([]);
     board.change([{ id: "title", fields: { text: "Later" } }]);
     expect(board.get(title).text).toBe("Later");
+  });
+
+  it("takes a fill and how solid it is as one thing", () => {
+    const { board, copy } = cards();
+    const title = partOf(board, copy, "title").id;
+    board.change([{ id: title, fields: { fillOpacity: 0.5 } }]);
+    expect(board.get(copy).parts!.title!.own).toEqual(["fill"]);
+    board.change([{ id: "title", fields: { fill: "#ff0000", fillOpacity: 0.2, text: "New" } }]);
+    expect(board.get(title)).toMatchObject({ fill: "#ffffff", fillOpacity: 0.5, text: "New" });
+    board.change([{ id: title, fields: { fill: "#ff0000", fillOpacity: 0.2 } }]); // the component's again
+    expect(board.get(copy).parts!.title!.own).toEqual([]);
+    board.change([{ id: "title", fields: { fillOpacity: 1 } }]);
+    expect(board.get(title).fillOpacity).toBe(1);
   });
 
   it("lets a copy move and go as a whole, and nothing in it by itself", () => {
@@ -524,7 +538,11 @@ describe("components, changed at random", () => {
     /** A fill, from a name or not: one that may have been deleted, or be another colour by the time it's put back. */
     const colour = (): Partial<Shape> => {
       const named = random() < 0.5 ? pick(names) : undefined;
-      return named ? { fill: board.colours.find((c) => c.id === named)?.value ?? plain(), fillName: named } : { fill: random() < 0.2 ? null : plain() };
+      const solid = random() < 0.4 ? { fillOpacity: pick([0.2, 0.5, 1]) } : {};
+      if (random() < 0.2) return { fillOpacity: pick([0.2, 0.5, 1]) }; // only that
+      return named
+        ? { ...solid, fill: board.colours.find((c) => c.id === named)?.value ?? plain(), fillName: named }
+        : { ...solid, fill: random() < 0.2 ? null : plain() };
     };
     const names = ["brand", "ink"];
     const board = new Board(...card(), note("sticky", 200, 120));
@@ -545,8 +563,8 @@ describe("components, changed at random", () => {
         board
           .live()
           .map(({ item }) => {
-            const { id, x, y, w, h, text, fill, fillName, color } = item as unknown as Record<string, unknown>;
-            return [id, x, y, w, h, text, fill, fillName, color];
+            const { id, x, y, w, h, text, fill, fillOpacity, fillName, color } = item as unknown as Record<string, unknown>;
+            return [id, x, y, w, h, text, fill, fillOpacity, fillName, color];
           })
           .sort(),
       );

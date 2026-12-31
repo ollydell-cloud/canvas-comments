@@ -550,6 +550,7 @@ describe("ShapeStore", () => {
       component: false,
       copyOf: null,
       parts: null,
+      fillOpacity: 1,
     });
   });
   it("gives layouts saved before they stretched and wrapped the way they were", async () => {

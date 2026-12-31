@@ -28,6 +28,7 @@ Select a shape to open a bar with its options:
 **Edit shape** opens an editor at the top left of the canvas (at the bottom on a phone):
 
 - **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none. **Name this colour** lets you [change it everywhere at once](#named-colours).
+- **See-through**, under the fill or a line's colour: how much of what's behind it shows, up to 95%. The words and the outline stay solid, so you can put a dark, see-through box over a photo and read white words on it.
 - **Thickness**: how thick the outline is, or the line.
 - **Corners** (rectangles): from square to fully round.
 - **Angle**: turn it, from −180° to 179°. **Reset** makes it level again.
@@ -90,7 +91,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
-- **Edit frame** (the sliders): any other colour for its fill, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas.
+- **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.

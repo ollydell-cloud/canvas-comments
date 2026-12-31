@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Page } from "playwright-core";
-import { App, drag, polling, shows } from "./browserkit.js";
+import { App, drag, gone, polling, shows } from "./browserkit.js";
 
 /** Named colours: named in the shape editor, changed in the layers panel, seen by everyone. */
 
@@ -86,4 +86,38 @@ describe("named colours", () => {
     await expect.poll(() => colours.count(), polling).toBe(0);
     await expect.poll(() => filled(eve, "rgb(255, 0, 0)"), polling).toBe(2);
   });
+});
+
+it("a shape's fill can be see-through, on everyone's screen, and is undone", async () => {
+  const { canvasId, pages } = await app.together("Bo", "Eve");
+  const [bo, eve] = pages;
+  const maker = await app.server.person("Olga", canvasId);
+  const at = { type: "shape.create", y: -100, w: 120, stroke: null } as const;
+  await maker.ask({ type: "items.create", items: [{ ...at, shapeType: "rect", x: 0, h: 60, text: "Glass", fill: "#ff0000", textColor: "#000000" }] });
+  await maker.ask({ type: "items.create", items: [{ ...at, shapeType: "line", x: 0, y: 40, h: 0, stroke: "#ff0000", strokeWidth: 20 }] });
+  const box = (page: Page) =>
+    page.evaluate(`(() => {
+      const words = [...document.querySelectorAll("[data-shape] span")].find((el) => el.textContent === "Glass");
+      return [getComputedStyle(words.parentElement).backgroundColor, getComputedStyle(words).color, getComputedStyle(words.closest("[data-shape]")).opacity];
+    })()`);
+  await bo.getByText("Glass", { exact: true }).click();
+  await press(bo, "Edit shape");
+  const clear = bo.getByRole("slider", { name: "See-through" });
+  await clear.fill("60");
+  // Only the fill: its words can still be read.
+  for (const page of pages) await expect.poll(() => box(page), polling).toEqual(["rgba(255, 0, 0, 0.4)", "rgb(0, 0, 0)", "1"]);
+  // Another colour is as see-through; without one there's nothing to see through.
+  await bo.getByRole("dialog").getByRole("radiogroup", { name: "Fill" }).getByRole("radio", { name: "No fill" }).click();
+  await gone(clear);
+  await expect.poll(() => box(eve), polling).toEqual(["rgba(0, 0, 0, 0)", "rgb(0, 0, 0)", "1"]);
+  await bo.keyboard.press("Escape");
+  await bo.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => box(eve), polling).toEqual(["rgba(255, 0, 0, 0.4)", "rgb(0, 0, 0)", "1"]);
+  await bo.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => box(eve), polling).toEqual(["rgb(255, 0, 0)", "rgb(0, 0, 0)", "1"]);
+
+  await eve.getByRole("img", { name: /^Line/ }).click();
+  await press(eve, "Edit shape");
+  await eve.getByRole("slider", { name: "See-through" }).fill("50");
+  await expect.poll(() => bo.locator('[data-shape] line[stroke="#ff0000"]').getAttribute("stroke-opacity"), polling).toBe("0.5");
 });

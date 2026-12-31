@@ -37,6 +37,14 @@ const px = (n: number) => (n === 0 ? "0" : `${Math.round(n * 100) / 100}px`);
 /** Checked again here, as it's written into a style sheet. */
 const color = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : THEME.text);
 
+/** A colour that isn't all solid: a variable keeps its name. */
+const clear = (css: string, opacity: number): string => {
+  if (opacity >= 1) return css;
+  const share = `${Math.round(opacity * 100)}%`;
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(css.slice(i, i + 2), 16));
+  return css.startsWith("#") ? `rgb(${r} ${g} ${b} / ${share})` : `color-mix(in srgb, ${css} ${share}, transparent)`;
+};
+
 /** Style rules, by property. */
 type Css = Record<string, string | number>;
 
@@ -191,10 +199,11 @@ function placed(node: Node, parent: Node | null, tall: boolean): Css {
 }
 
 /** Only an outline of its own is in the page: the thin line round a frame without one is the canvas's, to show where it is. */
-function frameCss(shape: Shape, paint: (field: ColourField) => string): Css {
-  const { layout, fill, stroke, strokeWidth, radius } = shape;
+function frameCss(shape: Shape, page: boolean, paint: (field: ColourField) => string): Css {
+  const { layout, fill, fillOpacity, stroke, strokeWidth, radius } = shape;
   return {
-    "background-color": fill ? paint("fill") : THEME.card,
+    // A page that's see-through is that once: its body has the colour.
+    ...(!(page && fill && fillOpacity < 1) && { "background-color": fill ? clear(paint("fill"), fillOpacity) : THEME.card }),
     // Over the background and under what's in it, taking no room, as on the canvas.
     ...(stroke && strokeWidth > 0 && { "box-shadow": `inset 0 0 0 ${px(strokeWidth)} ${paint("stroke")}` }),
     ...(radius > 0 && { "border-radius": px(radius) }),
@@ -264,7 +273,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
     if (shape.type === "line" || shape.type === "path") {
       const [w, h] = [Math.max(box.w, 1), Math.max(box.h, 1)];
       const stroke = shape.stroke ? paint("stroke") : shape.closed ? "none" : THEME.text;
-      const look = `fill="${shape.closed && shape.fill ? paint("fill") : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+      const look = `fill="${shape.closed && shape.fill ? paint("fill") : "none"}" stroke="${stroke}" stroke-width="${shape.strokeWidth}"${shape.fillOpacity < 1 ? ` ${shape.closed ? "fill" : "stroke"}-opacity="${shape.fillOpacity}"` : ""} stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
       const [x1, y1] = [shape.x - box.x, shape.y - box.y];
       const drawn =
         shape.type === "line"
@@ -293,7 +302,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
       if (fits) delete at["min-height"];
       if (columns) at.height = px(box.h);
       const relative: Css = !lays && at.position === undefined ? { position: "relative" } : {};
-      const name = classes.add(shape.text || "frame", { ...own, ...relative, ...at, ...frameCss(shape, paint) });
+      const name = classes.add(shape.text || "frame", { ...own, ...relative, ...at, ...frameCss(shape, parent === null, paint) });
       const also = columns ? " columns" : lays?.direction === "row" && !isWrapping(lays) ? " row" : "";
       const tag = parent === null ? "main" : parent === root ? "section" : "div";
       const kids = node.kids.map((k) => write(k, node, depth + 1, here));
@@ -305,10 +314,10 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
     const above = Math.max(0, Math.min(BOX_PADDING, (box.h - shape.fontSize * 1.25) / 2 - (shape.stroke ? shape.strokeWidth : 0)));
     const css: Css = {
       ...placed(node, parent, true),
-      ...(!isText && shape.fill && { "background-color": paint("fill") }),
+      ...(!isText && shape.fill && { "background-color": clear(paint("fill"), shape.fillOpacity) }),
       ...(shape.stroke && shape.strokeWidth > 0 && { border: `${px(shape.strokeWidth)} solid ${paint("stroke")}` }),
       ...(shape.type === "ellipse" ? { "border-radius": "50%" } : !isText && shape.radius > 0 && { "border-radius": px(shape.radius) }),
-      ...(isText && shape.fill && { "background-color": paint("fill") }),
+      ...(isText && shape.fill && { "background-color": clear(paint("fill"), shape.fillOpacity) }),
       ...(!isText && shape.text && { padding: `${px(above)} ${px(BOX_PADDING)}` }),
       ...(shape.text && { "align-content": "center", ...textCss(shape, paint) }),
       ...turned,
@@ -319,8 +328,8 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
   };
 
   const body = write(root, null, 1, colours);
-  const { fill, text } = root.shape;
-  const background = fill ? palette.of(root.shape, "fill", colours) : THEME.card;
+  const { fill, fillOpacity, text } = root.shape;
+  const background = fill ? clear(palette.of(root.shape, "fill", colours), fillOpacity) : THEME.card;
   return `<!doctype html>
 <html>
 <head>

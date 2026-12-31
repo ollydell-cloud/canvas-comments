@@ -7,9 +7,13 @@ import type { Shape, ShapeFieldsInput, ShapeType } from "./protocol.js";
  */
 
 /** What each type looks like when nothing else is said: the defaults for shape.create. */
-export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "closed">> = {
+export const SHAPE_DEFAULTS: Record<
+  ShapeType,
+  Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "closed"> & Pick<Shape, "fillOpacity">
+> = {
   rect: {
     fill: "#dbeafe",
+    fillOpacity: 1,
     stroke: "#3b82f6",
     strokeWidth: 2,
     radius: 8,
@@ -22,6 +26,7 @@ export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "
   },
   ellipse: {
     fill: "#dcfce7",
+    fillOpacity: 1,
     stroke: "#22c55e",
     strokeWidth: 2,
     radius: 0,
@@ -32,11 +37,59 @@ export const SHAPE_DEFAULTS: Record<ShapeType, Omit<ShapeFieldsInput, "type" | "
     textColor: "#1d1d1f",
     rotation: 0,
   },
-  line: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
-  text: { fill: null, stroke: null, strokeWidth: 0, radius: 0, text: "Text", fontSize: 24, fontWeight: 400, align: "left", textColor: null, rotation: 0 },
+  line: {
+    fill: null,
+    fillOpacity: 1,
+    stroke: null,
+    strokeWidth: 3,
+    radius: 0,
+    text: "",
+    fontSize: 20,
+    fontWeight: 400,
+    align: "center",
+    textColor: null,
+    rotation: 0,
+  },
+  text: {
+    fill: null,
+    fillOpacity: 1,
+    stroke: null,
+    strokeWidth: 0,
+    radius: 0,
+    text: "Text",
+    fontSize: 24,
+    fontWeight: 400,
+    align: "left",
+    textColor: null,
+    rotation: 0,
+  },
   /** An open one; a closed one looks like a rectangle (pathLook()). */
-  path: { fill: null, stroke: null, strokeWidth: 3, radius: 0, text: "", fontSize: 20, fontWeight: 400, align: "center", textColor: null, rotation: 0 },
-  frame: { fill: null, stroke: null, strokeWidth: 0, radius: 8, text: "", fontSize: 16, fontWeight: 600, align: "left", textColor: null, rotation: 0 },
+  path: {
+    fill: null,
+    fillOpacity: 1,
+    stroke: null,
+    strokeWidth: 3,
+    radius: 0,
+    text: "",
+    fontSize: 20,
+    fontWeight: 400,
+    align: "center",
+    textColor: null,
+    rotation: 0,
+  },
+  frame: {
+    fill: null,
+    fillOpacity: 1,
+    stroke: null,
+    strokeWidth: 0,
+    radius: 8,
+    text: "",
+    fontSize: 16,
+    fontWeight: 600,
+    align: "left",
+    textColor: null,
+    rotation: 0,
+  },
 };
 
 /** What a new path looks like when nothing else is said: a line, or closed, a filled shape. */

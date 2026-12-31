@@ -42,8 +42,8 @@ it("a frame saved as a web page and pasted is the same frame again", async () =>
   await olga.ask({ type: "colour.put", colour: { id: "b", name: "House blue", value: "#1d4ed8" } });
   const frame = await olga.ask({ ...at, shapeType: "frame", w: 500, h: 300, text: "Hero", fill: "#1d4ed8", fillName: "b" });
   await olga.ask({ ...at, shapeType: "text", x: 40, y: 40, w: 300, h: 60, text: "Fresh <b>bread</b>", fontSize: 24, textColor: "#ffffff" });
-  await olga.ask({ ...at, shapeType: "ellipse", x: 40, y: 150, w: 90, h: 60, fill: "#dcfce7", stroke: null });
-  await olga.ask({ ...at, shapeType: "line", x: 200, y: 200, w: 90, h: -30, stroke: "#fef9c3", strokeWidth: 4 });
+  await olga.ask({ ...at, shapeType: "ellipse", x: 40, y: 150, w: 90, h: 60, fill: "#dcfce7", fillOpacity: 0.4, stroke: null });
+  await olga.ask({ ...at, shapeType: "line", x: 200, y: 200, w: 90, h: -30, stroke: "#fef9c3", strokeWidth: 4, fillOpacity: 0.7 });
   const id = (frame as { shape: { id: string } }).shape.id;
   const page = await app.open("Bo", `/c/${canvasId}`, { permissions: ["clipboard-read", "clipboard-write"] });
   await isLive(page);
@@ -57,9 +57,18 @@ it("a frame saved as a web page and pasted is the same frame again", async () =>
 
   const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: Record<string, unknown>[] };
   const look = (from: number) =>
-    items
-      .slice(from, from + 4)
-      .map(({ type, w, h, fill, fillName, stroke, text, fontSize, textColor }) => ({ type, w, h, fill, fillName, stroke, text, fontSize, textColor }));
+    items.slice(from, from + 4).map(({ type, w, h, fill, fillName, fillOpacity, stroke, text, fontSize, textColor }) => ({
+      type,
+      w,
+      h,
+      fill,
+      fillName,
+      fillOpacity,
+      stroke,
+      text,
+      fontSize,
+      textColor,
+    }));
   expect(look(4)).toEqual(look(0));
 });
 
@@ -162,4 +171,32 @@ it("a page's address is enough, and its short addresses start from there", async
   await page.keyboard.press("ControlOrMeta+v");
   await shows(page.getByText("Rye", { exact: true }));
   expect(asked.at(-1)).toBe("https://bakery.test/rye/rye.png");
+});
+
+it("a page's see-through colours stay see-through, with their names", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const page = await app.open("Bo", `/c/${canvasId}`);
+  await isLive(page);
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Add a web page…" }).click();
+  // As plain CSS has them, as Tailwind does, and one in an element that's see-through itself, which is mixed in as before.
+  await page.getByLabel("Or paste its HTML").fill(`<!doctype html><title>Trip</title><style>:root{--night:15 23 42;--accent:#c2410c}
+    body{margin:0;background:#fff} section{position:relative;width:600px;height:300px} img{position:absolute;width:600px;height:300px}
+    .over{position:absolute;left:50px;top:50px;width:400px;height:200px;background:rgb(var(--night) / 60%);color:#fff}
+    .tag{width:200px;height:40px;background:color-mix(in srgb, var(--accent) 30%, transparent)} .bar{width:200px;height:40px;background:var(--accent)}</style>
+    <section><img src="${PIXEL}" alt="Bay"><div class="over"><h1>By the sea</h1><p>Two days</p></div></section>
+    <div class="tag">New</div><div class="bar">Sale</div><div style="opacity:.5"><div class="bar">Old</div></div><div style="opacity:.5;background:rgb(0 0 255 / 50%);height:20px;width:90px"></div>`);
+  await page.getByRole("button", { name: "Add page" }).click();
+  await shows(page.getByText("By the sea"));
+  const { canvas, items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as {
+    canvas: { colours: { id: string; name: string }[] };
+    items: Record<string, unknown>[];
+  };
+  const nameOf = (item: Record<string, unknown>) => canvas.colours.find((c) => c.id === item.fillName)?.name;
+  const see = items.filter((i) => i.fillOpacity !== undefined);
+  expect(see.map((i) => [i.type, i.fill, i.fillOpacity, nameOf(i)])).toEqual([
+    ["rect", "#0f172a", 0.6, "Night"],
+    ["frame", "#c2410c", 0.3, "Accent"],
+  ]);
+  expect(items.filter((i) => i.type === "frame").map((i) => i.fill)).toContain("#e1a086");
 });

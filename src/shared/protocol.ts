@@ -123,6 +123,8 @@ export const LIMITS = {
   shapePointsMax: 1000,
   shapeTextMax: 5000,
   shapeStrokeMax: 40,
+  /** The least solid a shape's fill can be: with less it couldn't be found again. */
+  shapeOpacityMin: 0.05,
   shapeRadiusMax: 1000,
   shapeFontMin: 8,
   shapeFontMax: 400,
@@ -996,7 +998,7 @@ export const OWN_FIELDS = {
 export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w" | "ownColours";
 /** Values for some of them. */
 export type OwnValues = Partial<
-  Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w"> &
+  Pick<Shape, "text" | "fill" | "fillOpacity" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w"> &
     Pick<Checklist, "title" | "tasks"> &
     Pick<Diagram, "source"> & { color: string; ownColours: OwnColoursPatch }
 >;
@@ -1025,6 +1027,11 @@ export interface Shape {
   rotation: number;
   /** `#rrggbb`, or null for none (a frame's: the theme's card colour). */
   fill: string | null;
+  /**
+   * How solid its fill is, or the colour of a line or open path: from LIMITS.shapeOpacityMin to 1. Its text and a box's outline are
+   * always solid, and so is a frame without a fill. It goes with the fill: in a linked copy the two are one thing.
+   */
+  fillOpacity: number;
   /** `#rrggbb`, or null: none for a box or closed path, the theme's text colour for a line or open path. */
   stroke: string | null;
   strokeWidth: number;

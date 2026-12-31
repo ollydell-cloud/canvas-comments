@@ -20,7 +20,7 @@ import {
  */
 export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
 /** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
-export const CANVAS_FILE_VERSION = 3; // 2: named colours; 3: a frame's own values for them. A file has the lowest that says what's in it
+export const CANVAS_FILE_VERSION = 4; // 2: named colours; 3: a frame's own values for them; 4: see-through fills. A file has the lowest that says what's in it
 export const CANVAS_FILE_ENDING = ".canvas.json";
 
 export type FileKind = AddedItem["kind"];
@@ -46,7 +46,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   checklist: ["x", "y", "w", "title", "tasks"],
   diagram: ["x", "y", "w", "h", "source"],
   shape:
-    "type x y w h rotation text fill fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves closed layout ownSizes ownColours component copyOf parts".split(
+    "type x y w h rotation text fill fillOpacity fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves closed layout ownSizes ownColours component copyOf parts".split(
       " ",
     ),
   image: ["x", "y", "w", "h", "file", "name"],
@@ -55,7 +55,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   model: ["assetId", "name", "part", "piece", "x", "y", "w", "h", "color", "finish", "materials", "wireframe", "explode", "shape", "orientation"],
   stroke: ["x", "y", "color", "width", "points"],
 };
-/** Fields left out of the file when they're null or false, as that's what they are for a new item. */
+/** Fields left out of the file when they're null or false (and `fillOpacity` when it's 1), as that's what they are for a new item. */
 const LEFT_OUT = new Set([
   "points",
   "curves",
@@ -92,7 +92,9 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
     if (f.kind === "shape") Object.assign(values, linksIn(f.item, ids, components), namesIn(f.item, canvas.colours));
     const fields = FILE_FIELDS[f.kind].flatMap((key) => {
       const value = values[key];
-      return value === undefined || (LEFT_OUT.has(key) && (value === null || value === false)) ? [] : [[key, value] as const];
+      return value === undefined || (LEFT_OUT.has(key) && (value === null || value === false)) || (key === "fillOpacity" && value === 1)
+        ? []
+        : [[key, value] as const];
     });
     return { id, kind: f.kind, ...(hidden.has(id) && { hidden: true }), ...(locked.has(id) && { locked: true }), ...Object.fromEntries(fields) } as FileItem;
   });
@@ -102,7 +104,7 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
   return {
     document: {
       format: CANVAS_FILE_FORMAT,
-      version: items.some((i) => "ownColours" in i) ? 3 : colours.length > 0 ? 2 : 1,
+      version: items.some((i) => "fillOpacity" in i) ? 4 : items.some((i) => "ownColours" in i) ? 3 : colours.length > 0 ? 2 : 1,
       name: canvas.name,
       canvas: { template, background, wallpaper, grid, snap, ...(colours.length > 0 && { colours }) },
       items,

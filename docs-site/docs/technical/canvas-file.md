@@ -35,7 +35,7 @@ Readable JSON, named `<canvas name>.canvas.json` (`src/shared/canvasFile.ts`):
 
 | Part | What it is |
 |---|---|
-| `format`, `version` | Always `canvas-comments-canvas`, and `1`, `2` for a canvas with [named colours](canvas.md#named-colours), or `3` when a frame has values of its own for them |
+| `format`, `version` | Always `canvas-comments-canvas`, and `1`, `2` for a canvas with [named colours](canvas.md#named-colours), `3` when a frame has values of its own for them, or `4` when a shape is see-through (`fillOpacity`) |
 | `name` | The canvas's name |
 | `canvas` | Its type and options, with the values of [a canvas](data-model.md), and its named colours as `colours`, if it has any: `[{"id":"brand","name":"Brand","value":"#c2410c"}]` |
 | `items` | From the lowest layer up, so there's no `z`. Each has an `id`, a `kind`, `hidden` or `locked` when it is, and the fields in `FILE_FIELDS`, which mean what they do in [the data model](data-model.md) |

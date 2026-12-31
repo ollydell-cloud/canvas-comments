@@ -152,7 +152,7 @@ import {
   patched,
   sameName,
   recoloured,
-  sameField,
+  sameOwn,
   withTheirNames,
 } from "../shared/colours.js";
 import { changeLink, type ComponentServer, handleComponentMessage, isComponentMessage, makeComponent, makeCopies } from "./componentMessages.js";
@@ -3185,6 +3185,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         type,
         rotation,
         fill,
+        fillOpacity,
         stroke,
         strokeWidth,
         radius,
@@ -3203,7 +3204,22 @@ function fieldsOf(f: McpItem): AssistantChanges {
         w,
         h,
         text,
-        style: { shapeType: type, rotation, fill, stroke, strokeWidth, radius, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName },
+        style: {
+          shapeType: type,
+          rotation,
+          fill,
+          fillOpacity,
+          stroke,
+          strokeWidth,
+          radius,
+          fontSize,
+          fontWeight,
+          align,
+          textColor,
+          fillName,
+          strokeName,
+          textColorName,
+        },
         ownColours: f.item.ownColours,
         layout: f.item.layout,
         points: f.item.points,
@@ -3297,7 +3313,7 @@ function followAgain({ before, after }: BatchStep, current: McpItem): void {
   if (!link) return;
   const part = link.copy.parts![link.of]!;
   const [was, left, now] = [before.item, after.item, current.item].map((item) => item as unknown as Record<string, unknown>);
-  const undone = ownFieldsOf(current.kind, link.copy.id === id).filter((key) => !sameField(key, was!, left!) && sameField(key, now!, was!));
+  const undone = ownFieldsOf(current.kind, link.copy.id === id).filter((key) => !sameOwn(key, was!, left!) && sameOwn(key, now!, was!));
   part.own = part.own.filter((key) => !undone.includes(key) || before.own!.includes(key));
   if (!part.own.includes("w")) delete part.w;
   layoutRun.getStore()?.links.add(link.copy);
@@ -3321,7 +3337,7 @@ function untouchedCopy(copy: StoredShape, steps: readonly BatchStep[], locked: R
   if (!placed && (copy.x !== was.x || copy.y !== was.y)) return false;
   return Object.values(copy.parts!).every(({ id, own }) => {
     const item = mcpItem(copy.canvasId, id)?.item as Record<string, unknown> | undefined;
-    return !item || (!locked.has(id) && own.every((key) => left.has(id) && sameField(key, item, left.get(id)!)));
+    return !item || (!locked.has(id) && own.every((key) => left.has(id) && sameOwn(key, item, left.get(id)!)));
   });
 }
 

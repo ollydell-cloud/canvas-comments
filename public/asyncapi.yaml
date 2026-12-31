@@ -2082,6 +2082,7 @@ components:
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
+          fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
           text: { type: string, maxLength: 5000 }
@@ -2120,6 +2121,7 @@ components:
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
+          fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
           strokeWidth: { type: number, minimum: 0, maximum: 40 }
           radius: { type: number, minimum: 0, maximum: 1000 }
           text: { type: string, maxLength: 5000 }
@@ -3686,6 +3688,11 @@ components:
     ShapeColor:
       oneOf: [{ type: string, pattern: "^#[0-9a-fA-F]{6}$" }, { type: "null" }]
       description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).
+    FillOpacity:
+      type: number
+      minimum: 0.05
+      maximum: 1
+      description: How solid a shape's fill is, or the colour of a line or open path; 1 when left out. Its text and a box's outline are always solid. To 0.01.
     ColourName:
       oneOf: [{ type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }, { type: "null" }]
       description: The named colour that a shape's colour comes from, by its id (Canvas, colours), or null. The shape has the colour itself too. One that isn't on the canvas counts for nothing.
@@ -3713,7 +3720,7 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
@@ -3747,6 +3754,7 @@ components:
         h: { type: number }
         rotation: { type: number, minimum: 0, maximum: 359 }
         fill: { $ref: "#/components/schemas/ShapeColor" }
+        fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
         stroke: { $ref: "#/components/schemas/ShapeColor" }
         strokeWidth: { type: number }
         radius: { type: number }

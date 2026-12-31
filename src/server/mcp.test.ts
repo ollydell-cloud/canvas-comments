@@ -531,6 +531,7 @@ describe("itemView", () => {
       h: 120,
       rotation: 0,
       fill: "#dbeafe",
+      fillOpacity: 1,
       stroke: null,
       strokeWidth: 2,
       radius: 8,

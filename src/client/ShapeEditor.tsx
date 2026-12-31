@@ -14,7 +14,7 @@ import type { ColourUse } from "./useUndo.js";
 /** How long a change rests before it's sent, as in the model editor: dragging a slider sends once, when it stops. */
 const SEND_AFTER_MS = 300;
 
-type Fields = Pick<ShapeFields, ColourField | NameField | "strokeWidth" | "radius" | "rotation">;
+type Fields = Pick<ShapeFields, ColourField | NameField | "fillOpacity" | "strokeWidth" | "radius" | "rotation">;
 
 interface Props {
   shape: Shape;
@@ -91,6 +91,20 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
   const setWidth = (strokeWidth: number) =>
     change(!isLine && strokeWidth > 0 && shown.stroke === null ? { strokeWidth, stroke: "#3b82f6", strokeName: null } : { strokeWidth });
 
+  /** How see-through its fill is, or a line's colour, in percent. */
+  const clear = (
+    <div className={sliders}>
+      <SliderRow
+        label="See-through"
+        value={Math.round((1 - shown.fillOpacity) * 100)}
+        step={1}
+        format={(v) => `${v}%`}
+        limits={{ min: 0, max: Math.round((1 - LIMITS.shapeOpacityMin) * 100) }}
+        onChange={(v) => change({ fillOpacity: (100 - v) / 100 })}
+      />
+    </div>
+  );
+
   /** What the choice for one of its colours needs. */
   const choice = (field: ColourField) => ({
     labelClass: label,
@@ -134,6 +148,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
           onChange={(fill, fillName) => change({ fill, fillName })}
         />
       )}
+      {!isLine && shown.fill !== null && clear}
 
       {/* An outline without a thickness would need one. */}
       {(!onlyColours || shape.strokeWidth > 0) && (
@@ -146,6 +161,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
           onChange={setStroke}
         />
       )}
+      {isLine && clear}
       {!onlyColours && (
         <div className={sliders}>
           <SliderRow
