@@ -1,4 +1,6 @@
 import { canStretch, type LaidItem, LAYOUT_DEFAULTS, layOut } from "./autoLayout.js";
+import { framesOf, holds } from "./frames.js";
+import { common, type Corners, insideOf, type Region, SQUARE, sticksOut } from "./region.js";
 import { type FrameLayout, LIMITS, type Shape, type ShapeFieldsInput, type ShapeType } from "./protocol.js";
 
 /**
@@ -34,6 +36,8 @@ export interface PageBox extends Box {
   /** An ellipse. */
   round: boolean;
   rotation: number;
+  /** It cuts off what sticks out of it, at corners this round. */
+  clips?: Corners;
   /** What's behind its content is a picture, so a plain colour can't stand in for it. */
   onPicture: boolean;
   kids: PageNode[];
@@ -55,6 +59,13 @@ export interface PagePicture extends Box {
   /** Which, in the list of the page's pictures. */
   picture: number;
   name: string;
+  /** How round its own corners are. */
+  corners?: Corners;
+}
+/** What shows of a picture, when that isn't all of it: with corners this round, of the picture drawn in this box. */
+export interface PictureCut {
+  whole: Box;
+  corners: Corners;
 }
 export interface PageDrawing extends Box {
   kind: "drawing";
@@ -63,7 +74,8 @@ export interface PageDrawing extends Box {
 
 /** An item to add, the lowest first: a shape's fields, or a picture that has yet to be uploaded. */
 export type PageItem =
-  ({ kind: "shape" } & Box & { fields: ShapeFieldsInput & { type: ShapeType } }) | ({ kind: "picture" } & Box & { picture: number; name: string });
+  | ({ kind: "shape" } & Box & { fields: ShapeFieldsInput & { type: ShapeType } })
+  | ({ kind: "picture" } & Box & { picture: number; name: string; cut?: PictureCut });
 
 /** How far an item may end up from where the page had it, for a layout to be used. */
 const NEAR = 2;
@@ -71,6 +83,8 @@ const NEAR = 2;
 const LINE = 1.25;
 const BOX_PADDING = 8;
 
+/** Farther than anything on a page. */
+const FARTHEST = 1e6;
 /** How far apart the items of a row are when it's to be at its ends. */
 const FAR = 100;
 
@@ -86,6 +100,8 @@ interface Made {
   mixed?: string;
   /** A frame nobody would see: only there for its layout. */
   unseen?: boolean;
+  /** Where a frame that cuts off its content does. */
+  region?: Region;
 }
 
 const size = (n: number) => clamp(Math.round(n), 1, LIMITS.shapeSizeMax);
@@ -165,14 +181,16 @@ const overlap = (a: Box, b: Box) => a.x + a.w - b.x > NEAR && b.x + b.w - a.x > 
  */
 function overPictures(page: PageNode): Set<PageNode> {
   const [pictures, over]: [Box[], Set<PageNode>] = [[], new Set()];
-  const look = (node: PageNode, inOne: boolean) => {
-    if (node.kind === "picture") pictures.push(node);
+  /** `shows`: the part of the page it can show in. */
+  const look = (node: PageNode, inOne: boolean, shows: Region) => {
+    if (node.kind === "picture") pictures.push(common({ ...boxOf(node), corners: SQUARE }, shows));
     if (node.kind !== "box") return;
     const is = inOne || pictures.some((p) => overlap(p, node));
     if (is) over.add(node);
-    for (const kid of node.kids) look(kid, is);
+    const inside = node.clips ? common({ ...boxOf(node), corners: SQUARE }, shows) : shows;
+    for (const kid of node.kids) look(kid, is, inside);
   };
-  look(page, false);
+  look(page, false, { x: -FARTHEST, y: -FARTHEST, w: 2 * FARTHEST, h: 2 * FARTHEST, corners: SQUARE });
   return over;
 }
 
@@ -182,13 +200,19 @@ function overPictures(page: PageNode): Set<PageNode> {
  */
 function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>): Made[] {
   if (node.kind === "text") return [textItem(node)];
-  if (node.kind === "picture")
-    return [
-      {
-        item: { kind: "picture", x: tenth(node.x), y: tenth(node.y), w: pictureSize(node.w), h: pictureSize(node.h), picture: node.picture, name: node.name },
-        kids: [],
-      },
-    ];
+  if (node.kind === "picture") {
+    const item: PictureItem = {
+      kind: "picture",
+      x: tenth(node.x),
+      y: tenth(node.y),
+      w: pictureSize(node.w),
+      h: pictureSize(node.h),
+      picture: node.picture,
+      name: node.name,
+    };
+    if (node.corners) cutTo(item, insideOf(item, node.corners, 0));
+    return [{ item, kids: [] }];
+  }
   if (node.kind === "drawing") {
     const { type, w, h } = node.fields;
     return [{ item: { kind: "shape", x: tenth(node.fields.x!), y: tenth(node.fields.y!), w: w!, h: h!, fields: { ...node.fields, type: type! } }, kids: [] }];
@@ -213,14 +237,17 @@ function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>
     };
     return [{ item: { kind: "shape", ...boxOf(node), fields }, kids: [] }];
   }
+  const region = node.clips && node.rotation === 0 ? insideOf(boxOf(node), node.clips, node.line?.width ?? 0) : null;
   // A frame's colour is all its own: over a picture, only a box that has one can be a frame.
-  if (fill === null || over.has(node))
+  if (fill === null || over.has(node)) {
+    if (region) cutOff(region, kids, null);
     return seen
       ? [
           { item: { kind: "shape", ...boxOf(node), fields: { type: "rect", text: "", ...fillOf(node), ...outline(node), radius: radiusOf(node) } }, kids: [] },
           ...kids,
         ]
       : kids;
+  }
   // One frame in another of the same size: the inner one, with what's seen of both.
   const only = kids.length === 1 ? kids[0]! : null;
   if (only && isFrame(only) && only.item.w >= size(node.w) && only.item.h >= size(node.h)) {
@@ -228,10 +255,18 @@ function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>
     // Nothing is seen of the inner one's own colour: it's the outer one that fades.
     if (only.unseen && node.fade) Object.assign(only.item.fields, fillOf(node));
     else if (only.mixed && node.fill !== null && !only.item.fields.fade) Object.assign(only.item.fields, { fill: only.mixed, fillOpacity: 1 });
+    if (seen) only.unseen = false;
+    if (seen || region) only.item.fields.radius = Math.max(only.item.fields.radius ?? 0, radiusOf(node));
+    if (region) cutOff(region, only.kids, only);
     if (seen && node.line && only.item.fields.strokeWidth === 0) Object.assign(only.item.fields, { stroke: node.line.color, strokeWidth: node.line.width });
     return kids;
   }
-  if (seen) return [withLayout(frame(node, fill, kids, false))];
+  if (seen) {
+    const made = frame(node, fill, kids, false);
+    if (region) cutOff(region, kids, made);
+    return [withLayout(made)];
+  }
+  if (region) cutOff(region, kids, null);
   if (only) return kids;
   // Nobody would miss it, unless it keeps what's in it in a row or column.
   const group = withLayout(frame(node, fill, kids, true));
@@ -239,6 +274,61 @@ function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>
 }
 
 type FrameItem = Extract<PageItem, { kind: "shape" }>;
+type PictureItem = Extract<PageItem, { kind: "picture" }>;
+
+/** Leaves of a picture what's in the region: it's cut when it's kept (webPage.ts). */
+function cutTo(item: PictureItem, region: Region): void {
+  const { x, y, w, h } = item;
+  const shows = common({ x, y, w, h, corners: item.cut?.corners ?? SQUARE }, region);
+  if (shows.w < 1 || shows.h < 1) return;
+  item.cut = { whole: item.cut?.whole ?? { x, y, w, h }, corners: shows.corners };
+  Object.assign(item, { x: tenth(shows.x), y: tenth(shows.y), w: pictureSize(shows.w), h: pictureSize(shows.h) });
+}
+
+const roundOf = ({ item }: Made): Corners => {
+  if (item.kind === "picture") return item.cut?.corners ?? SQUARE;
+  const r = item.fields.type === "ellipse" ? Math.min(item.w, item.h) / 2 : (item.fields.radius ?? 0);
+  return [r, r, r, r];
+};
+/** Whether it would show that this is cut off. Words don't count: they're a little wider here than they need to be. */
+const isCut = (region: Region, m: Made): boolean =>
+  !(m.unseen || (m.item.kind === "shape" && m.item.fields.type === "text")) && sticksOut(region, extent(m.item), roundOf(m), NEAR);
+
+/**
+ * Cuts off what sticks out of a region of the page. A frame that's seen does it itself, so its corners can be changed. Otherwise the pictures
+ * are cut, as a frame that nobody sees would be in the way of moving them; and so are those that wouldn't be in the frame.
+ */
+function cutOff(region: Region, kids: readonly Made[], frame: Made | null): void {
+  for (const m of kids.flatMap(everything)) {
+    if (!isCut(region, m)) continue;
+    const { x, y, w, h } = extent(m.item);
+    const [cx, cy] = [x + w / 2, y + h / 2];
+    const isIn = cx > region.x && cx < region.x + region.w && cy > region.y && cy < region.y + region.h;
+    if (frame && isFrame(frame) && !frame.unseen && isIn) {
+      frame.item.fields.clips = true;
+      frame.region = region;
+    } else if (m.item.kind === "picture") cutTo(m.item, region);
+  }
+}
+
+/** A frame may have something in it that wasn't in its box on the page, such as a label over its corner: that must show whole, so the frame cuts nothing off. */
+function withoutStrangers(root: Made): void {
+  const all = everything(root);
+  for (const frame of all) {
+    if (!frame.region) continue;
+    const owner = framesOf(all.map((m, i) => laidItem(m, `${i}`, false)));
+    const own = new Set(everything(frame));
+    const id = `${all.indexOf(frame)}`;
+    const isIn = (i: number) => {
+      for (let f = owner.get(`${i}`); f !== undefined; f = owner.get(f)) if (f === id) return true;
+      return false;
+    };
+    if (!all.some((m, i) => !own.has(m) && isIn(i) && sticksOut(frame.region!, extent(m.item), roundOf(m), NEAR))) continue;
+    if (isFrame(frame)) delete frame.item.fields.clips;
+    cutOff(frame.region, frame.kids, null);
+    delete frame.region;
+  }
+}
 const isFrame = (m: Made): m is Made & { item: FrameItem } => m.item.kind === "shape" && m.item.fields.type === "frame";
 const layoutOf = (m: Made): FrameLayout | null => (m.item.kind === "shape" ? ((m.item.fields.layout as FrameLayout | null | undefined) ?? null) : null);
 
@@ -254,6 +344,7 @@ function laidItem({ item }: Made, id: string, alone: boolean): LaidItem {
     frame: type === "frame",
     layout: alone ? null : ((layout as FrameLayout | null | undefined) ?? null),
     stretchy: type !== undefined && canStretch({ type, rotation }),
+    clips: item.kind === "shape" && item.fields.clips === true,
   };
 }
 
@@ -270,6 +361,8 @@ function foundLayout(m: Made): FrameLayout | null {
   if (m.kids.length === 0) return null;
   const box = extent(m.item);
   const kids = m.kids.map((k, i) => ({ ...laidItem(k, `k${i}`, true), frame: false }));
+  // It would have no place for what wouldn't be in it.
+  if (kids.some((k) => !holds({ id: "frame", ...box, frame: true }, k))) return null;
   // Which way they lie: each past the one before.
   for (const direction of ["column", "row"] as const) {
     const row = direction === "row";
@@ -355,19 +448,21 @@ export function pageItems(page: PageBox, name: string): PageItem[] {
   for (;;) {
     const only: PageNode | undefined = body.kids.length === 1 ? body.kids[0] : undefined;
     if (only?.kind !== "box" || body.line || body.fade || only.rotation || only.onPicture !== body.onPicture) break;
+    // As a body that's only as high as the window, with more below.
+    if (!only.clips && only.kids.some((k) => k.y + k.h > only.y + only.h + NEAR)) break;
     if (only.fill !== null && only.fill !== body.fill && !(near(only.w, body.w) && near(only.h, body.h))) break;
     body = { ...only, fill: only.fill ?? body.fill, clear: undefined };
   }
   const over = overPictures(body);
   const fill = body.fill ?? "#ffffff";
-  const root = withLayout(
-    frame(
-      body,
-      fill,
-      body.kids.flatMap((k) => made(k, body.onPicture ? null : fill, over)),
-      false,
-    ),
+  const whole = frame(
+    body,
+    fill,
+    body.kids.flatMap((k) => made(k, body.onPicture ? null : fill, over)),
+    false,
   );
+  if (body.clips) cutOff(insideOf(boxOf(body), body.clips, body.line?.width ?? 0), whole.kids, whole);
+  const root = withLayout(whole);
   if (!isFrame(root)) return [];
   Object.assign(root.item.fields, { text: name.slice(0, LIMITS.shapeTextMax), ...(!body.line && { stroke: null, strokeWidth: 1 }) });
 
@@ -382,5 +477,6 @@ export function pageItems(page: PageBox, name: string): PageItem[] {
     }
     withoutIdle(root);
   }
+  withoutStrangers(root);
   return everything(root).map((m) => m.item);
 }

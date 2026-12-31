@@ -165,7 +165,8 @@ To try out ideas, ask an [AI assistant](ai-assistants.md#what-it-can-do-with-an-
 - **A grey box** shows where a picture couldn't be fetched.
 - **Colours without a name:** not every website has names for its colours. You can [name them yourself](#named-colours).
 - **It's a copy.** Changes on the canvas don't change the website, and changes to the website don't reach the canvas.
-- **What isn't kept:** fonts, shadows and videos. A background that goes from one colour to another gets the first. Bold words and links inside a sentence look like the rest of it.
+- **Cropped pictures** look as they do on the page: a round photo is a round picture you can drag. A card that cuts off its pictures and colours at its corners is a frame that [cuts off what sticks out](#frames).
+- **What isn't kept:** fonts, shadows and videos. A background that fades from one colour to another is kept, but one with several colours or a round fade gets the first. Bold words and links inside a sentence look like the rest of it.
 - **Rows and columns:** where things on the page are in an even row or column, their frame gets a [row or column](#rows-and-columns) too, so the rest makes room when you change something. Everything else is placed exactly where it was.
 - **Pages made by scripts,** as many web apps are, can come out empty or in part: scripts don't run here.
 - **The most it can be:** 500 items, 200 pictures, and 20,000 high. For a longer page, paste a part of its code.

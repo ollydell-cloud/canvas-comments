@@ -167,3 +167,97 @@ describe("pageItems", () => {
     expect(types(page([box(0, 0, 500, 100, { kids: [box(0, 0, 10, 10)] })]))).toEqual(["frame"]);
   });
 });
+
+describe("what a page cuts off", () => {
+  const clips = [20, 20, 20, 20] as const;
+  const cutOf = (item: PageItem | undefined) => (item?.kind === "picture" ? item.cut : null);
+  /** Something else on the page, so that the first isn't all of it. */
+  const other = words(900, 700, 100, 20);
+
+  it("a picture with round corners is one round picture", () => {
+    const [, round] = page([{ ...picture(20, 20, 96, 96), corners: [48, 48, 48, 48] } as PageNode, other]);
+    expect(cutOf(round)).toEqual({ whole: { x: 20, y: 20, w: 96, h: 96 }, corners: [48, 48, 48, 48] });
+    expect(cutOf(page([picture(20, 20, 96, 96), other])[1])).toBeUndefined();
+  });
+
+  it("a box nobody sees cuts its picture, and adds no frame", () => {
+    const items = page([box(20, 20, 100, 100, { radius: 50, clips: [50, 50, 50, 50], kids: [picture(0, 10, 160, 120)] }), other]);
+    expect(types(items)).toEqual(["frame", "picture", "text"]);
+    expect(place(items[1]!)).toEqual([20, 20, 100, 100]);
+    expect(cutOf(items[1])).toEqual({ whole: { x: 0, y: 10, w: 160, h: 120 }, corners: [50, 50, 50, 50] });
+    // Twice: only what's in both, with the corners it reaches.
+    const row = box(20, 20, 300, 100, {
+      clips,
+      kids: [box(20, 20, 60, 100, { clips: [0, 0, 0, 0], kids: [picture(20, 20, 200, 100)] }), picture(290, 20, 90, 100)],
+    });
+    const [first, last] = page([row, other]).filter((i) => i.kind === "picture");
+    expect([place(first!), cutOf(first)?.corners]).toEqual([
+      [20, 20, 60, 100],
+      [20, 0, 0, 20],
+    ]);
+    expect(cutOf(first)?.whole).toEqual({ x: 20, y: 20, w: 200, h: 100 });
+    expect([place(last!), cutOf(last)?.corners]).toEqual([
+      [290, 20, 30, 100],
+      [0, 15, 15, 0],
+    ]);
+  });
+
+  it("a card cuts off what's in it itself, when something would show that", () => {
+    const card = (more: Partial<PageBox>, ...kids: PageNode[]) => page([box(20, 20, 300, 200, { fill: "#fef3c7", radius: 20, clips, kids, ...more }), other]);
+    const photo = picture(20, 20, 300, 120);
+    const [, frame, inside] = card({}, photo, words(36, 160, 200, 20));
+    expect(fields(frame)).toMatchObject({ type: "frame", clips: true, radius: 20 });
+    expect(cutOf(inside)).toBeUndefined();
+    expect(fields(card({}, box(20, 20, 300, 40, { fill: "#c2410c" }), words(36, 160, 200, 20))[1])).toMatchObject({ clips: true });
+    expect(fields(card({}, picture(60, 60, 100, 80), words(36, 160, 200, 20))[1])).not.toHaveProperty("clips");
+    expect(fields(card({ clips: undefined }, photo, words(36, 160, 200, 20))[1])).not.toHaveProperty("clips");
+    // Words are a little too wide here: not for them.
+    expect(fields(card({}, words(36, 60, 290, 20), words(36, 160, 200, 20))[1])).not.toHaveProperty("clips");
+    // Inside its outline. What isn't in the frame, as its middle is outside, is cut itself.
+    const wide = card({ line: { color: "#000000", width: 4 } }, picture(24, 24, 292, 100), picture(280, 130, 200, 50));
+    expect(fields(wide[1])).toMatchObject({ clips: true, strokeWidth: 4 });
+    expect([place(wide[3]!), cutOf(wide[3])?.corners]).toEqual([
+      [280, 130, 36, 50],
+      [0, 0, 0, 0],
+    ]);
+  });
+
+  it("does so in one frame, whichever of two boxes of the same size has the corners, the colour and the layout", () => {
+    const band = box(20, 20, 300, 40, { fill: "#c2410c" });
+    const inner = (more: Partial<PageBox>) => box(20, 20, 300, 100, { kids: [band, words(20, 64, 300, 20)], ...more });
+    for (const both of [
+      box(20, 20, 300, 100, { radius: 20, clips, kids: [inner({ fill: "#fef3c7" })] }),
+      box(20, 20, 300, 100, { fill: "#fef3c7", radius: 20, clips, kids: [inner({})] }),
+    ]) {
+      const items = page([both, other]);
+      expect(types(items)).toEqual(["frame", "frame", "rect", "text", "text"]);
+      expect(fields(items[1])).toMatchObject({ fill: "#fef3c7", radius: 20, clips: true });
+    }
+  });
+
+  it("has no layout when something in it is larger than it", () => {
+    const [, frame] = page([box(20, 20, 200, 140, { line: { color: "#1d4ed8", width: 4 }, clips, kids: [picture(24, 24, 240, 200)] }), other]);
+    expect(fields(frame)).toMatchObject({ clips: true, layout: null });
+  });
+
+  it("cuts the picture when the card would cut off a label that lies over its corner", () => {
+    const card = box(20, 20, 300, 200, { fill: "#fef3c7", radius: 20, clips, kids: [picture(20, 20, 300, 120), words(36, 160, 200, 20)] });
+    const label = box(270, 10, 60, 24, { fill: "#dc2626", radius: 12 });
+    const items = page([box(20, 20, 300, 200, { kids: [card, label] }), other]);
+    const frame = items.find((i) => fields(i)?.fill === "#fef3c7");
+    expect(fields(frame)).not.toHaveProperty("clips");
+    expect(cutOf(items.find((i) => i.kind === "picture"))?.corners).toEqual([20, 20, 0, 0]);
+  });
+
+  it("isn't covered by what's cut off, so a box beside it is still a frame", () => {
+    const beside = box(330, 20, 200, 100, { fill: "#fef3c7", kids: [words(340, 30, 80, 20), words(340, 70, 80, 20)] });
+    const items = page([box(20, 20, 300, 100, { clips, kids: [picture(20, 20, 600, 100)] }), beside]);
+    expect(types(items)).toContain("frame");
+    expect(fields(items.find((i) => fields(i)?.fill === "#fef3c7"))).toMatchObject({ type: "frame" });
+  });
+
+  it("isn't what's below a body that's only as high as the window", () => {
+    const body = box(0, 0, 1280, 900, { kids: [words(20, 20, 100, 20), words(20, 2000, 100, 20)] });
+    expect(place(pageItems(box(0, 0, 1280, 2200, { fill: "#ffffff", kids: [body] }), "Long")[0]!)).toEqual([0, 0, 1280, 2200]);
+  });
+});

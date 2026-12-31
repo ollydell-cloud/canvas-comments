@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Framed } from "../../shared/frames.js";
 import type { Shape } from "../../shared/protocol.js";
-import { common, cutPath, cutsOf, inRegion, type Region, regionOf } from "./cuts.js";
+import { common, type Region } from "../../shared/region.js";
+import { cutPath, cutsOf, inRegion, regionOf } from "./cuts.js";
 import { type CanvasItem, itemAt, shownBox } from "./items.js";
 
 const region = (x: number, y: number, w: number, h: number, ...corners: number[]): Region => ({

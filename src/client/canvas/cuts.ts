@@ -1,5 +1,6 @@
 import { framesOf, type Framed } from "../../shared/frames.js";
 import type { Shape } from "../../shared/protocol.js";
+import { common, cornersAt, insideOf, type Region } from "../../shared/region.js";
 import type { Rect } from "./camera.js";
 
 /**
@@ -7,45 +8,15 @@ import type { Rect } from "./camera.js";
  * CSS path on the item's own element. Pure; the style sheet is in Cuts.tsx. See DECISIONS.md (187).
  */
 
-/** A box in the world with round corners: top left, top right, bottom right, bottom left. */
-export interface Region extends Rect {
-  corners: readonly [number, number, number, number];
-}
-
 /** What's cut off isn't worked out for an item this far inside: room for shadows, and names above. In world units. */
 const ROOM = 32;
-/** Two corners this near each other are one. */
-const SAME = 0.5;
 const NONE: ReadonlyMap<string, Region> = new Map();
 
 type Cutting = Pick<Shape, "x" | "y" | "w" | "h" | "stroke" | "strokeWidth" | "radius">;
 
 /** What shows of the things in a frame: all inside its outline. */
 export function regionOf({ x, y, w, h, stroke, strokeWidth, radius }: Cutting): Region {
-  const line = stroke ? Math.min(strokeWidth, w / 2, h / 2) : 0;
-  const r = Math.max(0, Math.min(radius, w / 2, h / 2) - line);
-  return { x: x + line, y: y + line, w: w - 2 * line, h: h - 2 * line, corners: [r, r, r, r] };
-}
-
-const cornersAt = ({ x, y, w, h }: Rect) =>
-  [
-    [x, y],
-    [x + w, y],
-    [x + w, y + h],
-    [x, y + h],
-  ] as const;
-
-/** What's in both. A corner is as round as the ones it's at: one that's elsewhere on their sides is square. */
-export function common(a: Region, b: Region): Region {
-  const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
-  const box = { x, y, w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y) };
-  const most = Math.min(box.w, box.h) / 2;
-  const [ofA, ofB] = [cornersAt(a), cornersAt(b)];
-  const corners = cornersAt(box).map(([cx, cy], i) => {
-    const at = ([px, py]: readonly [number, number]) => Math.abs(px - cx) <= SAME && Math.abs(py - cy) <= SAME;
-    return Math.min(most, Math.max(at(ofA[i]!) ? a.corners[i]! : 0, at(ofB[i]!) ? b.corners[i]! : 0));
-  });
-  return { ...box, corners: corners as unknown as Region["corners"] };
+  return insideOf({ x, y, w, h }, [radius, radius, radius, radius], stroke ? strokeWidth : 0);
 }
 
 /** Whether a point of the canvas is in a region, its round corners left out. */
