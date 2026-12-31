@@ -288,7 +288,7 @@ A frame is a shape (`type: "frame"`) that holds the items inside it. `src/shared
   - **What's in what** comes from `framesOf()`, and the order in a layout from `inOrder()`, as for the layouts themselves. What's shown in a hidden frame goes in the frame round that.
   - **A layout becomes a flexbox:** the same direction, gap, padding, wrapping and places. An item's width in a row is its `flex-basis`, so rows get narrower with the window; up to 640 pixels they go on in a new line. Heights are least heights, so text that needs more room gets it. The size an item had before it was stretched (`ownSizes`) is its least height in a row.
   - **In a frame without a layout,** each item is `position: absolute`, and the frame gets no narrower than what's in it.
-  - **A frame's outline** is an inset `box-shadow`, which takes no room, as on the canvas. The outermost has none unless it's been given one, as in the image.
+  - **A frame's outline** is an inset `box-shadow`, which takes no room, as on the canvas. The theme's hairline round a frame without one is left out, for frames in it too: it shows where a frame is on the canvas, and isn't part of the design.
   - **Lines and freeform shapes** are SVG, stretched with their box while the line keeps its thickness.
   - **Safe:** text and names are escaped, and colours are checked again, as they're written into the style sheet.
   - **Pictures** are fetched and put in the file as `data:` addresses (`dataUrl()`). `leftOut()` says in the menu what isn't in the page.

@@ -174,12 +174,12 @@ describe("a frame's web page", () => {
     expect(rulesOf(page(on), /\n\s+<div/)).toContain("position: relative");
   });
 
-  it("has the outlines that are seen: a frame's thin line, but not round the page", () => {
+  it("has the outlines that were chosen, not the thin line that shows on a canvas where a frame is", () => {
     const html = page(
       canvas([frame("Page", 0, 0, 600, 300), frame("In", 10, 10, 200, 100), frame("Red", 10, 150, 200, 100, { stroke: "#FF0000", strokeWidth: 3 })]),
     );
     expect(rulesOf(html, /\n/)).not.toContain("box-shadow");
-    expect(/\n\.in \{\n([^}]*)\}/.exec(html)![1]).toContain("inset 0 0 0 1px #e3e3e0");
+    expect(/\n\.in \{\n([^}]*)\}/.exec(html)![1]).not.toContain("box-shadow");
     expect(/\n\.red \{\n([^}]*)\}/.exec(html)![1]).toContain("inset 0 0 0 3px #ff0000");
   });
 

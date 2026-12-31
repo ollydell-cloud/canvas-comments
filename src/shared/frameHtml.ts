@@ -24,7 +24,7 @@ export interface OnCanvas {
 }
 
 /** The light theme's colours, for what has none of its own (client/tokens.css). */
-const THEME = { text: "#1d1d1f", card: "#ffffff", line: "#e3e3e0" };
+const THEME = { text: "#1d1d1f", card: "#ffffff" };
 /** Up to this width of window, rows go on in a new line. */
 const PHONE = 640;
 /** What isn't text or a frame, and is no wider than this, keeps its size in a row that gets narrower: an icon, a dot. */
@@ -190,14 +190,13 @@ function placed(node: Node, parent: Node | null, tall: boolean): Css {
   return { flex: `0 ${keeps ? 0 : 1} ${px(box.w)}`, "max-width": "100%", ...min, ...self, ...height(own) };
 }
 
-/** `page`: the outermost, which has only an outline of its own, not the thin line that shows where a frame is. */
-function frameCss(shape: Shape, page: boolean, paint: (field: ColourField) => string): Css {
+/** Only an outline of its own is in the page: the thin line round a frame without one is the canvas's, to show where it is. */
+function frameCss(shape: Shape, paint: (field: ColourField) => string): Css {
   const { layout, fill, stroke, strokeWidth, radius } = shape;
-  const line = stroke ? strokeWidth : page ? 0 : 1;
   return {
     "background-color": fill ? paint("fill") : THEME.card,
     // Over the background and under what's in it, taking no room, as on the canvas.
-    ...(line > 0 && { "box-shadow": `inset 0 0 0 ${px(line)} ${stroke ? paint("stroke") : THEME.line}` }),
+    ...(stroke && strokeWidth > 0 && { "box-shadow": `inset 0 0 0 ${px(strokeWidth)} ${paint("stroke")}` }),
     ...(radius > 0 && { "border-radius": px(radius) }),
     ...(layout && {
       display: "flex",
@@ -294,7 +293,7 @@ export function frameHtml(frameId: string, on: OnCanvas, picture: (file: string)
       if (fits) delete at["min-height"];
       if (columns) at.height = px(box.h);
       const relative: Css = !lays && at.position === undefined ? { position: "relative" } : {};
-      const name = classes.add(shape.text || "frame", { ...own, ...relative, ...at, ...frameCss(shape, parent === null, paint) });
+      const name = classes.add(shape.text || "frame", { ...own, ...relative, ...at, ...frameCss(shape, paint) });
       const also = columns ? " columns" : lays?.direction === "row" && !isWrapping(lays) ? " row" : "";
       const tag = parent === null ? "main" : parent === root ? "section" : "div";
       const kids = node.kids.map((k) => write(k, node, depth + 1, here));
