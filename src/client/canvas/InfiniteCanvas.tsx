@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import { type Camera, MAX_ZOOM, MIN_ZOOM, type Rect, boundsOf, clampZoom, fitBounds, interpolate, revealBounds, zoomAt } from "./camera.js";
-import { type CanvasItem, ItemsLayer } from "./items.js";
+import { type CanvasItem, ItemsLayer, shownBox } from "./items.js";
 import { subscribeTheme } from "../theme.js";
 import { captureFrame, captureItems, type Pace } from "./thumbnail.js";
 import { SettledZoomContext, type World, WorldContext, snapPoint, snapSize } from "./world.js";
@@ -54,7 +54,7 @@ const boundsCache = new WeakMap<CanvasItem[], Rect>();
 function boundsFor(items: CanvasItem[]): Rect {
   if (items.length === 0) return BLANK_BOUNDS;
   let bounds = boundsCache.get(items);
-  if (!bounds) boundsCache.set(items, (bounds = boundsOf(items)));
+  if (!bounds) boundsCache.set(items, (bounds = boundsOf(items.map(shownBox))));
   return bounds;
 }
 const NO_MARKERS: readonly MapMarker[] = [];

@@ -37,6 +37,8 @@ import { type CanvasHandle, InfiniteCanvas, type SelectHandler } from "./canvas/
 import { elementsOf, SelectionGroup } from "./canvas/Selection.js";
 import { alignBoxes, distributeBoxes, encloses, groupZ, touches } from "../shared/arrange.js";
 import { boundsOf } from "./canvas/camera.js";
+import { Cuts } from "./canvas/Cuts.js";
+import { cutsOf } from "./canvas/cuts.js";
 import { snapPoint } from "./canvas/world.js";
 import { type CanvasItem, TEMPLATE_ITEMS, itemAt } from "./canvas/items.js";
 import { itemsKey as fingerprint, Pace } from "./canvas/thumbnail.js";
@@ -255,7 +257,33 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       ].sort((a, b) => layers.get(a.id)! - layers.get(b.id)!),
     [live.notes, live.diagrams, live.widgets, live.models, live.checklists, live.videos, live.images, live.shapes, live.strokes, layers],
   );
-  const noteItems = useShown(everyItem, hidden);
+  /** The items' boxes, to tell what's in the frames. */
+  const framed = useMemo((): LaidItem[] => {
+    const shapes = new Map(live.shapes.map((s) => [s.id, s]));
+    const boxes = everyItem.map((i): LaidItem => {
+      const shape = shapes.get(i.id);
+      return {
+        id: i.id,
+        x: i.x,
+        y: i.y,
+        w: i.w,
+        h: i.h,
+        frame: isFrameItem(i),
+        layout: shape?.layout,
+        own: shape?.ownSizes,
+        stretchy: shape !== undefined && canStretch(shape),
+        clips: shape?.clips,
+        loose: i.kind === "stroke",
+      };
+    });
+    return withLinks(boxes, live.shapes);
+  }, [everyItem, live.shapes]);
+  const shownItems = useShown(everyItem, hidden);
+  /** Those shown, each with the part of the canvas it shows in, when a frame cuts it off. */
+  const noteItems = useMemo(() => {
+    const cuts = cutsOf(framed, new Map(live.shapes.map((s) => [s.id, s])), hidden);
+    return cuts.size === 0 ? shownItems : shownItems.map((i) => (cuts.has(i.id) ? { ...i, within: cuts.get(i.id)! } : i));
+  }, [framed, live.shapes, hidden, shownItems]);
   const allItems = useMemo(() => (noteItems.length ? [...items, ...noteItems] : items), [items, noteItems]);
   /** Locked by someone else: read and play back, but no changes (the server refuses them too). */
   const readOnly = !!rt.canvas?.locked && rt.canvas.createdBy !== author;
@@ -947,26 +975,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
 
   // ---------- Shapes and text ----------
   const { createShape, updateShape, deleteShape, updateItems, deleteItems, scaleFrame: sendScaled } = changes;
-  /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
-  const framed = useMemo((): LaidItem[] => {
-    const shapes = new Map(live.shapes.map((s) => [s.id, s]));
-    const boxes = everyItem.map((i): LaidItem => {
-      const shape = shapes.get(i.id);
-      return {
-        id: i.id,
-        x: i.x,
-        y: i.y,
-        w: i.w,
-        h: i.h,
-        frame: isFrameItem(i),
-        layout: shape?.layout,
-        own: shape?.ownSizes,
-        stretchy: shape !== undefined && canStretch(shape),
-        loose: i.kind === "stroke",
-      };
-    });
-    return withLinks(boxes, live.shapes);
-  }, [everyItem, live.shapes]);
+  /** What each frame holds, which moves with it. */
   const contents = useMemo(() => frameContents(framed), [framed]);
   const links = useLinks(live.shapes);
   /** The named colours that some frame has a value of its own for; and with the values they have for an item, by its id. */
@@ -1976,6 +1985,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             : `Adding ${uploadingModels} 3D models…`}
                     </div>
                   )}
+                  <Cuts framed={framed} items={shownItems} shapes={live.shapes} hidden={hidden} selected={selectedIds.join(" ")} preview={shapePreview} />
                   {rt.canvas ? (
                     <InfiniteCanvas
                       ref={canvas}

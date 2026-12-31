@@ -268,6 +268,35 @@ it("says what a page leaves out", () => {
   expect(leftOut(["asset", "note", "note", "stroke"])).toBe("2 sticky notes, 1 3D model and 1 highlighter line");
 });
 
+describe("frames that cut off what sticks out", () => {
+  const css = (on: OnCanvas, name: string) => new RegExp(`\\n\\.${name} \\{([^}]*)\\}`).exec(page(on))![1]!;
+  const root = frame("Page", 0, 0, 400, 400);
+  it("do in the page, inside an outline that's a border, with what's in them where it was", () => {
+    const on = (more: object) => canvas([root, frame("Photo", 50, 50, 100, 100, { radius: 50, ...more }), shape("sky", 70, 80, 90, 90, { fill: "#0000ff" })]);
+    const plain = on({ clips: true });
+    expect(css(plain, "photo")).toContain("overflow: hidden");
+    expect(css(plain, "photo")).not.toContain("border:");
+    expect(css(plain, "box")).toContain("left: 20px;\n  top: 30px");
+    const outlined = on({ clips: true, stroke: "#ff0000", strokeWidth: 4 });
+    expect(css(outlined, "photo")).toContain("border: 4px solid #ff0000");
+    expect(css(outlined, "photo")).not.toContain("box-shadow");
+    expect(css(outlined, "box")).toContain("left: 16px;\n  top: 26px");
+    const usual = on({ stroke: "#ff0000", strokeWidth: 4 });
+    expect(css(usual, "photo")).toContain("box-shadow: inset 0 0 0 4px");
+    expect(css(usual, "photo")).not.toContain("overflow");
+  });
+  it("keep a layout's places, and get as narrow as what shows", () => {
+    const row = frame("Row", 0, 0, 200, 100, { clips: true, stroke: "#ff0000", strokeWidth: 4, layout: { ...LAYOUT, direction: "row", padding: 10 } });
+    expect(css(canvas([root, row, shape("one", 10, 10, 50, 50, { fill: "#0000ff" })]), "row-2")).toContain("padding: 6px");
+    const thin = { ...row, layout: { ...row.layout!, padding: 2 } };
+    expect(css(canvas([root, thin, shape("one", 10, 10, 50, 50, { fill: "#0000ff" })]), "row-2")).toContain("padding: 0");
+    const column = frame("Page", 0, 0, 400, 400, { layout: { ...LAYOUT, padding: 0 } });
+    const wide = (clips: boolean) => canvas([column, frame("Photo", 0, 0, 100, 100, { clips }), shape("sky", 40, 10, 90, 90, { fill: "#0000ff" })]);
+    expect(css(wide(true), "photo")).toContain("min-width: 100px");
+    expect(css(wide(false), "photo")).toContain("min-width: 130px");
+  });
+});
+
 describe("see-through fills", () => {
   const dark = { fill: "#102030", fillOpacity: 0.4 };
   it("let what's behind show, and keep their words, outlines and names solid", () => {

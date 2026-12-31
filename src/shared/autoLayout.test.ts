@@ -702,7 +702,10 @@ describe("random pages", () => {
   const side = (items: LaidItem[]) => laid(items, items);
   /** A page as in the test above, with its items' ids after `p`, its frame at a place. */
   const anyPage = (p: string, x: number): LaidItem[] => {
-    const items = [frame(p, x, 0, between(300, 900), between(200, 700), random() < 0.8 ? anyLayout() : null)];
+    const page = frame(p, x, 0, between(300, 900), between(200, 700), random() < 0.8 ? anyLayout() : null);
+    const items: LaidItem[] = [random() < 0.5 ? { ...page, clips: true } : page];
+    // Larger than the frame that cuts it off, and in it all the same.
+    if (items[0]!.clips && !page.layout) items.push(box(`${p}10`, x - 100, -50, page.w + 200, page.h + 100));
     const joins = new Map<string, Join>();
     for (let n = between(1, 9); n > 0; n--) {
       const [w, h] = [between(20, 250), between(20, 200)];

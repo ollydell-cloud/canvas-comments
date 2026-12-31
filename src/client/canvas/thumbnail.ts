@@ -1,7 +1,7 @@
 import { LIMITS } from "../../shared/protocol.js";
 import { type Rect, boundsOf } from "./camera.js";
 import { imageScale } from "./frameImage.js";
-import type { CanvasItem } from "./items.js";
+import { type CanvasItem, shownBox } from "./items.js";
 
 /**
  * Bump when the thumbnail's look changes (size, framing, how items are drawn), so every canvas
@@ -34,7 +34,7 @@ export function itemsKey(items: CanvasItem[]): string | null {
 
 /** The items' bounds, with room for their labels. */
 function frameOf(items: CanvasItem[]): Rect {
-  const b = boundsOf(items);
+  const b = boundsOf(items.map(shownBox));
   return { x: b.x - PADDING.side, y: b.y - PADDING.top, w: b.w + PADDING.side * 2, h: b.h + PADDING.top + PADDING.side };
 }
 

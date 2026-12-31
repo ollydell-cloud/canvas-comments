@@ -114,7 +114,7 @@ export function drawContent(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  for (const item of items) {
+  const drawItem = (item: CanvasItem) => {
     const a = toMap(layout, item.x, item.y);
     if (item.kind === "stroke") {
       // A highlighter stroke: its line, not a block.
@@ -134,7 +134,7 @@ export function drawContent(
       ctx.globalAlpha = 0.6;
       ctx.stroke();
       ctx.globalAlpha = 1;
-      continue;
+      return;
     }
     if (item.kind === "shape" && item.path) {
       // A freeform shape: its outline, not a block.
@@ -157,7 +157,7 @@ export function drawContent(
       ctx.lineJoin = ctx.lineCap = "round";
       if (!path.closed || (path.stroke && path.strokeWidth > 0)) ctx.stroke();
       ctx.restore();
-      continue;
+      return;
     }
     const iw = Math.max(2, item.w * layout.scale);
     const ih = Math.max(2, item.h * layout.scale);
@@ -170,6 +170,21 @@ export function drawContent(
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1;
     ctx.stroke();
+  };
+  for (const item of items) {
+    const { within } = item;
+    if (!within) {
+      drawItem(item);
+      continue;
+    }
+    // Cut off by a frame.
+    const { x, y } = toMap(layout, within.x, within.y);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, within.w * layout.scale, within.h * layout.scale);
+    ctx.clip();
+    drawItem(item);
+    ctx.restore();
   }
 
   // Open pins on top of resolved ones.

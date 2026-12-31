@@ -178,10 +178,16 @@ const JUSTIFY = { start: "flex-start", center: "center", end: "flex-end", betwee
 function narrowest(node: Node): number {
   if (node.kind === "image" || node.shape.type !== "frame") return 0;
   const { layout } = node.shape;
-  if (!layout) return node.kids.reduce((w, k) => Math.max(w, k.box.x + k.box.w - node.box.x), 0);
+  if (!layout) {
+    const all = node.kids.reduce((w, k) => Math.max(w, k.box.x + k.box.w - node.box.x), 0);
+    return node.shape.clips ? Math.min(all, node.box.w) : all;
+  }
   const kids = Math.max(0, ...node.kids.map(narrowest));
   return kids && kids + 2 * layout.padding;
 }
+
+/** How wide the outline is of a frame that cuts off what sticks out: a border, which that stays inside. */
+const edgeOf = ({ clips, stroke, strokeWidth }: Shape) => (clips && stroke ? strokeWidth : 0);
 
 /** Where an item goes in the frame it's in, and how large it is there. `tall`: it can get higher than it is, for what's in it. */
 function placed(node: Node, parent: Node | null, tall: boolean): Css {
@@ -195,7 +201,8 @@ function placed(node: Node, parent: Node | null, tall: boolean): Css {
     return { ...(layout ? { "max-width": px(box.w), ...min } : { width: px(box.w), overflow: "hidden" }), margin: "0 auto", ...height(box.h) };
   }
   const { layout, ownSizes } = parent.shape;
-  if (!layout) return { position: "absolute", left: px(box.x - parent.box.x), top: px(box.y - parent.box.y), width: px(box.w), ...height(box.h) };
+  const edge = edgeOf(parent.shape);
+  if (!layout) return { position: "absolute", left: px(box.x - parent.box.x - edge), top: px(box.y - parent.box.y - edge), width: px(box.w), ...height(box.h) };
 
   const stretched = layout.align === "stretch" && box.stretchy === true;
   const self: Css = layout.align === "stretch" && !stretched ? { "align-self": "flex-start" } : {};
@@ -220,11 +227,14 @@ function gradient(id: string, shape: Shape, w: number, h: number, paint: (field:
 /** Only an outline of its own is in the page: the thin line round a frame without one is the canvas's, to show where it is. */
 function frameCss(shape: Shape, page: boolean, paint: (field: ColourField) => string): Css {
   const { layout, fill, fillOpacity, stroke, strokeWidth, radius } = shape;
+  const edge = edgeOf(shape);
   return {
     // A page that's see-through is that once: its body has the colour.
     ...(!(page && fill && fillOpacity < 1 && !fades(shape)) && (fill ? filled(shape, paint) : { "background-color": THEME.card })),
     // Over the background and under what's in it, taking no room, as on the canvas.
-    ...(stroke && strokeWidth > 0 && { "box-shadow": `inset 0 0 0 ${px(strokeWidth)} ${paint("stroke")}` }),
+    ...(edge > 0 && { border: `${px(edge)} solid ${paint("stroke")}`, ...(fades(shape) && { "background-origin": "border-box" }) }),
+    ...(shape.clips && { overflow: "hidden" }),
+    ...(stroke && strokeWidth > 0 && edge === 0 && { "box-shadow": `inset 0 0 0 ${px(strokeWidth)} ${paint("stroke")}` }),
     ...(radius > 0 && { "border-radius": px(radius) }),
     ...(layout && {
       display: "flex",
@@ -233,7 +243,7 @@ function frameCss(shape: Shape, page: boolean, paint: (field: ColourField) => st
       ...(layout.length === "fixed" && layout.justify !== "start" && layout.justify !== "stretch" && { "justify-content": JUSTIFY[layout.justify] }),
       ...(layout.align !== "stretch" && { "align-items": ALIGN[layout.align] }),
       gap: px(layout.gap),
-      padding: px(layout.padding),
+      padding: px(Math.max(0, layout.padding - edge)),
     }),
   };
 }

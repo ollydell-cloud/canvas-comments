@@ -706,6 +706,7 @@ describe("shapes", () => {
     curves: null,
     starts: null,
     scales: false,
+    clips: false,
     closed: false,
     text: "Plan",
     fontSize: 20,

@@ -296,6 +296,7 @@ For every kind of item it checks what they have in common: who's told of a chang
 | `items.test.ts` | Sticky notes, checklists, several items at once, undo and redo with the keys, Layers |
 | `selection.test.ts` | Selecting one item of any kind, or several, and what lets go of them |
 | `clipboard.test.ts` | Copying and pasting every kind, a frame with what's in it, onto another canvas, and what comes from other apps or is dropped as a file |
+| `clips.test.ts` | Frames that cut off what sticks out: the same on the canvas and as a web page, compared as pictures; the setting, for two people; and an SVG file cut off at its edges |
 | `fade.test.ts` | Fades: the same in a box, a freeform shape and a web page, compared as pictures; the editor; and from an SVG file |
 | `drawings.test.ts` | SVG files as shapes: a hostile one, a hole changed by its points, and one that stays a picture |
 | `drawing.test.ts` | The Highlighter and Eraser, with their sizes, colours and locked lines; shapes; and the Pen: curves, taking back points, and ending a line |

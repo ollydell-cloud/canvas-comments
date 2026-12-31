@@ -285,6 +285,8 @@ export interface ShapeStyle {
   fadeName?: string | null;
   strokeName?: string | null;
   textColorName?: string | null;
+  /** A frame's: it cuts off what sticks out of it. */
+  clips?: boolean;
 }
 
 /**
@@ -473,7 +475,7 @@ export function canvasBoxes(
   data: McpData,
   canvasId: string,
   template: CanvasSummary["template"],
-): (Box & Pick<LaidItem, "layout" | "follows" | "loose" | "own" | "stretchy" | "scales" | "holder"> & { id: string; kind: string; frame?: true })[] {
+): (Box & Pick<LaidItem, "layout" | "follows" | "loose" | "own" | "stretchy" | "scales" | "clips" | "holder"> & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   const boxes = [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
@@ -486,7 +488,7 @@ export function canvasBoxes(
     ...data.shapes(canvasId).map((s) => ({
       ...box("shape", { id: s.id, ...shapeBox(s) }),
       stretchy: canStretch(s),
-      ...(s.type === "frame" && { frame: true as const, layout: s.layout, own: s.ownSizes, scales: s.scales }),
+      ...(s.type === "frame" && { frame: true as const, layout: s.layout, own: s.ownSizes, scales: s.scales, clips: s.clips }),
     })),
     ...data.strokes(canvasId).map((s) => ({ ...box("stroke", s), loose: true })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),
@@ -1269,18 +1271,14 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
       fade: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("The fill fades to this colour"),
       fadeOpacity: z.number().optional(),
       fadeAngle: z.number().optional().describe("180: down"),
-      stroke: z
-        .string()
-        .max(LIMITS.colourNameMax)
-        .nullable()
-        .optional()
-        .describe("An outline, or a line's colour, or null: none, or a line in the text colour."),
+      stroke: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("An outline or a line's colour, or null"),
       strokeWidth: z.number().finite().optional().describe("0 to 40."),
       radius: z.number().finite().optional(),
       fontSize: z.number().finite().optional().describe("8 to 400."),
       fontWeight: z.number().optional().describe("400, 600 or 700."),
       align: z.enum(SHAPE_ALIGNS).optional(),
       textColor: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("Or null for the theme's."),
+      clips: z.boolean().optional().describe("A frame cuts off what sticks out"),
     })
     .describe("A shape's look: kind shape only. A colour can be a named colour's name (set_colours).");
   const reshaping = (key: keyof ModelShape) => z.number().min(SHAPE_LIMITS[key].min).max(SHAPE_LIMITS[key].max).optional();
@@ -2123,6 +2121,7 @@ function shapeView(s: Shape, colours: readonly NamedColour[]) {
       ...(fades(s) && { fade, fadeAngle: s.fadeAngle, ...(s.fadeOpacity < 1 && { fadeOpacity: s.fadeOpacity }) }),
       stroke,
       strokeWidth: s.strokeWidth,
+      ...(s.clips && { clips: true }),
       // A path has no corners, and its name isn't drawn.
       ...(s.type !== "path" && { radius: s.radius, fontSize: s.fontSize, fontWeight: s.fontWeight, align: s.align, textColor }),
     },

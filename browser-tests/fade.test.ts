@@ -1,19 +1,9 @@
 import type { Page } from "playwright-core";
 import { expect, it } from "vitest";
-import { App, isLive, shows } from "./browserkit.js";
+import { App, type Colour, coloursAt, isLive, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
-type Colour = [number, number, number];
-/** The colours on screen at these places. */
-async function coloursAt(page: Page, places: readonly { x: number; y: number }[]): Promise<Colour[]> {
-  const png = (await page.screenshot()).toString("base64");
-  return page.evaluate<Colour[]>(`(async () => {
-    const img = new Image(); img.src = "data:image/png;base64,${png}"; await img.decode();
-    const c = new OffscreenCanvas(img.width, img.height).getContext("2d"); c.drawImage(img, 0, 0);
-    return ${JSON.stringify(places)}.map(({ x, y }) => [...c.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)]);
-  })()`);
-}
 const near = (a: Colour[], b: Colour[], what: string) =>
   a.forEach((colour, i) => colour.forEach((v, k) => expect(Math.abs(v - b[i]![k]!), `${what}, place ${i}: ${colour} and ${b[i]}`).toBeLessThan(5)));
 

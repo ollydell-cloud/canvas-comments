@@ -78,7 +78,7 @@ describe("copying", () => {
   it("copies a freeform shape with its points and size", () => {
     const path = item("shape", "p", { type: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false, layout: null });
     expect(createMessageFor(path)).toMatchObject({ shapeType: "path", x: 5, y: 6, w: 80, h: 60, points: [0, 30, 40, 0], closed: false });
-    expect(createMessageFor(item("shape", "d", { type: "frame", scales: true, layout: null }))).toMatchObject({ scales: true });
+    expect(createMessageFor(item("shape", "d", { type: "frame", scales: true, clips: true, layout: null }))).toMatchObject({ scales: true, clips: true });
     const ring = item("shape", "r", { type: "path", points: [0, 0, 9, 0, 9, 9, 2, 2, 3, 6, 6, 6], starts: [3], closed: true, layout: null });
     expect(createMessageFor(ring)).toMatchObject({ points: [0, 0, 9, 0, 9, 9, 2, 2, 3, 6, 6, 6], starts: [3], closed: true });
   });

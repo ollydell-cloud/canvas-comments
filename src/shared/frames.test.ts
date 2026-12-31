@@ -17,6 +17,24 @@ describe("framesOf", () => {
     expect(framesOf([frame("f", 40, 40, 20, 20), item("picture", 0, 0, 100, 100), item("wide", 0, 45, 100, 10)]).size).toBe(0);
   });
 
+  it("has something larger in a frame that cuts it off, but not in one that grows with what's in it", () => {
+    const at = (more: object) =>
+      framesOf([{ ...frame("f", 40, 40, 20, 20), ...more }, item("picture", 0, 0, 100, 100), frame("large", 0, 0, 90, 90)]).get("picture");
+    expect(at({ clips: true })).toBe("f");
+    expect(at({ clips: true, layout: null, follows: null })).toBe("f");
+    expect(at({ clips: true, layout: { direction: "row" } })).toBeUndefined();
+    expect(at({ clips: true, follows: { direction: "row" } })).toBeUndefined();
+    expect(framesOf([{ ...frame("f", 0, 0, 50, 50), clips: true }, frame("long", -20, 20, 100, 10)]).size).toBe(0);
+    expect(at({ clips: true, x: 80, y: 80 })).toBeUndefined(); // its middle is elsewhere
+    // Never a frame: two would be in each other.
+    expect(
+      framesOf([
+        { ...frame("f", 40, 40, 20, 20), clips: true },
+        { ...frame("large", 0, 0, 100, 100), clips: true },
+      ]),
+    ).toEqual(new Map([["f", "large"]]));
+  });
+
   it("gives an item in nested or overlapping frames to the smallest", () => {
     const items = [frame("outer", 0, 0, 100, 100), frame("inner", 10, 10, 40, 40), item("a", 20, 20), item("b", 80, 80)];
     expect(Object.fromEntries(framesOf(items))).toEqual({ inner: "outer", a: "inner", b: "outer" });

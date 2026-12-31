@@ -107,6 +107,7 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
         textColor,
         layout,
         scales,
+        clips,
         points,
         curves,
         starts,
@@ -138,6 +139,7 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
         ...look,
         ...(layout && { layout }),
         ...(scales && { scales }),
+        ...(clips && { clips }),
         ...(points && { points, ...(curves && { curves }), ...(starts && { starts }), closed }),
       };
     }
