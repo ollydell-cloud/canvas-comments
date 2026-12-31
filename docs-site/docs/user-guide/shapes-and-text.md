@@ -88,12 +88,13 @@ An [AI assistant](ai-assistants.md#what-it-can-do-with-an-access-token) can do a
 A frame is a named box that holds what's inside it, such as a page, a screen or a section. Move the frame, and everything in it moves along, with its comments.
 
 - **Add one:** select **Frame** in the toolbar, or press **F**, then click where it goes. Or select several items and choose **Frame them** in the bar to add a frame round them.
-- **Put something in:** drag it into the frame, or add it there with any tool. It's in the frame when its middle is inside and it's no bigger than the frame. Drag it out to take it out.
+- **Put something in:** drag it into the frame, or add it there with any tool. It's in the frame when its middle is inside and it's no bigger than the frame, unless the frame [cuts off what sticks out](#frames). Drag it out to take it out.
 - **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
 - **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, what it fades to (**Fade to**), an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas. At 100% see-through there's no line either, only what's in the frame and its name.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
+- **Cut off what sticks out:** turn this on in **Edit frame**, and what's in the frame shows only inside its edges, with its round corners: a photo in a circle, or a map with streets that run past it. What's larger than the frame can be in it too then, if its middle is inside, and moves with it. Select something in the frame to see it whole and move it.
 - **Resize what's in it too:** turn this on in **Edit frame** to resize the frame and everything in it as one, by its corners: shapes, words, lines, pictures and rows. Notes, checklists, highlighter lines and linked copies keep their size and go along. It stops where something can't get smaller, such as words at size 8. If something in the frame is [locked](layers.md#lock), nothing changes until you unlock it.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
@@ -265,6 +266,7 @@ An **SVG** file, as logos and icons mostly are, becomes shapes you can change: t
 
 - **One part** is one shape, which you can resize like any other.
 - **Several parts** come in a frame with the file's name and nothing behind it. Drag its name to move them all, and a corner to resize them all.
+- **Parts that run past the drawing's edge** are cut off there by the frame.
 - **It's as large as the file says,** at most 480 units. A file that doesn't say becomes at least 100.
 - **Lines** always have round ends and corners here, so square ones look a little different.
 

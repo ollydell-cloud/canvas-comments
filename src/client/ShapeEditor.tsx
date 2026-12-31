@@ -15,7 +15,7 @@ import type { ColourUse } from "./useUndo.js";
 /** How long a change rests before it's sent, as in the model editor: dragging a slider sends once, when it stops. */
 const SEND_AFTER_MS = 300;
 
-type Fields = Pick<ShapeFields, ColourField | NameField | FillPart | "strokeWidth" | "radius" | "rotation" | "scales">;
+type Fields = Pick<ShapeFields, ColourField | NameField | FillPart | "strokeWidth" | "radius" | "rotation" | "scales" | "clips">;
 
 interface Props {
   shape: Shape;
@@ -219,10 +219,16 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
       )}
 
       {isFrame && !onlyColours && (
-        <label className="mt-3 flex cursor-pointer items-start gap-2">
-          <input type="checkbox" className="mt-px accent-accent" checked={shown.scales} onChange={(e) => change({ scales: e.target.checked })} />
-          Resize what's in it too
-        </label>
+        <div className="mt-3 flex flex-col gap-2">
+          <label className="flex cursor-pointer items-start gap-2">
+            <input type="checkbox" className="mt-px accent-accent" checked={shown.clips} onChange={(e) => change({ clips: e.target.checked })} />
+            Cut off what sticks out
+          </label>
+          <label className="flex cursor-pointer items-start gap-2">
+            <input type="checkbox" className="mt-px accent-accent" checked={shown.scales} onChange={(e) => change({ scales: e.target.checked })} />
+            Resize what's in it too
+          </label>
+        </div>
       )}
 
       {(!isLine || isPath) && !isFrame && (

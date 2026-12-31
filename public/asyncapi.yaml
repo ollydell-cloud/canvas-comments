@@ -2086,6 +2086,7 @@ components:
           fill: { $ref: "#/components/schemas/ShapeColor" }
           layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
           scales: { type: boolean, description: "A frame only: resizing it by hand resizes what's in it too." }
+          clips: { type: boolean, description: "A frame only: it cuts off what sticks out of it." }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
@@ -2133,6 +2134,7 @@ components:
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
           scales: { type: boolean, description: "A frame only: resizing it by hand resizes what's in it too." }
+          clips: { type: boolean, description: "A frame only: it cuts off what sticks out of it." }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
@@ -3776,12 +3778,13 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, fade, fadeName, fadeOpacity, fadeAngle, fadeFrom, fadeTo, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, scales, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, fade, fadeName, fadeOpacity, fadeAngle, fadeFrom, fadeTo, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, scales, clips, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ShapeType" }
         scales: { type: boolean, description: "Whether resizing a frame by hand resizes what's in it too; false for other types." }
+        clips: { type: boolean, description: "Whether a frame cuts off what sticks out of it; false for other types. Something larger can be in one that does." }
         points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
         curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
         starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }] }

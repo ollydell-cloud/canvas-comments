@@ -1093,6 +1093,8 @@ export interface Shape {
   closed: boolean;
   /** Whether resizing a frame by hand resizes what's in it too, as a drawing (shared/scaleFrame.ts). False for other types. */
   scales: boolean;
+  /** Whether a frame cuts off what sticks out of it (client/canvas/cuts.ts). False for other types. */
+  clips: boolean;
   /** A frame that's a component: its linked copies follow it (shared/components.ts). Set by the server. False for other types. */
   component: boolean;
   /** A linked copy's component, by its id, though that may be deleted; null for others. Set by the server. */

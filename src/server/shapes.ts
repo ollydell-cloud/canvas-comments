@@ -172,6 +172,11 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     if (msg.scales && kind !== "frame") throw new UserError("Only a frame resizes what's in it.");
     fields.scales = msg.scales;
   }
+  if (msg.clips !== undefined) {
+    if (typeof msg.clips !== "boolean") throw new UserError("A frame cuts off what sticks out or not: true or false.");
+    if (msg.clips && kind !== "frame") throw new UserError("Only a frame cuts off what sticks out of it.");
+    fields.clips = msg.clips;
+  }
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
   if (msg.fillOpacity !== undefined) {
     // Rounded first: 0.05 may come as a hair less.
@@ -226,6 +231,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     textColorName: null,
     layout: null,
     scales: false,
+    clips: false,
     ownSizes: null,
     component: false,
     copyOf: null,
@@ -271,6 +277,7 @@ const LOOK = [
   "textColor",
   "closed",
   "scales",
+  "clips",
   ...NAME_FIELDS,
 ] as const;
 

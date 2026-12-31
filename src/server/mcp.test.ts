@@ -559,6 +559,7 @@ describe("itemView", () => {
       curves: null,
       starts: null,
       scales: false,
+      clips: false,
       closed: false,
       z: 4,
       createdBy: "Ada",

@@ -2160,7 +2160,7 @@ const boxesWith = (items: readonly McpItem[]): LaidItem[] =>
         frame,
         loose: f.kind === "stroke",
         stretchy: shape !== null && canStretch(shape),
-        ...(frame && { layout: shape.layout, own: shape.ownSizes, scales: shape.scales }),
+        ...(frame && { layout: shape.layout, own: shape.ownSizes, scales: shape.scales, clips: shape.clips }),
       };
     }),
     items.flatMap((f) => (f.kind === "shape" ? [f.item] : [])),
@@ -2409,6 +2409,7 @@ const laidItem = (f: McpItem): LaidItem => ({
     layout: f.item.type === "frame" ? f.item.layout : null,
     own: f.item.ownSizes,
     scales: f.item.scales,
+    clips: f.item.clips,
   }),
 });
 
@@ -3223,6 +3224,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         fadeName,
         strokeName,
         textColorName,
+        clips,
       } = f.item;
       return {
         x,
@@ -3252,6 +3254,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
           fadeName,
           strokeName,
           textColorName,
+          clips,
         },
         ownColours: f.item.ownColours,
         layout: f.item.layout,

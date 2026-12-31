@@ -10,6 +10,7 @@ import { drawnOutline, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, scaledTo, turnedTo } from "./shapeGeometry.js";
 import { elementsOf, scaleElements, type ScalingElement, scalingElements, shiftElements } from "./Selection.js";
+import { showResizing } from "./Cuts.js";
 import { WorldContext } from "./world.js";
 import { ComponentMark } from "../ComponentButtons.js";
 
@@ -230,6 +231,7 @@ const ShapeView = memo(function ShapeView({
   /** Sends a change, showing it until the server has answered; `carried`: what was moved along with a frame. */
   const send = (fields: ShapeFields, carried: readonly HTMLElement[] = []) => {
     const settle = () => {
+      if (shape.clips) showResizing(null);
       if (carried.length === 0) return setPending(null);
       flushSync(() => setPending(null)); // their new places are drawn first, so nothing jumps back
       shiftElements(carried, null);
@@ -306,6 +308,7 @@ const ShapeView = memo(function ShapeView({
           ? { rotation: turnedTo(shape, shape.rotation, h.start, at, e.shiftKey) }
           : resizeTurned(shape, shape.rotation, h.which, at.x - h.start.x, at.y - h.start.y, MIN_SIZE, e.shiftKey && sizing === "all");
     setPending(h.result);
+    if (shape.clips && !("rotation" in h.result)) showResizing({ id: shape.id, ...h.result });
   };
   const onHandleUp = () => {
     const h = handle.current;

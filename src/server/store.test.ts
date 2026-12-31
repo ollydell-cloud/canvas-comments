@@ -553,6 +553,7 @@ describe("ShapeStore", () => {
       parts: null,
       starts: null,
       scales: false,
+      clips: false,
       ...FILL_DEFAULTS,
     });
   });

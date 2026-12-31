@@ -21,6 +21,11 @@ export interface Framed {
    * Itself, when it lies in another but isn't in it.
    */
   own?: Readonly<Record<string, unknown>> | null;
+  /** A frame's: it cuts off what sticks out of it, so something larger can be in it: a picture that shows in part. */
+  clips?: boolean;
+  /** A frame's layout, its own or its component's: that grows with what's in it, so nothing larger is. */
+  layout?: unknown;
+  follows?: unknown;
 }
 
 /** How far an item moves. */
@@ -31,10 +36,12 @@ export interface Shift {
 
 /**
  * Whether `item` can be in `frame`: its middle is inside, and it's no bigger either way, so a picture a small
- * frame lies on isn't in it. A frame is only in a larger one, so two are never in each other.
+ * frame lies on isn't in it, unless the frame cuts it off. A frame is only in a larger one, so two are never in each other.
  */
 export function holds(frame: Framed, item: Framed): boolean {
-  if (frame.id === item.id || item.w > frame.w || item.h > frame.h) return false;
+  if (frame.id === item.id) return false;
+  const crops = frame.clips && !frame.layout && !frame.follows && !item.frame;
+  if (!crops && (item.w > frame.w || item.h > frame.h)) return false;
   if (item.frame && item.w * item.h >= frame.w * frame.h) return false;
   const [x, y] = [item.x + item.w / 2, item.y + item.h / 2];
   return x >= frame.x && x < frame.x + frame.w && y >= frame.y && y < frame.y + frame.h;

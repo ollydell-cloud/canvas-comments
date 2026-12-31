@@ -4,13 +4,15 @@ import { lazy, memo, Suspense } from "react";
 import { ITEM_PLACEMENTS as at, type ItemPlacement, TEMPLATE_PLACEMENTS, WORKSHOP, WORKSHOP_ACTIONS, WORKSHOP_THEMES } from "../../shared/canvasItems.js";
 import type { CanvasTemplate } from "../../shared/protocol.js";
 import type { Rect } from "./camera.js";
+import { inRegion, type Region } from "./cuts.js";
 import type { Finish, ModelKind } from "./Model3D.js";
 import type { Finish as LibraryFinish, ModelOrientation, ModelShape } from "../../shared/modelLibrary.js";
 import landscapeUrl from "./assets/landscape.svg";
 
 const Model3D = lazy(() => import("./Model3D.js"));
 
-export type CanvasItem = Rect & { id: string; label: string } & (
+/** `within`: the part of the canvas it shows in, when a frame cuts it off (cuts.ts). */
+export type CanvasItem = Rect & { id: string; label: string; within?: Region } & (
     | { kind: "model"; model: ModelKind; color: string; finish?: Finish }
     | { kind: "note"; text: string; color?: string }
     | { kind: "image"; src: string; alt: string }
@@ -160,11 +162,18 @@ function isOnPath({ x, y, w, h, fill, path }: Rect & { fill: string | null; path
   return onPath({ ...path, w, h, fill }, lx, ly, PATH_REACH);
 }
 
+/** The box of what shows of an item. */
+export function shownBox({ x, y, w, h, within }: CanvasItem): Rect {
+  if (!within) return { x, y, w, h };
+  const [left, top] = [Math.max(x, within.x), Math.max(y, within.y)];
+  return { x: left, y: top, w: Math.max(0, Math.min(x + w, within.x + within.w) - left), h: Math.max(0, Math.min(y + h, within.y + within.h) - top) };
+}
+
 /** The item at a world point, if any; the topmost one wins. */
 export function itemAt(items: CanvasItem[], x: number, y: number): CanvasItem | undefined {
   // Not highlighter strokes: a circle drawn around something would take its comments.
   return [...items].reverse().find((i) => {
-    if (i.kind === "stroke") return false;
+    if (i.kind === "stroke" || (i.within && !inRegion(i.within, x, y))) return false;
     if (i.kind === "shape" && i.path) return isOnPath({ ...i, path: i.path }, x, y);
     return x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h;
   });

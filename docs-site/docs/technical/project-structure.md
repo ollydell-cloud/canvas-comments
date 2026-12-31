@@ -373,6 +373,8 @@ sidebar_label: Project structure
 │           ├── Shapes.tsx          Shapes and text boxes on the canvas: drawing each type, dragging, the eight handles (a line's two), writing in them (ShapeText)
 │           ├── shapeGeometry.ts    Resizing and turning a box by its handles and moving a line's end: resizeTurned(), turnedTo(), moveLineEnd()
 │           ├── shapeGeometry.test.ts Tests for the resizing and turning maths
+│           ├── Cuts.tsx            Cuts off what sticks out of frames, with a style sheet for the items' elements
+│           ├── cuts.ts             The part of the canvas each item shows in: cutsOf(), cutPath(); cuts.test.ts beside it
 │           ├── CopyDrag.tsx        Dragging anything in a linked copy moves the copy: round all the items' layers
 │           ├── Selection.tsx       Several selected items: an outline round each, the box round them all, dragging them together (SelectionGroup)
 │           ├── wallpaper.ts        Background pictures: wallpaperUrl() (the app's own or an uploaded one), useWallpaperDark() (measures an uploaded one)

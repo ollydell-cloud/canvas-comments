@@ -31,7 +31,7 @@ const ELEMENTS_MAX = 5000;
 const UNSIZED_MIN = 100;
 /** How many times over what's used (`<use>`) may itself use something. */
 const USES_DEEP = 5;
-/** How much of a drawing's size may lie outside its edges, where the file cuts it off. */
+/** How much of a drawing's size may lie outside its edges without its frame having to cut that off, as the file does. */
 const SPILL = 0.02;
 /** How far from where they'd be on the way, of 255, a gradient's colours in between can be. */
 const NEARLY = 6;
@@ -156,30 +156,47 @@ export async function readDrawing(code: string, name: string): Promise<Drawing |
     policy.content = "default-src 'none'; style-src 'unsafe-inline'";
     doc.head.append(policy);
     doc.body.append(doc.importNode(root, true));
-    const shapes = await inHiddenFrame(doc, Math.ceil(w), (inner, view) => new Reader(view, { w, h }).read(inner.querySelector("svg")!));
-    return drawingOf(shapes, w, h, name);
+    const { shapes, cut } = await inHiddenFrame(doc, Math.ceil(w), (inner, view) => new Reader(view, { w, h }).read(inner.querySelector("svg")!));
+    return drawingOf(shapes, cut, w, h, name);
   } catch (err) {
     return { has: err instanceof Unreadable ? err.message : "something that couldn't be read" };
   }
 }
 
-/** Shapes, by their places in the drawing, as items. */
-function drawingOf(shapes: NewShape[], w: number, h: number, name: string): Drawing {
+/** Shapes, by their places in the drawing, as items. `cut`: some of them stick out of it, and show only in part. */
+function drawingOf(shapes: NewShape[], cut: boolean, w: number, h: number, name: string): Drawing {
   if (shapes.length === 0) throw new Unreadable("nothing that shows");
-  if (shapes.length === 1) {
+  // What isn't in the frame isn't cut off by it (shared/frames.ts): that goes by where its middle is.
+  if (cut && shapes.some((s) => s.x + s.w / 2 < 0 || s.y + s.h / 2 < 0 || s.x + s.w / 2 >= w || s.y + s.h / 2 >= h))
+    throw new Unreadable("parts cut off at its edges");
+  if (shapes.length === 1 && !cut) {
     const [one] = shapes as [NewShape];
     // A shape would show its name; a freeform one doesn't.
     const named = one.shapeType === "path" ? { ...one, text: name } : one;
     return { w: one.w, h: one.h, at: (x, y) => [{ ...named, x, y }] };
   }
-  // The frame holds every part, also one a hair over the drawing's edge.
-  const [left, top] = [Math.min(0, ...shapes.map((s) => Math.floor(s.x))), Math.min(0, ...shapes.map((s) => Math.floor(s.y)))];
-  const [right, bottom] = [Math.max(w, ...shapes.map((s) => s.x + s.w)), Math.max(h, ...shapes.map((s) => s.y + s.h))];
+  // The frame holds every part, also one a hair over the drawing's edge; or it cuts them off there, as the file does.
+  const held = cut ? [] : shapes;
+  const [left, top] = [Math.min(0, ...held.map((s) => Math.floor(s.x))), Math.min(0, ...held.map((s) => Math.floor(s.y)))];
+  const [right, bottom] = [Math.max(w, ...held.map((s) => s.x + s.w)), Math.max(h, ...held.map((s) => s.y + s.h))];
   const frame = { w: Math.ceil(right - left), h: Math.ceil(bottom - top) };
   return {
     ...frame,
     at: (x, y) => [
-      { type: "shape.create", shapeType: "frame", x, y, ...frame, text: name, fill: "#ffffff", fillOpacity: 0, stroke: null, radius: 0, scales: true },
+      {
+        type: "shape.create",
+        shapeType: "frame",
+        x,
+        y,
+        ...frame,
+        text: name,
+        fill: "#ffffff",
+        fillOpacity: 0,
+        stroke: null,
+        radius: 0,
+        scales: true,
+        clips: cut,
+      },
       ...shapes.map((s) => ({ ...s, x: s.x + x - left, y: s.y + y - top })),
     ],
   };
@@ -202,15 +219,17 @@ interface FadingPaint extends Paint {
 class Reader {
   private readonly colour = colourReader();
   private readonly shapes: NewShape[] = [];
+  /** Something sticks out of the drawing, which cuts it off. */
+  private cut = false;
 
   constructor(
     private readonly view: Window & typeof globalThis,
     private readonly size: { w: number; h: number },
   ) {}
 
-  read(svg: SVGSVGElement): NewShape[] {
+  read(svg: SVGSVGElement): { shapes: NewShape[]; cut: boolean } {
     this.element(svg, 1);
-    return this.shapes;
+    return { shapes: this.shapes, cut: this.cut };
   }
 
   /** `solid`: how see-through what it's in is. */
@@ -446,7 +465,7 @@ class Reader {
   private inside({ x, y, w, h }: { x: number; y: number; w: number; h: number }): boolean {
     if (x >= this.size.w || y >= this.size.h || x + w <= 0 || y + h <= 0) return false;
     const spill = SPILL * Math.max(this.size.w, this.size.h);
-    if (x < -spill || y < -spill || x + w > this.size.w + spill || y + h > this.size.h + spill) throw new Unreadable("parts cut off at its edges");
+    if (x < -spill || y < -spill || x + w > this.size.w + spill || y + h > this.size.h + spill) this.cut = true;
     return true;
   }
 

@@ -22,7 +22,7 @@ const fieldsOf = (item: AddedItem["item"]) => item as unknown as Fields;
 /** What a copy's item takes from the component's, besides its place in the frame and its layer. */
 const LOOK: Record<Kind, readonly string[]> = {
   shape:
-    "type w h rotation fill fillOpacity fade fadeName fadeOpacity fadeAngle fadeFrom fadeTo stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout scales points curves starts closed".split(
+    "type w h rotation fill fillOpacity fade fadeName fadeOpacity fadeAngle fadeFrom fadeTo stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout scales clips points curves starts closed".split(
       " ",
     ),
   note: ["text", "color"],
@@ -73,7 +73,7 @@ export function linkedParts<S extends Shape>(shapes: Iterable<S>): Map<string, S
 /** The component a detached copy came from, by its id; null for one that wasn't a copy. */
 export const cameFrom = (frame: Shape): string | null => Object.entries(frame.parts ?? {}).find(([, part]) => part.id === frame.id)?.[0] ?? null;
 
-type Boxed = Omit<Framed, "frame"> & { frame?: boolean; layout?: unknown; follows?: unknown; own?: unknown; stretchy?: boolean };
+type Boxed = Omit<Framed, "frame"> & { frame?: boolean; layout?: unknown; follows?: unknown; own?: unknown; stretchy?: boolean; clips?: boolean };
 
 /**
  * The canvas's items for its frames and layouts, with what linked copies need: their items stay theirs, whatever they lie
@@ -85,7 +85,7 @@ export function withLinks<T extends Boxed>(items: readonly T[], shapes: Iterable
   for (const copy of shapes) {
     if (copy.copyOf === null || !byId.has(copy.id)) continue;
     const parts = Object.values(copy.parts ?? {}).flatMap(({ id }) => byId.get(id) ?? []);
-    const inside = framesOf(parts.map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, frame: p.frame === true })));
+    const inside = framesOf(parts.map((p) => ({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, frame: p.frame === true, clips: p.clips, layout: p.layout })));
     for (const p of parts) {
       const none = p.frame ? { layout: null, follows: p.layout, own: null } : {};
       linked.set(p.id, (p.id === copy.id ? { ...none, stretchy: false } : { ...none, holder: inside.get(p.id) ?? copy.id }) as Partial<T>);

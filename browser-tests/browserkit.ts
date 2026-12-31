@@ -181,3 +181,14 @@ export const pinWith = (page: Page, text: string) => page.getByRole("button", { 
 export const layers = (page: Page) => page.getByRole("region", { name: "Layers" });
 /** The items with a name in it: their buttons, which select them. */
 export const layer = (page: Page, name: string) => layers(page).getByRole("button", { name: new RegExp(`^(?!Lock|Hide|Move|Fold|Show).*${name}`) });
+
+export type Colour = [number, number, number];
+/** The colours on screen at these places. */
+export async function coloursAt(page: Page, places: readonly { x: number; y: number }[]): Promise<Colour[]> {
+  const png = (await page.screenshot()).toString("base64");
+  return page.evaluate<Colour[]>(`(async () => {
+    const img = new Image(); img.src = "data:image/png;base64,${png}"; await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height).getContext("2d"); c.drawImage(img, 0, 0);
+    return ${JSON.stringify(places)}.map(({ x, y }) => [...c.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)]);
+  })()`);
+}

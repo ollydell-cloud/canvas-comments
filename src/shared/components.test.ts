@@ -59,6 +59,7 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   curves: null,
   starts: null,
   scales: false,
+  clips: false,
   closed: false,
   component: false,
   copyOf: null,
@@ -661,7 +662,10 @@ describe("components, changed at random", () => {
         set(pick(Object.values(copy.parts!).filter((p) => !board.deleted.has(p.id))).id, random() < 0.5 ? { text: `Own ${n}` } : colour());
       } else if (kind < 0.75) {
         const id = `new${n}`;
-        const added = random() < 0.2 ? frame(id, some(100), some(100), { w: 150, h: 90 }) : shape({ id, x: some(250), y: some(180), w: 60 });
+        const added =
+          random() < 0.2
+            ? frame(id, some(100), some(100), { w: 150, h: 90, clips: random() < 0.5 })
+            : shape({ id, x: some(250), y: some(180), w: random() < 0.3 ? 180 : 60 });
         board.change([], [added]);
         undo.push(() => board.change([{ id, gone: true }]));
       } else if (kind < 0.85 && inside.length > 0) {

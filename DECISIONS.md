@@ -2267,6 +2267,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask for more colours or round fades: several colours would bring in most of the logos that are left.
 
+### 187. A frame can cut off what sticks out, by a setting
+
+**Decision:** **Cut off what sticks out**, in **Edit frame**, shows what's in a frame only inside its edges and round corners. It's off unless someone turns it on, or an SVG file needs it. Such a frame can also hold something larger than itself, unless it has a layout. A selected item shows whole.
+
+**Why:**
+- **Off by default.** Frames so far let things stick out, and canvases must look as they did. A note half over an edge would lose its words.
+- **Larger things too, only here.** A frame lies under everything, so one that something larger covers can't be seen, and a picture shouldn't be taken along by a small frame under it (146). Once it's cut off, the frame is what shows, and a photo in a circle is what people want it for. A layout would grow round it instead.
+- **Still by where the middle is.** What's in a frame is told from places. "Whatever touches it" would hide most of a note that was dropped beside a frame.
+- **A selected item shows whole,** so it can be found, moved and resized by its handles. Only who selected it sees that.
+- **A style sheet, not a wrapper round the items.** Each item is an element of its own in one stack, with its kind's own code for dragging. A `clip-path` on each leaves all that alone, and the browser leaves out the clicks.
+- **Inside the outline,** as `overflow: hidden` does, so the HTML is the same.
+
+**Cost:** something whose middle is outside the frame isn't in it, and isn't cut off. Where frames in frames have round corners that don't meet, a corner can be a little too square. Adding a web page doesn't set it yet: what the page cut off shows whole, as before.
+
+**Revisit when:** people want new frames to do this from the start, or web pages with cropped pictures come out wrong.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.
