@@ -159,6 +159,8 @@ describe("named colours", () => {
     expect(Object.keys(createMessageFor(shape))).not.toContain("fillName");
     expect(createMessageFor(box)).not.toHaveProperty("textColorName");
     expect(createMessageFor({ kind: "shape", item: { ...box.item, fillOpacity: 0.4 } } as AddedItem)).toMatchObject({ fillOpacity: 0.4 });
+    const faded = { fade: "#0000ff", fadeName: "b", fadeOpacity: 0, fadeAngle: 90, fadeFrom: 5, fadeTo: 60 };
+    expect(createMessageFor({ kind: "shape", item: { ...box.item, ...faded } } as AddedItem)).toMatchObject(faded);
   });
 
   it("are another canvas's there, when it has the same name and colour", () => {

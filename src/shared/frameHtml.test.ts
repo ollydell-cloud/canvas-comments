@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS } from "./fade.js";
 import { describe, expect, it } from "vitest";
 import { canStretch, type LaidItem } from "./autoLayout.js";
 import { type OnCanvas, frameHtml, leftOut, picturesIn } from "./frameHtml.js";
@@ -14,7 +15,7 @@ const shape = (id: string, x: number, y: number, w: number, h: number, more: Par
     h,
     rotation: 0,
     fill: null,
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: null,
     strokeWidth: 2,
     radius: 0,
@@ -292,6 +293,35 @@ describe("see-through fills", () => {
     expect(html).toMatch(/<line [^>]*stroke-opacity="0.5"/);
     expect(html).toMatch(/<path [^>]*fill="#102030"[^>]*fill-opacity="0.4"/);
     expect(html).not.toMatch(/<path [^>]*stroke-opacity/);
+  });
+
+  it("fade as on the canvas, between names too, in boxes and freeform shapes", () => {
+    const fade = { fill: "#ff0000", fillName: "r", fade: "#0000ff", fadeAngle: 90, fadeFrom: 10 };
+    const path: Partial<Shape> = { type: "path", points: [0, 0, 40, 0, 0, 20], closed: true, stroke: null };
+    const html = page(
+      canvas(
+        [
+          frame("Page", 0, 0, 600, 300, { fill: "#102030", fade: "#ffffff", fadeOpacity: 0.5 }),
+          shape("b", 10, 10, 200, 100, { ...fade, text: "Read me", stroke: "#000000", strokeWidth: 4 }),
+          shape("p", 300, 250, 40, 20, { ...path, ...fade }),
+          shape("q", 400, 250, 40, 20, { ...path, fill: "#ff0000", fade: "#0000ff", fadeOpacity: 0 }),
+          shape("l", 300, 200, 100, 0, { type: "line", stroke: "#ff0000", ...fade }),
+        ],
+        [],
+        [],
+        [{ id: "r", name: "Red", value: "#ff0000" }],
+      ),
+    );
+    expect(rulesOf(html, /Read me/)).toMatch(/background-image: linear-gradient\(90deg, var\(--red\) 10%, #0000ff 100%\);\s+background-origin: border-box;/);
+    expect(html).toContain(
+      '<linearGradient id="fade-1" gradientUnits="userSpaceOnUse" x1="4" y1="10" x2="40" y2="10"><stop offset="0" stop-color="var(--red)"/><stop offset="1" stop-color="#0000ff"/>',
+    );
+    expect(html).toMatch(/<path [^>]*fill="url\(#fade-1\)"/);
+    expect(html.match(/<stop /g)).toHaveLength(2 + 9);
+    expect(html).toMatch(/<line [^>]*fill="none"/);
+    // The page's own is painted once, on the usual page.
+    expect(html.match(/linear-gradient\(180deg, #102030 0%, rgb\(255 255 255 \/ 50%\) 100%\)/g)).toHaveLength(1);
+    expect(html).not.toContain("background-color: #102030");
   });
 
   it("are painted once on a page that's see-through itself, and not on a frame without a fill", () => {

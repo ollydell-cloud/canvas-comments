@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS } from "../shared/fade.js";
 import { describe, expect, it } from "vitest";
 import {
   type Anchor,
@@ -687,6 +688,12 @@ describe("shapes", () => {
     rotation: 0,
     fill: "#dbeafe",
     fillOpacity: 1,
+    fade: null,
+    fadeName: null,
+    fadeOpacity: 1,
+    fadeAngle: 180,
+    fadeFrom: 0,
+    fadeTo: 100,
     stroke: "#3b82f6",
     strokeWidth: 2,
     radius: 8,
@@ -933,7 +940,7 @@ describe("shapes", () => {
       shapeId: "mine",
       fill: "#00ff00",
       fillName: null,
-      fillOpacity: 1,
+      ...FILL_DEFAULTS,
     });
     const reset = undoFor({ type: "component.own", shapeId: "copy", parts: [{ id: "mine", follow: ["fill"] }] }, withFill(["fill"], "#ff0000", "brand"))!;
     expect(reset.step).toMatchObject({ parts: [{ own: { fill: "#ff0000", fillName: "brand" } }] });

@@ -1,5 +1,6 @@
 // Types and limits shared by the server and the browser client.
 
+import type { FillPart } from "./fade.js";
 import type { OwnColoursPatch } from "./colours.js";
 import { type Airport, AIRPORTS } from "./airports.js";
 import { distanceKm } from "./geo.js";
@@ -124,6 +125,8 @@ export const LIMITS = {
   shapeTextMax: 5000,
   shapeStrokeMax: 40,
   /** The least solid a shape's fill can be: with less it couldn't be found again. */
+  /** How far beyond a shape a fade can start or end, in percent. */
+  fadeReachMax: 1000,
   shapeOpacityMin: 0.05, // a frame's may be 0: its name and what's in it say where it is
   shapeRadiusMax: 1000,
   shapeFontMin: 8,
@@ -998,7 +1001,7 @@ export const OWN_FIELDS = {
 export type OwnField = (typeof OWN_FIELDS)[AddedItem["kind"]][number] | "w" | "ownColours";
 /** Values for some of them. */
 export type OwnValues = Partial<
-  Pick<Shape, "text" | "fill" | "fillOpacity" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w"> &
+  Pick<Shape, "text" | "fill" | "stroke" | "textColor" | "fillName" | "strokeName" | "textColorName" | "w" | FillPart> &
     Pick<Checklist, "title" | "tasks"> &
     Pick<Diagram, "source"> & { color: string; ownColours: OwnColoursPatch }
 >;
@@ -1032,6 +1035,17 @@ export interface Shape {
    * always solid, and so is a frame without a fill. It goes with the fill: in a linked copy the two are one thing.
    */
   fillOpacity: number;
+  /**
+   * The colour its fill fades to, `#rrggbb`, or null for none (shared/fade.ts); only seen on what has a fill and an inside. With the
+   * named colour it comes from, if any; how solid it is, 0 to 1; the way it goes, in degrees, 0 up and 90 to the right; and
+   * where it starts and ends, in percent of the way over the shape. All go with the fill, as `fillOpacity` does.
+   */
+  fade: string | null;
+  fadeName: string | null;
+  fadeOpacity: number;
+  fadeAngle: number;
+  fadeFrom: number;
+  fadeTo: number;
   /** `#rrggbb`, or null: none for a box or closed path, the theme's text colour for a line or open path. */
   stroke: string | null;
   strokeWidth: number;
@@ -1974,7 +1988,7 @@ export type ClientMessage =
    * that uses it follows. `use`, for a new one: what takes it at once, being that colour already: every shape on the
    * canvas ("everywhere"), or one colour of one shape. Answered with canvas.upsert.
    */
-  | { type: "colour.put"; colour: NamedColour; use?: "everywhere" | { shapeId: string; field: "fill" | "stroke" | "textColor" }; requestId?: string }
+  | { type: "colour.put"; colour: NamedColour; use?: "everywhere" | { shapeId: string; field: "fill" | "stroke" | "textColor" | "fade" }; requestId?: string }
   /** Takes a named colour away: what used it keeps the colour it has, and takes the name again if colour.put brings it back. Answered with canvas.upsert. */
   | { type: "colour.delete"; colourId: string; requestId?: string }
   /** A new AI assistant, top left at (x, y). `provider` defaults to "anthropic"; `w` and `h` to ASSISTANT_DEFAULT_SIZE. Answered with assistant.upsert. */

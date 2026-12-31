@@ -1,7 +1,8 @@
+import { FILL_PARTS } from "./fade.js";
 import type { NamedColour, Shape } from "./protocol.js";
 
 /**
- * Named colours: a canvas has a list of them (`colours`), and a shape's fill, outline and text colour can each come from
+ * Named colours: a canvas has a list of them (`colours`), and a shape's fill, outline, text colour and what its fill fades to can each come from
  * one. The shape keeps the real colour too, so all that draws or reads shapes needs to know nothing of names: after every
  * change the server gives it the colour its name has now (followColours() in index.ts): the canvas's value, or that of the
  * nearest frame round it with a value of its own (`ownColours`). A name that has been deleted
@@ -10,7 +11,7 @@ import type { NamedColour, Shape } from "./protocol.js";
  */
 
 /** Each of a shape's colours, and the field with the name it comes from: a named colour's id, or null. */
-export const NAME_FIELD = { fill: "fillName", stroke: "strokeName", textColor: "textColorName" } as const;
+export const NAME_FIELD = { fill: "fillName", stroke: "strokeName", textColor: "textColorName", fade: "fadeName" } as const;
 export type ColourField = keyof typeof NAME_FIELD;
 export type NameField = (typeof NAME_FIELD)[ColourField];
 export const COLOUR_FIELDS = Object.keys(NAME_FIELD) as ColourField[];
@@ -19,12 +20,15 @@ export const NAME_FIELDS = Object.values(NAME_FIELD);
 type Colours = Partial<Pick<Shape, ColourField | NameField>>;
 
 const isColourField = (key: string): key is ColourField => Object.hasOwn(NAME_FIELD, key);
-/** The colour that a name, or how solid the fill is, goes with; any other field is itself. */
-export const withoutName = (key: string): string => (key === "fillOpacity" ? "fill" : (COLOUR_FIELDS.find((field) => NAME_FIELD[field] === key) ?? key));
+const isFillPart = (key: string): boolean => (FILL_PARTS as readonly string[]).includes(key);
+/** What a linked copy can have of its own that a field goes with: a name's colour, or the fill for all that's part of it; any other is itself. */
+export const withoutName = (key: string): string => (isFillPart(key) ? "fill" : (COLOUR_FIELDS.find((field) => NAME_FIELD[field] === key) ?? key));
 
-/** Whether two items have the same value for something a linked copy can have of its own: a fill is how solid it is too. */
-export const sameOwn = (key: string, a: Partial<Pick<Shape, "fillOpacity">> & object, b: Partial<Pick<Shape, "fillOpacity">> & object): boolean =>
-  sameField(key, a, b) && (key !== "fill" || a.fillOpacity === undefined || b.fillOpacity === undefined || a.fillOpacity === b.fillOpacity);
+type Fill = Partial<Pick<Shape, (typeof FILL_PARTS)[number]>>;
+/** Whether two items have the same value for something a linked copy can have of its own: a fill is how solid it is and its fade too. */
+export const sameOwn = (key: string, a: Fill & object, b: Fill & object): boolean =>
+  sameField(key, a, b) &&
+  (key !== "fill" || FILL_PARTS.every((part) => part === "fadeName" || a[part] === undefined || b[part] === undefined || sameField(part, a, b)));
 
 /** A shape's change with a fill to be seen: one chosen for a frame that's all see-through makes it solid. */
 export const shownFill = <F extends { fill?: string | null; fillOpacity?: number }>(shape: Pick<Shape, "fillOpacity">, fields: F): F =>

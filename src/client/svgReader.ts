@@ -1,3 +1,4 @@
+import { between, wayThrough } from "../shared/fade.js";
 import { boxOfPoints, joined, keptCurves, type Outline, throughPoints } from "../shared/path.js";
 import { initialSize } from "../shared/pictures.js";
 import { LIMITS, type NewItemMessage } from "../shared/protocol.js";
@@ -32,6 +33,8 @@ const UNSIZED_MIN = 100;
 const USES_DEEP = 5;
 /** How much of a drawing's size may lie outside its edges, where the file cuts it off. */
 const SPILL = 0.02;
+/** How far from where they'd be on the way, of 255, a gradient's colours in between can be. */
+const NEARLY = 6;
 /** Nearer a whole number than this, a size is one: a plain rectangle or ellipse has whole sizes. */
 const WHOLE = 0.02;
 const NOT_SEEN = new Set([
@@ -188,6 +191,13 @@ interface Paint {
   /** How solid it is, to 1. */
   solid: number;
 }
+type Point = readonly [x: number, y: number];
+/** A fill that fades: from one paint to another, between two places in the drawing. */
+interface FadingPaint extends Paint {
+  to: Paint;
+  start: Point;
+  end: Point;
+}
 
 class Reader {
   private readonly colour = colourReader();
@@ -259,10 +269,103 @@ class Reader {
 
   private paint(css: string, share: string, solid: number): Paint | null {
     if (css === "none") return null;
-    if (css.startsWith("url(")) throw new Unreadable("a gradient or a pattern");
+    if (css.startsWith("url(")) throw new Unreadable("a line with a gradient");
     const colour: Rgba = this.colour(css);
     const all = colour[3] * Number(share) * solid;
     return all < LIMITS.shapeOpacityMin ? null : { colour: hex(colour), solid: Math.round(all * 100) / 100 };
+  }
+
+  /** A fill, which can fade. */
+  private filling(el: SVGGeometryElement, css: CSSStyleDeclaration, m: Matrix, solid: number): Paint | FadingPaint | null {
+    const id = /^url\(["']?#(.+?)["']?\)/.exec(css.fill)?.[1];
+    const gradient = id ? el.ownerDocument.getElementById(id) : null;
+    if (!gradient) return this.paint(css.fill, css.fillOpacity, solid);
+    return this.gradient(gradient, el, m, Number(css.fillOpacity) * solid);
+  }
+
+  /** A gradient over an element. Only a straight one between two colours can be shown; one whose others lie between those is that. */
+  private gradient(el: Element, on: SVGGeometryElement, m: Matrix, solid: number): Paint | FadingPaint | null {
+    if (el.localName === "radialGradient") throw new Unreadable("a round gradient");
+    if (el.localName !== "linearGradient") throw new Unreadable("a pattern");
+    // What it doesn't say itself, it takes from the one it names, and so on.
+    const chain = [el as SVGLinearGradientElement];
+    for (let next: Element | null = el; next && chain.length < USES_DEEP;) {
+      const href: string | null | undefined =
+        next.getAttribute("href") ?? next.getAttribute("xlink:href") ?? next.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      next = href?.startsWith("#") ? el.ownerDocument.getElementById(href.slice(1)) : null;
+      if (next && /^(linear|radial)Gradient$/.test(next.localName)) chain.push(next as SVGLinearGradientElement);
+    }
+    const saying = (name: string) => chain.find((g) => g.localName === "linearGradient" && g.hasAttribute(name)) ?? (el as SVGLinearGradientElement);
+    const spread = chain.find((g) => g.hasAttribute("spreadMethod"))?.getAttribute("spreadMethod") ?? "pad";
+    const owned = chain.map((g) => [...g.children].filter((c) => c.localName === "stop")).find((list) => list.length > 0) ?? [];
+    let last = 0;
+    const stops = owned.map((stop) => {
+      const css = this.view.getComputedStyle(stop);
+      const colour = this.colour(css.stopColor);
+      const text = stop.getAttribute("offset") ?? "0";
+      last = Math.max(last, Math.min(1, Math.max(0, (parseFloat(text) || 0) / (text.trim().endsWith("%") ? 100 : 1))));
+      return { at: last, colour, solid: colour[3] * Number(css.stopOpacity) * solid };
+    });
+    const plain = (s: (typeof stops)[number]): Paint => ({ colour: hex(s.colour), solid: Math.round(s.solid * 100) / 100 });
+    const [first, end] = [stops[0], stops.at(-1)];
+    if (!first || !end) return null;
+    const same = stops.every((s) => hex(s.colour) === hex(first.colour) && Math.abs(s.solid - first.solid) < 0.01);
+    if (same) return first.solid < LIMITS.shapeOpacityMin ? null : plain(first);
+    // Its first and last stops that differ from the one beside them: the rest of the way is all one colour.
+    const like = (a: (typeof stops)[number], b: (typeof stops)[number]) => hex(a.colour) === hex(b.colour) && Math.abs(a.solid - b.solid) < 0.01;
+    let [i, k] = [0, stops.length - 1];
+    while (like(stops[i]!, stops[i + 1]!)) i++;
+    while (like(stops[k]!, stops[k - 1]!)) k--;
+    let [a, b] = [stops[i]!, stops[k]!];
+    for (const s of stops.slice(i + 1, k)) {
+      const t = b.at === a.at ? 0 : (s.at - a.at) / (b.at - a.at);
+      const off = [0, 1, 2].map((c) => Math.abs(a.colour[c]! + (b.colour[c]! - a.colour[c]!) * t - s.colour[c]!));
+      if (Math.max(...off) > NEARLY || Math.abs(a.solid + (b.solid - a.solid) * t - s.solid) > NEARLY / 255)
+        throw new Unreadable("a gradient of several colours");
+    }
+    // SVG mixes the two without a thought for how solid they are, and CSS, which boxes are drawn with, doesn't.
+    for (const t of [0.25, 0.5, 0.75]) {
+      const { colour, solid: here } = between(hex(a.colour), hex(b.colour), a.solid, b.solid, t);
+      const off = this.colour(colour)
+        .slice(0, 3)
+        .map((v, c) => Math.abs(a.colour[c]! + (b.colour[c]! - a.colour[c]!) * t - v) * here);
+      if (Math.max(...off) > 2 * NEARLY) throw new Unreadable("a gradient that gets see-through on the way to another colour");
+    }
+    if (spread !== "pad") throw new Unreadable("a gradient that repeats");
+
+    // Its two ends in the drawing. Slanted with what it's on, its stripes are no longer square to the line between them: they count.
+    const boxed = (chain.find((g) => g.hasAttribute("gradientUnits"))?.getAttribute("gradientUnits") ?? "objectBoundingBox") !== "userSpaceOnUse";
+    const length = (name: "x1" | "y1" | "x2" | "y2") => {
+      const { unitType, valueInSpecifiedUnits, value } = saying(name)[name].baseVal;
+      return boxed ? (unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE ? valueInSpecifiedUnits / 100 : valueInSpecifiedUnits) : value;
+    };
+    const [x1, y1, x2, y2] = [length("x1"), length("y1"), length("x2"), length("y2")];
+    const turn = saying("gradientTransform").gradientTransform.baseVal.consolidate()?.matrix;
+    const box = on.getBBox();
+    const steps = [turn, boxed ? { a: box.width, b: 0, c: 0, d: box.height, e: box.x, f: box.y } : null, m].flatMap((s) => s ?? []);
+    const put = ([x, y]: Point, still = 1): Point =>
+      steps.reduce<Point>(([px, py], s) => [s.a * px + s.c * py + s.e * still, s.b * px + s.d * py + s.f * still], [x, y]);
+    const [stripeX, stripeY] = put([y1 - y2, x2 - x1], 0);
+    const size = Math.hypot(stripeX, stripeY);
+    if (!(size > 0)) return plain(b); // no way to go: all its last colour
+    const [nx, ny] = [stripeY / size, -stripeX / size];
+    const along = (t: number): Point => put([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]);
+    const [from, to] = [along(a.at), along(b.at)];
+    const far = (to[0] - from[0]) * nx + (to[1] - from[1]) * ny;
+    let ends: [Point, Point] = [from, [from[0] + far * nx, from[1] + far * ny]];
+    // The fill is never all see-through, but what it fades to can be.
+    if (a.solid < LIMITS.shapeOpacityMin) [a, b, ends] = [b, a, [ends[1], ends[0]]];
+    if (a.solid < LIMITS.shapeOpacityMin) return null;
+    return { ...plain(a), to: plain(b), start: ends[0], end: ends[1] };
+  }
+
+  /** A fill's fields, for a shape that's in this box. */
+  private filled(fill: Paint | FadingPaint, { x, y, w, h }: { x: number; y: number; w: number; h: number }): Partial<NewShape> {
+    const plain = { fill: fill.colour, ...(fill.solid < 1 && { fillOpacity: fill.solid }) };
+    if (!("to" in fill)) return plain;
+    const { angle, from, to } = wayThrough(w, h, fill.start[0] - x, fill.start[1] - y, fill.end[0] - x, fill.end[1] - y);
+    if (Math.max(Math.abs(from), Math.abs(to)) > LIMITS.fadeReachMax) throw new Unreadable("a gradient far larger than what it's on");
+    return { ...plain, fade: fill.to.colour, fadeOpacity: fill.to.solid, fadeAngle: angle, fadeFrom: from, fadeTo: to };
   }
 
   private drawn(el: SVGGeometryElement, css: CSSStyleDeclaration, solid: number): void {
@@ -271,7 +374,7 @@ class Reader {
     const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
     if (!(scale > 0)) return;
     const tag = el.localName;
-    const fill = tag === "line" ? null : this.paint(css.fill, css.fillOpacity, solid);
+    const fill = tag === "line" ? null : this.filling(el, css, m, solid);
     const wide = parseFloat(css.strokeWidth) * (css.getPropertyValue("vector-effect") === "non-scaling-stroke" ? 1 : scale);
     const width = wide > 0 ? Math.max(0.1, Math.round(wide * 10) / 10) : 0;
     const stroke = width > 0 ? this.paint(css.stroke, css.strokeOpacity, solid) : null;
@@ -285,11 +388,10 @@ class Reader {
     if (rings.length === 0) return;
     const area = rings.filter((r) => r.points.length >= 6 || r.curves);
     const filled = css.fillRule === "evenodd" ? asNonzero(area) : area;
-    const looks = { ...(fill && { fill: fill.colour, ...(fill.solid < 1 && { fillOpacity: fill.solid }) }) };
     const line = stroke && { stroke: stroke.colour, strokeWidth: width };
     if (fill && filled.length > 0) {
       const whole = stroke?.solid === 1 && rings.every((r) => r.closed) && area.length === rings.length;
-      this.add(filled, true, { ...looks, ...(whole ? line : { stroke: null, strokeWidth: 0 }) });
+      this.add(filled, true, whole ? line! : { stroke: null, strokeWidth: 0 }, fill);
       if (whole) return;
     }
     if (!stroke) return;
@@ -312,12 +414,12 @@ class Reader {
     const out = stroke ? width : 0;
     const [w, h, radius] = [box.w * m.a + out, box.h * m.d + out, box.r > 0 ? box.r * m.a + out / 2 : 0];
     if (![w, h, radius].every(near) || w < 1 || h < 1 || radius > LIMITS.shapeRadiusMax) return false;
+    const place = this.placed({ x: box.x * m.a + m.e - out / 2, y: box.y * m.d + m.f - out / 2, w: Math.round(w), h: Math.round(h) });
     this.push({
       type: "shape.create",
       shapeType: box.round ? "ellipse" : "rect",
-      ...this.placed({ x: box.x * m.a + m.e - out / 2, y: box.y * m.d + m.f - out / 2, w: Math.round(w), h: Math.round(h) }),
-      fill: fill?.colour ?? null,
-      ...(fill && fill.solid < 1 && { fillOpacity: fill.solid }),
+      ...place,
+      ...(fill ? this.filled(fill, place) : { fill: null }),
       stroke: stroke?.colour ?? null,
       strokeWidth: out,
       radius: Math.round(radius),
@@ -325,13 +427,13 @@ class Reader {
     return true;
   }
 
-  private add(rings: readonly Outline[], closed: boolean, look: Partial<NewShape>): void {
+  private add(rings: readonly Outline[], closed: boolean, look: Partial<NewShape>, fill?: Paint | FadingPaint): void {
     const { points, curves, starts } = joined(rings);
     if (points.length / 2 > LIMITS.shapePointsMax) throw new Unreadable("a very detailed part");
     const drawn = throughPoints({ ...flattened(points, curves), starts }, 0);
     if (!this.inside(drawn)) return;
     const { x, y, ...rest } = drawn;
-    this.push({ type: "shape.create", shapeType: "path", closed, x, y, ...rest, ...look });
+    this.push({ type: "shape.create", shapeType: "path", closed, x, y, ...rest, ...look, ...(fill && this.filled(fill, drawn)) });
   }
 
   private push(shape: NewShape): void {

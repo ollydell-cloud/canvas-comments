@@ -2252,6 +2252,21 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want a selection resized without a frame, or assistants need to resize a drawing.
 
+### 186. A fill fades to one other colour, in a straight line
+
+**Decision:** A shape has `fade` beside its fill: a second colour, with its name if it's a named one, how solid it is, the way it goes, and where it starts and ends. Boxes, ellipses, frames and closed freeform shapes can have one. It's kept from web pages and SVG files, and written to HTML.
+
+**Why:**
+- **Two colours and a direction** fit in the editor there is. Several colours, and round ones, need another. Of 725 free logos with gradients, 348 become shapes this way; 173 have several colours and 92 a round one.
+- **Flat fields beside the fill, all one thing with it** (`FILL_PARTS`), as with 183. A named colour goes on changing both ends.
+- **Measured as in CSS,** which draws most shapes, web pages and the HTML. Freeform shapes are SVG and are made to look the same, compared as pictures in a test.
+- **Start and end are stored, but not in the editor.** Logos need them to look right, and few would set them by hand.
+- **Pictures instead of a near miss.** SVG and CSS mix colours differently when both the colour and how solid it is change; where that can be seen, an SVG file stays a picture.
+
+**Cost:** lines, outlines and words can't fade. Other gradients on a web page are still the colour they start with. An assistant sees only the colour, how solid it is and the angle.
+
+**Revisit when:** people ask for more colours or round fades: several colours would bring in most of the logos that are left.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -37,6 +37,7 @@ sidebar_label: Project structure
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
 │   │   ├── path.ts            Freeform shapes: their points and curves stretched to the box, the box of what they draw, smoothing, several outlines in one, and whether a point is on one; path.test.ts beside it
 │   │   ├── svgPath.ts         An SVG path's commands as a freeform shape's points and curves: readPath(), asNonzero(); svgPath.test.ts beside it
+│   │   ├── fade.ts            Fading fills, for CSS and SVG, and read back from both; fade.test.ts beside it
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── textSize.ts        About how much room text takes in a text box, for the server, which can't draw it; textSize.test.ts beside it
 │   │   ├── frameHtml.ts       A frame as a web page (Download as HTML): frameHtml(), and what it leaves out; frameHtml.test.ts beside it

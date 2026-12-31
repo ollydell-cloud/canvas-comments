@@ -76,6 +76,7 @@ import { withLinks } from "../shared/components.js";
 import { frameHtml, leftOut } from "../shared/frameHtml.js";
 import { frameContents, framesOf } from "../shared/frames.js";
 import { layerRanks } from "../shared/layers.js";
+import { fades } from "../shared/fade.js";
 import { boxOfPoints, canvasPoints, cornersOf, smoothCurves } from "../shared/path.js";
 import type { FrameCopy } from "./frameCopies.js";
 import { shapeBox } from "./shapes.js";
@@ -266,6 +267,12 @@ export interface ShapeStyle {
   rotation?: number;
   fill?: string | null;
   fillOpacity?: number;
+  fade?: string | null;
+  fadeOpacity?: number;
+  fadeAngle?: number;
+  /** Where it starts and ends: only for putting a shape back as it was, as the names are. */
+  fadeFrom?: number;
+  fadeTo?: number;
   stroke?: string | null;
   strokeWidth?: number;
   radius?: number;
@@ -275,6 +282,7 @@ export interface ShapeStyle {
   textColor?: string | null;
   /** The names they come from: only for putting a shape back as it was. */
   fillName?: string | null;
+  fadeName?: string | null;
   strokeName?: string | null;
   textColorName?: string | null;
 }
@@ -1247,28 +1255,31 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         .enum(SHAPE_TYPES)
         .optional()
         .describe(
-          "rect, ellipse, line, text (a text box with no box drawn) or frame: a named box that holds the items placed inside it, drawn under them. Moving a frame moves what's in it; its text is its name. " +
-            "path: a freeform shape or line through points. Default rect, or path when points are given.",
+          "text: words with no box. frame: a named box, by its text, that holds and moves the items placed inside it, drawn under them. " +
+            "path: through points. Default rect, or path with points.",
         ),
-      rotation: z.number().finite().optional().describe("Degrees, turned about its middle."),
+      rotation: z.number().finite().optional().describe("Degrees"),
       fill: z
         .string()
         .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
-        .describe("A box's or closed path's, like #dbeafe, or null. A new one given a fill has no outline unless you give one."),
+        .describe("Like #dbeafe, or null. A new shape given one has no outline unless you give one."),
       fillOpacity: z.number().optional().describe("0.05 (frame 0) to 1: see-through fill/line"),
+      fade: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("The fill fades to this colour"),
+      fadeOpacity: z.number().optional(),
+      fadeAngle: z.number().optional().describe("180: down"),
       stroke: z
         .string()
         .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
-        .describe("Its outline, or a line's colour, or null: none, or the text colour for a line or open path."),
+        .describe("An outline, or a line's colour, or null: none, or a line in the text colour."),
       strokeWidth: z.number().finite().optional().describe("0 to 40."),
-      radius: z.number().finite().optional().describe("A rectangle's corner radius."),
+      radius: z.number().finite().optional(),
       fontSize: z.number().finite().optional().describe("8 to 400."),
       fontWeight: z.number().optional().describe("400, 600 or 700."),
-      align: z.enum(SHAPE_ALIGNS).optional().describe("The text's alignment."),
+      align: z.enum(SHAPE_ALIGNS).optional(),
       textColor: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("Or null for the theme's."),
     })
     .describe("A shape's look: kind shape only. A colour can be a named colour's name (set_colours).");
@@ -2096,7 +2107,7 @@ const POINTS_SHOWN = 60;
 
 /** A shape as the tools show it: its type, place and size (a line's may point either way), text and look. */
 function shapeView(s: Shape, colours: readonly NamedColour[]) {
-  const { fill, stroke, textColor } = readable(s, colours);
+  const { fill, fade, stroke, textColor } = readable(s, colours);
   return {
     id: s.id,
     type: s.type,
@@ -2109,6 +2120,7 @@ function shapeView(s: Shape, colours: readonly NamedColour[]) {
       rotation: s.rotation,
       fill,
       ...(s.fillOpacity < 1 && { fillOpacity: s.fillOpacity }),
+      ...(fades(s) && { fade, fadeAngle: s.fadeAngle, ...(s.fadeOpacity < 1 && { fadeOpacity: s.fadeOpacity }) }),
       stroke,
       strokeWidth: s.strokeWidth,
       // A path has no corners, and its name isn't drawn.

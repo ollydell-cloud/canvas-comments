@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS, type FillPart } from "./fade.js";
 import { byName, COLOUR_FIELDS, NAME_FIELD, NAME_FIELDS, nameOf, patched } from "./colours.js";
 import { keptFile, PENDING_ASSET } from "./modelLibrary.js";
 import {
@@ -20,7 +21,7 @@ import {
  */
 export const CANVAS_FILE_FORMAT = "canvas-comments-canvas";
 /** Goes up when a file written now couldn't be read by the app as it was before, as with a new field. Older ones keep opening: see readCanvasFile(). */
-export const CANVAS_FILE_VERSION = 6; // 2: named colours; 3: a frame's own values for them; 4: see-through fills; 5: holes in freeform shapes, and frames without a background; 6: frames that resize what's in them. A file has the lowest that says what's in it
+export const CANVAS_FILE_VERSION = 7; // 2: named colours; 3: a frame's own values for them; 4: see-through fills; 5: holes in freeform shapes, and frames without a background; 6: frames that resize what's in them; 7: fading fills. A file has the lowest that says what's in it
 export const CANVAS_FILE_ENDING = ".canvas.json";
 
 export type FileKind = AddedItem["kind"];
@@ -46,7 +47,7 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   checklist: ["x", "y", "w", "title", "tasks"],
   diagram: ["x", "y", "w", "h", "source"],
   shape:
-    "type x y w h rotation text fill fillOpacity fillName stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves starts closed layout scales ownSizes ownColours component copyOf parts".split(
+    "type x y w h rotation text fill fillOpacity fillName fade fadeName fadeOpacity fadeAngle fadeFrom fadeTo stroke strokeName strokeWidth radius textColor textColorName fontSize fontWeight align points curves starts closed layout scales ownSizes ownColours component copyOf parts".split(
       " ",
     ),
   image: ["x", "y", "w", "h", "file", "name"],
@@ -55,8 +56,9 @@ export const FILE_FIELDS: Record<FileKind, readonly string[]> = {
   model: ["assetId", "name", "part", "piece", "x", "y", "w", "h", "color", "finish", "materials", "wireframe", "explode", "shape", "orientation"],
   stroke: ["x", "y", "color", "width", "points"],
 };
-/** Fields left out of the file when they're null or false (and `fillOpacity` when it's 1), as that's what they are for a new item. */
+/** Fields left out of the file when they're null or false (and the parts of a fill, FILL_DEFAULTS), as that's what they are for a new item. */
 const LEFT_OUT = new Set([
+  "fade",
   "points",
   "curves",
   "starts",
@@ -82,6 +84,7 @@ export const fileOf = ({ kind, item }: AddedItem): string | null => (kind === "i
 /** The lowest version that has all that's in a file. */
 function versionOf(items: readonly FileItem[], colours: readonly unknown[]): number {
   const has = (key: string) => items.some((i) => key in i);
+  if (has("fade")) return 7;
   if (has("scales")) return 6;
   if (has("starts") || items.some((i) => i.fillOpacity === 0)) return 5;
   if (has("fillOpacity")) return 4;
@@ -104,7 +107,9 @@ export function canvasDocument(canvas: Canvas, all: readonly AddedItem[]): { doc
     if (f.kind === "shape") Object.assign(values, linksIn(f.item, ids, components), namesIn(f.item, canvas.colours));
     const fields = FILE_FIELDS[f.kind].flatMap((key) => {
       const value = values[key];
-      return value === undefined || (LEFT_OUT.has(key) && (value === null || value === false)) || (key === "fillOpacity" && value === 1)
+      return value === undefined ||
+        (LEFT_OUT.has(key) && (value === null || value === false)) ||
+        (Object.hasOwn(FILL_DEFAULTS, key) && value === FILL_DEFAULTS[key as FillPart])
         ? []
         : [[key, value] as const];
     });

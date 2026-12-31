@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS } from "../shared/fade.js";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -550,7 +551,9 @@ describe("ShapeStore", () => {
       component: false,
       copyOf: null,
       parts: null,
-      fillOpacity: 1,
+      starts: null,
+      scales: false,
+      ...FILL_DEFAULTS,
     });
   });
   it("gives layouts saved before they stretched and wrapped the way they were", async () => {

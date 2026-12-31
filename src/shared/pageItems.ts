@@ -18,12 +18,16 @@ interface Box {
 /** What's on a page, as it was drawn: places from the page's corner, colours as `#rrggbb` with what's see-through mixed in, but for a box's (`clear`). */
 export type PageNode = PageBox | PageText | PagePicture | PageDrawing;
 
+export type PageFade = Required<Pick<ShapeFieldsInput, "fadeOpacity" | "fadeAngle" | "fadeFrom" | "fadeTo">> & { fade: string };
+
 export interface PageBox extends Box {
   kind: "box";
   /** Its colour, or null when what's behind it shows. */
   fill: string | null;
   /** Its colour when that's see-through, and how solid it is: `fill` is what it looks like on what's behind it. */
   clear?: { color: string; opacity: number };
+  /** The colour it fades to, and the way: from `clear`, or else `fill`. */
+  fade?: PageFade;
   /** An outline all the way round, inside its edges. */
   line: { color: string; width: number } | null;
   radius: number;
@@ -135,7 +139,7 @@ function boxWithText(b: PageBox, t: PageText): Made | null {
   };
 }
 
-const fillOf = ({ fill, clear }: PageBox): ShapeFieldsInput => (clear ? { fill: clear.color, fillOpacity: clear.opacity } : { fill });
+const fillOf = ({ fill, clear, fade }: PageBox): ShapeFieldsInput => ({ ...(clear ? { fill: clear.color, fillOpacity: clear.opacity } : { fill }), ...fade });
 const boxOf = (b: Box): Box => ({ x: tenth(b.x), y: tenth(b.y), w: size(b.w), h: size(b.h) });
 const radiusOf = (b: PageBox) => Math.round(clamp(b.radius, 0, Math.min(b.w, b.h, 2 * LIMITS.shapeRadiusMax) / 2));
 
@@ -189,7 +193,7 @@ function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>
     const { type, w, h } = node.fields;
     return [{ item: { kind: "shape", x: tenth(node.fields.x!), y: tenth(node.fields.y!), w: w!, h: h!, fields: { ...node.fields, type: type! } }, kids: [] }];
   }
-  const seen = (node.fill !== null && node.fill !== behind) || node.line !== null;
+  const seen = (node.fill !== null && node.fill !== behind) || node.line !== null || node.fade !== undefined;
   const fill = node.fill ?? behind;
   const alone = node.kids.length === 1 ? node.kids[0]! : null;
   if (seen && alone?.kind === "text") {
@@ -221,7 +225,9 @@ function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>
   const only = kids.length === 1 ? kids[0]! : null;
   if (only && isFrame(only) && only.item.w >= size(node.w) && only.item.h >= size(node.h)) {
     // Without what's behind it, a see-through one would be another colour.
-    if (only.mixed && node.fill !== null) Object.assign(only.item.fields, { fill: only.mixed, fillOpacity: 1 });
+    // Nothing is seen of the inner one's own colour: it's the outer one that fades.
+    if (only.unseen && node.fade) Object.assign(only.item.fields, fillOf(node));
+    else if (only.mixed && node.fill !== null && !only.item.fields.fade) Object.assign(only.item.fields, { fill: only.mixed, fillOpacity: 1 });
     if (seen && node.line && only.item.fields.strokeWidth === 0) Object.assign(only.item.fields, { stroke: node.line.color, strokeWidth: node.line.width });
     return kids;
   }
@@ -348,7 +354,7 @@ export function pageItems(page: PageBox, name: string): PageItem[] {
   let body = page;
   for (;;) {
     const only: PageNode | undefined = body.kids.length === 1 ? body.kids[0] : undefined;
-    if (only?.kind !== "box" || body.line || only.rotation || only.onPicture !== body.onPicture) break;
+    if (only?.kind !== "box" || body.line || body.fade || only.rotation || only.onPicture !== body.onPicture) break;
     if (only.fill !== null && only.fill !== body.fill && !(near(only.w, body.w) && near(only.h, body.h))) break;
     body = { ...only, fill: only.fill ?? body.fill, clear: undefined };
   }

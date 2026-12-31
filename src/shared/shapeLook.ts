@@ -1,3 +1,4 @@
+import { FILL_DEFAULTS, type FillPart } from "./fade.js";
 import type { Shape, ShapeFieldsInput, ShapeType } from "./protocol.js";
 
 /**
@@ -9,11 +10,11 @@ import type { Shape, ShapeFieldsInput, ShapeType } from "./protocol.js";
 /** What each type looks like when nothing else is said: the defaults for shape.create. */
 export const SHAPE_DEFAULTS: Record<
   ShapeType,
-  Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "starts" | "closed"> & Pick<Shape, "fillOpacity">
+  Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "starts" | "closed"> & Pick<Shape, FillPart>
 > = {
   rect: {
     fill: "#dbeafe",
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: "#3b82f6",
     strokeWidth: 2,
     radius: 8,
@@ -26,7 +27,7 @@ export const SHAPE_DEFAULTS: Record<
   },
   ellipse: {
     fill: "#dcfce7",
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: "#22c55e",
     strokeWidth: 2,
     radius: 0,
@@ -39,7 +40,7 @@ export const SHAPE_DEFAULTS: Record<
   },
   line: {
     fill: null,
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: null,
     strokeWidth: 3,
     radius: 0,
@@ -52,7 +53,7 @@ export const SHAPE_DEFAULTS: Record<
   },
   text: {
     fill: null,
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: null,
     strokeWidth: 0,
     radius: 0,
@@ -66,7 +67,7 @@ export const SHAPE_DEFAULTS: Record<
   /** An open one; a closed one looks like a rectangle (pathLook()). */
   path: {
     fill: null,
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: null,
     strokeWidth: 3,
     radius: 0,
@@ -79,7 +80,7 @@ export const SHAPE_DEFAULTS: Record<
   },
   frame: {
     fill: null,
-    fillOpacity: 1,
+    ...FILL_DEFAULTS,
     stroke: null,
     strokeWidth: 0,
     radius: 8,

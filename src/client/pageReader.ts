@@ -1,9 +1,10 @@
 import { type PageColour, pageColours, type PageVariable } from "../shared/pageColours.js";
-import { type PageBox, type PageDrawing, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
+import { type PageBox, type PageDrawing, type PageFade, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
 import { joined } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
 import { readPath } from "../shared/svgPath.js";
-import { colourReader, hex } from "./colourReader.js";
+import { readFade, turnedRound, type Way, wayThrough } from "../shared/fade.js";
+import { colourReader, hex, type Rgba } from "./colourReader.js";
 import { inHiddenFrame } from "./hiddenFrame.js";
 
 /**
@@ -250,6 +251,7 @@ class Reader {
     const back: PageNode[] = [];
     // Kept as it is only when it's its own colour that's see-through, not all of the element with what's in it.
     let clear = fill && solid === 1 && own[3] >= 0.05 && own[3] <= 0.95 ? { color: hex(own), opacity: Math.round(own[3] * 100) / 100 } : undefined;
+    let fade: PageFade | undefined;
     let onPicture = behind === null && (fill === null || clear !== undefined);
     if (shows && css.backgroundImage !== "none") {
       const link = /url\("((?:[^"\\]|\\.)*)"\)/.exec(css.backgroundImage)?.[1]?.replace(/\\(.)/g, "$1");
@@ -258,15 +260,18 @@ class Reader {
         back.push({ kind: "picture", ...at, picture: this.source({ url: link, crop: { w: Math.round(at.w), h: Math.round(at.h) } }), name: "Background" });
         onPicture = true;
       } else if (first) {
-        // A gradient, as the colour it starts with.
+        // A gradient of two colours in a straight line, or any other as the colour it starts with.
         const c = this.colour(first);
-        if (c[3] * solid > 0.05) {
+        const two = solid === 1 ? this.fadeOf(css, at, fill) : null;
+        if (two) {
+          [fill, clear, fade] = [two.fill ?? over(two.start, ground), two.clear, two.fade];
+        } else if (c[3] * solid > 0.05) {
           fill = over([c[0], c[1], c[2], c[3] * solid], fill ?? ground);
           clear = undefined;
         }
       }
     }
-    if (!shows) [fill, clear] = [null, undefined];
+    if (!shows) [fill, clear, fade] = [null, undefined, undefined];
     if (fill) this.use(el, "backgroundColor", clear?.color ?? hex(fill));
     const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => {
       const style = css[`border${side}Style`];
@@ -304,7 +309,20 @@ class Reader {
     const corner = parseFloat(css.borderTopLeftRadius) || 0;
     const radius = css.borderTopLeftRadius.includes("%") ? (corner / 100) * Math.min(at.w, at.h) : corner;
     const round = css.borderTopLeftRadius.includes("%") ? corner >= 50 : radius >= at.w / 2 && radius >= at.h / 2 && Math.abs(at.w - at.h) < 1;
-    return [{ ...box(at), fill: fill && hex(fill), ...(clear && { clear }), line, radius, round, rotation, onPicture, kids: [...back, ...kids, ...edges] }];
+    return [
+      {
+        ...box(at),
+        fill: fill && hex(fill),
+        ...(clear && { clear }),
+        ...(fade && { fade }),
+        line,
+        radius,
+        round,
+        rotation,
+        onPicture,
+        kids: [...back, ...kids, ...edges],
+      },
+    ];
   }
 
   /** What's in an element: its text, a piece for each run of it between other things, and those. */
@@ -553,7 +571,8 @@ class Reader {
 
   /** The line or freeform shape that a drawing from **Download as HTML** was; null for any other. */
   private shapeIn(svg: Element, css: CSSStyleDeclaration, at: Rect, rotation: number): PageDrawing | null {
-    const one = svg.children.length === 1 ? svg.children[0]! : null;
+    const parts = [...svg.children].filter((el) => el.tagName !== "defs");
+    const one = parts.length === 1 ? parts[0]! : null;
     const [, , vw, vh] = (svg.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
     if (!one || !vw || !vh || svg.getAttribute("preserveAspectRatio") !== "none") return null;
     const [across, down] = [at.w / vw, at.h / vh];
@@ -584,7 +603,43 @@ class Reader {
     const { starts, ...points } = joined(rings);
     const outline = { ...points, ...(starts && { starts }), closed };
     const place = { x: at.x, y: at.y, w: Math.max(1, at.w), h: Math.max(1, at.h) };
-    return drawing({ type: "path", ...place, ...outline, ...look, fill: colourOf("fill") }, place);
+    const id = /^url\(#(.+)\)$/.exec(one.getAttribute("fill") ?? "")?.[1];
+    const gradient = id ? svg.querySelector(`linearGradient[id="${CSS.escape(id)}"]`) : null;
+    if (id && !gradient) return null;
+    return drawing({ type: "path", ...place, ...outline, ...look, ...(gradient ? this.fadeIn(gradient, vw, vh) : { fill: colourOf("fill") }) }, place);
+  }
+
+  /** A freeform shape's fade from **Download as HTML**: its first and last stops, and where it goes over the shape. */
+  private fadeIn(gradient: Element, w: number, h: number): Partial<Shape> {
+    const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((k) => Number(gradient.getAttribute(k))) as [number, number, number, number];
+    const { angle, from, to } = wayThrough(w, h, x1, y1, x2, y2);
+    const [first, last] = [gradient.firstElementChild!, gradient.lastElementChild!];
+    const solid = (stop: Element) => Number(stop.getAttribute("stop-opacity") ?? 1);
+    const colour = (stop: Element) => hex(this.colour(this.view.getComputedStyle(stop).stopColor));
+    return { fill: colour(first), fillOpacity: solid(first), fade: colour(last), fadeOpacity: solid(last), fadeAngle: angle, fadeFrom: from, fadeTo: to };
+  }
+
+  /** A background that fades between two colours in a straight line, over its plain colour (`under`), if it has one. Null for any other. */
+  private fadeOf(css: CSSStyleDeclaration, at: Rect, under: Rgb | null): { fill: Rgb | null; start: Rgba; clear: PageBox["clear"]; fade: PageFade } | null {
+    if (css.backgroundSize !== "auto" || (css.backgroundClip !== "border-box" && css.backgroundClip !== "padding-box")) return null;
+    const read = readFade(css.backgroundImage, at.w, at.h);
+    if (!read) return null;
+    let ends = read.colours.map((c) => this.colour(c)) as [Rgba, Rgba];
+    let way: Way = read;
+    // What's under it all the way is mixed in: one shape has one fill.
+    if (under) ends = ends.map((c) => [...over(c, under), 1] as const) as [Rgba, Rgba];
+    // The fill is never all see-through, but what it fades to can be.
+    if (ends[0][3] < 0.05) [ends, way] = [[ends[1], ends[0]], turnedRound(read)];
+    const [start, end] = ends;
+    if (start[3] < 0.05) return null;
+    const opacity = Math.round(start[3] * 100) / 100;
+    return {
+      fill: opacity === 1 ? [start[0], start[1], start[2]] : null,
+      start,
+      clear: opacity < 1 ? { color: hex(start), opacity } : undefined,
+      // Fading to nothing is fading to nothing of the same colour.
+      fade: { fade: hex(end[3] === 0 ? start : end), fadeOpacity: Math.round(end[3] * 100) / 100, fadeAngle: way.angle, fadeFrom: way.from, fadeTo: way.to },
+    };
   }
 
   /** A drawing's code with its looks written on each part, so it's the same without the page's styles. */

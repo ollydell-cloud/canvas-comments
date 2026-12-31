@@ -92,9 +92,9 @@ it("a drawing that shapes can't show stays a picture, and says why", async () =>
     pages: [ada],
   } = await app.together("Ada", "Bo");
   const shine =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><linearGradient id="g"><stop stop-color="red"/></linearGradient><path fill="url(#g)" d="M0 0h80v40z"/></svg>';
+    '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><radialGradient id="g"><stop stop-color="red"/><stop offset="1"/></radialGradient><path fill="url(#g)" d="M0 0h80v40z"/></svg>';
   await choose(ada, "Shine.svg", shine);
-  await shows(ada.getByText("“Shine” is added as a picture: it has a gradient or a pattern, which shapes can't show."));
+  await shows(ada.getByText("“Shine” is added as a picture: it has a round gradient, which shapes can't show."));
   await shows(ada.getByRole("img", { name: "Shine" }));
   expect(await ada.locator("[data-shape]").count()).toBe(0);
 });

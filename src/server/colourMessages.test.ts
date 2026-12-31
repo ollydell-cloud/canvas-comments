@@ -590,6 +590,18 @@ describe("set_colours", () => {
     expect(await shape(b)).toMatchObject({ fill: "#fe0000", fillName: null });
   });
 
+  it("names what a linked copy's own fill fades to", async () => {
+    const { bo, frame, a, set, shape } = await page();
+    await bo.ask({ type: "component.make", shapeId: frame });
+    const made = await bo.ask({ type: "component.copy", copies: [{ shapeId: frame, x: 500, y: 0 }] });
+    if (made.type !== "items.added") throw new Error(made.type);
+    const mine = made.items.map((i) => i.item).find((i) => "fill" in i && i.fill === RED)!.id;
+    await bo.ask({ type: "shape.update", shapeId: mine, fill: "#00ff00", fade: "#abcdef" });
+    expect(await set({ colours: [{ name: "Sky", color: "#abcdef" }] })).toMatchObject({ named: 1 });
+    expect(await shape(mine)).toMatchObject({ fade: "#abcdef", fadeName: expect.any(String) as string });
+    expect((await shape(a)).fadeName).toBeNull();
+  });
+
   it("changes, renames and deletes, and undoes only what nobody has changed since", async () => {
     const { canvasId, bo, a, set, undo, shape } = await page();
     await set({ colours: [{ name: "Brand", color: RED }, { name: "Line", color: BLUE }] }); // prettier-ignore
