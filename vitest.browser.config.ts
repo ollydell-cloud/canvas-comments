@@ -7,6 +7,8 @@ export default defineConfig({
     environment: "node",
     testTimeout: 40_000,
     hookTimeout: 60_000,
+    // As long as shows() waits: CI's machine can take over a second for what's instant here.
+    expect: { poll: { timeout: 10_000 } },
     // Each file has a server and a Chrome of its own: more at once than this only makes each slower.
     maxWorkers: 2,
   },
