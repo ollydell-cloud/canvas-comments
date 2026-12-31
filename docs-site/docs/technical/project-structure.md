@@ -101,7 +101,7 @@ sidebar_label: Project structure
 │   │   ├── testkit.ts         Test helpers for the server tests: TestServer (index.ts in its own process), Person, signed in or not, Assistant, and FakeAi, a stand-in for the AI services (not built)
 │   │   ├── flags.ts           Hidden and locked items: the canvas's two lists, and refusing changes to locked ones
 │   │   ├── flags.test.ts      Tests for them
-│   │   ├── pictureFetch.ts    fetchPicture() and fetchPage(): a picture or a web page's code from a link someone else chose, only from public addresses
+│   │   ├── pictureFetch.ts    fetchPicture(), fetchPictureOrDrawing() and fetchPage(): a picture, a drawing's or a web page's code from a link someone else chose, only from public addresses
 │   │   ├── pictureFetch.test.ts Tests that try to get round that, against a pretend website, and for imageInfo.ts
 │   │   ├── imageInfo.ts       imageSize(): a picture's size from its file's header
 │   │   ├── uploads.ts         UploadStore: uploaded image and 3D model files, each kept once by its SHA-256 (the uploads folder, or the uploads table), and pruning unused ones

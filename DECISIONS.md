@@ -2297,6 +2297,19 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to move a photo within its crop.
 
+### 189. A web page's drawings at a link reach the browser as text, never as a file
+
+**Decision:** When someone adds a web page, `POST /api/images/fetch` answers an SVG's code as JSON. The browser makes a picture of it, the size it's shown at, and uploads that. The server still keeps and serves no SVG, and still refuses one from an assistant.
+
+**Why:**
+- **Most websites' logos are SVG files,** and all came in as grey boxes: 11 on one page tried on 31 December 2026.
+- **An SVG can carry scripts.** As a file at this site's address, opened by itself, those would run as the app. As JSON they're only text, and in an `<img>` a browser runs no scripts and loads nothing else.
+- **The browser draws it anyway:** the same way as for an SVG someone chooses, or one in the page's own code.
+
+**Cost:** it can't be enlarged without getting blurred, so it's made twice as large as it's shown.
+
+**Revisit when:** people want to change a page's logo as shapes, as they can with an SVG file.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

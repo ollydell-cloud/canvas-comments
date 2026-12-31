@@ -112,6 +112,17 @@ export async function fetchPicture(link: string, internet: LinkNet = INTERNET, t
   return checkedPicture(data, contentType);
 }
 
+/**
+ * The same, or a drawing's code (SVG), for a browser to make a picture of. A drawing can carry scripts, so it's never kept or
+ * served as a file: only given as text to who asked for it.
+ */
+export async function fetchPictureOrDrawing(link: string, internet: LinkNet = INTERNET, timeoutMs = TIMEOUT_MS): Promise<FetchedPicture | { svg: string }> {
+  const wanted = { ...PICTURE, accept: `${PICTURE.accept},image/svg+xml` };
+  const { data, contentType } = await fetchLink(cleanPictureLink, link, wanted, internet, timeoutMs);
+  if (!imageFileType(data) && /^image\/svg\+xml\b/i.test(contentType)) return { svg: textOf(data, contentType) };
+  return checkedPicture(data, contentType);
+}
+
 /** The code of the page at a link, and the address it was at in the end, or a UserError that says why not. */
 export async function fetchPage(link: string, internet: LinkNet = INTERNET, timeoutMs = TIMEOUT_MS): Promise<{ url: string; html: string }> {
   const { url, data, contentType } = await fetchLink(cleanPageLink, link, PAGE, internet, timeoutMs);

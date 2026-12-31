@@ -95,17 +95,28 @@ function message(item: PageItem, dx: number, dy: number, files: ReadonlyMap<stri
 
 /** Has the server keep a picture, cut to what shows of it. */
 async function keep(source: PageSource, { x, y, w, h, cut }: PagePictureItem): Promise<Kept> {
-  if ("svg" in source) return { file: await send(new Blob([source.svg], { type: "image/svg+xml" })), isCut: false };
-  const { url, crop } = source;
   const part = cut && { ...cut, x: x - cut.whole.x, y: y - cut.whole.y, w, h };
+  /** A drawing's code, as a picture of the size it's shown at. */
+  const keepDrawing = async (svg: string, how?: "slice" | "meet"): Promise<Kept> => {
+    const { blob } = await prepareImage(new Blob([how ? sized(svg, cut?.whole ?? { w, h }, how) : svg], { type: "image/svg+xml" }));
+    const made = await cropped(blob, undefined, part);
+    return { file: await send(made.blob), isCut: made.isCut };
+  };
+  if ("svg" in source) return keepDrawing(source.svg);
+  const { url, crop, fits } = source;
+  const how = crop && !fits ? "slice" : "meet";
   if (url.startsWith("data:")) {
-    const { blob, isCut } = await cropped(await (await fetch(url)).blob(), crop, part);
+    const whole = await (await fetch(url)).blob();
+    if (whole.type.startsWith("image/svg+xml")) return keepDrawing(await whole.text(), how);
+    const { blob, isCut } = await cropped(whole, crop, part);
     return { file: await send(blob), isCut };
   }
   // One of this app's own, as in a page an assistant was given.
   const own = new URL(url);
   const known = own.origin === location.origin ? /^\/api\/images\/([^/]+)$/.exec(own.pathname)?.[1] : undefined;
-  const file = known && IMAGE_FILE.test(known) ? known : await fetched(url);
+  const found = known && IMAGE_FILE.test(known) ? { file: known } : await fetched(url);
+  if ("svg" in found) return keepDrawing(found.svg, how);
+  const { file } = found;
   if (!crop && !part) return { file, isCut: false };
   const whole = await (await fetch(`/api/images/${file}`)).blob();
   const { blob, isCut } = await cropped(whole, crop, part);
@@ -122,11 +133,28 @@ export async function pageAt(link: string): Promise<PageFrom> {
 }
 
 /** Has the server fetch a picture from another website: a browser may show it, but not read it. */
-async function fetched(url: string): Promise<string> {
+async function fetched(url: string): Promise<{ file: string } | { svg: string }> {
   const res = await fetch("/api/images/fetch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
-  const { file } = (await res.json()) as { file?: string };
+  const { file, svg } = (await res.json()) as { file?: string; svg?: string };
+  if (res.ok && svg) return { svg };
   if (!res.ok || !file) throw new Error("The picture couldn't be fetched.");
-  return file;
+  return { file };
+}
+
+/** A drawing's code, made to fill a box of this size as the page does, twice as sharp. It's only read here: it's shown by an `<img>`, where no scripts run. */
+function sized(code: string, { w, h }: { w: number; h: number }, how: "slice" | "meet"): string {
+  const doc = new DOMParser().parseFromString(code, "image/svg+xml");
+  const svg = doc.documentElement;
+  if (svg.localName !== "svg") throw new Error("The picture couldn't be read.");
+  const [ownW, ownH] = ["width", "height"].map((k) => (/^[\d.]+(px)?$/.test(svg.getAttribute(k) ?? "") ? parseFloat(svg.getAttribute(k)!) : 0)) as [
+    number,
+    number,
+  ];
+  if (!svg.hasAttribute("viewBox") && ownW > 0 && ownH > 0) svg.setAttribute("viewBox", `0 0 ${ownW} ${ownH}`);
+  svg.setAttribute("width", `${w * 2}`);
+  svg.setAttribute("height", `${h * 2}`);
+  if (svg.getAttribute("preserveAspectRatio") !== "none") svg.setAttribute("preserveAspectRatio", `xMidYMid ${how}`);
+  return new XMLSerializer().serializeToString(doc);
 }
 
 /**

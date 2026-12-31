@@ -38,6 +38,8 @@ export interface PageBox extends Box {
   rotation: number;
   /** It cuts off what sticks out of it, at corners this round. */
   clips?: Corners;
+  /** How many of its first kids are its own background. */
+  backs?: number;
   /** What's behind its content is a picture, so a plain colour can't stand in for it. */
   onPicture: boolean;
   kids: PageNode[];
@@ -83,8 +85,6 @@ const NEAR = 2;
 const LINE = 1.25;
 const BOX_PADDING = 8;
 
-/** Farther than anything on a page. */
-const FARTHEST = 1e6;
 /** How far apart the items of a row are when it's to be at its ends. */
 const FAR = 100;
 
@@ -190,7 +190,7 @@ function overPictures(page: PageNode): Set<PageNode> {
     const inside = node.clips ? common({ ...boxOf(node), corners: SQUARE }, shows) : shows;
     for (const kid of node.kids) look(kid, is, inside);
   };
-  look(page, false, { x: -FARTHEST, y: -FARTHEST, w: 2 * FARTHEST, h: 2 * FARTHEST, corners: SQUARE });
+  look(page, false, { ...boxOf(page), corners: SQUARE });
   return over;
 }
 
@@ -461,7 +461,8 @@ export function pageItems(page: PageBox, name: string): PageItem[] {
     body.kids.flatMap((k) => made(k, body.onPicture ? null : fill, over)),
     false,
   );
-  if (body.clips) cutOff(insideOf(boxOf(body), body.clips, body.line?.width ?? 0), whole.kids, whole);
+  // The window ends where the page does.
+  cutOff(insideOf(boxOf(body), body.clips ?? SQUARE, body.line?.width ?? 0), whole.kids, whole);
   const root = withLayout(whole);
   if (!isFrame(root)) return [];
   Object.assign(root.item.fields, { text: name.slice(0, LIMITS.shapeTextMax), ...(!body.line && { stroke: null, strokeWidth: 1 }) });
