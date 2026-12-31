@@ -536,6 +536,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
         shape.points === undefined ||
         shape.curves === undefined ||
         shape.starts === undefined ||
+        shape.scales === undefined ||
         shape.ownSizes === undefined ||
         shape.component === undefined ||
         shape.fillName === undefined ||
@@ -547,6 +548,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
       shape.closed ??= false;
       shape.curves ??= null; // and before they had curves
       shape.starts ??= null; // or holes
+      shape.scales ??= false; // before frames resized what's in them
       shape.ownSizes ??= null; // before layouts stretched, wrapped or had a fixed length
       shape.component ??= false; // before components
       shape.copyOf ??= null;

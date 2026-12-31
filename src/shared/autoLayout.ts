@@ -18,6 +18,8 @@ export interface LaidItem extends Framed {
   own?: OwnSizes | null;
   /** Left where it is by a layout, though it's in the frame: a highlighter stroke, drawn over the others. */
   loose?: boolean;
+  /** A frame's: resizing it resizes what's in it. */
+  scales?: boolean;
   /** Can be stretched: canStretch(). Others keep their size, and stand at the start. */
   stretchy?: boolean;
 }
@@ -488,13 +490,13 @@ function layOnce(
     if (!isRound(id, frame)) owner.set(id, frame);
   }
 
-  // A frame that lay by itself still does when a larger one is dropped on it, or has grown over it: only one that's made larger by hand takes it.
+  // A frame that lay by itself still does when a larger one is dropped on it, or has grown over it: only one that's made larger by hand takes it, unless that's to make what's in it larger.
   const alone = new Set<string>();
   for (const { id, frame, own } of after) {
     if (!was.has(id) && own?.[id]) alone.add(id); // as in a canvas's file
     const [f, old] = [now.get(owner.get(id) ?? ""), was.get(owner.get(id) ?? "")];
     if (!frame || !f || !old || !was.has(id) || wasIn.has(id) || joins.has(id) || !stayed(id, f.id, was, now)) continue;
-    if ((near(f.w, old.w) && near(f.h, old.h)) || was.get(id)!.own?.[id]) alone.add(id);
+    if (f.scales || (near(f.w, old.w) && near(f.h, old.h)) || was.get(id)!.own?.[id]) alone.add(id);
   }
   for (const id of alone) owner.delete(id);
   // The frame that took it in when it was dropped goes back to where it came from.

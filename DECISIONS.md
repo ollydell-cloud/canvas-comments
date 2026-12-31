@@ -2233,9 +2233,24 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 - **The same everywhere it's added,** with nothing to choose. One Undo removes it.
 - **A frame with nothing behind it,** as a logo is mostly put on something. The usual white card would cover it.
 
-**Cost:** lines have round ends and corners, whatever the file says. Resizing a drawing with several parts doesn't resize the parts. Someone who wants a picture of an SVG has to save it as a PNG first. An assistant can't draw holes, only keep them.
+**Cost:** lines have round ends and corners, whatever the file says. Resizing a drawing with several parts didn't resize the parts (it does since 185). Someone who wants a picture of an SVG has to save it as a PNG first. An assistant can't draw holes, only keep them.
 
 **Revisit when:** fading colours are built, as gradients are what most often makes a logo stay a picture; or a frame can be resized with what's in it.
+
+### 185. A frame can resize what's in it, by a setting
+
+**Decision:** **Resize what's in it too**, in **Edit frame**, makes a frame's corners resize it and everything in it as one: places, sizes, lines, corners, words, and a layout's gap and padding. It's on for drawings from SVG files, and off for other frames. It goes in one message, `frame.scale`, with each item's new place and measures.
+
+**Why:**
+- **A setting on the frame, not a key or a tool.** A page's frame is resized to make room, a logo's to make it larger, and it's the same each time. It works on a phone, takes no room in the bar, and everyone gets the same.
+- **Always in proportion,** so turned shapes, words and round corners stay right.
+- **Each item's measures, not "1.5 times larger".** Undo sends those from before, so it's exact however often it's done. Dividing again would leave rounding behind.
+- **All or none, and one line in the history.** Half a logo resized is broken. So a locked item stops it all, where a moved frame takes it along.
+- **Sizes to a tenth** for all shapes, as places were already. Whole units would shift the parts of a small icon.
+
+**Cost:** notes, checklists, highlighter lines and linked copies keep their size and only go along. Comments pinned to an item go as far as its corner. Assistants don't see the setting: when they resize a frame, what's in it stays.
+
+**Revisit when:** people want a selection resized without a frame, or assistants need to resize a drawing.
 
 ## Not done yet
 

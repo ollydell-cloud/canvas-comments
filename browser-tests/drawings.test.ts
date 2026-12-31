@@ -33,7 +33,7 @@ it("an SVG file becomes shapes in a frame, that everyone sees, and that one Undo
   expect(items[2]!.points).toEqual([0, 0, 40, 0, 40, 40, 0, 40, 10, 30, 30, 30, 30, 10, 10, 10]);
   // Twice as large as it's measured in, as it says.
   expect(items.map(at)).toMatchObject([
-    { type: "frame", text: "Our logo", w: 200, h: 100, fillOpacity: 0 },
+    { type: "frame", text: "Our logo", w: 200, h: 100, fillOpacity: 0, scales: true },
     { type: "rect", x: 10, y: 10, w: 40, h: 20, radius: 4, fill: "#1d4ed8", stroke: null },
     { type: "path", x: 60, y: 10, w: 40, h: 40, fill: "#c2410c", starts: [4], closed: true },
     { type: "path", x: 120, y: 10, w: 40, h: 20, stroke: "#111827", strokeWidth: 6 },
@@ -97,4 +97,51 @@ it("a drawing that shapes can't show stays a picture, and says why", async () =>
   await shows(ada.getByText("“Shine” is added as a picture: it has a gradient or a pattern, which shapes can't show."));
   await shows(ada.getByRole("img", { name: "Shine" }));
   expect(await ada.locator("[data-shape]").count()).toBe(0);
+});
+
+it("a drawing is resized as one by a corner, as it's shown on the way, and undone exactly", async () => {
+  const {
+    canvasId,
+    pages: [ada, bo],
+  } = await app.together("Ada", "Bo");
+  await choose(ada, "Our logo.svg", LOGO);
+  const frame = ada.getByRole("img", { name: "Frame: Our logo" });
+  await shows(frame);
+  const before = await itemsOn(canvasId);
+  const parts = ada.locator("[data-shape]");
+  const boxes = () => Promise.all(Array.from({ length: 7 }, async (_, i) => (await parts.nth(i).boundingBox())!));
+  expect(await frame.locator("[data-handle]").count()).toBe(4); // it keeps its shape: corners only
+  const [was, corner] = [await boxes(), (await frame.locator("[data-handle]").nth(2).boundingBox())!];
+  await ada.mouse.move(corner.x + 6, corner.y + 6);
+  await ada.mouse.down();
+  await ada.mouse.move(corner.x + 56, corner.y + 31, { steps: 4 });
+  const during = await boxes();
+  await ada.mouse.move(corner.x + 106, corner.y + 56, { steps: 4 });
+  const shown = await boxes();
+  await ada.mouse.up();
+  await expect.poll(async () => (await bo.locator("[data-frame-box]").boundingBox())!.width).toBeCloseTo(300, 0);
+  await expect.poll(() => ada.evaluate<string>("[...document.querySelectorAll('[data-shape]')].map((el) => el.style.scale).join('')")).toBe("");
+  const after = await boxes();
+  for (const [i, box] of after.entries())
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(Math.abs(box[key] - shown[i]![key]), `${i} ${key}`).toBeLessThan(1);
+      const by = key === "x" || key === "y" ? was[0]![key] + (was[i]![key] - was[0]![key]) * 1.25 : was[i]![key] * 1.25;
+      expect(Math.abs(during[i]![key] - by), `halfway ${i} ${key}`).toBeLessThan(1);
+    }
+  expect(await itemsOn(canvasId)).toMatchObject([
+    { w: 300, h: 150 },
+    { w: 60, h: 30, radius: 6 },
+    { w: 60, h: 60 },
+    { strokeWidth: 9 },
+    { w: 24, strokeWidth: 9 },
+    { w: 12, h: 12 },
+    { w: 12 },
+  ]);
+  await ada.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await bo.locator("[data-frame-box]").boundingBox())!.width).toBeCloseTo(200, 0);
+  expect(await itemsOn(canvasId)).toEqual(before);
+  // Turned off, a side moves by itself.
+  await ada.getByRole("button", { name: "Edit frame" }).click();
+  await ada.getByRole("checkbox", { name: "Resize what's in it too" }).uncheck();
+  await expect.poll(() => frame.locator("[data-handle]").count()).toBe(8);
 });

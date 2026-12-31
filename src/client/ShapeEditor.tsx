@@ -14,7 +14,7 @@ import type { ColourUse } from "./useUndo.js";
 /** How long a change rests before it's sent, as in the model editor: dragging a slider sends once, when it stops. */
 const SEND_AFTER_MS = 300;
 
-type Fields = Pick<ShapeFields, ColourField | NameField | "fillOpacity" | "strokeWidth" | "radius" | "rotation">;
+type Fields = Pick<ShapeFields, ColourField | NameField | "fillOpacity" | "strokeWidth" | "radius" | "rotation" | "scales">;
 
 interface Props {
   shape: Shape;
@@ -183,6 +183,13 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
             />
           )}
         </div>
+      )}
+
+      {isFrame && !onlyColours && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2">
+          <input type="checkbox" className="mt-px accent-accent" checked={shown.scales} onChange={(e) => change({ scales: e.target.checked })} />
+          Resize what's in it too
+        </label>
       )}
 
       {(!isLine || isPath) && !isFrame && (

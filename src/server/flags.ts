@@ -62,6 +62,7 @@ const ALLOWED = new Set(["type", "requestId", "z"]);
 export function itemsChangedBy(msg: ClientMessage): string[] {
   if (msg.type === "strokes.swap" || msg.type === "models.swap") return Array.isArray(msg.remove) ? msg.remove : [];
   if (msg.type === "component.own") return [msg.shapeId, ...(Array.isArray(msg.parts) ? msg.parts.map((part) => part?.id) : [])];
+  if (msg.type === "frame.scale") return [msg.shapeId, ...(Array.isArray(msg.items) ? msg.items.map((item) => item?.id) : [])];
   if (msg.type === "component.copy") return []; // adds, and changes nothing
   if (msg.type === "frame.layout" || (msg.type.startsWith("component.") && "shapeId" in msg)) {
     const { shapeId } = msg as { shapeId: unknown };

@@ -176,7 +176,7 @@ function drawingOf(shapes: NewShape[], w: number, h: number, name: string): Draw
   return {
     ...frame,
     at: (x, y) => [
-      { type: "shape.create", shapeType: "frame", x, y, ...frame, text: name, fill: "#ffffff", fillOpacity: 0, stroke: null, radius: 0 },
+      { type: "shape.create", shapeType: "frame", x, y, ...frame, text: name, fill: "#ffffff", fillOpacity: 0, stroke: null, radius: 0, scales: true },
       ...shapes.map((s) => ({ ...s, x: s.x + x - left, y: s.y + y - top })),
     ],
   };

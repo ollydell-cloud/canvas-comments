@@ -20,7 +20,7 @@ describe("cleanShapeFields", () => {
     expect(cleanShapeFields({ x: 10.04, y: 20, w: 100.4, h: 50, fill: "#AABBCC", text: "Hi\r\nthere\u0007" }, "rect")).toEqual({
       x: 10,
       y: 20,
-      w: 100,
+      w: 100.4,
       h: 50,
       fill: "#aabbcc",
       text: "Hi\nthere",

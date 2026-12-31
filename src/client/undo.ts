@@ -3,6 +3,7 @@ import type {
   Anchor,
   Canvas,
   CanvasImage,
+  ScaledItem,
   Shape,
   ShapeFieldsInput,
   ShapeType,
@@ -78,6 +79,8 @@ export type Step =
   | { kind: "shape"; shapeId: string; fields: ShapeFields }
   /** A frame's layout, with its size and the places of what was in it, which a layout moved. */
   | { kind: "layout"; shapeId: string; layout: FrameLayout | null; w?: number; h?: number; items: { id: string; x: number; y: number }[] }
+  /** A frame and what's in it, each with this place and these measures (frame.scale). */
+  | { kind: "scale"; shapeId: string; items: ScaledItem[] }
   /** A frame is a component, or not. */
   | { kind: "component"; shapeId: string; on: boolean }
   /** A linked copy follows its component, or is detached. */
@@ -142,6 +145,12 @@ function placementsToMake(state: State, items: readonly ItemPlacementChange[]): 
     if (moves || layers) out.push({ id: change.id, ...(moves && { x: change.x, y: change.y }), ...(layers && { z: change.z }) });
   }
   return out;
+}
+
+/** An item's place and measures now, of those that `change` sets, in its order. */
+function measuresNow(state: State, change: ScaledItem): ScaledItem {
+  const item = itemIn(state, change.id) as unknown as Record<string, unknown>;
+  return Object.fromEntries(Object.keys(change).map((key) => [key, item[key]])) as unknown as ScaledItem;
 }
 
 /** Each change's flags that differ from the canvas's now. */
@@ -555,6 +564,12 @@ export function messageFor(step: Step, state: State): Change | "unchanged" {
       if (restore.length === 0 && remove.length === 0) return "unchanged";
       return { type: "strokes.swap", restore, remove };
     }
+    case "scale": {
+      if (!state.shapes.has(step.shapeId)) return "unchanged";
+      const items = step.items.filter(({ id }) => itemIn(state, id));
+      const same = items.every((item) => JSON.stringify(measuresNow(state, item)) === JSON.stringify(item));
+      return same ? "unchanged" : { type: "frame.scale", shapeId: step.shapeId, items };
+    }
     case "items": {
       const items = placementsToMake(state, step.items);
       return items.length ? { type: "items.update", items } : "unchanged";
@@ -725,6 +740,10 @@ export function inverse(step: Step, state: State): Step | null {
       return { kind: "strokeDelete", strokeId: step.strokeId };
     case "strokeSwap":
       return { kind: "strokeSwap", restore: step.remove, remove: step.restore };
+    case "scale": {
+      if (!state.shapes.has(step.shapeId)) return null;
+      return { ...step, items: step.items.flatMap((item) => (itemIn(state, item.id) ? [measuresNow(state, item)] : [])) };
+    }
     case "items": {
       // Each item back to where it is now, for the fields the step sets.
       const items: ItemPlacementChange[] = [];
@@ -868,6 +887,10 @@ export function undoFor(msg: Change, state: State): Entry | null {
                           ? "frame colours"
                           : "shape style";
       return step && { step, label };
+    }
+    case "frame.scale": {
+      const step = inverse({ kind: "scale", shapeId: msg.shapeId, items: msg.items }, state);
+      return step && { step, label: "resize frame" };
     }
     case "component.make":
       return { step: { kind: "component", shapeId: msg.shapeId, on: false }, label: "make component" };

@@ -74,7 +74,7 @@ function cleanOwnColours(value: unknown): OwnColoursPatch {
 function inRange(value: unknown, min: number, max: number, what: string, step = 1): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max)
     throw new UserError(`A shape's ${what} must be from ${min} to ${max}.`);
-  return Math.round(value / step) * step;
+  return Math.round(Math.round(value / step) * step * 100) / 100; // 0.1 three times isn't 0.3
 }
 
 /** A path's points: a flat list of numbers, x0, y0, x1, y1, …, 2 to shapePointsMax points, and their handles, 4 for each point, if it
@@ -108,8 +108,8 @@ export function cleanShapePoints(value: unknown, handles?: unknown, others?: unk
 /** A width or height: a box's from 1 to shapeSizeMax; a line's from -shapeSizeMax to shapeSizeMax (it points either way). */
 export function cleanShapeSize(value: unknown, type: ShapeType, what: string): number {
   // To a tenth, as places are, so shapes drawn edge to edge meet.
-  if (type === "path") return Math.round(inRange(value, PATH_SIZE_MIN, LIMITS.shapeSizeMax, what, 0.1) * 10) / 10;
-  return type === "line" ? inRange(value, -LIMITS.shapeSizeMax, LIMITS.shapeSizeMax, what) : inRange(value, 1, LIMITS.shapeSizeMax, what);
+  const min = type === "line" ? -LIMITS.shapeSizeMax : type === "path" ? PATH_SIZE_MIN : 1;
+  return inRange(value, min, LIMITS.shapeSizeMax, what, 0.1);
 }
 
 /** A shape's text: control characters removed (new lines kept), at most shapeTextMax characters. */
@@ -131,7 +131,7 @@ export function cleanLayout(value: unknown): FrameLayout | null {
   if (!LAYOUT_JUSTIFIES.includes(justify as never)) throw new UserError("A frame's layout justifies to the start, center, end, between or stretch.");
   const given = (value as { wrap?: unknown }).wrap;
   if (given !== undefined && typeof given !== "boolean") throw new UserError("A frame's layout wraps or not: true or false.");
-  const space = (v: unknown, what: string) => inRange(v, 0, LIMITS.layoutSpaceMax, `layout's ${what}`);
+  const space = (v: unknown, what: string) => inRange(v, 0, LIMITS.layoutSpaceMax, `layout's ${what}`, 0.1);
   return { direction: direction!, gap: space(gap, "gap"), padding: space(padding, "padding"), align: align!, length: length!, justify: justify!, wrap: wrap! };
 }
 
@@ -167,6 +167,11 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
     if (msg.closed && kind !== "path") throw new UserError("Only a path is closed.");
     fields.closed = msg.closed;
   }
+  if (msg.scales !== undefined) {
+    if (typeof msg.scales !== "boolean") throw new UserError("A frame resizes what's in it or not: true or false.");
+    if (msg.scales && kind !== "frame") throw new UserError("Only a frame resizes what's in it.");
+    fields.scales = msg.scales;
+  }
   if (msg.fill !== undefined) fields.fill = cleanShapeColor(msg.fill, "fill");
   if (msg.fillOpacity !== undefined) {
     // Rounded first: 0.05 may come as a hair less.
@@ -175,11 +180,11 @@ export function cleanShapeFields(msg: Record<string, unknown>, type: ShapeType):
   if (msg.stroke !== undefined) fields.stroke = cleanShapeColor(msg.stroke, "stroke");
   if (msg.strokeWidth !== undefined) {
     // To a tenth: a drawing's lines, made smaller or larger, are any width.
-    fields.strokeWidth = Math.round(inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.1) * 10) / 10;
+    fields.strokeWidth = inRange(msg.strokeWidth, 0, LIMITS.shapeStrokeMax, "stroke width", 0.1);
   }
-  if (msg.radius !== undefined) fields.radius = inRange(msg.radius, 0, LIMITS.shapeRadiusMax, "corner radius");
+  if (msg.radius !== undefined) fields.radius = inRange(msg.radius, 0, LIMITS.shapeRadiusMax, "corner radius", 0.1);
   if (msg.text !== undefined) fields.text = cleanShapeText(msg.text);
-  if (msg.fontSize !== undefined) fields.fontSize = inRange(msg.fontSize, LIMITS.shapeFontMin, LIMITS.shapeFontMax, "font size");
+  if (msg.fontSize !== undefined) fields.fontSize = inRange(msg.fontSize, LIMITS.shapeFontMin, LIMITS.shapeFontMax, "font size", 0.1);
   if (msg.fontWeight !== undefined) {
     if (!SHAPE_FONT_WEIGHTS.includes(msg.fontWeight as never)) throw new UserError("A shape's font weight is 400, 600 or 700.");
     fields.fontWeight = msg.fontWeight as Shape["fontWeight"];
@@ -214,6 +219,7 @@ export function createShape(canvasId: string, author: string, type: ShapeType, f
     strokeName: null,
     textColorName: null,
     layout: null,
+    scales: false,
     ownSizes: null,
     component: false,
     copyOf: null,
@@ -253,6 +259,7 @@ const LOOK = [
   "align",
   "textColor",
   "closed",
+  "scales",
   ...NAME_FIELDS,
 ] as const;
 

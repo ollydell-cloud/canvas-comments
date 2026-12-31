@@ -4,6 +4,7 @@ import {
   type HistoryEntry,
   type HistoryType,
   type ItemPlacementChange,
+  ScaledItem,
   LIMITS,
   type NamedColour,
   type NewItemMessage,
@@ -11,7 +12,17 @@ import {
 } from "../shared/protocol.js";
 import { cleanBrought, withBrought, withoutUnused } from "./colours.js";
 import { cleanFlagChanges, type FlagsChanged, setFlags } from "./flags.js";
-import { cleanItemIds, cleanNewItems, cleanPlacementChanges, forEachItem, type ItemKind, itemMessage, makeEach, updateMessage } from "./items.js";
+import {
+  cleanItemIds,
+  cleanNewItems,
+  cleanPlacementChanges,
+  cleanScaledItems,
+  forEachItem,
+  type ItemKind,
+  itemMessage,
+  makeEach,
+  updateMessage,
+} from "./items.js";
 import { cleanExtractParts, cleanModelFields, cleanModelIds, extractModel, modelSubject, publicModel, type StoredModel } from "./models.js";
 import { restorable } from "./notes.js";
 import type { SharedItems, SharedKind } from "./sharedItems.js";
@@ -39,6 +50,7 @@ const OTHERS = [
   "items.delete",
   "items.restore",
   "frame.layout",
+  "frame.scale",
   "stroke.erase",
   "strokes.swap",
   "model.extract",
@@ -87,6 +99,8 @@ export interface ItemServer<To, Made> {
   carriedWhileLocked(canvas: Canvas, changes: readonly ItemPlacementChange[]): Set<string>;
   /** Puts items back where they were, those that are in the frame, before its layout changes. */
   putBack(frame: StoredShape, places: readonly ItemPlacementChange[], author: string): Promise<void>;
+  /** Gives each of these that's in the frame its new place and measures, `by` times as large, or none if one breaks a rule. */
+  scaleInside(frame: StoredShape, items: readonly ScaledItem[], by: number, author: string): Promise<void>;
   /** To everyone on the canvas; the one who asked gets their answer with it. */
   publish(canvasId: string, change: Extract<ServerMessage, { type: "canvas.upsert" | "strokes.change" | "models.change" }>, to: To): void;
   record(canvasId: string, type: HistoryType, by: string, fields: Partial<HistoryEntry>, at?: string): Promise<void>;
@@ -169,7 +183,24 @@ export async function handleItemMessage<To, Made>(server: ItemServer<To, Made>, 
       const none = msg.items === undefined || (Array.isArray(msg.items) && msg.items.length === 0);
       if (!none) await server.putBack(frame, cleanPlacementChanges(msg.items), author);
       // Its size goes with its layout: one line in the history.
-      await server.shapes.update(frame, { ...fields }, author, to, "size");
+      await server.shapes.update(frame, { ...fields }, author, to, ["size"]);
+      return;
+    }
+    case "frame.scale": {
+      const frame = server.shapes.require(server.requireCanvas(to).id, msg.shapeId);
+      if (frame.type !== "frame") throw new UserError("Only a frame resizes what's in it.");
+      const items = cleanScaledItems(msg.items);
+      const own = items.find((i) => i.id === frame.id);
+      if (!own?.w || !own.h) throw new UserError("Give the frame's own new size too.");
+      await server.scaleInside(
+        frame,
+        items.filter((i) => i !== own),
+        own.w / frame.w,
+        author,
+      );
+      // One line in the history, however many items are in it.
+      const { id: _id, ...fields } = own;
+      await server.shapes.update(frame, fields, author, to, ["edited", "position"]);
       return;
     }
     case "stroke.erase":

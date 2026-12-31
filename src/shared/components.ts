@@ -21,7 +21,7 @@ const fieldsOf = (item: AddedItem["item"]) => item as unknown as Fields;
 /** What a copy's item takes from the component's, besides its place in the frame and its layer. */
 const LOOK: Record<Kind, readonly string[]> = {
   shape:
-    "type w h rotation fill fillOpacity stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout points curves starts closed".split(
+    "type w h rotation fill fillOpacity stroke strokeWidth radius text fontSize fontWeight align textColor fillName strokeName textColorName ownColours layout scales points curves starts closed".split(
       " ",
     ),
   note: ["text", "color"],

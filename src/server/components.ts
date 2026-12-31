@@ -59,6 +59,7 @@ export function editsOf(msg: ClientMessage): Edit[] {
     case "items.delete":
       return ids(msg.itemIds).map((id) => ({ id, gone: true }));
     case "items.update":
+    case "frame.scale":
       return (Array.isArray(msg.items) ? msg.items : []).flatMap((change) => {
         if (!change) return [];
         const { id, ...fields } = change;

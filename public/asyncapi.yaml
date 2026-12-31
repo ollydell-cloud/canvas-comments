@@ -150,6 +150,7 @@ channels:
       colourPut: { $ref: "#/components/messages/colourPut" }
       colourDelete: { $ref: "#/components/messages/colourDelete" }
       frameLayout: { $ref: "#/components/messages/frameLayout" }
+      frameScale: { $ref: "#/components/messages/frameScale" }
       componentMake: { $ref: "#/components/messages/componentMake" }
       componentUnmake: { $ref: "#/components/messages/componentUnmake" }
       componentCopy: { $ref: "#/components/messages/componentCopy" }
@@ -754,6 +755,12 @@ operations:
     title: Give a frame an auto-layout, change it, or take it away
     channel: { $ref: "#/channels/socket" }
     messages: [{ $ref: "#/channels/socket/messages/frameLayout" }]
+    reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
+  receiveFrameScale:
+    action: receive
+    title: Resize a frame with what's in it
+    channel: { $ref: "#/channels/socket" }
+    messages: [{ $ref: "#/channels/socket/messages/frameScale" }]
     reply: { channel: { $ref: "#/channels/socket" }, messages: *shapeAnswers }
   receiveComponentMake:
     action: receive
@@ -2078,6 +2085,7 @@ components:
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
           layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
+          scales: { type: boolean, description: "A frame only: resizing it by hand resizes what's in it too." }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
@@ -2118,6 +2126,7 @@ components:
           h: { $ref: "#/components/schemas/ShapeLength" }
           rotation: { type: number, minimum: -360, maximum: 360, description: Degrees; kept as 0 to 359. }
           fill: { $ref: "#/components/schemas/ShapeColor" }
+          scales: { type: boolean, description: "A frame only: resizing it by hand resizes what's in it too." }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
           starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
@@ -2272,6 +2281,35 @@ components:
                 id: { $ref: "#/components/schemas/Id" }
                 x: { type: number }
                 y: { type: number }
+          requestId: { $ref: "#/components/schemas/RequestId" }
+    frameScale:
+      name: frame.scale
+      title: frame.scale
+      summary: Resize a frame with what's in it, by each item's new place and measures, the frame's own among them. All or none. Answered with the frame's shape.upsert, after one for each item.
+      payload:
+        type: object
+        additionalProperties: false
+        required: [type, shapeId, items]
+        properties:
+          type: { const: frame.scale }
+          shapeId: { $ref: "#/components/schemas/Id" }
+          items:
+            type: array
+            minItems: 1
+            maxItems: 501
+            items:
+              type: object
+              required: [id, x, y]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                x: { type: number }
+                y: { type: number }
+                w: { type: number }
+                h: { type: number }
+                strokeWidth: { type: number, minimum: 0, maximum: 40 }
+                radius: { type: number, minimum: 0, maximum: 1000 }
+                fontSize: { type: number, minimum: 8, maximum: 400 }
+                layout: { $ref: "#/components/schemas/FrameLayout" }
           requestId: { $ref: "#/components/schemas/RequestId" }
     componentMake:
       name: component.make
@@ -3726,11 +3764,12 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, scales, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ShapeType" }
+        scales: { type: boolean, description: "Whether resizing a frame by hand resizes what's in it too; false for other types." }
         points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
         curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
         starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }] }

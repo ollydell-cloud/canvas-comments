@@ -465,7 +465,7 @@ export function canvasBoxes(
   data: McpData,
   canvasId: string,
   template: CanvasSummary["template"],
-): (Box & Pick<LaidItem, "layout" | "follows" | "loose" | "own" | "stretchy" | "holder"> & { id: string; kind: string; frame?: true })[] {
+): (Box & Pick<LaidItem, "layout" | "follows" | "loose" | "own" | "stretchy" | "scales" | "holder"> & { id: string; kind: string; frame?: true })[] {
   const box = (kind: string, i: { id: string } & Box) => ({ id: i.id, kind, x: i.x, y: i.y, w: i.w, h: i.h });
   const boxes = [
     ...data.notes(canvasId).map((n) => box("note", { ...n, w: NOTE_SIZE, h: NOTE_SIZE })),
@@ -478,7 +478,7 @@ export function canvasBoxes(
     ...data.shapes(canvasId).map((s) => ({
       ...box("shape", { id: s.id, ...shapeBox(s) }),
       stretchy: canStretch(s),
-      ...(s.type === "frame" && { frame: true as const, layout: s.layout, own: s.ownSizes }),
+      ...(s.type === "frame" && { frame: true as const, layout: s.layout, own: s.ownSizes, scales: s.scales }),
     })),
     ...data.strokes(canvasId).map((s) => ({ ...box("stroke", s), loose: true })),
     ...Object.values(TEMPLATE_PLACEMENTS[template] ?? {}).map((p) => box("template", p)),

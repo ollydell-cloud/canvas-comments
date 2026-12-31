@@ -1,14 +1,14 @@
 import { flushSync } from "react-dom";
 import { memo, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Shape } from "../../shared/protocol.js";
+import type { ScaledItem, Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem, DrawnPath } from "./items.js";
 import { seeThrough } from "../../shared/colours.js";
 import { drawnOutline, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
-import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
-import { elementsOf, shiftElements } from "./Selection.js";
+import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, scaledTo, turnedTo } from "./shapeGeometry.js";
+import { elementsOf, scaleElements, type ScalingElement, scalingElements, shiftElements } from "./Selection.js";
 import { WorldContext } from "./world.js";
 import { ComponentMark } from "../ComponentButtons.js";
 
@@ -104,12 +104,20 @@ interface LayerProps extends ShapeHandlers {
   contents: ReadonlyMap<string, readonly string[]>;
   /** Moves a frame, and what it holds with it. */
   onMoveFrame: MoveFrame;
+  onScaleFrame: ScaleFrame;
   /** The linked copies that follow a component, by the ids of their items and frames (useComponents.ts). */
   parts: ReadonlyMap<string, Shape>;
   /** The linked copies that can have a width of their own (useLinks()). */
   widths: ReadonlySet<string>;
 }
 
+/** Resizing a frame with what's in it: how large it can get, and what a size makes of everything; null when it's gone. */
+export type ScaleFrame = (id: string) => {
+  limits: { min: number; max: number };
+  /** The items this many times as large, with the frame's top left at (x, y), and how far those go that keep their size. */
+  at: (by: number, x: number, y: number) => { items: ScaledItem[]; moves: ReadonlyMap<string, { dx: number; dy: number }> };
+  send: (items: ScaledItem[]) => Promise<unknown> | null;
+} | null;
 type MoveFrame = (id: string, x: number, y: number) => Promise<unknown> | null;
 
 export function ShapesLayer({
@@ -120,6 +128,7 @@ export function ShapesLayer({
   layers,
   contents,
   onMoveFrame,
+  onScaleFrame,
   preview,
   lockedIds,
   parts,
@@ -140,6 +149,7 @@ export function ShapesLayer({
           reshaping={shape.id === pointsId}
           holds={contents.get(shape.id) ?? EMPTY}
           onMoveFrame={shape.type === "frame" ? onMoveFrame : undefined} // only frames: it changes with every item
+          onScaleFrame={shape.scales ? onScaleFrame : undefined}
           {...rest}
           unnamed={shape.type === "frame" && !shape.text && inFrames.has(shape.id)}
           sizing={!parts.has(shape.id) ? "all" : widths.has(shape.id) ? "width" : "none"}
@@ -161,6 +171,8 @@ interface ViewProps extends ShapeHandlers {
   /** A frame's contents, by id. */
   holds: readonly string[];
   onMoveFrame?: MoveFrame;
+  /** Only for a frame that resizes what's in it. */
+  onScaleFrame?: ScaleFrame;
   /** A frame without a name, in another: only says it's a frame while it's selected, or it would cover what's above it. */
   unnamed: boolean;
   preview: ShapePreview | null;
@@ -174,6 +186,9 @@ interface ViewProps extends ShapeHandlers {
 
 /** The right side's: a linked copy with a width of its own stays where it is. */
 const WIDTH_HANDLES = BOX_HANDLES.filter((h) => h.dx === 1 && h.dy === 0);
+
+/** A frame that resizes what's in it keeps its shape. */
+const CORNERS = BOX_HANDLES.filter((h) => h.dx !== 0 && h.dy !== 0);
 
 /** While dragged, resized or turned: what's shown until the server has the change. */
 type Pending = Pick<Shape, "x" | "y" | "w" | "h"> | Pick<Shape, "rotation">;
@@ -189,6 +204,7 @@ const ShapeView = memo(function ShapeView({
   reshaping,
   holds,
   onMoveFrame,
+  onScaleFrame,
   preview,
   onEdit,
   tool,
@@ -258,16 +274,29 @@ const ShapeView = memo(function ShapeView({
 
   // A handle: a box's side or corner (Shift keeps its shape), the one that turns it (Shift for steps), or one end of a line.
   const handle = useRef<{ start: { x: number; y: number }; which: Grip; result: Pending | null } | null>(null);
+  /** The same for a corner of a frame that resizes what's in it. */
+  const scaling = useRef<{ frame: NonNullable<ReturnType<ScaleFrame>>; elements: ScalingElement[]; items: ScaledItem[] | null } | null>(null);
   const onHandleDown = (e: React.PointerEvent<HTMLDivElement>, which: Grip) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     handle.current = { start: world.toWorld(e.clientX, e.clientY), which, result: null };
+    const frame = onScaleFrame?.(shape.id);
+    scaling.current = frame ? { frame, elements: scalingElements(holds), items: null } : null;
   };
   const onHandleMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const h = handle.current;
     if (!h) return;
     const at = world.toWorld(e.clientX, e.clientY);
+    const s = scaling.current;
+    if (s && typeof h.which === "object") {
+      const { by, ...to } = scaledTo(shape, h.which, at.x - h.start.x, at.y - h.start.y, s.frame.limits);
+      const { items, moves } = s.frame.at(by, to.x, to.y);
+      s.items = by === 1 ? null : items;
+      setPending(to);
+      scaleElements(s.elements, { by, x: h.which.dx < 0 ? shape.x + shape.w : shape.x, y: h.which.dy < 0 ? shape.y + shape.h : shape.y, moves });
+      return;
+    }
     h.result =
       h.which === "start" || h.which === "end"
         ? moveLineEnd(shape, h.which === "end", at.x, at.y)
@@ -279,6 +308,17 @@ const ShapeView = memo(function ShapeView({
   const onHandleUp = () => {
     const h = handle.current;
     handle.current = null;
+    const s = scaling.current;
+    scaling.current = null;
+    if (s) {
+      const settle = () => {
+        flushSync(() => setPending(null)); // the new sizes are drawn first, so nothing jumps back
+        scaleElements(s.elements, null);
+      };
+      const sent = s.items && s.frame.send(s.items);
+      if (!sent) return settle();
+      return void sent.then(settle, settle);
+    }
     if (!h?.result) return;
     if ("rotation" in h.result) return send(h.result);
     const { x, y, w, h: height } = h.result;
@@ -437,7 +477,7 @@ const ShapeView = memo(function ShapeView({
                 onPointerCancel={onHandleUp}
               />
             ))
-          : (sizing === "width" ? WIDTH_HANDLES : BOX_HANDLES).map((h) => (
+          : (sizing === "width" ? WIDTH_HANDLES : onScaleFrame ? CORNERS : BOX_HANDLES).map((h) => (
               <div
                 key={`${h.dx},${h.dy}`}
                 data-handle

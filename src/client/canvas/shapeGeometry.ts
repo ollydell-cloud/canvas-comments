@@ -65,6 +65,17 @@ export function resizeBox(box: Box, handle: Handle, ax: number, ay: number, min:
 }
 
 /**
+ * How many times larger a box is after dragging one of its corners by (ax, ay), within `limits`, and where its top left
+ * goes: the corner opposite stays, and so does its shape.
+ */
+export function scaledTo(box: Box, handle: Handle, ax: number, ay: number, limits: { min: number; max: number }): Box & { by: number } {
+  const wanted = Math.max((box.w + ax * handle.dx) / box.w, (box.h + ay * handle.dy) / box.h);
+  const by = Math.min(limits.max, Math.max(limits.min, wanted));
+  const [w, h] = [box.w * by, box.h * by];
+  return { by, x: round(handle.dx < 0 ? box.x + box.w - w : box.x), y: round(handle.dy < 0 ? box.y + box.h - h : box.y), w: round(w), h: round(h) };
+}
+
+/**
  * The box, turned by `rotation` degrees about its middle, after dragging `handle` by (ax, ay) world
  * units: as resizeBox() in the box's own frame, moved so that the side or corner opposite stays where
  * it is on the canvas (the middle it turns about has moved).

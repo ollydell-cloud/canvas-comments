@@ -1091,6 +1091,7 @@ const LIMITED: Partial<Record<ClientMessage["type"], Kind>> = {
   "items.restore": "notes",
   "items.flags": "notes",
   "frame.layout": "notes",
+  "frame.scale": "notes", // one, however many items are in it
   "colour.put": "notes", // sent when a colour being tried out rests
   "colour.delete": "notes",
   "component.make": "notes",
@@ -2158,7 +2159,7 @@ const boxesWith = (items: readonly McpItem[]): LaidItem[] =>
         frame,
         loose: f.kind === "stroke",
         stretchy: shape !== null && canStretch(shape),
-        ...(frame && { layout: shape.layout, own: shape.ownSizes }),
+        ...(frame && { layout: shape.layout, own: shape.ownSizes, scales: shape.scales }),
       };
     }),
     items.flatMap((f) => (f.kind === "shape" ? [f.item] : [])),
@@ -2402,7 +2403,12 @@ const laidItem = (f: McpItem): LaidItem => ({
   id: f.item.id,
   ...boxOf(f),
   frame: f.kind === "shape" && f.item.type === "frame",
-  ...(f.kind === "shape" && { stretchy: canStretch(f.item), layout: f.item.type === "frame" ? f.item.layout : null, own: f.item.ownSizes }),
+  ...(f.kind === "shape" && {
+    stretchy: canStretch(f.item),
+    layout: f.item.type === "frame" ? f.item.layout : null,
+    own: f.item.ownSizes,
+    scales: f.item.scales,
+  }),
 });
 
 /** The message that would add an assistant's new item from the app, with the defaults the item tools give what's left out. */
@@ -4306,6 +4312,28 @@ const ITEM_SERVER: ItemServer<Asker, McpItem> = {
         await layoutRun.run({ steps: null, laying: true, shown: [], links: new Set() }, () => applyItemChanges(author, found, { x, y }));
     }
   },
+  async scaleInside(frame, items, by, author) {
+    const inside = new Set(frameContents(framedItems(frame.canvasId)).get(frame.id));
+    const found = items.flatMap(({ id, ...fields }) => {
+      const item = inside.has(id) ? mcpItem(frame.canvasId, id) : undefined;
+      return item ? [{ item, fields }] : [];
+    });
+    // Tried on copies first, so one that's refused leaves everything as it was.
+    for (const { item, fields } of found) SHARED[item.kind].check(item.item, fields, author);
+    // What a layout stretches gets a size of its own back when it's taken out: that's as many times larger.
+    const larger = (sizes: StoredShape["ownSizes"]) =>
+      sizes &&
+      Object.fromEntries(
+        Object.entries(sizes).map(([id, { w, h }]) => [id, { ...(w !== undefined && { w: tenth(w * by) }), ...(h !== undefined && { h: tenth(h * by) }) }]),
+      );
+    frame.ownSizes = larger(frame.ownSizes);
+    await layoutRun.run({ steps: null, laying: true, shown: [], links: new Set() }, async () => {
+      for (const { item, fields } of found) {
+        if (item.kind === "shape") item.item.ownSizes = larger(item.item.ownSizes);
+        await SHARED[item.kind].update(item.item, fields, author);
+      }
+    });
+  },
   publish(canvasId, change, to) {
     if (change.type === "canvas.upsert") publish(to.ws, canvasId, change, to.requestId);
     else ITEM_OUTLET.publish(canvasId, change, to);
@@ -4616,7 +4644,7 @@ wss.on("connection", (ws, req) => {
       const [canvasId, author] = [rooms.get(ws), authors.get(ws)];
       const change = () => (canvasId && author && CHANGES_ITEMS.test(msg.type) ? withLayouts(author, canvasId, () => handle(ws, msg)) : handle(ws, msg));
       // Several items at once are one write.
-      await (msg.type.startsWith("items.") ? savingOnce(change) : change());
+      await (msg.type.startsWith("items.") || msg.type === "frame.scale" ? savingOnce(change) : change());
       if (requestId && !answers.has(requestId)) send(ws, { type: "ok", requestId });
     } catch (err) {
       if (err instanceof UserError) return fail(err.message);
