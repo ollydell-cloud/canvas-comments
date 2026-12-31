@@ -1,3 +1,4 @@
+import { filterPixels, readFilter } from "../shared/colourFilter.js";
 import type { PageColour } from "../shared/pageColours.js";
 import { type PageItem, pageItems, type PictureCut } from "../shared/pageItems.js";
 import { IMAGE_FILE, LIMITS, type NewItemMessage } from "../shared/protocol.js";
@@ -93,14 +94,42 @@ function message(item: PageItem, dx: number, dy: number, files: ReadonlyMap<stri
   return { type: "image.create", ...place, file: kept.file, name: item.name.slice(0, LIMITS.imageNameMax) };
 }
 
-/** Has the server keep a picture, cut to what shows of it. */
-async function keep(source: PageSource, { x, y, w, h, cut }: PagePictureItem): Promise<Kept> {
+/** Has the server keep a picture, cut to what shows of it, in the colours the page gives it. */
+async function keep(source: PageSource, item: PagePictureItem): Promise<Kept> {
+  const { file, blob, isCut } = await found(source, item);
+  if (!source.filter && !source.ink) return { file: file ?? (await send(blob!)), isCut };
+  return { file: await send(await painted(blob ?? (await (await fetch(`/api/images/${file}`)).blob()), source)), isCut };
+}
+
+/** A picture in other colours: only its outline in one (`ink`), then the page's filters. */
+async function painted(blob: Blob, { ink, filter }: Pick<PageSource, "ink" | "filter">): Promise<Blob> {
+  // Drawn by way of prepareImage() first, which can open a drawing (SVG), and makes a large one smaller.
+  const img = await createImageBitmap((await prepareImage(blob)).blob);
+  const canvas = new OffscreenCanvas(img.width, img.height);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(img, 0, 0);
+  if (ink) {
+    const [r, g, b, a] = ink;
+    ctx.globalCompositeOperation = "source-in";
+    ctx.fillStyle = `rgb(${r} ${g} ${b} / ${a})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  const steps = readFilter(filter ?? "");
+  if (steps.length > 0) {
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    filterPixels(pixels.data, steps);
+    ctx.putImageData(pixels, 0, 0);
+  }
+  return canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+}
+
+/** A picture, cut to what shows of it: on the server already (`file`), or still to be sent. */
+async function found(source: PageSource, { x, y, w, h, cut }: PagePictureItem): Promise<{ file?: string; blob?: Blob; isCut: boolean }> {
   const part = cut && { ...cut, x: x - cut.whole.x, y: y - cut.whole.y, w, h };
   /** A drawing's code, as a picture of the size it's shown at. */
-  const keepDrawing = async (svg: string, how?: "slice" | "meet"): Promise<Kept> => {
+  const keepDrawing = async (svg: string, how?: "slice" | "meet") => {
     const { blob } = await prepareImage(new Blob([how ? sized(svg, cut?.whole ?? { w, h }, how) : svg], { type: "image/svg+xml" }));
-    const made = await cropped(blob, undefined, part);
-    return { file: await send(made.blob), isCut: made.isCut };
+    return cropped(blob, undefined, part);
   };
   if ("svg" in source) return keepDrawing(source.svg);
   const { url, crop, fits } = source;
@@ -108,19 +137,18 @@ async function keep(source: PageSource, { x, y, w, h, cut }: PagePictureItem): P
   if (url.startsWith("data:")) {
     const whole = await (await fetch(url)).blob();
     if (whole.type.startsWith("image/svg+xml")) return keepDrawing(await whole.text(), how);
-    const { blob, isCut } = await cropped(whole, crop, part);
-    return { file: await send(blob), isCut };
+    return cropped(whole, crop, part);
   }
   // One of this app's own, as in a page an assistant was given.
   const own = new URL(url);
   const known = own.origin === location.origin ? /^\/api\/images\/([^/]+)$/.exec(own.pathname)?.[1] : undefined;
-  const found = known && IMAGE_FILE.test(known) ? { file: known } : await fetched(url);
-  if ("svg" in found) return keepDrawing(found.svg, how);
-  const { file } = found;
+  const got = known && IMAGE_FILE.test(known) ? { file: known } : await fetched(url);
+  if ("svg" in got) return keepDrawing(got.svg, how);
+  const { file } = got;
   if (!crop && !part) return { file, isCut: false };
   const whole = await (await fetch(`/api/images/${file}`)).blob();
   const { blob, isCut } = await cropped(whole, crop, part);
-  return { file: blob === whole ? file : await send(blob), isCut };
+  return blob === whole ? { file, isCut } : { blob, isCut };
 }
 
 const send = async (blob: Blob) => uploadImage((await prepareImage(blob)).blob, "canvas-file");

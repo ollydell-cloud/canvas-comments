@@ -107,6 +107,9 @@ interface Made {
 const size = (n: number) => clamp(Math.round(n), 1, LIMITS.shapeSizeMax);
 const pictureSize = (n: number) => clamp(Math.round(n), LIMITS.imageSizeMin, LIMITS.imageSizeMax);
 
+/** A width as a whole number that it fits in: a hair too narrow, and a text's last letters go to a new line. A browser's own are in 64ths. */
+const widthFor = (w: number) => Math.ceil(w - 0.01);
+
 /** The nearest of the weights a canvas has. */
 export const weightOf = (weight: number): Shape["fontWeight"] => (weight >= 650 ? 700 : weight >= 500 ? 600 : 400);
 
@@ -125,9 +128,9 @@ function textItem(t: PageText): Made {
   const fields = textFields(t);
   // Its lines may be closer on the page than on a canvas, which would cut them off.
   const h = Math.max(size(t.h), Math.ceil(t.lines * fields.fontSize! * LINE));
-  // Rounded up: a hair too narrow, and its last word goes to a new line.
-  const w = clamp(Math.ceil(t.w - 0.05), 1, LIMITS.shapeSizeMax);
-  return { item: { kind: "shape", x: tenth(t.x), y: tenth(t.y - (h - size(t.h)) / 2), w, h, fields: { type: "text", ...fields } }, kids: [] };
+  const w = clamp(widthFor(t.w), 1, LIMITS.shapeSizeMax);
+  const item = { kind: "shape" as const, x: tenth(t.x), y: tenth(t.y - (h - size(t.h)) / 2), w, h, fields: { type: "text" as const, ...fields } };
+  return { item, kids: [] };
 }
 
 const outline = (b: PageBox): ShapeFieldsInput => ({
@@ -141,6 +144,7 @@ function boxWithText(b: PageBox, t: PageText): Made | null {
   const edge = BOX_PADDING + (b.line?.width ?? 0);
   if (!near(t.y - b.y, b.y + b.h - t.y - t.h)) return null;
   if (b.w - 2 * edge < t.longest - 0.05) return null;
+  const w = Math.max(size(b.w), widthFor(t.longest + 2 * edge));
   let align: Shape["align"];
   if (near(left, edge) && near(right, edge)) align = t.align;
   else if (near(left, right) && (t.align === "center" || (t.lines === 1 && t.longest >= t.w - NEAR))) align = "center";
@@ -149,6 +153,7 @@ function boxWithText(b: PageBox, t: PageText): Made | null {
     item: {
       kind: "shape",
       ...boxOf(b),
+      w,
       fields: { type: b.round ? "ellipse" : "rect", ...fillOf(b), ...outline(b), radius: radiusOf(b), ...textFields(t), rotation: b.rotation, align },
     },
     kids: [],

@@ -8,7 +8,7 @@ const LOAD_MS = 12_000;
 export async function inHiddenFrame<T>(
   doc: Document,
   width: number,
-  read: (doc: Document, view: Window & typeof globalThis, frame: HTMLIFrameElement) => T,
+  read: (doc: Document, view: Window & typeof globalThis, frame: HTMLIFrameElement) => T | Promise<T>,
 ): Promise<T> {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-same-origin");
@@ -25,7 +25,7 @@ export async function inHiddenFrame<T>(
     await loaded;
     const [inner, view] = [frame.contentDocument, frame.contentWindow];
     if (!inner?.body || !view) throw new Error("That page couldn't be opened.");
-    return read(inner, view as Window & typeof globalThis, frame);
+    return await read(inner, view as Window & typeof globalThis, frame);
   } finally {
     frame.remove();
   }

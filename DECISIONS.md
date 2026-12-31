@@ -2310,6 +2310,20 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people want to change a page's logo as shapes, as they can with an SVG file.
 
+### 190. What a canvas can't draw of a web page's colours is mixed, or painted into its pictures
+
+**Decision:** When a web page is added, a gradient that a canvas doesn't have becomes one colour: all of it, averaged as the browser paints it. Colour filters, masks and see-through pictures are painted into the picture before it's uploaded.
+
+**Why:**
+- **The first colour was often wrong.** React's light grey sections start dark, outside what's seen. A small glow filled its whole box.
+- **The browser knows best.** Working out round, turning and layered gradients ourselves would be a lot of code, and still miss new kinds.
+- **Logos and icons are what people notice.** Logos that a site turns white stayed black on dark, and icons were plain squares.
+- **Filters are worked out by hand,** as Safari's canvas has none. They came out the same as Chrome's in 60 tries, to within 1 of 255.
+
+**Cost:** a white logo is a white picture on the canvas: its own colours are gone. Mixing colours that are far apart can give a dull one. Each icon is a picture, and a canvas holds 200.
+
+**Revisit when:** a shape can have a fade of several colours, or people run out of pictures.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

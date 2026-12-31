@@ -215,7 +215,7 @@ body{margin:0;overflow-x:hidden;background:#fff}div,img{position:absolute;box-si
 <div style="left:20px;top:1100px;width:60px;height:60px;background:#0ff"></div></div>`;
 
 /** Adds a page, and says where the canvas doesn't look as the page does, of places 16 apart in its top left. */
-async function differences(page: Page, code: string, name: string, pictures: number): Promise<string[]> {
+async function differences(page: Page, code: string, name: string, pictures: number, most = 60): Promise<string[]> {
   const places = Array.from({ length: 47 }, (_, i) => 5.5 + i * 16).flatMap((x) => Array.from({ length: 20 }, (_, j) => ({ x, y: 2.5 + j * 16 })));
   const plain = await page.context().newPage();
   await plain.setViewportSize({ width: 1280, height: 900 });
@@ -247,7 +247,7 @@ async function differences(page: Page, code: string, name: string, pictures: num
     page,
     places.map((p) => ({ x: x + p.x, y: y + p.y })),
   );
-  const far = (a: Colour, b: Colour) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!))) > 60;
+  const far = (a: Colour, b: Colour) => Math.max(...a.map((v, i) => Math.abs(v - b[i]!))) > most;
   return places.flatMap((p, i) => (far(wanted[i]!, canvas[i]!) ? [`${p.x},${p.y}: ${wanted[i]} and ${canvas[i]}`] : []));
 }
 
@@ -300,4 +300,92 @@ it("a page with drawings, and things behind and on top of others, looks the same
   const { items } = (await (await fetch(`${app.server.url}/api/canvases/${canvasId}/file`)).json()) as { items: { clips?: boolean; stroke?: string }[] };
   expect(items[0]!.clips).toBe(true);
   expect(items.filter((i) => i.stroke === "#0000ff")).toHaveLength(1);
+});
+
+/** The shapes someone was told of, the page's frame first: a canvas's file can't be asked for this often. */
+const shapesFor = (person: Awaited<ReturnType<typeof app.server.person>>) =>
+  person.messages.flatMap((m) => (m.type === "items.added" ? m.items : [])).flatMap((i) => (i.kind === "shape" ? [i.item] : []));
+
+/** Logos made white by a filter, on them or on what they're in, icons that are a mask, words with a fade in them, and backgrounds of several colours. */
+const INKS = (photo: string) => {
+  const drawing = (path: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="${path}"/></svg>`)}`;
+  const [left, whole] = [drawing("M0 0h12v24H0z"), drawing("M0 0h24v24H0z")];
+  return `<!doctype html><title>Inks</title><style>body{margin:0;height:900px;background:#111;color:#fff}body>*{position:absolute;box-sizing:border-box}img,svg{display:block}</style>
+<img src="${left}" style="left:20px;top:20px;width:80px;height:80px;filter:brightness(0) invert(1)">
+<div style="left:120px;top:20px;filter:invert(1)"><img src="${left}" style="width:80px;height:80px;opacity:.5;filter:brightness(0)"></div>
+<img src="${photo}" style="left:220px;top:20px;width:120px;height:80px;object-fit:cover;filter:hue-rotate(120deg)">
+<div style="left:360px;top:20px;opacity:.5"><svg width="80" height="80" viewBox="0 0 2 2" style="opacity:.5"><path fill="#fff" d="M0 0h1v2H0z"/></svg></div>
+<i style="left:460px;top:20px;width:80px;height:80px;background:#0f0;mask:url('${left}') center/contain no-repeat"></i>
+<i style="left:560px;top:20px;width:80px;height:80px;background:#ff0;mask:url('${whole}');filter:invert(1)"></i>
+<h1 style="left:20px;top:120px;margin:0;font-size:40px;background:linear-gradient(90deg,#f00,#00f);background-clip:text;color:transparent">Get <b>started</b></h1>
+<p style="left:320px;top:120px;margin:0;font-size:40px;-webkit-text-fill-color:#0f0">Green</p>
+<div style="left:20px;top:220px;width:200px;height:80px;background:conic-gradient(from 90deg at -10% 100%,#808080 0deg,#808080 90deg,#fff 360deg)"></div>
+<div style="left:240px;top:220px;width:200px;height:80px;background:radial-gradient(circle,#f00 10%,transparent 10%)"></div>
+<div style="left:460px;top:220px;width:200px;height:80px;background:linear-gradient(90deg,#f00,#0f0,#00f)"></div>`;
+};
+
+it("a page's logos, icons and words get the colours its filters, masks and fades give them", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const olga = await app.server.person("Olga", canvasId);
+  const page = await app.open("Ada", `/c/${canvasId}`, { viewport: { width: 1300, height: 900 } });
+  await isLive(page);
+  const photo = await page.evaluate<string>(
+    `(() => { const c = document.createElement("canvas"); c.width = 120; c.height = 80; const g = c.getContext("2d"); g.fillStyle = "#f00"; g.fillRect(0, 0, 120, 80); return c.toDataURL("image/jpeg", 1); })()`,
+  );
+  // Only the pictures are the same everywhere: the words and backgrounds below have one colour here.
+  const off = (await differences(page, INKS(photo), "Inks", 6, 25)).filter((place) => Number(/,([\d.]+):/.exec(place)![1]) < 110);
+  expect(off.length, off.join(" ")).toBeLessThan(3);
+  const items = shapesFor(olga);
+  const [frame] = items;
+  const parts = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  const near = (hex: string | null | undefined, wanted: number[]) =>
+    parts(hex!).forEach((v, i) => expect(Math.abs(v - wanted[i]!), `${hex} and ${wanted}`).toBeLessThan(12));
+  const words = items.find((i) => i.text === "Get started")!;
+  near(words.textColor, [128, 0, 128]);
+  expect(items.filter((i) => i.type !== "text" && Math.abs(i.y - words.y) < 20)).toEqual([]); // no box behind them
+  expect(items.find((i) => i.text === "Green")!.textColor).toBe("#00ff00");
+  const at = (x: number) => items.find((i) => i.y === frame!.y + 220 && i.x === frame!.x + x);
+  // What shows of the turn is its lighter part, not the grey it starts with.
+  expect(Math.min(...parts(at(20)!.fill!))).toBeGreaterThan(210);
+  // A dot in the middle doesn't colour all of its box.
+  expect(at(240)).toBeUndefined();
+  near(at(460)!.fill, [64, 128, 64]);
+});
+
+it("a page's words break their lines where they do on the page", async () => {
+  const canvasId = await app.server.canvas("Olga");
+  const olga = await app.server.person("Olga", canvasId);
+  const page = await app.open("Ada", `/c/${canvasId}`);
+  await isLive(page);
+  const words = "Blog Discover Docs Pricing Menu Sale Team About Help Themes Guide Plugins Search Community Resources Enterprise Library Terms".split(" ");
+  // As in a menu, as buttons, and as a column of links that's as wide as its longest.
+  const sizes = [13, 14, 14.4, 15.5, 16, 17.6];
+  const code = `<!doctype html><title>Words</title><style>body{margin:0;background:#fff}nav{display:flex;gap:10.3px;padding:9.7px}ul{display:inline-block;list-style:none;margin:0;padding:10px;background:#eee}
+nav b{background:#ddf;padding:4px 8px;border-radius:6px}</style>${sizes
+    .map(
+      (size) =>
+        `<nav style="font-size:${size}px">${words.map((w) => `<a>${w}</a>`).join("")}</nav><nav style="font-size:${size}px">${words
+          .slice(0, 9)
+          .map((w) => `<b>${w}</b>`)
+          .join("")}</nav>${words.map((w) => `<ul style="font-size:${size}px"><li>${w}</li><li>A</li></ul>`).join("")}`,
+    )
+    .join("")}`;
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: "Add a web page…" }).click();
+  await page.getByLabel("Or paste its HTML").fill(code);
+  await page.getByRole("button", { name: "Add page" }).click();
+  await shows(page.getByRole("img", { name: "Frame: Words" }));
+  await page.getByRole("button", { name: "Fit" }).click();
+  const items = shapesFor(olga);
+  const texts = items.filter((i) => i.text && i.type !== "frame" && i.text !== "A");
+  expect(texts.length).toBe(sizes.length * (words.length * 2 + 9));
+  const cut = await page.evaluate<string[]>(`${JSON.stringify(texts)}.flatMap((i) => {
+    const s = document.createElement("span");
+    s.style.cssText = "position:absolute;white-space:nowrap;font:" + i.fontWeight + " " + i.fontSize + "px/1.25 " + getComputedStyle(document.body).fontFamily;
+    s.textContent = i.text; document.body.append(s);
+    const w = s.getBoundingClientRect().width; s.remove();
+    return w > i.w - (i.type === "text" ? 0 : 16) + 0.001 ? [i.text + " " + w + " in " + i.w] : [];
+  })`);
+  expect(cut).toEqual([]);
 });

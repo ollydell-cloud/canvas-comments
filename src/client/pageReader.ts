@@ -5,7 +5,9 @@ import { joined } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
 import { readPath } from "../shared/svgPath.js";
 import { readFade, turnedRound, type Way, wayThrough } from "../shared/fade.js";
+import { readFilter } from "../shared/colourFilter.js";
 import { colourReader, hex, type Rgba } from "./colourReader.js";
+import { isPainted, middleOf } from "./gradientPainter.js";
 import { inHiddenFrame } from "./hiddenFrame.js";
 
 /**
@@ -14,12 +16,16 @@ import { inHiddenFrame } from "./hiddenFrame.js";
  * What it finds becomes items in shared/pageItems.ts. See docs-site/docs/technical/canvas.md, Web pages.
  */
 
-/** A picture on the page, still to be kept by the server: at an address, or a drawing (SVG) as code. `crop`: only the middle of it shows, in a box of this shape. */
 /**
- * `crop`: only what shows of it when it fills a box of this shape; `fits`: it's a background that doesn't, which only matters for a
- * drawing; `size`: a drawing's, which is made into a picture for each size it's shown at.
+ * A picture on the page, still to be kept by the server: at an address, or a drawing (SVG) as code. `crop`: only what shows of it
+ * when it fills a box of this shape; `fits`: it's a background that doesn't, which only matters for a drawing; `size`: a drawing's,
+ * which is made into a picture for each size it's shown at. `filter`: the page's colour filters on it, as CSS; `ink`: only its
+ * outline is used, in this colour (a CSS mask).
  */
-export type PageSource = { url: string; crop?: { w: number; h: number }; fits?: true; size?: { w: number; h: number } } | { svg: string };
+export type PageSource = ({ url: string; crop?: { w: number; h: number }; fits?: true; size?: { w: number; h: number } } | { svg: string }) & {
+  filter?: string;
+  ink?: Rgba;
+};
 /** A link that says it's a drawing. */
 const DRAWING_LINK = /^data:image\/svg|\.svgz?(?:[?#]|$)/i;
 
@@ -34,6 +40,8 @@ export interface ReadPage {
 const ELEMENTS_MAX = 20_000;
 /** The most of a page's variables looked at for its colours' names. */
 const VARIABLES_MAX = 300;
+/** The most backgrounds painted to see what colour they are on the whole; the rest are the colour they start with. */
+const PAINTED_MAX = 300;
 /** A window no wider than this is a phone's, and stays so; and the widest a page can ask for. */
 const PHONE = 640;
 const WIDEST = 8000;
@@ -103,6 +111,12 @@ class Reader {
   private readonly uses: Use[] = [];
   /** What the page puts behind other things, in the stacking context being read. */
   private low: { z: number; nodes: PageNode[] }[] = [];
+  /** The colour filters on what's being read, its own first, as CSS. */
+  private filter = "";
+  /** The colours of backgrounds that aren't plain, on the whole. */
+  private readonly middles = new Map<Element, Rgba>();
+  /** Elements whose background only shows in their words. */
+  private readonly inked = new Set<Element>();
   /** List items whose bullet or number is in their text already. */
   private readonly marked = new Set<Element>();
 
@@ -112,20 +126,26 @@ class Reader {
     private readonly width: number,
   ) {}
 
-  read(): ReadPage {
+  async read(): Promise<ReadPage> {
     const { doc } = this;
     const weights: [HTMLElement, number][] = [];
+    const sizes: [HTMLElement, number][] = [];
     for (const el of doc.body.querySelectorAll<HTMLElement>("*")) {
       const css = this.style(el);
       if (ICON_FONT.test(css.fontFamily)) this.icons.add(el);
       const weight = Number(css.fontWeight);
       if (el.style && weight !== weightOf(weight)) weights.push([el, weightOf(weight)]);
+      // A canvas's text is a whole number high.
+      const size = parseFloat(css.fontSize);
+      if (el.style && size >= 8 && size !== Math.round(size)) sizes.push([el, Math.round(size)]);
     }
     // Text is measured as a canvas will show it.
     for (const [el, weight] of weights) el.style.setProperty("font-weight", `${weight}`, "important");
+    for (const [el, size] of sizes) el.style.setProperty("font-size", `${size}px`, "important");
     const font = doc.createElement("style");
     font.textContent = `* { font-family: ${getComputedStyle(document.body).fontFamily} !important; letter-spacing: normal !important; word-spacing: normal !important; text-wrap: wrap !important; }`;
     doc.head.append(font);
+    await this.paintBackgrounds();
 
     const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
     const [html, body] = [this.style(doc.documentElement), this.style(doc.body)];
@@ -138,6 +158,34 @@ class Reader {
     for (const k of kids) if (k.kind === "box" && k.fill === hex(fill)) k.fill = null;
     const name = (doc.title || doc.querySelector("h1")?.textContent || "").replace(/\s+/g, " ").trim() || "Web page";
     return { name, sources: this.sources, page: { ...box(all), fill: hex(fill), kids }, colours: this.named() };
+  }
+
+  /** Finds the colours of the backgrounds that aren't one a canvas has. */
+  private async paintBackgrounds(): Promise<void> {
+    const painted: [Element, CSSStyleDeclaration, DOMRect][] = [];
+    for (const el of this.doc.body.querySelectorAll("*")) {
+      const css = this.style(el);
+      if (css.backgroundImage === "none") continue;
+      if (/\btext\b/.test(css.backgroundClip)) this.inked.add(el);
+      const at = el.getBoundingClientRect();
+      if (isPainted(css.backgroundImage) && (this.inked.has(el) || !readFade(css.backgroundImage, at.width, at.height))) painted.push([el, css, at]);
+    }
+    const found = await Promise.all(
+      painted.slice(0, PAINTED_MAX).map(async ([el, css, at]) => [el, await middleOf(css, Math.round(at.width), Math.round(at.height))] as const),
+    );
+    for (const [el, colour] of found) if (colour) this.middles.set(el, colour);
+  }
+
+  /** The colour words are drawn in: their own, or the background that shows in them. `is`: whose it is, if it's a colour of the page's. */
+  private inkOf(el: Element, css: CSSStyleDeclaration): { colour: Rgba; is: boolean } {
+    const own = css.webkitTextFillColor || css.color;
+    const colour = this.colour(own);
+    if (colour[3] < 0.5)
+      for (let from: Element | null = el; from; from = from.parentElement) {
+        const shows = this.inked.has(from) && this.middles.get(from);
+        if (shows) return { colour: shows, is: false };
+      }
+    return { colour, is: own === css.color };
   }
 
   /** Notes where a colour that's seen comes from. */
@@ -223,7 +271,10 @@ class Reader {
     return this.view.getComputedStyle(el);
   }
 
-  private source(source: PageSource): number {
+  /** `solid`: how see-through it is, all told. */
+  private source(of: PageSource, solid: number): number {
+    const filter = `${this.filter}${solid < 0.99 ? ` opacity(${Math.round(solid * 100) / 100})` : ""}`.trim();
+    const source: PageSource = { ...of, ...(filter && { filter }) };
     const same = JSON.stringify(source);
     const at = this.sources.findIndex((s) => JSON.stringify(s) === same);
     return at >= 0 ? at : this.sources.push(source) - 1;
@@ -234,6 +285,15 @@ class Reader {
    * element it can't be lower than, its stacking context.
    */
   private element(el: Element, behind: Rgb | null, solid: number, clip: Rect): PageNode[] {
+    const outer = this.filter;
+    const { filter } = this.style(el);
+    if (readFilter(filter).length > 0) this.filter = `${filter} ${outer}`;
+    const nodes = this.inOwnContext(el, behind, solid, clip);
+    this.filter = outer;
+    return nodes;
+  }
+
+  private inOwnContext(el: Element, behind: Rgb | null, solid: number, clip: Rect): PageNode[] {
     const css = this.style(el);
     const z = levelOf(css, el.parentElement && this.style(el.parentElement));
     if (el !== this.doc.body && z === null && !isContext(css)) return this.inOrder(el, behind, solid, clip);
@@ -273,6 +333,9 @@ class Reader {
     if (REPLACED.has(tag)) return shows ? this.replaced(el, tag, css, at, behind, solid, rotation) : [];
     if (css.display === "contents") return this.content(el, css, at, behind, solid, clip, false, 0).kids;
 
+    const mask = shows ? this.maskIn(el, css, at, solid) : null;
+    if (mask) return [mask];
+
     // The body's is the window's: it cuts nothing off, however low the body is.
     const cuts = el !== this.doc.body && (css.overflowX !== "visible" || css.overflowY !== "visible");
     if (cuts || css.clipPath !== "none") {
@@ -290,31 +353,37 @@ class Reader {
     let clear = fill && solid === 1 && own[3] >= 0.05 && own[3] <= 0.95 ? { color: hex(own), opacity: Math.round(own[3] * 100) / 100 } : undefined;
     let fade: PageFade | undefined;
     let onPicture = behind === null && (fill === null || clear !== undefined);
-    if (shows && css.backgroundImage !== "none") {
+    if (this.inked.has(el)) [fill, clear] = [null, undefined];
+    else if (shows && css.backgroundImage !== "none") {
       const link = /url\("((?:[^"\\]|\\.)*)"\)/.exec(css.backgroundImage)?.[1]?.replace(/\\(.)/g, "$1");
       const first = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}/i.exec(css.backgroundImage)?.[0];
       if (link && /^data:|^https?:/.test(link) && at.w >= 1) {
         back.push({
           kind: "picture",
           ...at,
-          picture: this.source({
-            url: link,
-            crop: { w: Math.round(at.w), h: Math.round(at.h) },
-            ...(css.backgroundSize !== "cover" && { fits: true as const }),
-          }),
+          picture: this.source(
+            {
+              url: link,
+              crop: { w: Math.round(at.w), h: Math.round(at.h) },
+              ...(css.backgroundSize !== "cover" && { fits: true as const }),
+            },
+            solid,
+          ),
           name: "Background",
           ...rounded,
         });
         onPicture = true;
       } else if (first) {
-        // A gradient of two colours in a straight line, or any other as the colour it starts with.
-        const c = this.colour(first);
+        // A gradient of two colours in a straight line, or any other as the colour it is on the whole.
+        const c = this.middles.get(el) ?? this.colour(first);
         const two = solid === 1 ? this.fadeOf(css, at, fill) : null;
         if (two) {
           [fill, clear, fade] = [two.fill ?? over(two.start, ground), two.clear, two.fade];
         } else if (c[3] * solid > 0.05) {
+          const isClear = fill === null && solid === 1 && c[3] <= 0.95;
+          clear = isClear ? { color: hex(c), opacity: Math.round(c[3] * 100) / 100 } : undefined;
+          onPicture = behind === null && isClear;
           fill = over([c[0], c[1], c[2], c[3] * solid], fill ?? ground);
-          clear = undefined;
         }
       }
     }
@@ -495,7 +564,7 @@ class Reader {
         else if (of.textTransform === "capitalize") words = words.replace(/(^|\s)\p{Ll}/gu, (c) => c.toUpperCase());
         if (!keeps && (text === "" || /\s$/.test(text))) words = words.trimStart();
         text += words;
-        const key = `${of.fontSize} ${of.fontWeight} ${of.color}`;
+        const key = `${of.fontSize} ${of.fontWeight} ${of.color} ${of.webkitTextFillColor}`;
         const known = looks.get(key) ?? { n: 0, css: of, el: parent };
         known.n += words.trim().length;
         looks.set(key, known);
@@ -538,9 +607,9 @@ class Reader {
       }
     }
     const { css: most, el: speaks } = [...looks.values()].sort((a, b) => b.n - a.n)[0]!;
-    const c = this.colour(most.color);
+    const { colour: c, is } = this.inkOf(speaks, most);
     const color = hex(over([c[0], c[1], c[2], c[3] * solid], behind ?? [255, 255, 255]));
-    this.use(speaks, "color", color);
+    if (is) this.use(speaks, "color", color);
     const align = css.textAlign.replace("-webkit-", "");
     const backwards = css.direction === "rtl";
     const mark = rotation === 0 && !backwards && align !== "center" ? this.markOf(run[0]!, el) : "";
@@ -565,6 +634,18 @@ class Reader {
     };
   }
 
+  /** An icon that's a colour seen through a picture's outline (a CSS mask), as many icon sets are drawn; null for anything else. */
+  private maskIn(el: Element, css: CSSStyleDeclaration, at: Rect, solid: number): PagePicture | null {
+    const link = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(css.maskImage)?.[1]?.replace(/\\(.)/g, "$1");
+    if (!link || !/^data:image|^https?:/.test(link) || el.childElementCount > 0 || el.textContent?.trim()) return null;
+    const own = this.colour(css.backgroundColor);
+    const ink = this.middles.get(el) ?? own;
+    if (ink[3] * solid < 0.05) return null;
+    const crop = { w: Math.round(at.w), h: Math.round(at.h) };
+    const picture = this.source({ url: link, crop, ...(css.maskSize !== "cover" && { fits: true as const }), ink }, solid);
+    return { kind: "picture", ...at, picture, name: "Icon" };
+  }
+
   /** What isn't made of other elements: pictures, drawings and form fields. */
   private replaced(el: Element, tag: string, css: CSSStyleDeclaration, at: Rect, behind: Rgb | null, solid: number, rotation: number): PageNode[] {
     if (tag === "IMG" || tag === "VIDEO") {
@@ -573,13 +654,15 @@ class Reader {
       if (!/^(data:|https?:)/.test(url)) return [];
       const cropped = css.objectFit === "cover" || css.objectFit === "none";
       const size = { w: Math.round(at.w), h: Math.round(at.h) };
-      const picture = this.source({ url, ...(cropped ? { crop: size } : DRAWING_LINK.test(url) && { size }) });
+      const picture = this.source({ url, ...(cropped ? { crop: size } : DRAWING_LINK.test(url) && { size }) }, solid);
       const corners = cornersOf(css, at);
       const name = (el.getAttribute("alt") ?? "").trim() || "Picture";
       return [{ kind: "picture", ...at, picture, name, ...(corners.some((r) => r > 0) && { corners }) } satisfies PagePicture];
     }
     if (tag === "SVG")
-      return [this.shapeIn(el, css, at, rotation) ?? { kind: "picture", ...at, picture: this.source({ svg: this.drawingCode(el, at) }), name: "Drawing" }];
+      return [
+        this.shapeIn(el, css, at, rotation) ?? { kind: "picture", ...at, picture: this.source({ svg: this.drawingCode(el, at) }, solid), name: "Drawing" },
+      ];
     if (!["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return [];
     // A form field: its box, and what's written in it, or what it asks for.
     const input = el as HTMLInputElement;
@@ -726,7 +809,7 @@ class Reader {
         "stroke-linejoin",
         "stroke-dasharray",
         "fill-rule",
-        "opacity",
+        ...(i > 0 ? ["opacity"] : []), // the whole drawing's is in the picture's filter
         "fill-opacity",
         "stroke-opacity",
         "color",

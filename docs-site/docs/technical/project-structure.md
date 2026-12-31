@@ -45,6 +45,7 @@ sidebar_label: Project structure
 │   │   ├── pageItems.ts       A web page as items (Add a web page): pageItems(), and finding rows and columns; pageItems.test.ts beside it
 │   │   ├── autoLayout.ts      Rows and columns in frames: layOut(), Homes, flowOrders(), shiftToIndex()
 │   │   ├── autoLayout.test.ts Tests for them
+│   │   ├── colourFilter.ts    CSS colour filters on pixels, for a web page's pictures; colourFilter.test.ts beside it
 │   │   ├── colours.ts         Named colours: which field has the name of which colour, what a shape's colours should be, when it loses a name, a frame's own values; colours.test.ts beside it
 │   │   ├── components.ts      Components and linked copies: followed() (what makes a copy like its component), componentsOn() (what's in each), withLinks(), trespasses(), relinked()
 │   │   ├── canvasFile.ts      A canvas as a file: its format and version, FILE_FIELDS (what's kept of each kind), and writing it as text
@@ -221,6 +222,7 @@ sidebar_label: Project structure
 │       ├── svgReader.ts       An SVG file as shapes, or why it can't be: readDrawing(), looksLikeSvg()
 │       ├── hiddenFrame.ts     Lays a page or a drawing out in a hidden frame that runs no scripts: inHiddenFrame()
 │       ├── colourReader.ts    Reads any CSS colour as red, green, blue and how solid it is
+│       ├── gradientPainter.ts What a web page's gradients are as one colour: painted small by the browser, and averaged
 │       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)

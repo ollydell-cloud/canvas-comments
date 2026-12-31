@@ -53,6 +53,15 @@ describe("pageItems", () => {
     expect(fields(items[3])).toMatchObject({ fill: "#ff0000", stroke: null, radius: 8 });
   });
 
+  it("never makes a text a hair too narrow, by itself or in a box", () => {
+    // As browsers measure: in 64ths.
+    const blog = { text: "Blog", longest: 34.046875 };
+    expect(page([words(20, 10, 34.046875, 20, blog)])[1]!.w).toBe(35);
+    expect(page([words(20, 10, 300, 20, { longest: 300.000001 })])[1]!.w).toBe(300);
+    const button = page([box(0, 0, 50.046875, 40, { fill: "#ff0000", kids: [words(8, 10, 34.046875, 20, { ...blog, align: "center" })] })])[1]!;
+    expect([fields(button)?.text, button.w]).toEqual(["Blog", 51]);
+  });
+
   it("keeps a box's fade: a plain one, one with words, a frame, and one round a frame that shows nothing", () => {
     const fade = { fade: "#0000ff", fadeOpacity: 1, fadeAngle: 90, fadeFrom: 0, fadeTo: 100 };
     const has = { fill: "#ff0000", fade };
