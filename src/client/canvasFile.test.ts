@@ -44,7 +44,7 @@ describe("a chosen file", () => {
     const asked = serve({});
     await expect(readFile(blob("{"))).rejects.toThrow("That isn't a canvas file, or it's damaged.");
     await expect(readFile(blob({ nodes: [] }))).rejects.toThrow("Choose one saved with Download as a file.");
-    await expect(readFile(blob(file({ version: 5 })))).rejects.toThrow("newer version of this app");
+    await expect(readFile(blob(file({ version: 6 })))).rejects.toThrow("newer version of this app");
     await expect(readFile({ size: LIMITS.canvasFileBytesMax + 1 } as Blob)).rejects.toThrow("at most 100 MB");
     for (const files of [[], "x", { "../x.png": "AAEC" }, { [A]: 5 }]) await expect(sendCanvasFile(blob(file({ files })), () => {})).rejects.toThrow("damaged");
     expect(asked).toEqual([]);

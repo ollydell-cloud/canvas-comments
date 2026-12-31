@@ -108,6 +108,7 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
         layout,
         points,
         curves,
+        starts,
         closed,
       } = i;
       const names = Object.fromEntries(NAME_FIELDS.flatMap((key) => (i[key] ? [[key, i[key]]] : [])));
@@ -135,7 +136,7 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
         rotation,
         ...look,
         ...(layout && { layout }),
-        ...(points && { points, ...(curves && { curves }), closed }),
+        ...(points && { points, ...(curves && { curves }), ...(starts && { starts }), closed }),
       };
     }
     case "image":

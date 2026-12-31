@@ -3,18 +3,47 @@
  * route). Points are flat, x0, y0, x1, y1, …, like a highlighter stroke's, and drawn stretched to the
  * shape's box, w × h, so moving, resizing and turning one is the same as for any other shape and never
  * changes its points. A side is straight, or a cubic Bézier curve: `curves` has each point's two handles, as steps
- * from it, in x, in y, out x, out y, the way it's reached and left; 0, 0 for none.
- * Shared by the client, the server and the item tools. Pure. See DECISIONS.md (153, 155).
+ * from it, in x, in y, out x, out y, the way it's reached and left; 0, 0 for none. A closed one can have several outlines, such
+ * as a letter o's hole: `starts` has the places in the list where each after the first starts. One inside another cuts a hole
+ * when it goes round the other way, as in SVG (the nonzero rule).
+ * Shared by the client, the server and the item tools. Pure. See DECISIONS.md (153, 155, 184).
  */
 import type { Shape } from "./protocol.js";
 import { boundsOfPoints, segmentDistance2 } from "./stroke.js";
 
-/** What a path is drawn through: its points, and their handles, or null when every side is straight. */
+/** What a path is drawn through: its points, and their handles, or null when every side is straight; and where its other outlines start, or null for one. */
 export interface Outline {
   points: readonly number[];
   curves?: readonly number[] | null;
+  starts?: readonly number[] | null;
 }
-type Path = Pick<Shape, "w" | "h"> & { points: readonly number[] | null; curves?: readonly number[] | null };
+type Path = Pick<Shape, "w" | "h"> & { points: readonly number[] | null; curves?: readonly number[] | null; starts?: readonly number[] | null };
+
+/** The place of the first point of the outline that point `i` is in, and the place after its last. */
+export function ringAt({ points, starts }: Outline, i: number): { from: number; to: number } {
+  const all = [0, ...(starts ?? []), points.length / 2];
+  const next = all.findIndex((s) => s > i);
+  return { from: all[next - 1]!, to: all[next]! };
+}
+
+/** A path's outlines, each on its own. */
+export function ringsOf({ points, curves, starts }: Outline): Outline[] {
+  if (!starts || starts.length === 0) return [{ points, curves }];
+  const ends = [...starts, points.length / 2];
+  return [0, ...starts].map((from, k) => ({ points: points.slice(from * 2, ends[k]! * 2), curves: curves?.slice(from * 4, ends[k]! * 4) }));
+}
+
+/** Outlines as one path: the other way from ringsOf(). */
+export function joined(rings: readonly Outline[]): { points: number[]; curves: number[] | null; starts: number[] | null } {
+  const points = rings.flatMap((r) => r.points);
+  const curves = rings.some((r) => r.curves) ? rings.flatMap((r) => r.curves ?? r.points.flatMap(() => [0, 0])) : null;
+  let at = 0;
+  const starts = rings.slice(0, -1).map((r) => (at += r.points.length / 2));
+  return { points, curves, starts: starts.length > 0 ? starts : null };
+}
+
+/** A path's least width and height: a small part of an icon is under 1. */
+export const PATH_SIZE_MIN = 0.1;
 
 const tenth = (n: number) => Math.round(n * 10) / 10;
 const hundredth = (n: number) => Math.round(n * 100) / 100;
@@ -45,6 +74,10 @@ function turns(a: number, b: number, c: number, d: number): number[] {
 /** What an outline covers, its curves too: leftmost, topmost, rightmost, bottommost. An open one's last point has no handle on, so nor does it curve back. */
 function boundsOf(outline: Outline): [number, number, number, number] {
   const box = boundsOfPoints(outline.points);
+  if (outline.starts && outline.curves) {
+    const boxes = ringsOf(outline).map(boundsOf);
+    return box.map((_, k) => (k < 2 ? Math.min : Math.max)(...boxes.map((b) => b[k]!))) as typeof box;
+  }
   const n = outline.points.length / 2;
   for (let i = 0; outline.curves && i < n; i++) {
     const s = side(outline, i, (i + 1) % n);
@@ -62,33 +95,43 @@ function boundsOf(outline: Outline): [number, number, number, number] {
 }
 
 /** Points moved so that the leftmost of what they draw is at x 0 and the topmost at y 0, as a path keeps them. */
-export function fromCorner(points: readonly number[], curves?: readonly number[] | null): number[] {
-  const [minX, minY] = boundsOf({ points, curves });
+export function fromCorner(points: readonly number[], curves?: readonly number[] | null, starts?: readonly number[] | null): number[] {
+  const [minX, minY] = boundsOf({ points, curves, starts });
   return points.map((n, i) => hundredth(n - (i % 2 === 0 ? minX : minY)));
 }
 
-/** The box of a path drawn through these points on the canvas: at least 1 each way, a level or upright line in its middle. */
-export function boxOfPoints(points: readonly number[], curves?: readonly number[] | null): { x: number; y: number; w: number; h: number } {
-  const [minX, minY, maxX, maxY] = boundsOf({ points, curves });
-  const across = (min: number, max: number) => (max === min ? { at: tenth(min - 0.5), size: 1 } : { at: tenth(min), size: Math.max(1, tenth(max - min)) });
+/** The box of a path drawn through these points on the canvas. A level or upright line is in the middle of one 1 wide or high. */
+export function boxOfPoints(
+  points: readonly number[],
+  curves?: readonly number[] | null,
+  starts?: readonly number[] | null,
+): { x: number; y: number; w: number; h: number } {
+  const [minX, minY, maxX, maxY] = boundsOf({ points, curves, starts });
+  const across = (min: number, max: number) =>
+    max === min ? { at: tenth(min - 0.5), size: 1 } : { at: tenth(min), size: Math.max(PATH_SIZE_MIN, tenth(max - min)) };
   const [x, y] = [across(minX, maxX), across(minY, maxY)];
   return { x: x.at, y: y.at, w: x.size, h: y.size };
 }
 
 /** A path's points and handles as drawn, from its box's top left corner. */
-export function drawnOutline({ points, curves, w, h }: Path): Outline & { curves: number[] | null } {
+export function drawnOutline({ points, curves, starts, w, h }: Path): Outline & { curves: number[] | null } {
   if (!points || points.length === 0) return { points: [], curves: null };
-  const [minX, minY, maxX, maxY] = boundsOf({ points, curves });
+  const [minX, minY, maxX, maxY] = boundsOf({ points, curves, starts });
   const [width, height] = [maxX - minX, maxY - minY];
   return {
     // One without a width or height of its own can't be stretched that way: it's drawn in the middle.
     points: points.map((n, i) => (i % 2 === 0 ? (width === 0 ? w / 2 : (n * w) / width) : height === 0 ? h / 2 : (n * h) / height)),
     curves: curves?.map((n, i) => (i % 2 === 0 ? (width === 0 ? 0 : (n * w) / width) : height === 0 ? 0 : (n * h) / height)) ?? null,
+    starts,
   };
 }
 
 /** An SVG path through an outline's points; `closed`: back to the first. */
 export function pathData(outline: Outline, closed: boolean): string {
+  if (outline.starts)
+    return ringsOf(outline)
+      .map((ring) => pathData(ring, closed))
+      .join("");
   const { points } = outline;
   const n = points.length / 2;
   let d = "";
@@ -104,8 +147,10 @@ export function pathData(outline: Outline, closed: boolean): string {
 /** Straight pieces each curve is drawn with where curves can't be: near enough for a click or the map. */
 const PIECES = 12;
 
-/** An outline as straight lines, its curves in short pieces: flat points; a closed one's way back to the first too, if it curves. */
-export function flatLine(outline: Outline, closed: boolean): readonly number[] {
+/** A path's outlines as straight lines, their curves in short pieces: flat points; a closed one's way back to the first too, if it curves. */
+export const flatLines = (outline: Outline, closed: boolean): (readonly number[])[] => ringsOf(outline).map((ring) => flatLine(ring, closed));
+
+function flatLine(outline: Outline, closed: boolean): readonly number[] {
   const { points, curves } = outline;
   if (!curves) return points;
   const n = points.length / 2;
@@ -124,16 +169,17 @@ export function flatLine(outline: Outline, closed: boolean): readonly number[] {
  * line, or inside a closed one with a fill. A route's box covers half a map, but only the route is it.
  */
 export function onPath(path: Path & Pick<Shape, "closed" | "fill" | "strokeWidth">, x: number, y: number, reach: number): boolean {
-  const p = flatLine(drawnOutline(path), path.closed);
   const near = (reach + path.strokeWidth / 2) ** 2;
-  let inside = false;
-  for (let i = 0; i < p.length; i += 2) {
-    const last = i + 2 >= p.length;
-    const [ax, ay, bx, by] = [p[i]!, p[i + 1]!, last ? p[0]! : p[i + 2]!, last ? p[1]! : p[i + 3]!];
-    if ((!last || path.closed) && segmentDistance2(x, y, ax, ay, bx, by) <= near) return true;
-    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  let rounds = 0;
+  for (const p of flatLines(drawnOutline(path), path.closed)) {
+    for (let i = 0; i < p.length; i += 2) {
+      const last = i + 2 >= p.length;
+      const [ax, ay, bx, by] = [p[i]!, p[i + 1]!, last ? p[0]! : p[i + 2]!, last ? p[1]! : p[i + 3]!];
+      if ((!last || path.closed) && segmentDistance2(x, y, ax, ay, bx, by) <= near) return true;
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) rounds += by > ay ? 1 : -1;
+    }
   }
-  return path.closed && path.fill !== null && inside;
+  return path.closed && path.fill !== null && rounds !== 0;
 }
 
 /** A path's points on the canvas, before it's turned: for the item tools. */
@@ -159,15 +205,15 @@ function turnAll(points: readonly number[], cx: number, cy: number, degrees: num
 const turnHandles = (curves: readonly number[] | null | undefined, degrees: number) => (curves ? turnAll(curves, 0, 0, degrees) : null);
 
 /** A path's points and handles where they're seen on the canvas, turned with it: to change them one by one. */
-export function seenOutline(path: Path & Pick<Shape, "x" | "y" | "rotation">): { points: number[]; curves: number[] | null } {
+export function seenOutline(path: Path & Pick<Shape, "x" | "y" | "rotation">): { points: number[]; curves: number[] | null; starts: number[] | null } {
   const { x, y, w, h, rotation } = path;
   const { points, curves } = drawnOutline(path);
   const flat = points.map((n, i) => n + (i % 2 === 0 ? x : y));
-  return { points: turnAll(flat, x + w / 2, y + h / 2, rotation), curves: turnHandles(curves, rotation) };
+  return { points: turnAll(flat, x + w / 2, y + h / 2, rotation), curves: turnHandles(curves, rotation), starts: path.starts ? [...path.starts] : null };
 }
 
-/** What a path stores to be drawn through an outline: its box, points and handles. */
-export type PathFields = { x: number; y: number; w: number; h: number; points: number[]; curves: number[] | null };
+/** What a path stores to be drawn through an outline: its box, points, handles and where its other outlines start. */
+export type PathFields = { x: number; y: number; w: number; h: number; points: number[]; curves: number[] | null; starts: number[] | null };
 
 /** Handles as a path keeps them: rounded, and null when there are none. */
 export function keptCurves(curves: readonly number[] | null | undefined): number[] | null {
@@ -182,9 +228,10 @@ export function keptCurves(curves: readonly number[] | null | undefined): number
 export function throughPoints(seen: Outline, rotation: number): PathFields {
   const flat = turnAll(seen.points, 0, 0, -rotation);
   const curves = keptCurves(turnHandles(seen.curves, -rotation));
-  const box = boxOfPoints(flat, curves);
+  const starts = seen.starts?.length ? [...seen.starts] : null;
+  const box = boxOfPoints(flat, curves, starts);
   const [cx, cy] = turned(box.x + box.w / 2, box.y + box.h / 2, 0, 0, rotation);
-  return { x: tenth(cx - box.w / 2), y: tenth(cy - box.h / 2), w: box.w, h: box.h, points: fromCorner(flat, curves), curves };
+  return { x: tenth(cx - box.w / 2), y: tenth(cy - box.h / 2), w: box.w, h: box.h, points: fromCorner(flat, curves, starts), curves, starts };
 }
 
 /** An open line's ends have no handle beyond them, or it would cover where its missing side would curve. */
@@ -214,9 +261,14 @@ export function smoothHandles(points: readonly number[], closed: boolean, i: num
 }
 
 /** Handles for a smooth outline through all its points, but the `corners`, by their place in the list, which stay sharp. */
-export function smoothCurves(points: readonly number[], closed: boolean, corners: readonly number[] = []): number[] | null {
+export function smoothCurves(points: readonly number[], closed: boolean, corners: readonly number[] = [], starts?: readonly number[] | null): number[] | null {
   const sharp = new Set(corners);
-  return keptCurves(Array.from({ length: points.length / 2 }, (_, i) => (sharp.has(i) ? [0, 0, 0, 0] : smoothHandles(points, closed, i))).flat());
+  const at = (i: number) => {
+    if (sharp.has(i)) return [0, 0, 0, 0];
+    const { from, to } = ringAt({ points, starts }, i);
+    return smoothHandles(points.slice(from * 2, to * 2), closed, i - from);
+  };
+  return keptCurves(Array.from({ length: points.length / 2 }, (_, i) => at(i)).flat());
 }
 
 /** Whether a point has a handle. */
@@ -236,31 +288,3 @@ export function closedOutline(shape: Shape, closed: boolean): Partial<PathFields
 
 /** The fewest points a path can have: two make a line, three a shape. */
 export const fewestPoints = (closed: boolean): number => (closed ? 3 : 2);
-
-/** The points and curves of a path made only of lines and curves between points, the other way from pathData(). Null for others. */
-export function outlineOf(d: string): { points: number[]; curves: number[] | null; closed: boolean } | null {
-  const parts = d.match(/[a-z][^a-z]*/gi) ?? [];
-  const closed = /^z\s*$/i.test(parts.at(-1) ?? "");
-  if (closed) parts.pop();
-  const points: number[] = [];
-  const curves: number[] = [];
-  for (const [i, part] of parts.entries()) {
-    const n = (part.slice(1).match(/-?[\d.]+(?:e-?\d+)?/gi) ?? []).map(Number);
-    const type = part[0]!;
-    if (type !== (i === 0 ? "M" : type === "C" ? "C" : "L") || n.length !== (type === "C" ? 6 : 2)) return null;
-    const [x, y] = n.slice(-2) as [number, number];
-    if (type === "C") {
-      const [px, py] = points.slice(-2) as [number, number];
-      const last = curves.length - 4;
-      [curves[last + 2], curves[last + 3]] = [n[0]! - px, n[1]! - py];
-      // Back to the first point: only its handle is new.
-      if (closed && i === parts.length - 1 && x === points[0] && y === points[1]) {
-        [curves[0], curves[1]] = [n[2]! - x, n[3]! - y];
-        continue;
-      }
-      curves.push(n[2]! - x, n[3]! - y, 0, 0);
-    } else curves.push(0, 0, 0, 0);
-    points.push(x, y);
-  }
-  return points.length < 4 ? null : { points, curves: curves.some((c) => c !== 0) ? curves : null, closed };
-}

@@ -5,10 +5,11 @@ import {
   closedOutline,
   cornersOf,
   drawnOutline,
-  flatLine,
+  flatLines,
   fromCorner,
   onPath,
-  outlineOf,
+  joined,
+  ringsOf,
   pathData,
   seenOutline,
   smoothCurves,
@@ -86,7 +87,7 @@ describe("curves", () => {
   const curves = smoothCurves(round, true)!;
 
   it("through a few points round a circle follow it", () => {
-    const line = flatLine({ points: round, curves }, true);
+    const line = flatLines({ points: round, curves }, true)[0]!;
     for (let i = 0; i < line.length; i += 2) expect(Math.abs(Math.hypot(line[i]!, line[i + 1]!) - 50)).toBeLessThan(0.5);
   });
   it("count for the box, which reaches beyond the points", () => {
@@ -144,19 +145,55 @@ describe("curves", () => {
   });
 });
 
-describe("outlineOf", () => {
-  const points = [0, 0, 100, 10, 60, 80];
-  it("is the other way from pathData, open and closed, straight and curved", () => {
-    const curves = [-5, 3, 20, -10, 0, 0, 0, 0, 12, 7, -8, 1.5];
-    for (const closed of [true, false]) {
-      expect(outlineOf(pathData({ points }, closed))).toEqual({ points, curves: null, closed });
-      // An open one's first point has no way in, and its last no way out.
-      const drawn = closed ? curves : curves.map((n, i) => (i < 2 || i > 9 ? 0 : n));
-      expect(outlineOf(pathData({ points, curves }, closed))).toEqual({ points, curves: drawn, closed });
-    }
+describe("a path with several outlines", () => {
+  /** A square with a square hole, gone round the other way, and a third square apart from them. */
+  const rings = [
+    { points: [0, 0, 100, 0, 100, 100, 0, 100] },
+    { points: [30, 30, 30, 70, 70, 70, 70, 30] },
+    { points: [150, 0, 180, 0, 180, 30], curves: [0, 0, 5, -5, -5, -20, 0, 0, 0, 0, 0, 0] },
+  ];
+  const all = joined(rings);
+  const shape = { ...throughPoints(all, 0), closed: true, fill: "#000000", strokeWidth: 0 };
+
+  it("is its outlines one after the other, and they're found again", () => {
+    expect(all.starts).toEqual([4, 8]);
+    expect(all.curves).toHaveLength(all.points.length * 2);
+    expect(ringsOf(all).map((r) => r.points)).toEqual(rings.map((r) => r.points));
+    expect(joined([rings[0]!])).toEqual({ points: rings[0]!.points, curves: null, starts: null });
+    expect(pathData({ points: all.points, starts: all.starts }, true).split("Z").slice(0, 3)).toEqual([
+      "M0 0L100 0L100 100L0 100",
+      "M30 30L30 70L70 70L70 30",
+      "M150 0L180 0L180 30",
+    ]);
   });
-  it("is null for a path of any other kind", () => {
-    for (const d of ["", "M0 0", "M0 0h10v10z", "M0 0A5 5 0 0 1 10 10", "m0 0l10 10", "M0 0L10 10M20 20L30 30", "M0 0L10 10 20 20"])
-      expect(outlineOf(d)).toBeNull();
+  it("covers all of them, their curves within each", () => {
+    expect(shape).toMatchObject({ x: 0, y: -10.1, w: 180, h: 110.1, starts: [4, 8] });
+    // No curve goes from one outline to the next.
+    expect(boxOfPoints(all.points, all.curves, all.starts).w).toBe(180);
+  });
+  it("is not there in a hole, but is round it and in the others", () => {
+    const at = (x: number, y: number) => onPath(shape, x - shape.x, y - shape.y, 2);
+    expect([at(15, 15), at(50, 50), at(31, 50), at(125, 15), at(174, 8)]).toEqual([true, false, true, false, true]);
+    // The same way round, it's no hole.
+    const solid = { ...shape, ...throughPoints(joined([rings[0]!, { points: [30, 30, 70, 30, 70, 70, 30, 70] }]), 0) };
+    expect(onPath(solid, 50, 50, 2)).toBe(true);
+  });
+  it("stays the same turned, and seen again", () => {
+    const seen = seenOutline({ ...shape, rotation: 30 });
+    const back = throughPoints(seen, 30);
+    expect(back.starts).toEqual([4, 8]);
+    back.points.forEach((n, i) => expect(n).toBeCloseTo(shape.points[i]!, 0));
+  });
+  it("is smoothed one outline at a time", () => {
+    const curves = smoothCurves(all.points, true, [], all.starts)!;
+    expect(curves.slice(0, 16)).toEqual(smoothCurves(rings[0]!.points, true));
+    expect(curves.slice(16, 32)).toEqual(smoothCurves(rings[1]!.points, true));
+  });
+});
+
+describe("a small path", () => {
+  it("keeps its size under 1, and a level line is 1 high", () => {
+    expect(boxOfPoints([10, 10, 10.4, 10, 10.4, 10.3])).toEqual({ x: 10, y: 10, w: 0.4, h: 0.3 });
+    expect(boxOfPoints([10, 10, 30, 10])).toEqual({ x: 10, y: 9.5, w: 20, h: 1 });
   });
 });

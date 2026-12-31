@@ -1,3 +1,4 @@
+import { shownFill } from "../shared/colours.js";
 import { useCallback, useRef, useState } from "react";
 import {
   type CanvasOptions,
@@ -445,8 +446,11 @@ export function useUndo(rt: Realtime, me: string): Undo {
     [change],
   );
   const updateShape = useCallback(
-    (shapeId: string, fields: ShapeFields, merge?: string) => change({ type: "shape.update", shapeId, ...fields }, merge),
-    [change],
+    (shapeId: string, fields: ShapeFields, merge?: string) => {
+      const shape = state().shapes.get(shapeId);
+      return change({ type: "shape.update", shapeId, ...(shape ? shownFill(shape, fields) : fields) }, merge);
+    },
+    [change, state],
   );
   const deleteShape = useCallback((shapeId: string) => change({ type: "shape.delete", shapeId }) !== null, [change]);
   const createItems = useCallback(

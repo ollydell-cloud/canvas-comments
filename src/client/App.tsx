@@ -80,6 +80,7 @@ import { useFileWork } from "./CanvasFiles.js";
 import { newPage, PAGE_WIDTHS, type PageFrom } from "./webPage.js";
 import { WebPageDialog } from "./WebPageDialog.js";
 import { imageName, isImageFile, prepareImage, uploadImage } from "./imageUpload.js";
+import { isSvgFile, readDrawing } from "./svgReader.js";
 import { AssistantPanel } from "./AssistantPanel.js";
 import { dataUrl, frameFileName, saveFile } from "./canvas/frameImage.js";
 import { LayersButton, LayersPanel } from "./LayersPanel.js";
@@ -868,7 +869,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Pictures ----------
-  const { createImage, updateImage, deleteImage } = changes;
+  const { createImage, updateImage, deleteImage, createItems, tell } = changes;
   /**
    * Adds pictures from files (chosen, pasted or dropped) around a world point: each is opened,
    * made small enough, uploaded, then added in a row centred there, in the order given. The last
@@ -883,6 +884,10 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const added = await Promise.all(
         pictures.map(async (file) => {
           try {
+            // A drawing is shapes, if they can show it as it is, and else a picture.
+            const drawing = isSvgFile(file) ? await readDrawing(await file.text(), imageName(file)) : null;
+            if (drawing && "at" in drawing) return drawing;
+            if (drawing) tell(`“${imageName(file)}” is added as a picture: it has ${drawing.has}, which shapes can't show.`);
             const prepared = await prepareImage(file);
             return { file: await uploadImage(prepared.blob), name: imageName(file, pasted), ...initialSize(prepared.width, prepared.height) };
           } catch (err) {
@@ -896,17 +901,25 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       const ready = added.filter((a) => a !== null);
       const gap = 24;
       let x = at.x - (ready.reduce((sum, a) => sum + a.w, 0) + gap * (ready.length - 1)) / 2;
-      let last: Promise<{ id: string }> | null = null;
+      let last: Promise<() => void> | null = null;
       for (const a of ready) {
-        last = createImage({ ...place(x, at.y - a.h / 2), w: a.w, h: a.h, file: a.file, name: a.name }) ?? last;
+        const spot = place(x, at.y - a.h / 2);
+        if ("at" in a)
+          last =
+            createItems(a.at(spot.x, spot.y))?.then(
+              ([first]) =>
+                () =>
+                  first && selectShape(first.item.id),
+            ) ?? last;
+        else last = createImage({ ...spot, w: a.w, h: a.h, file: a.file, name: a.name })?.then((image) => () => selectImage(image.id)) ?? last;
         x += a.w + gap;
       }
       last?.then(
-        (image) => selectImage(image.id),
+        (select) => select(),
         () => {},
       );
     },
-    [chooseTool, createImage, place, selectImage, showError],
+    [chooseTool, createImage, createItems, place, selectImage, selectShape, showError, tell],
   );
   /** The file picker, for pictures at a world point (the Image tool's click) or, with none, the centre of the view. */
   const pickImages = useCallback(
@@ -932,7 +945,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   };
 
   // ---------- Shapes and text ----------
-  const { createShape, updateShape, deleteShape, createItems, updateItems, deleteItems } = changes;
+  const { createShape, updateShape, deleteShape, updateItems, deleteItems } = changes;
   /** The items' boxes, to tell what's in the frames; and what each frame holds, which moves with it. */
   const framed = useMemo((): LaidItem[] => {
     const shapes = new Map(live.shapes.map((s) => [s.id, s]));
@@ -1605,7 +1618,6 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       canvas.current?.reveal(box);
     },
   });
-  const { tell } = changes;
   useEffect(() => {
     if (rt.followed) tell(followedText(rt.followed));
   }, [rt.followed, tell]);

@@ -2,8 +2,11 @@ import { LIMITS, type Shape } from "../../shared/protocol.js";
 import {
   fewestPoints,
   isCurved,
+  joined,
   type Outline,
   type PathFields,
+  ringAt,
+  ringsOf,
   seenOutline,
   smoothCurves,
   smoothHandles,
@@ -63,7 +66,8 @@ export interface PointEdit {
 export function pickedIn(shape: Shape | null, edit: PointEdit | null): { index: number | null; canGo: boolean } {
   const n = (shape?.points?.length ?? 0) / 2;
   const index = shape && edit?.id === shape.id && edit.index !== null && edit.index < n ? edit.index : null;
-  return { index, canGo: shape !== null && index !== null && n > fewestPoints(shape.closed) };
+  // A hole with as few points as there can be goes with any of them.
+  return { index, canGo: shape !== null && index !== null && (n > fewestPoints(shape.closed) || !!shape.starts) };
 }
 
 const distance = (points: readonly number[], i: number, j: number) => Math.hypot(points[i * 2]! - points[j * 2]!, points[i * 2 + 1]! - points[j * 2 + 1]!);
@@ -74,10 +78,12 @@ export const redrawn = (shape: Pick<Shape, "closed" | "rotation">, outline: Outl
 
 /** A freeform shape's fields without one of its points; the others stay where they are, their curves reaching across the gap. */
 export function withoutPoint(shape: Shape, index: number): PathFields {
-  const { points, curves } = seenOutline(shape);
-  const n = points.length / 2;
+  const outline = seenOutline(shape);
+  const { points, curves } = outline;
+  const { from, to } = ringAt(outline, index);
+  if (shape.starts && to - from <= fewestPoints(true)) return redrawn(shape, joined(ringsOf(outline).filter((_, k) => [0, ...shape.starts!][k] !== from)));
   if (curves) {
-    const [before, after] = [(index + n - 1) % n, (index + 1) % n];
+    const [before, after] = [index === from ? to - 1 : index - 1, index === to - 1 ? from : index + 1];
     const across = distance(points, before, after);
     const stretch = (from: number, at: number) => {
       const was = distance(points, from, index);
@@ -88,12 +94,23 @@ export function withoutPoint(shape: Shape, index: number): PathFields {
     stretch(before, before * 4 + 2);
     stretch(after, after * 4);
   }
-  return redrawn(shape, { points: points.filter((_, i) => i >> 1 !== index), curves: curves?.filter((_, i) => i >> 2 !== index) });
+  return redrawn(shape, {
+    points: points.filter((_, i) => i >> 1 !== index),
+    curves: curves?.filter((_, i) => i >> 2 !== index),
+    starts: outline.starts?.map((s) => (s > index ? s - 1 : s)),
+  });
+}
+
+/** The point that the side from point `i` goes to: round to the first of its outline from the last. */
+function nextOf(outline: Outline, i: number): number {
+  const { from, to } = ringAt(outline, i);
+  return i + 1 === to ? from : i + 1;
 }
 
 /** The middle of the side from point `i` to the next: on its curve, if it has one. `length`: about how long the side is. */
-export function middleOf({ points, curves }: Outline, i: number): { x: number; y: number; length: number } {
-  const j = (i + 1) % (points.length / 2);
+export function middleOf(outline: Outline, i: number): { x: number; y: number; length: number } {
+  const { points, curves } = outline;
+  const j = nextOf(outline, i);
   const [ax, ay, bx, by] = [points[i * 2]!, points[i * 2 + 1]!, points[j * 2]!, points[j * 2 + 1]!];
   const [ox, oy, ix, iy] = curves ? [curves[i * 4 + 2]!, curves[i * 4 + 3]!, curves[j * 4]!, curves[j * 4 + 1]!] : [0, 0, 0, 0];
   const x = (ax + bx) / 2 + (3 * (ox + ix)) / 8;
@@ -101,13 +118,14 @@ export function middleOf({ points, curves }: Outline, i: number): { x: number; y
   return { x, y, length: Math.hypot(x - ax, y - ay) + Math.hypot(bx - x, by - y) };
 }
 
-/** An outline with a point more, in the middle of the side before place `index`: it looks the same until the point is moved. */
-export function withMiddle({ points, curves }: Outline, index: number): Outline {
-  const n = points.length / 2;
-  const [i, j] = [index - 1, index % n];
-  const { x, y } = middleOf({ points, curves }, i);
+/** An outline with a point more, in the middle of the side from the point before place `index`: it looks the same until the point is moved. */
+export function withMiddle(outline: Outline, index: number): Outline {
+  const { points, curves } = outline;
+  const [i, j] = [index - 1, nextOf(outline, index - 1)];
+  const { x, y } = middleOf(outline, i);
+  const starts = outline.starts?.map((s) => (s >= index ? s + 1 : s));
   const more = [...points.slice(0, index * 2), x, y, ...points.slice(index * 2)];
-  if (!curves) return { points: more, curves: null };
+  if (!curves) return { points: more, curves: null, starts };
   const next = [...curves];
   const [ox, oy, ix, iy] = [curves[i * 4 + 2]!, curves[i * 4 + 3]!, curves[j * 4]!, curves[j * 4 + 1]!];
   let own = [0, 0, 0, 0];
@@ -119,13 +137,14 @@ export function withMiddle({ points, curves }: Outline, index: number): Outline 
     [next[i * 4 + 2], next[i * 4 + 3], next[j * 4], next[j * 4 + 1]] = [ox / 2, oy / 2, ix / 2, iy / 2];
   }
   next.splice(index * 4, 0, ...own);
-  return { points: more, curves: next };
+  return { points: more, curves: next, starts };
 }
 
 /** An outline with a point moved, its handles with it. */
-export const withMoved = ({ points, curves }: Outline, index: number, at: Point): Outline => ({
+export const withMoved = ({ points, curves, starts }: Outline, index: number, at: Point): Outline => ({
   points: points.map((v, i) => (i === index * 2 ? at.x : i === index * 2 + 1 ? at.y : v)),
   curves,
+  starts,
 });
 
 /** Which of a point's handles: the way the line is reached from the point before, or the way it goes on. */
@@ -135,8 +154,8 @@ export type HandleSide = "in" | "out";
  * An outline with one of a point's handles pulled to a place on the canvas. While the two are in line the other turns
  * with it, keeping its length, so the line stays smooth there; not when `alone`, nor once they're at an angle.
  */
-export function withHandle({ points, curves }: Outline, index: number, which: HandleSide, to: Point, alone: boolean): Outline {
-  if (!curves) return { points, curves };
+export function withHandle({ points, curves, starts }: Outline, index: number, which: HandleSide, to: Point, alone: boolean): Outline {
+  if (!curves) return { points, curves, starts };
   const next = [...curves];
   const [mine, other] = which === "in" ? [index * 4, index * 4 + 2] : [index * 4 + 2, index * 4];
   const [mx, my, ox, oy] = [curves[mine]!, curves[mine + 1]!, curves[other]!, curves[other + 1]!];
@@ -146,7 +165,7 @@ export function withHandle({ points, curves }: Outline, index: number, which: Ha
   const inLine = m > 0 && o > 0 && mx * ox + my * oy < 0 && Math.abs(mx * oy - my * ox) < 0.02 * m * o;
   [next[mine], next[mine + 1]] = [x, y];
   if (inLine && !alone && now > 0) [next[other], next[other + 1]] = [(-x / now) * o, (-y / now) * o];
-  return { points, curves: next };
+  return { points, curves: next, starts };
 }
 
 /** What the Smooth button does to a freeform shape: the picked point, or all of them when none is. */
@@ -165,10 +184,12 @@ export function curvingOf(shape: Pick<Shape, "points" | "curves" | "closed">, in
 
 /** A freeform shape's fields after the Smooth button: a point curved through or made a corner, or all of them. */
 export function curved(shape: Shape, index: number | null): PathFields {
-  const { points, curves } = seenOutline(shape);
+  const outline = seenOutline(shape);
+  const { points, curves, starts } = outline;
   const { straightens } = curvingOf(shape, index);
-  if (index === null) return redrawn(shape, { points, curves: straightens ? null : smoothCurves(points, shape.closed) });
+  if (index === null) return redrawn(shape, { points, curves: straightens ? null : smoothCurves(points, shape.closed, [], starts), starts });
   const next = curves ?? points.flatMap(() => [0, 0]);
-  next.splice(index * 4, 4, ...(straightens ? [0, 0, 0, 0] : smoothHandles(points, shape.closed, index)));
-  return redrawn(shape, { points, curves: next });
+  const { from, to } = ringAt(outline, index);
+  next.splice(index * 4, 4, ...(straightens ? [0, 0, 0, 0] : smoothHandles(points.slice(from * 2, to * 2), shape.closed, index - from)));
+  return redrawn(shape, { points, curves: next, starts });
 }

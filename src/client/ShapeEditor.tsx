@@ -99,7 +99,7 @@ export function ShapeEditor({ shape, colours, lookLike, onName, onEditColours, o
         value={Math.round((1 - shown.fillOpacity) * 100)}
         step={1}
         format={(v) => `${v}%`}
-        limits={{ min: 0, max: Math.round((1 - LIMITS.shapeOpacityMin) * 100) }}
+        limits={{ min: 0, max: shape.type === "frame" ? 100 : Math.round((1 - LIMITS.shapeOpacityMin) * 100) }}
         onChange={(v) => change({ fillOpacity: (100 - v) / 100 })}
       />
     </div>

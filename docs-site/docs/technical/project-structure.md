@@ -35,7 +35,8 @@ sidebar_label: Project structure
 │   │   ├── mentions.test.ts   Tests for finding mentions
 │   │   ├── arrange.ts         Several items' boxes: alignBoxes(), distributeBoxes(), groupZ() (front or back together), touches(); the app's selection and MCP's align_items
 │   │   ├── arrange.test.ts    Tests for lining up and spacing out
-│   │   ├── path.ts            Freeform shapes: their points and curves stretched to the box, the box of what they draw, smoothing, and whether a point is on one; path.test.ts beside it
+│   │   ├── path.ts            Freeform shapes: their points and curves stretched to the box, the box of what they draw, smoothing, several outlines in one, and whether a point is on one; path.test.ts beside it
+│   │   ├── svgPath.ts         An SVG path's commands as a freeform shape's points and curves: readPath(), asNonzero(); svgPath.test.ts beside it
 │   │   ├── shapeLook.ts       Each shape type's starting look (SHAPE_DEFAULTS), and what else changes when one replaces another: retypedFields(); shapeLook.test.ts beside it
 │   │   ├── textSize.ts        About how much room text takes in a text box, for the server, which can't draw it; textSize.test.ts beside it
 │   │   ├── frameHtml.ts       A frame as a web page (Download as HTML): frameHtml(), and what it leaves out; frameHtml.test.ts beside it
@@ -213,7 +214,10 @@ sidebar_label: Project structure
 │       ├── CanvasFiles.tsx    Download as a file and Open a file…: the button, how far it has got, and what went wrong
 │       ├── WebPageDialog.tsx  Add a web page: an address, a file or pasted code, and as on a computer or a phone
 │       ├── webPage.ts         From a page's code to messages that add it: newPage(), its pictures' uploads, pageAt() for one at an address, looksLikePage()
-│       ├── pageReader.ts      Lays a page out in a hidden frame without scripts, and lists what's seen: readPage()
+│       ├── pageReader.ts      Lists what's seen on a page, laid out in a hidden frame: readPage()
+│       ├── svgReader.ts       An SVG file as shapes, or why it can't be: readDrawing(), looksLikeSvg()
+│       ├── hiddenFrame.ts     Lays a page or a drawing out in a hidden frame that runs no scripts: inHiddenFrame()
+│       ├── colourReader.ts    Reads any CSS colour as red, green, blue and how solid it is
 │       ├── canvasFile.ts      Fetching a canvas's file, and sending one: its pictures and 3D models first, one by one
 │       ├── CanvasOptions.tsx  Background and grid…: a canvas's background colour, background picture, grid and snap to grid
 │       ├── dashboard.ts       The dashboard's filter, sort and stable order (pure functions)

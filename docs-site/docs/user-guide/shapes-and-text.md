@@ -28,7 +28,7 @@ Select a shape to open a bar with its options:
 **Edit shape** opens an editor at the top left of the canvas (at the bottom on a phone):
 
 - **Fill**, **Outline** and **Text colour**: pick a colour, **+** for any colour, or the crossed-out circle for none. **Name this colour** lets you [change it everywhere at once](#named-colours).
-- **See-through**, under the fill or a line's colour: how much of what's behind it shows, up to 95%. The words and the outline stay solid, so you can put a dark, see-through box over a photo and read white words on it.
+- **See-through**, under the fill or a line's colour: how much of what's behind it shows, up to 95%, or 100% for a frame. The words and the outline stay solid, so you can put a dark, see-through box over a photo and read white words on it.
 - **Thickness**: how thick the outline is, or the line.
 - **Corners** (rectangles): from square to fully round.
 - **Angle**: turn it, from −180° to 179°. **Reset** makes it level again.
@@ -91,7 +91,7 @@ A frame is a named box that holds what's inside it, such as a page, a screen or 
 - **Two frames that overlap** each keep what's in them. Drop a frame with its middle inside a larger one, and it goes in that one with everything in it.
 - **Name it:** double-click the frame, or select it and press **Enter**. The name shows above it.
 - **Fill:** choose a colour in the bar, or the crossed-out circle for the usual one, which follows light and dark.
-- **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas.
+- **Edit frame** (the sliders): any other colour for its fill, how **See-through** that is, an **Outline** with its **Thickness**, and its **Corners**. Without an outline, a thin grey line shows where the frame is, only on the canvas. At 100% see-through there's no line either, only what's in the frame and its name.
 - **Move it:** drag the frame, or its name if it's full. **Resize** it with its handles: what's in it stays where it is.
 - **Download** (the arrow in the bar): saves the frame and what's in it as a picture or a web page, below.
 - **Delete it:** if there's something in it, you're asked whether to delete that too (**Delete all**) or leave it on the canvas (**Frame only**). [Locked](layers.md#lock) items stay.
@@ -245,6 +245,10 @@ Double-click the shape, press **Enter** with it selected, or select **Edit point
 
 Comments on the shape stay where they are when you change its points.
 
+### Holes
+
+A logo or an icon [added from an SVG file](#logos-and-icons-from-svg-files) can have holes, or several parts in one shape. Their points work like the others. To take a hole away, delete its points: it goes with the last three. A shape with holes can't be opened into a line.
+
 ### Make it curved
 
 - **The whole shape:** select it and choose **Make smooth** in its bar. The line curves through all its points, so a handful is enough for an island or a route. **Make straight** takes the curves away.
@@ -252,6 +256,17 @@ Comments on the shape stay where they are when you change its points.
 - **Adjust a curve:** a curved point you've clicked shows two small diamonds. Drag one to change how the line bends. Both sides turn together: hold **Alt** (**⌥** on a Mac) to change one side only.
 
 **Close shape** in the bar turns a line into a shape with a fill, and **Open shape** turns a shape into a line.
+
+### Logos and icons from SVG files
+
+An **SVG** file, as logos and icons mostly are, becomes shapes you can change: their colours, their points, their places. Add it like [a picture](pictures.md#add-a-picture): choose it with **Image**, or drop it on the canvas. You can also paste an SVG's code, as **Copy SVG** gives it on many icon sites and in design apps.
+
+- **One part** is one shape, which you can resize like any other.
+- **Several parts** come in a frame with the file's name and nothing behind it. Drag its name to move them all. Resizing the frame doesn't resize what's in it.
+- **It's as large as the file says,** at most 480 units. A file that doesn't say becomes at least 100.
+- **Lines** always have round ends and corners here, so square ones look a little different.
+
+Some things can't be shown with shapes: gradients, text, dashed lines, shadows, masks, and more than 200 parts. A file with any of those is added as a picture, as other pictures are, and a message says why.
 
 ### Move it and change its look
 

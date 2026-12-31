@@ -14,7 +14,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const TOGETHER = [
   ["x", "y"],
   ["w", "h"],
-  ["points", "curves"],
+  ["points", "curves", "starts"],
 ];
 /** A shape's colours, each with the name it comes from (shared/colours.ts). */
 const COLOURS = Object.entries(NAME_FIELD).map(([colour, name]) => [colour, name]);

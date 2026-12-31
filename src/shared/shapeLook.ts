@@ -9,7 +9,7 @@ import type { Shape, ShapeFieldsInput, ShapeType } from "./protocol.js";
 /** What each type looks like when nothing else is said: the defaults for shape.create. */
 export const SHAPE_DEFAULTS: Record<
   ShapeType,
-  Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "closed"> & Pick<Shape, "fillOpacity">
+  Omit<ShapeFieldsInput, "type" | "x" | "y" | "w" | "h" | "z" | "layout" | "points" | "curves" | "starts" | "closed"> & Pick<Shape, "fillOpacity">
 > = {
   rect: {
     fill: "#dbeafe",

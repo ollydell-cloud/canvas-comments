@@ -2080,6 +2080,7 @@ components:
           layout: { oneOf: [{ $ref: "#/components/schemas/FrameLayout" }, { type: "null" }], description: "A frame's auto-layout." }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
+          starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
@@ -2119,6 +2120,7 @@ components:
           fill: { $ref: "#/components/schemas/ShapeColor" }
           points: { $ref: "#/components/schemas/ShapePoints" }
           curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }], description: "Only with points; left out, the sides are straight." }
+          starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }], description: "Only with points, and closed; left out, they're one outline." }
           closed: { type: boolean, description: "A path only: joined back to its first point, so it can have a fill." }
           stroke: { $ref: "#/components/schemas/ShapeColor" }
           fillOpacity: { $ref: "#/components/schemas/FillOpacity" }
@@ -3671,6 +3673,10 @@ components:
     ImageName: { type: string, maxLength: 200, description: "The file's name; control characters are removed, and an empty one is Picture." }
     ImageSize: { type: number, minimum: 8, maximum: 8000, description: World units, rounded. }
     ShapeType: { enum: [rect, ellipse, line, text, frame, path] }
+    ShapeStarts:
+      type: array
+      items: { type: integer, minimum: 2 }
+      description: Where a closed path's other outlines start, by the place in its points of their first one, each at least 2 after the last. One inside another that goes round the other way is a hole.
     ShapeCurves:
       description: "Each point's two handles, as steps from it: in x, in y, out x, out y, 0, 0 for none. Four numbers for each point."
       type: array
@@ -3690,9 +3696,9 @@ components:
       description: A colour like #3b82f6, or null for none (a line's stroke, or a text colour, then follows the theme).
     FillOpacity:
       type: number
-      minimum: 0.05
+      minimum: 0
       maximum: 1
-      description: How solid a shape's fill is, or the colour of a line or open path; 1 when left out. Its text and a box's outline are always solid. To 0.01.
+      description: From 0.05, or 0 for a frame. How solid a shape's fill is, or the colour of a line or open path; 1 when left out. Its text and a box's outline are always solid. To 0.01.
     ColourName:
       oneOf: [{ type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }, { type: "null" }]
       description: The named colour that a shape's colour comes from, by its id (Canvas, colours), or null. The shape has the colour itself too. One that isn't on the canvas counts for nothing.
@@ -3720,13 +3726,14 @@ components:
     Shape:
       type: object
       description: A shape or text box. See docs/technical/data-model.md, Shapes.
-      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, closed, z, createdBy, createdAt, updatedBy, updatedAt]
+      required: [id, canvasId, type, x, y, w, h, rotation, fill, fillOpacity, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, fillName, strokeName, textColorName, ownColours, ownSizes, component, copyOf, parts, points, curves, starts, closed, z, createdBy, createdAt, updatedBy, updatedAt]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         canvasId: { $ref: "#/components/schemas/Id" }
         type: { $ref: "#/components/schemas/ShapeType" }
         points: { oneOf: [{ $ref: "#/components/schemas/ShapePoints" }, { type: "null" }] }
         curves: { oneOf: [{ $ref: "#/components/schemas/ShapeCurves" }, { type: "null" }] }
+        starts: { oneOf: [{ $ref: "#/components/schemas/ShapeStarts" }, { type: "null" }] }
         closed: { type: boolean, description: "Whether a path goes back to its first point; false for other types." }
         ownSizes:
           description: "The items a frame's layout stretches, by id, with the width or height each gets back. With neither, an item the frame keeps though another frame lies there too, or itself if it lies in one but isn't in it. Set by the server."

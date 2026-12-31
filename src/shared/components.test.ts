@@ -50,6 +50,7 @@ const shape = (fields: Partial<Shape> & { id: string }): Shape => ({
   ownSizes: null,
   points: null,
   curves: null,
+  starts: null,
   closed: false,
   component: false,
   copyOf: null,

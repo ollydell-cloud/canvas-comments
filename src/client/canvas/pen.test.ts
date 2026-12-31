@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, type Shape } from "../../shared/protocol.js";
-import { flatLine, seenOutline, throughPoints } from "../../shared/path.js";
+import { flatLines, joined, ringsOf, seenOutline, throughPoints } from "../../shared/path.js";
 import { curved, curvingOf, NOTHING_DRAWN, penTarget, pickedIn, withHandle, withMiddle, withoutLast, withoutPoint, withPoint } from "./pen.js";
 
 const triangle = [0, 0, 100, 0, 50, 80];
@@ -75,9 +75,9 @@ describe("a freeform shape's curves", () => {
   });
   it("don't change when a point is added on one, the last side too", () => {
     const seen = seenOutline(round);
-    const before = flatLine(seen, true);
+    const before = flatLines(seen, true)[0]!;
     for (const index of [1, 4]) {
-      const after = flatLine(withMiddle(seen, index), true);
+      const after = flatLines(withMiddle(seen, index), true)[0]!;
       for (let i = 0; i < before.length; i += 2) {
         let nearest = Infinity;
         for (let k = 0; k < after.length; k += 2) nearest = Math.min(nearest, Math.hypot(after[k]! - before[i]!, after[k + 1]! - before[i + 1]!));
@@ -101,5 +101,40 @@ describe("a freeform shape's curves", () => {
     const { curves } = withoutPoint(round, 0);
     expect(curves).toHaveLength(12);
     expect(Math.hypot(curves![8]!, curves![9]!)).toBeGreaterThan(0);
+  });
+});
+
+describe("a shape with a hole", () => {
+  const outer = [0, 0, 100, 0, 100, 100, 0, 100];
+  const hole = [30, 30, 30, 70, 70, 70];
+  const shape = { id: "s", closed: true, rotation: 0, ...throughPoints(joined([{ points: outer }, { points: hole }]), 0) } as Shape;
+  const rings = (fields: Parameters<typeof ringsOf>[0]) => ringsOf(fields).map((r) => [...r.points]);
+
+  it("gets a point on a side of either, the last sides too", () => {
+    const seen = seenOutline(shape);
+    expect(rings(withMiddle(seen, 4))).toEqual([[...outer, 0, 50], hole]);
+    expect(rings(withMiddle(seen, 1))).toEqual([[0, 0, 50, 0, ...outer.slice(2)], hole]);
+    expect(rings(withMiddle(seen, 7))).toEqual([outer, [...hole, 50, 50]]);
+  });
+  it("loses a point of one, and the other stays", () => {
+    expect(rings(withoutPoint(shape, 1))).toEqual([[0, 0, 100, 100, 0, 100], hole]);
+    expect(withoutPoint(shape, 1).starts).toEqual([3]);
+  });
+  it("loses the hole with any of its last three points", () => {
+    for (const index of [4, 5, 6]) {
+      expect(pickedIn(shape, { id: "s", index }).canGo).toBe(true);
+      expect(withoutPoint(shape, index)).toMatchObject({ points: outer, starts: null });
+    }
+  });
+  it("is curved within each outline, whole or a point at a time", () => {
+    const round = { ...shape, ...curved(shape, null) };
+    expect(round.starts).toEqual([4]);
+    const alone = curved({ ...shape, ...throughPoints({ points: hole }, 0) } as Shape, 2).curves!.slice(8);
+    const one = curved(shape, 6);
+    expect(one.starts).toEqual([4]);
+    expect(one.curves!.slice(24)).toEqual(alone);
+    // Reaching across a point that goes, only its own neighbours are stretched.
+    const less = withoutPoint(round, 3);
+    expect(less.curves!.slice(12)).toEqual(round.curves!.slice(16));
   });
 });

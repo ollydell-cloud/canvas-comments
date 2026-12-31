@@ -332,6 +332,7 @@ export type NewItem =
       layout?: Partial<FrameLayout> | null;
       points?: number[] | null;
       curves?: number[] | null;
+      starts?: number[] | null;
       closed?: boolean;
     }
   | { kind: "model"; x: number; y: number; w?: number; h?: number; model: string; look?: ModelLook }
@@ -355,6 +356,8 @@ export interface ItemChanges {
   points?: number[] | null;
   /** The points' handles, only with points: for undo. The tools give smooth and corners instead. */
   curves?: number[] | null;
+  /** Where its other outlines start, only with points: for undo. An assistant's new points are one outline. */
+  starts?: number[] | null;
   closed?: boolean;
   /** Whether a path goes smoothly through its points, and which stay sharp, by their place in the list (repathed() in index.ts). */
   smooth?: boolean;
@@ -1254,7 +1257,7 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         .nullable()
         .optional()
         .describe("A box's or closed path's, like #dbeafe, or null. A new one given a fill has no outline unless you give one."),
-      fillOpacity: z.number().optional().describe("0.05 to 1: a see-through fill, or line."),
+      fillOpacity: z.number().optional().describe("0.05 (frame 0) to 1: see-through fill/line"),
       stroke: z
         .string()
         .max(LIMITS.colourNameMax)
@@ -2033,11 +2036,17 @@ export function newItem(args: {
 }
 
 /** The handles of a path through `points`, smooth but for its corners; giving corners says it's smooth. */
-export function pathCurves(points: readonly number[], closed = false, smooth?: boolean, corners?: readonly number[]): number[] | null {
+export function pathCurves(
+  points: readonly number[],
+  closed = false,
+  smooth?: boolean,
+  corners?: readonly number[],
+  starts?: readonly number[] | null,
+): number[] | null {
   if (corners?.length && smooth === false) throw new UserError("Only a smooth shape has corners to keep: leave out corners, or set smooth to true.");
   const beyond = corners?.find((i) => i >= points.length / 2);
   if (beyond !== undefined) throw new UserError(`There's no point ${beyond}: corners count the points from 0, and there are ${points.length / 2}.`);
-  return (smooth ?? corners !== undefined) ? smoothCurves(points, closed, corners) : null;
+  return (smooth ?? corners !== undefined) ? smoothCurves(points, closed, corners, starts) : null;
 }
 
 /** add_item's arguments, and one of add_items', as the item to add and the frame to put it in, or a UserError. */
@@ -2110,8 +2119,10 @@ function shapeView(s: Shape, colours: readonly NamedColour[]) {
     ...(s.type === "path" && {
       closed: s.closed,
       // Which points are sharp only with the points: the list means nothing without them.
-      ...(s.curves && { smooth: true, ...(s.curves.length / 4 <= POINTS_SHOWN && { corners: cornersOf(s) }) }),
-      ...(s.points && s.points.length / 2 <= POINTS_SHOWN ? { points: canvasPoints(s).map(round) } : { pointCount: (s.points?.length ?? 0) / 2 }),
+      // With holes, only how many outlines there are: points sent back would be one outline.
+      ...(s.starts && { outlines: s.starts.length + 1 }),
+      ...(s.curves && { smooth: true, ...(!s.starts && s.curves.length / 4 <= POINTS_SHOWN && { corners: cornersOf(s) }) }),
+      ...(s.points && !s.starts && s.points.length / 2 <= POINTS_SHOWN ? { points: canvasPoints(s).map(round) } : { pointCount: (s.points?.length ?? 0) / 2 }),
     }),
   };
 }

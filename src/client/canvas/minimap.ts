@@ -1,4 +1,4 @@
-import { drawnOutline, flatLine } from "../../shared/path.js";
+import { drawnOutline, flatLines } from "../../shared/path.js";
 import type { Camera, Rect } from "./camera.js";
 import type { CanvasItem } from "./items.js";
 
@@ -144,10 +144,11 @@ export function drawContent(
       ctx.translate(mx, my);
       ctx.rotate((path.rotation * Math.PI) / 180);
       ctx.beginPath();
-      const p = flatLine(drawnOutline({ ...path, w: item.w, h: item.h }), path.closed);
-      for (let i = 0; i < p.length; i += 2) ctx.lineTo((p[i]! - item.w / 2) * layout.scale, (p[i + 1]! - item.h / 2) * layout.scale);
+      for (const p of flatLines(drawnOutline({ ...path, w: item.w, h: item.h }), path.closed)) {
+        for (let i = 0; i < p.length; i += 2) ctx[i === 0 ? "moveTo" : "lineTo"]((p[i]! - item.w / 2) * layout.scale, (p[i + 1]! - item.h / 2) * layout.scale);
+        if (path.closed) ctx.closePath();
+      }
       if (path.closed) {
-        ctx.closePath();
         ctx.fillStyle = item.fill ?? "transparent";
         ctx.fill();
       }

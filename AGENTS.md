@@ -51,6 +51,7 @@ npm run seed         # test users, threads and replies in ./data; --help for opt
 | Camera and input | `src/client/canvas/InfiniteCanvas.tsx`, `camera.ts` | Below, Canvas performance |
 | How an item is drawn | `src/client/canvas/<Kind>s.tsx` | Mark what only belongs on screen `data-ring` or `data-control`, to leave it out of pictures of a frame |
 | 3D models | `src/client/canvas/modelScene.ts`, `Models.tsx` | Open every glTF file with `gltfLoader()`; one shared renderer draws them all |
+| SVG files | `src/client/svgReader.ts`, `src/shared/svgPath.ts` | Read in a hidden frame: never add `allow-scripts`, and never keep or show the file. What shapes can't show makes it a picture, saying why |
 | Diagrams | `src/client/canvas/mermaid.ts` | Always `securityLevel: "strict"` |
 | Colours and styles | `src/client/tokens.css`, `src/client/ui.ts` | Tailwind v4 with these tokens, shared with the website |
 | The website | `site/src/` | It's served before the app, so it can't use the app's addresses (`dashboard`, `c`, `assets`) |

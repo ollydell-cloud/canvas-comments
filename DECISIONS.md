@@ -2221,6 +2221,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people ask for fading colours (`fade`, planned as a second part), or for see-through outlines or text.
 
+### 184. SVG files become shapes, or stay pictures
+
+**Decision:** An SVG file that's chosen, dropped or pasted as code becomes shapes in a frame with nothing behind it, or one shape. If shapes can't show it as it is, it's added as a picture, as before, and a message says why. For this, a freeform shape can have several outlines (`starts`), a frame's fill can be all see-through, and a line's thickness goes by tenths.
+
+**Why:**
+- **Holes, stored as where each outline starts.** Of 3,480 logos in one free set, 3,129 have several outlines in one path. The points and curves stay flat lists as before, so all that reads them goes on working. This ends "no holes" in 153 and 155.
+- **SVG's own rule for holes** (which way round an outline goes), as shapes were drawn by it already. Nothing extra to store, and nothing on a canvas changes.
+- **The browser reads the file,** in the hidden frame that web pages use. Style sheets, transforms and nesting are its work, and nothing in the file can run or load.
+- **All or a picture.** Half a logo, or one with its gradient gone, is worse than a picture of it.
+- **The same everywhere it's added,** with nothing to choose. One Undo removes it.
+- **A frame with nothing behind it,** as a logo is mostly put on something. The usual white card would cover it.
+
+**Cost:** lines have round ends and corners, whatever the file says. Resizing a drawing with several parts doesn't resize the parts. Someone who wants a picture of an SVG has to save it as a PNG first. An assistant can't draw holes, only keep them.
+
+**Revisit when:** fading colours are built, as gradients are what most often makes a logo stay a picture; or a frame can be resized with what's in it.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

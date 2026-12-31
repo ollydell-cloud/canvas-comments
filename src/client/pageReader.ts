@@ -1,7 +1,10 @@
 import { type PageColour, pageColours, type PageVariable } from "../shared/pageColours.js";
 import { type PageBox, type PageDrawing, type PageNode, type PagePicture, type PageText, weightOf } from "../shared/pageItems.js";
-import { outlineOf } from "../shared/path.js";
+import { joined } from "../shared/path.js";
 import type { Shape } from "../shared/protocol.js";
+import { readPath } from "../shared/svgPath.js";
+import { colourReader, hex } from "./colourReader.js";
+import { inHiddenFrame } from "./hiddenFrame.js";
 
 /**
  * Reads a web page's code (**Add a web page**): lays it out in a hidden frame that can't run scripts, send anything or open
@@ -20,8 +23,6 @@ export interface ReadPage {
   colours: PageColour[];
 }
 
-/** How long to wait for a page's styles and pictures before going on with those that came. */
-const LOAD_MS = 12_000;
 const ELEMENTS_MAX = 20_000;
 /** The most of a page's variables looked at for its colours' names. */
 const VARIABLES_MAX = 300;
@@ -71,30 +72,13 @@ export async function readPage(code: string, width: number, address?: string): P
     "*, ::before, ::after { animation-duration: 0s !important; animation-delay: 0s !important; animation-timeline: auto !important; transition: none !important; }";
   doc.head.append(still);
 
-  const frame = document.createElement("iframe");
-  // The same origin, so it can be read, and no scripts, so nothing in it can read this app.
-  frame.setAttribute("sandbox", "allow-same-origin");
-  frame.setAttribute("aria-hidden", "true");
-  frame.tabIndex = -1;
-  frame.style.cssText = `position: fixed; left: 0; top: 0; width: ${width}px; height: 900px; border: 0; opacity: 0; pointer-events: none; z-index: -1;`;
-  frame.srcdoc = `<!doctype html>${doc.documentElement.outerHTML}`;
-  const loaded = new Promise<void>((done) => {
-    frame.addEventListener("load", () => done(), { once: true });
-    setTimeout(done, LOAD_MS);
-  });
-  document.body.append(frame);
-  try {
-    await loaded;
-    const [inner, view] = [frame.contentDocument, frame.contentWindow];
-    if (!inner?.body || !view) throw new Error("That page couldn't be opened.");
+  return inHiddenFrame(doc, width, (inner, view, frame) => {
     // A page that's one part with a width of its own, such as a frame's (Download as HTML), is read as wide as that.
     const whole = inner.body.children.length === 1 ? parseFloat(view.getComputedStyle(inner.body.children[0]!).maxWidth) : NaN;
     if (width > PHONE && whole > width && whole <= WIDEST) frame.style.width = `${(width = whole)}px`;
     if (inner.body.getElementsByTagName("*").length > ELEMENTS_MAX) throw new Error("There's too much on that page. Try a part of it.");
-    return new Reader(inner, view as Window & typeof globalThis, width).read();
-  } finally {
-    frame.remove();
-  }
+    return new Reader(inner, view, width).read();
+  });
 }
 
 /** An address on the web in full, or undefined if it isn't one. */
@@ -105,8 +89,8 @@ function webAddress(href: string | null | undefined, from?: string): string | un
 
 class Reader {
   private readonly sources: PageSource[] = [];
-  private readonly colours = new Map<string, readonly [number, number, number, number]>();
-  private readonly paint = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+  private readonly colour = colourReader();
+  private readonly paint = new OffscreenCanvas(1, 1).getContext("2d")!;
   private readonly icons = new Set<Element>();
   private readonly uses: Use[] = [];
   /** List items whose bullet or number is in their text already. */
@@ -227,22 +211,6 @@ class Reader {
 
   private style(el: Element): CSSStyleDeclaration {
     return this.view.getComputedStyle(el);
-  }
-
-  /** A colour in any way CSS has of writing one, as red, green and blue to 255, and how solid it is, to 1. */
-  private colour(css: string): readonly [number, number, number, number] {
-    let known = this.colours.get(css);
-    if (!known) {
-      // A see-through one is painted solid: the little of it there is would say too little of its red, green and blue.
-      const [, start, share] = /^rgba(\(.+), ([\d.]+)\)$/.exec(css) ?? /^(\w+\(.+) \/ ([\d.]+)\)$/.exec(css) ?? [];
-      this.paint.clearRect(0, 0, 1, 1);
-      this.paint.fillStyle = "#000";
-      this.paint.fillStyle = start === undefined ? css : `${start.startsWith("(") ? "rgb" : ""}${start})`;
-      this.paint.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = this.paint.getImageData(0, 0, 1, 1).data;
-      this.colours.set(css, (known = [r!, g!, b!, share === undefined ? a! / 255 : Number(share)]));
-    }
-    return known;
   }
 
   private source(source: PageSource): number {
@@ -610,8 +578,11 @@ class Reader {
       const line = { x: at.x + x1, y: at.y + y1, w: Math.round(x2 - x1), h: Math.round(y2 - y1) };
       return drawing({ type: "line", ...line, ...look }, line);
     }
-    const outline = one.tagName === "path" ? outlineOf(one.getAttribute("d") ?? "") : null;
-    if (!outline) return null;
+    const rings = one.tagName === "path" ? readPath(one.getAttribute("d") ?? "") : null;
+    const closed = rings?.every((r) => r.closed) ?? false;
+    if (!rings?.length || (rings.length > 1 && !closed)) return null;
+    const { starts, ...points } = joined(rings);
+    const outline = { ...points, ...(starts && { starts }), closed };
     const place = { x: at.x, y: at.y, w: Math.max(1, at.w), h: Math.max(1, at.h) };
     return drawing({ type: "path", ...place, ...outline, ...look, fill: colourOf("fill") }, place);
   }
@@ -685,8 +656,6 @@ const over = ([r, g, b, a]: readonly [number, number, number, number], [br, bg, 
   g * a + bg * (1 - a),
   b * a + bb * (1 - a),
 ];
-const hex = ([r, g, b]: Rgb | readonly [number, number, number, number]) => `#${[r, g, b].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
-
 /** What a variable's value is a colour as: by itself, or three numbers that go in rgb() or hsl(), as Tailwind has them. Null for no colour. */
 function kindOf(value: string): ((value: string) => string) | null {
   if (/^\d+(\.\d+)?[ ,]+\d+(\.\d+)?[ ,]+\d+(\.\d+)?$/.test(value)) return (v) => `rgb(${v})`;
