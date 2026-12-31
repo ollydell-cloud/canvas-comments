@@ -380,6 +380,8 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const imagePlace = useRef<{ x: number; y: number } | null>(null);
   /** The shape whose look is open in the editor: shown while it's the selected one. And its change not yet sent. */
   const [shapeLookId, setShapeLookId] = useState<string | null>(null);
+  /** The frame whose own colours are open, instead of its look. */
+  const [frameColoursId, setFrameColoursId] = useState<string | null>(null);
   const [shapePreview, setShapePreview] = useState<ShapePreview | null>(null);
   /** The AI assistant's panel, each person's own to open; and the API keys dialog opened from it (on its provider). */
   const [showAssistant, setShowAssistant] = useState(false);
@@ -1279,12 +1281,13 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
   const editColour = (itemId: string, colourId: string) => {
     const frame = settingFrame(itemId, colourId, live.shapes, holders);
     setShapeLookId(null);
+    setFrameColoursId(null);
     if (frame === null) return setShowLayers(true);
     // In a linked copy, one of its component's.
     const copy = links.parts.get(frame);
     const of = copy && copy.id !== frame && Object.entries(copy.parts!).find(([, p]) => p.id === frame)?.[0];
     pickLayer(of || frame, false);
-    setShapeLookId(of || frame);
+    setFrameColoursId(of || frame);
   };
   /** Whose look is open in an editor, where the layers panel would be. */
   const editingLook =
@@ -1292,13 +1295,11 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
       ? null
       : selectedModel && selectedModel.assetId !== PENDING_ASSET && modelEditor
         ? "model"
-        : selectedShape && shapeLookId === selectedShape.id
-          ? selectedShape.type !== "frame"
+        : selectedShape && frameColours.length > 0 && frameColoursId === selectedShape.id
+          ? "frame"
+          : selectedShape && shapeLookId === selectedShape.id
             ? "shape"
-            : frameColours.length > 0
-              ? "frame"
-              : null
-          : null;
+            : null;
   /** Linked copies outside a selection that stop following when it's deleted. */
   const leftBehind = (ids: readonly string[]) =>
     live.shapes.filter((s) => s.copyOf !== null && links.parts.has(s.id) && ids.includes(s.copyOf) && !ids.includes(s.id)).length;
@@ -2313,9 +2314,17 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                             penPoints={pen.points}
                             onPenBack={pen.back}
                             onPenFinish={pen.finish}
-                            onEditShapeLook={() => selectedShape && setShapeLookId((was) => (was === selectedShape.id ? null : selectedShape.id))}
+                            onEditShapeLook={() => {
+                              setShapeLookId(editingLook === "shape" ? null : (selectedShape?.id ?? null));
+                              setFrameColoursId(null);
+                            }}
+                            onEditFrameColours={() => {
+                              setFrameColoursId(editingLook === "frame" ? null : (selectedShape?.id ?? null));
+                              setShapeLookId(null);
+                            }}
                             frameHasColours={frameColours.length > 0}
-                            editingShapeLook={selectedShape !== null && shapeLookId === selectedShape.id}
+                            editingShapeLook={editingLook === "shape"}
+                            editingFrameColours={editingLook === "frame"}
                             onChangeVideo={() => setVideoDialog({ place: null })}
                             highlighterColor={highlighter.color}
                             onHighlighterColor={pickHighlighterColor}
@@ -2418,7 +2427,7 @@ function Board({ author, color, onChange, signedIn, canvasId }: { author: string
                         frame={selectedShape}
                         colours={frameColours}
                         onChange={updateShape}
-                        onClose={() => setShapeLookId(null)}
+                        onClose={() => setFrameColoursId(null)}
                       />
                     </div>
                   )}

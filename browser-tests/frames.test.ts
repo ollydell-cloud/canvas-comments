@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { expect, it } from "vitest";
-import { App, drag, isAt, isLive, placeOf, shows } from "./browserkit.js";
+import { App, drag, gone, isAt, isLive, placeOf, shows } from "./browserkit.js";
 
 const app = App.forTests();
 
@@ -85,4 +85,46 @@ it("a page dragged over another leaves both whole, and Undo puts it back", async
 
   await page.keyboard.press("ControlOrMeta+z");
   for (const [i, text] of names.entries()) await isAt(page.getByText(text, { exact: true }), start[i]!);
+});
+
+it("a frame gets an outline and corners, which everyone sees and its web page has", async () => {
+  const { canvasId, pages } = await app.together("Bo", "Eve");
+  const [bo, eve] = pages;
+  const olga = await app.server.person("Olga", canvasId);
+  const frame = { type: "shape.create", shapeType: "frame" } as const;
+  await olga.ask({ ...frame, x: 0, y: 0, w: 400, h: 300, text: "Page" });
+  await olga.ask({ ...frame, x: 50, y: 60, w: 200, h: 120, text: "Card" });
+  await olga.ask({ type: "colour.put", colour: { id: "b", name: "Brand", value: "#ff0000" } });
+  const look = (page: Page) =>
+    page.evaluate(`(() => {
+      const box = document.querySelector('[data-shape][aria-label="Frame: Card"] [data-frame-box]');
+      const { borderTopWidth, borderTopColor, borderTopLeftRadius } = getComputedStyle(box);
+      return [borderTopWidth, borderTopColor, borderTopLeftRadius].join(" ");
+    })()`);
+  await bo.getByText("Card", { exact: true }).click();
+  await bo.getByRole("button", { name: "Edit frame" }).click();
+  const editor = bo.getByRole("dialog", { name: "Edit frame" });
+  await shows(editor);
+  expect(await editor.getByText(/Text colour|Turn/).count()).toBe(0); // which a frame doesn't have
+  await editor.getByRole("radiogroup", { name: "Outline" }).getByRole("radio", { name: "Brand" }).click();
+  await editor.getByRole("slider", { name: "Thickness" }).fill("4");
+  await expect.poll(() => look(eve)).toBe("4px rgb(255, 0, 0) 8px"); // sent, so the next is an undo step of its own
+  await editor.getByRole("slider", { name: "Corners" }).fill("30");
+  for (const page of pages) await expect.poll(() => look(page)).toBe("4px rgb(255, 0, 0) 30px");
+
+  // Its own colours open in the same place, instead.
+  await bo.getByRole("button", { name: "Colours in this frame" }).click();
+  await gone(editor);
+  await shows(bo.getByLabel("Change Brand in this frame"));
+  await bo.getByRole("button", { name: "Edit frame" }).click();
+  await shows(editor);
+  await gone(bo.getByLabel("Change Brand in this frame"));
+  await bo.getByRole("button", { name: "Edit frame" }).click();
+  await gone(editor);
+
+  await eve.getByText("Page", { exact: true }).click();
+  const { file } = await download(eve, "Download as HTML");
+  expect(file.toString()).toContain("box-shadow: inset 0 0 0 4px var(--brand)");
+  await bo.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => look(eve)).toBe("4px rgb(255, 0, 0) 8px");
 });
