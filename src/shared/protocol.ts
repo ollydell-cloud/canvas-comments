@@ -124,7 +124,7 @@ export const LIMITS = {
   shapeTextMax: 5000,
   shapeStrokeMax: 40,
   /** The least solid a shape's fill can be: with less it couldn't be found again. */
-  shapeOpacityMin: 0.05,
+  shapeOpacityMin: 0.05, // a frame's may be 0: its name and what's in it say where it is
   shapeRadiusMax: 1000,
   shapeFontMin: 8,
   shapeFontMax: 400,
@@ -1070,6 +1070,11 @@ export interface Shape {
    * none, in the same measure as `points`. Null when every side is straight, and for other types.
    */
   curves: number[] | null;
+  /**
+   * Where a closed path's other outlines start, by the place in the list of their first point: a hole when it goes round the
+   * other way from the outline it's in (shared/path.ts). Null when there's only one, and for other types.
+   */
+  starts: number[] | null;
   /** Whether a path goes back to its first point, and so has an inside, for its fill. False for other types. */
   closed: boolean;
   /** A frame that's a component: its linked copies follow it (shared/components.ts). Set by the server. False for other types. */

@@ -51,6 +51,27 @@ describe("a see-through fill", () => {
     expect((await shapesOn(copied.canvas.id)).map((s) => s.fillOpacity).sort()).toEqual([0.05, 0.46]);
   });
 
+  it("can be nothing at all only for a frame", async () => {
+    const canvasId = await server.canvas("Olga");
+    const bo = await server.person("Bo", canvasId);
+    const [id] = (await add(bo, frame({ fill: "#ff0000", fillOpacity: 0 }))) as [string];
+    expect(await shapesOn(canvasId)).toMatchObject([{ fillOpacity: 0 }]);
+    expect(errorOf(await bo.ask({ type: "shape.update", shapeId: id, fillOpacity: -0.1 }))).toContain("must be from 0 to 1");
+    // An app from before couldn't open a file with one.
+    const file = async () => (await (await fetch(`${server.url}/api/canvases/${canvasId}/file`)).json()) as object;
+    expect(await file()).toMatchObject({ version: 5 });
+    await bo.ask({ type: "shape.update", shapeId: id, fillOpacity: 0.05 });
+    expect(await file()).toMatchObject({ version: 4 });
+    const ada = await server.assistant(token);
+    await ada.call("update_item", { canvasId, itemId: id, style: { fillOpacity: 0 } });
+    expect((await ada.texts("get_frame_html", { canvasId, frameId: id }))[1]).toContain("rgb(255 0 0 / 0%)");
+    // A colour chosen for it is to be seen; undone, it's as it was.
+    await ada.call("update_item", { canvasId, itemId: id, style: { fill: "#00ff00" } });
+    expect(await shapesOn(canvasId)).toMatchObject([{ fill: "#00ff00", fillOpacity: 1 }]);
+    await ada.call("undo_last_change", { canvasId });
+    expect(await shapesOn(canvasId)).toMatchObject([{ fill: "#ff0000", fillOpacity: 0 }]);
+  });
+
   it("stays as see-through when its named colour changes", async () => {
     const canvasId = await server.canvas("Olga");
     const bo = await server.person("Bo", canvasId);

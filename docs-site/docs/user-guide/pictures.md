@@ -13,7 +13,9 @@ To put a picture behind the whole canvas instead, like a desktop background, see
 
 ## Which pictures work
 
-Any picture your browser can open: **PNG**, **JPEG**, **GIF** and **WebP**, and others such as **SVG** and **AVIF** (and **HEIC** photos in Safari).
+Any picture your browser can open: **PNG**, **JPEG**, **GIF** and **WebP**, and others such as **AVIF** (and **HEIC** photos in Safari).
+
+An **SVG** file, such as a logo or an icon, becomes [shapes you can change](shapes-and-text.md#logos-and-icons-from-svg-files). It's a picture only when shapes can't show it as it is.
 
 - A PNG, JPEG or WebP up to **8 MB** and up to **2560** pixels on its longest side is added as it is, and so is any GIF up to 8 MB. An animated GIF keeps moving.
 - Anything bigger, or of another kind, is redrawn first by your browser, before it's sent, at most 2560 pixels on its longest side. It looks the same, just smaller.

@@ -25,9 +25,9 @@ describe("cleanShapeFields", () => {
       fill: "#aabbcc",
       text: "Hi\nthere",
     });
-    expect(cleanShapeFields({ rotation: -90, strokeWidth: 2.3, fontWeight: 700, align: "right", textColor: null }, "text")).toEqual({
+    expect(cleanShapeFields({ rotation: -90, strokeWidth: 2.34, fontWeight: 700, align: "right", textColor: null }, "text")).toEqual({
       rotation: 270,
-      strokeWidth: 2.5,
+      strokeWidth: 2.3,
       fontWeight: 700,
       align: "right",
       textColor: null,
@@ -157,12 +157,37 @@ describe("freeform shapes", () => {
   });
   it("have curves only with their points, 4 numbers for each, and none when they're all 0", () => {
     const curves = [0, 0, 0, 40, 0, 40, 0, 0];
-    expect(cleanShapeFields({ points: [10, 0, 110, 0], curves }, "path")).toEqual({ points: [0, 0, 100, 0], curves });
+    expect(cleanShapeFields({ points: [10, 0, 110, 0], curves }, "path")).toEqual({ points: [0, 0, 100, 0], curves, starts: null });
     expect(cleanShapeFields({ points: [0, 0, 1, 1], curves: Array(8).fill(0) }, "path").curves).toBeNull();
     expect(cleanShapeFields({ points: [0, 0, 1, 1] }, "path").curves).toBeNull();
     for (const bad of ["M0 0", [1, 2], [...curves, 0], [0, 0, 0, NaN, 0, 0, 0, 0], [0, 0, 0, 1e9, 0, 0, 0, 0]])
       expect(() => cleanShapeFields({ points: [0, 0, 1, 1], curves: bad }, "path")).toThrow(UserError);
     expect(() => cleanShapeFields({ curves }, "path")).toThrow("with its points");
+  });
+  it("have several outlines only closed, with their points, each of 2 or more", () => {
+    const points = [0, 0, 9, 0, 9, 9, 0, 9, 3, 3, 3, 6, 6, 6];
+    expect(cleanShapeFields({ points, starts: [4] }, "path").starts).toEqual([4]);
+    expect(cleanShapeFields({ points, starts: [] }, "path").starts).toBeNull();
+    expect(cleanShapeFields({ points }, "path").starts).toBeNull();
+    for (const bad of [4, "4", [0], [1], [6], [7], [-2], [4.5], [4, 4], [4, 2], [null]])
+      expect(() => cleanShapeFields({ points, starts: bad }, "path")).toThrow(UserError);
+    expect(() => cleanShapeFields({ starts: [4] }, "path")).toThrow("with its points");
+    const at = { ...cleanShapeFields({ points, starts: [4] }, "path"), x: 0, y: 0, w: 9, h: 9 };
+    expect(() => createShape("c1", "Ada", "path", at, NOW)).toThrow("has to stay closed");
+    const path = createShape("c1", "Ada", "path", { ...at, closed: true }, NOW);
+    expect(() => updateShape(path, { closed: false }, "Ada", NOW)).toThrow("has to stay closed");
+    expect(path.closed).toBe(true);
+    // Drawn again as one outline it can be opened.
+    expect(updateShape(path, { ...cleanShapeFields({ points: [0, 0, 5, 5] }, "path"), closed: false }, "Ada", NOW)).toEqual(["edited"]);
+    expect(path.starts).toBeNull();
+  });
+  it("can be small, unlike others", () => {
+    expect(cleanShapeFields({ w: 0.44, h: 0.1 }, "path")).toEqual({ w: 0.4, h: 0.1 });
+    expect(() => cleanShapeFields({ w: 0.04 }, "path")).toThrow("from 0.1");
+    expect(() => cleanShapeFields({ w: 0.4 }, "rect")).toThrow("from 1");
+    const dot = createShape("c1", "Ada", "path", { x: 0, y: 0, w: 0.4, h: 0.4, points: [0, 0, 1, 1], curves: null, starts: null }, NOW);
+    updateShape(dot, { x: 5, y: 5 }, "Ada", NOW);
+    expect(dot).toMatchObject({ w: 0.4, h: 0.4 });
   });
   it("are the only ones with points, and stay what they are", () => {
     expect(() => cleanShapeFields({ points: [0, 0, 1, 1] }, "rect")).toThrow("Only a path has points.");

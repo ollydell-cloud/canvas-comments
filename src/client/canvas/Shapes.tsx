@@ -42,9 +42,10 @@ export function shapeBox(s: Pick<Shape, "x" | "y" | "w" | "h">) {
 }
 
 // Curves only when it has some: the canvas's thumbnail is taken again when what's here changes.
-const pathItem = ({ points, curves, closed, stroke, strokeWidth, rotation, fillOpacity }: Shape): DrawnPath => ({
+const pathItem = ({ points, curves, starts, closed, stroke, strokeWidth, rotation, fillOpacity }: Shape): DrawnPath => ({
   points,
   ...(curves && { curves }),
+  ...(starts && { starts }),
   closed,
   stroke: stroke && !closed ? seeThrough(stroke, fillOpacity) : stroke,
   strokeWidth,
@@ -357,7 +358,8 @@ const ShapeView = memo(function ShapeView({
             className="size-full"
             style={{
               backgroundColor: shown.fill ? seeThrough(shown.fill, shown.fillOpacity) : "var(--color-card)",
-              border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? "var(--color-line)"}`,
+              // Without an outline, a thin line shows where it is; not round one that's all see-through, such as a logo's.
+              border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? (shown.fill && shown.fillOpacity === 0 ? "transparent" : "var(--color-line)")}`,
               borderRadius: shown.radius,
             }}
           />
@@ -457,11 +459,11 @@ function PathDrawing({
   shape,
   fallback,
 }: {
-  shape: Pick<Shape, "points" | "curves" | "closed" | "w" | "h" | "fill" | "fillOpacity" | "stroke" | "strokeWidth">;
+  shape: Pick<Shape, "points" | "curves" | "starts" | "closed" | "w" | "h" | "fill" | "fillOpacity" | "stroke" | "strokeWidth">;
   fallback: string;
 }) {
-  const { points, curves, closed, w, h, fill, fillOpacity, stroke, strokeWidth } = shape;
-  const d = useMemo(() => pathData(drawnOutline({ points, curves, w, h }), closed), [points, curves, w, h, closed]);
+  const { points, curves, starts, closed, w, h, fill, fillOpacity, stroke, strokeWidth } = shape;
+  const d = useMemo(() => pathData(drawnOutline({ points, curves, starts, w, h }), closed), [points, curves, starts, w, h, closed]);
   const outline = stroke ?? (closed ? "none" : fallback);
   const filled = closed && fill !== null;
   return (

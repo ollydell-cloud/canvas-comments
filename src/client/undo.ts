@@ -218,14 +218,19 @@ const withBothOfColours = (shape: Shape, fields: ShapeFields): ShapeFields => {
   }
   return both;
 };
-/** A shape's fields that differ from `fields`: a path's points and curves are compared one by one, and go together. */
+/** A shape's fields that differ from `fields`: a path's points, curves and other outlines are compared one by one, and go together. */
 const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
-  const { points, curves = null, ownColours, ...rest } = withBothOfColours(shape, fields);
+  const { points, curves = null, starts = null, ownColours, ...rest } = withBothOfColours(shape, fields);
   const own = Object.entries(ownColours ?? {}).filter(([id, value]) => (shape.ownColours?.[id] ?? null) !== value);
   for (const key of COLOUR_FIELDS) if (key in rest && sameField(key, shape, rest)) for (const k of [key, NAME_FIELD[key]] as const) delete rest[k];
-  const same = points === undefined || JSON.stringify([points, curves]) === JSON.stringify([shape.points, shape.curves]);
+  const same = points === undefined || JSON.stringify([points, curves, starts]) === JSON.stringify([shape.points, shape.curves, shape.starts]);
   const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "fillOpacity" && COLOUR_FIELDS.includes(withoutName(key) as never)));
-  return { ...differing(shapeView(shape), rest), ...colours, ...(own.length > 0 && { ownColours: Object.fromEntries(own) }), ...(!same && { points, curves }) };
+  return {
+    ...differing(shapeView(shape), rest),
+    ...colours,
+    ...(own.length > 0 && { ownColours: Object.fromEntries(own) }),
+    ...(!same && { points, curves, starts }),
+  };
 };
 
 /** The parts of a picture a step can set: not its file. */

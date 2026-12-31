@@ -1563,7 +1563,7 @@ function ShapeOptions({
       }
     />
   );
-  const close = reshapes && (
+  const close = reshapes && !shape.starts && (
     <BarButton
       label={shape.closed ? "Open shape" : "Close shape"}
       detail={shape.closed ? "Take away the side from the last point to the first" : "Join the last point to the first, for a fill"}

@@ -697,6 +697,7 @@ describe("shapes", () => {
     parts: null,
     points: null,
     curves: null,
+    starts: null,
     closed: false,
     text: "Plan",
     fontSize: 20,
@@ -726,11 +727,18 @@ describe("shapes", () => {
 
   it("compares a freeform shape's points by their values", () => {
     const now = shape({ type: "path", points: [0, 0, 5, 5], closed: false });
-    const undo = undoFor({ type: "shape.update", shapeId: "s1", points: [0, 0, 9, 9], curves: null }, on(now))!;
-    expect(undo.step).toEqual({ kind: "shape", shapeId: "s1", fields: { points: [0, 0, 5, 5], curves: null } });
+    const undo = undoFor({ type: "shape.update", shapeId: "s1", points: [0, 0, 9, 9], curves: null, starts: null }, on(now))!;
+    expect(undo.step).toEqual({ kind: "shape", shapeId: "s1", fields: { points: [0, 0, 5, 5], curves: null, starts: null } });
     expect(messageFor(undo.step, on({ ...now, points: [0, 0, 5, 5] }))).toBe("unchanged");
-    expect(messageFor(undo.step, on({ ...now, points: [0, 0, 9, 9] }))).toEqual({ type: "shape.update", shapeId: "s1", points: [0, 0, 5, 5], curves: null });
-    // The same points, but curved since: that goes back too.
+    expect(messageFor(undo.step, on({ ...now, points: [0, 0, 9, 9] }))).toEqual({
+      type: "shape.update",
+      shapeId: "s1",
+      points: [0, 0, 5, 5],
+      curves: null,
+      starts: null,
+    });
+    // The same points, but as two outlines since, or curved: that goes back too.
+    expect(messageFor(undo.step, on({ ...now, starts: [1] }))).toMatchObject({ points: [0, 0, 5, 5], starts: null });
     const curves = [0, 0, 0, 3, 0, 3, 0, 0];
     expect(messageFor(undo.step, on({ ...now, curves }))).toMatchObject({ points: [0, 0, 5, 5], curves: null });
   });

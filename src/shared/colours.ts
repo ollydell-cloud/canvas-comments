@@ -26,6 +26,10 @@ export const withoutName = (key: string): string => (key === "fillOpacity" ? "fi
 export const sameOwn = (key: string, a: Partial<Pick<Shape, "fillOpacity">> & object, b: Partial<Pick<Shape, "fillOpacity">> & object): boolean =>
   sameField(key, a, b) && (key !== "fill" || a.fillOpacity === undefined || b.fillOpacity === undefined || a.fillOpacity === b.fillOpacity);
 
+/** A shape's change with a fill to be seen: one chosen for a frame that's all see-through makes it solid. */
+export const shownFill = <F extends { fill?: string | null; fillOpacity?: number }>(shape: Pick<Shape, "fillOpacity">, fields: F): F =>
+  shape.fillOpacity === 0 && fields.fill && fields.fillOpacity === undefined ? { ...fields, fillOpacity: 1 } : fields;
+
 /** A colour as it's drawn, `#rrggbb` or `#rrggbbaa`: `opacity` is how solid it is, to 1. */
 export const seeThrough = (colour: string, opacity: number): string =>
   opacity >= 1

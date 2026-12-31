@@ -2343,11 +2343,11 @@ function repathed(shape: StoredShape, changes: ItemChanges, placed: boolean): It
   const curved = smooth ?? (corners !== undefined || shape.curves !== null);
   if (points) {
     const curves = pathCurves(points, closed, curved, curved ? sharp : corners);
-    return box({ ...boxOfPoints(points, curves), points, curves });
+    return box({ ...boxOfPoints(points, curves), points, curves }); // one outline: new points take holes away
   }
   if (smooth === undefined && corners === undefined) return closed === shape.closed ? rest : box(closedOutline(shape, closed));
   const seen = seenOutline(shape);
-  return box(throughPoints({ points: seen.points, curves: pathCurves(seen.points, closed, curved, corners) }, shape.rotation));
+  return box(throughPoints({ ...seen, curves: pathCurves(seen.points, closed, curved, corners, seen.starts) }, shape.rotation));
 }
 
 /** An assistant's new text box, when it doesn't say: at least this, and larger for words that need it (fitTexts()). */
@@ -2416,13 +2416,26 @@ async function createMessage(item: NewItem): Promise<NewItemMessage> {
     case "diagram":
       return { type: "diagram.create", x, y, w: item.w, h: item.h, source: item.mermaid };
     case "shape": {
-      const { style, text, layout, points, curves, closed } = item;
+      const { style, text, layout, points, curves, starts, closed } = item;
       const shapeType = cleanShapeType(style?.shapeType ?? (points ? "path" : "rect"));
       if (shapeType === "path") {
         if (!points) throw new UserError("A path needs points: where it goes on the canvas, as x0, y0, x1, y1 and so on.");
-        const clean = cleanShapePoints(points, curves);
-        const own = boxOfPoints(clean.points, clean.curves);
-        return { ...style, type: "shape.create", shapeType, x, y, w: item.w ?? own.w, h: item.h ?? own.h, text, points, curves, closed } as NewItemMessage;
+        const clean = cleanShapePoints(points, curves, starts);
+        const own = boxOfPoints(clean.points, clean.curves, clean.starts);
+        return {
+          ...style,
+          type: "shape.create",
+          shapeType,
+          x,
+          y,
+          w: item.w ?? own.w,
+          h: item.h ?? own.h,
+          text,
+          points,
+          curves,
+          starts,
+          closed,
+        } as NewItemMessage;
       }
       const side = layout ? newFrameSide(layout) : 0;
       const frameSize = layout ? { w: side, h: side } : FRAME_DEFAULT_SIZE;
@@ -2589,6 +2602,7 @@ function refuseFields(
       | "layout"
       | "points"
       | "curves"
+      | "starts"
       | "closed"
       | "smooth"
       | "corners"
@@ -2603,7 +2617,7 @@ function refuseFields(
     note: ["text", "color"],
     checklist: ["w", "title", "tasks"],
     diagram: ["w", "h", "mermaid"],
-    shape: ["w", "h", "text", "style", "ownColours", "layout", "points", "curves", "closed", "smooth", "corners"],
+    shape: ["w", "h", "text", "style", "ownColours", "layout", "points", "curves", "starts", "closed", "smooth", "corners"],
     image: sized,
     video: ["w", "h", "url"],
     widget: ["w", "h", "feed", "view", "key"],
@@ -3224,6 +3238,7 @@ function fieldsOf(f: McpItem): AssistantChanges {
         layout: f.item.layout,
         points: f.item.points,
         curves: f.item.curves,
+        starts: f.item.starts,
         closed: f.item.closed,
       };
     }

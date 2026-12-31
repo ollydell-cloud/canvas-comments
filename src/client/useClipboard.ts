@@ -7,6 +7,7 @@ import { CLIPBOARD_TYPE, type Copied, copyOf, copyToPaste, keepCopy, PASTE_OFFSE
 import { looksLikeMermaid } from "./canvas/mermaid.js";
 import { isImageFile } from "./imageUpload.js";
 import { isModelFile } from "./modelUpload.js";
+import { asSvgFile, looksLikeSvg } from "./svgReader.js";
 import { isPageFile, looksLikePage } from "./webPage.js";
 
 type Point = { x: number; y: number };
@@ -81,7 +82,7 @@ export function useClipboard({ items, selectedIds, contents, boxes, colours, isF
     e.clipboardData.setData(CLIPBOARD_TYPE, keepCopy(copy));
   });
 
-  // This app's own copy; pictures (a screenshot, an image copied in another app); a link to a video; a web page's code; or Mermaid text.
+  // This app's own copy; pictures (a screenshot, an image copied in another app); a link to a video; an SVG drawing's code; a web page's; or Mermaid text.
   const onPaste = useEffectEvent((e: ClipboardEvent) => {
     if (!isOurs(e)) return;
     const at = centre();
@@ -93,6 +94,7 @@ export function useClipboard({ items, selectedIds, contents, boxes, colours, isF
     if (copy) add.onPaste(copy);
     else if (pictures.length > 0) add.onImages(pictures, at, true);
     else if (video) add.onVideo(video.url, at);
+    else if (looksLikeSvg(text)) add.onImages([asSvgFile(text)], at, false);
     else if (looksLikePage(text)) add.onPage(text, at);
     else if (looksLikeMermaid(text)) add.onDiagram(text, at);
     else return;
