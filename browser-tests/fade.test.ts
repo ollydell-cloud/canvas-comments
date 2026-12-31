@@ -127,7 +127,7 @@ it("a web page's fade that starts from nothing is the same fade from its other e
   expect(items.slice(1)).toMatchObject([
     { fill: "#102030", fade: "#102030", fadeOpacity: 0, fadeAngle: 270, fadeTo: 80 },
     { fill: "#ff0000", fade: "#0000ff" }, // with what's under it mixed in
-    { fill: "#ff0000" },
+    { fill: "#408040" }, // of several colours: the one it is on the whole
   ]);
   expect(items[2]).not.toHaveProperty("fadeOpacity");
   expect(items[3]).not.toHaveProperty("fade");
