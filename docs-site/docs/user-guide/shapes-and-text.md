@@ -129,6 +129,7 @@ Select a frame, choose **Download** in the bar, then **Download as HTML**. You g
 - **What's in it:** frames, shapes, text and pictures. The pictures are inside the file, so it works without the canvas. Notes, checklists, diagrams, videos, widgets, 3D models and highlighter lines are left out, and the menu says how many of them there are. Hidden items and comments are left out too.
 - **Its width:** a frame with a row or column gets narrower with the window, up to its own width, and on a phone its rows go on in new lines. A frame without one keeps its size, with everything in its place.
 - **Its colours** are those of the light theme, where you haven't chosen any. [Named colours](#named-colours) keep their names in the code, so a developer can change each in one place.
+- **Its outlines** are the ones you chose. The thin grey line round a frame without an outline is only on the canvas, to show where the frame is. If you want a line on the page, ask an assistant to give the frame an outline.
 - **Its text** is shown in full, also where the frame cuts it off. The largest becomes the page's heading.
 
 A coding assistant that's [connected to your canvases](ai-assistants.md) can get the same page by itself: ask it to build the frame in your project.
