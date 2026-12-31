@@ -186,6 +186,7 @@ interface Shape {
   h: number;
   rotation: number;        // degrees about its middle, 0–359
   fill: string | null;     // "#rrggbb" (SHAPE_COLOR), or null for none
+  fillOpacity: number;     // how solid the fill is, or a line's colour: 0.05–1 (shapeOpacityMin), in steps of 0.01
   stroke: string | null;   // "#rrggbb", or null: no outline for a box, the theme's text colour for a line
   strokeWidth: number;     // 0–40, in steps of 0.5
   radius: number;          // a rectangle's corners, 0–1,000
@@ -226,6 +227,7 @@ Shapes and text boxes are one item kind with a `type`, so a new kind of shape is
 - **History:** `shape.added`, `shape.edited` (typing saves as it goes, so edits by one person within two minutes are one entry, like a note's), `shape.moved`, `shape.resized`, `shape.deleted` and `shape.restored`, with `shapeId` and the text's first words or the type's name as `subject` (`shapeSubject()`).
 - **Deleting** keeps the shape for a day for `shape.restore`, like notes.
 - **Limit:** 1,000 shapes a canvas (`LIMITS.shapesMax`), not counting deleted ones.
+- **See-through fills:** `fillOpacity` is beside the fill, not in it, so a named colour can change and stay as see-through. In a linked copy it's one thing with the fill (`sameOwn()`, `withNames()` in `src/shared`): whoever changes either has both of their own. A frame without a fill, which has the theme's colour, is always solid.
 - **Components** (`src/shared/components.ts`, `src/server/components.ts`; [Canvas, Components](canvas.md#components)): `component`, `copyOf` and `parts` say what's linked to what. A linked copy's items are ordinary items of any kind. `own` can have, by kind (`OWN_FIELDS`): a shape's `text`, `fill`, `stroke` and `textColor` (each colour with its name), a note's `text` and `color`, a checklist's `title` and `tasks`, a diagram's `source`, a highlight's `color`, and `w` (its width is then in `w`) and `ownColours` for the copy's frame. Any other change to one is refused by `refuseTrespass()`, unless the whole copy moves or goes. A component has at most 100 items with its frame (`LIMITS.componentItemsMax`) and 50 linked copies (`LIMITS.componentCopiesMax`), whose items count towards each kind's limit. Shapes saved before components get `false` and nulls when loaded.
 - **Component history:** `component.made`, `component.unmade`, `component.copied`, `component.reset`, `component.detached` and `component.attached`, with the frame's `shapeId` and name. What follows from a change has no line.
 - **Copies:** `canvas.copy` copies them with new ids, and linked copies follow the component on their own canvas (`relinked()`).
@@ -576,7 +578,7 @@ Limits are in `LIMITS` in `src/shared/protocol.ts`:
 | Highlighter strokes | 2,000 a canvas (`strokesMax`); 1,000 points each (`strokePointsMax`), within ±1,000,000, rounded to 0.01; thickness 0.01–4,000 (`strokeWidthMin`, `strokeWidthMax`); moves as notes |
 | AI assistants | 20 a canvas (`assistantsMax`); a question up to 2,000 characters (`assistantQuestionMax`), an answer up to 20,000 (`assistantAnswerMax`), 40 messages (`assistantMessagesMax`); size 240–2,000 (`assistantSizeMin`, `assistantSizeMax`); coordinates as notes |
 | Videos | 100 a canvas (`videosMax`); link up to 2,000 characters (`videoUrlMax`), one `parseVideoLink()` accepts; size 160–4,000 (`videoSizeMin`, `videoSizeMax`); coordinates as notes |
-| Shapes | 1,000 a canvas (`shapesMax`); a path 2–1,000 points (`shapePointsMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
+| Shapes | 1,000 a canvas (`shapesMax`); a path 2–1,000 points (`shapePointsMax`); size 1–20,000, a line's -20,000–20,000 (`shapeSizeMax`); text up to 5,000 characters (`shapeTextMax`); stroke 0–40 (`shapeStrokeMax`); a fill's opacity 0.05–1 (`shapeOpacityMin`); corner radius 0–1,000 (`shapeRadiusMax`); font size 8–400 (`shapeFontMin`, `shapeFontMax`); coordinates as notes |
 | Pictures | 200 a canvas (`imagesMax`); an uploaded file up to 8 MB (`imageBytesMax`), and 100 MB of new files a day per person (`UPLOAD_QUOTA_MB`), a PNG, JPEG, GIF or WebP by its first bytes; the browser scales bigger ones to at most 2,560 px on their longest side first (`imageEdgeMax`); name up to 200 characters (`imageNameMax`); size 8–8,000 (`imageSizeMin`, `imageSizeMax`); coordinates as notes |
 | Background picture | `null`, an id in `CANVAS_WALLPAPERS`, or an uploaded file (`IMAGE_FILE`) |
 | 3D models | 100 a canvas (`modelsMax`); an uploaded file up to 25 MB (`modelBytesMax`) and 500,000 triangles (`modelTrianglesMax`), counted in the same 100 MB a day as pictures; size 60–2,000 (`modelSizeMin`, `modelSizeMax`); shape within `SHAPE_LIMITS`; orientation within `ORIENTATION_LIMITS`; coordinates as notes |

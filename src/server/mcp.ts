@@ -265,6 +265,7 @@ export interface ShapeStyle {
   shapeType?: ShapeType;
   rotation?: number;
   fill?: string | null;
+  fillOpacity?: number;
   stroke?: string | null;
   strokeWidth?: number;
   radius?: number;
@@ -1252,19 +1253,20 @@ export function writeTools({ data, writes, origin }: Omit<McpContext, "author">,
         .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
-        .describe("The fill of a box or closed path, like #dbeafe, or null for none. A new one given a fill has no outline unless you give that too."),
+        .describe("A box's or closed path's, like #dbeafe, or null. A new one given a fill has no outline unless you give one."),
+      fillOpacity: z.number().optional().describe("0.05 to 1: a see-through fill, or line."),
       stroke: z
         .string()
         .max(LIMITS.colourNameMax)
         .nullable()
         .optional()
-        .describe("Its outline (a line's colour), like #3b82f6, or null: none for a box or closed path, the text colour for a line or open path."),
+        .describe("Its outline, or a line's colour, or null: none, or the text colour for a line or open path."),
       strokeWidth: z.number().finite().optional().describe("0 to 40."),
       radius: z.number().finite().optional().describe("A rectangle's corner radius."),
       fontSize: z.number().finite().optional().describe("8 to 400."),
       fontWeight: z.number().optional().describe("400, 600 or 700."),
       align: z.enum(SHAPE_ALIGNS).optional().describe("The text's alignment."),
-      textColor: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("Like #1d1d1f, or null for the theme's text colour."),
+      textColor: z.string().max(LIMITS.colourNameMax).nullable().optional().describe("Or null for the theme's."),
     })
     .describe("A shape's look: kind shape only. A colour can be a named colour's name (set_colours).");
   const reshaping = (key: keyof ModelShape) => z.number().min(SHAPE_LIMITS[key].min).max(SHAPE_LIMITS[key].max).optional();
@@ -2097,6 +2099,7 @@ function shapeView(s: Shape, colours: readonly NamedColour[]) {
     style: {
       rotation: s.rotation,
       fill,
+      ...(s.fillOpacity < 1 && { fillOpacity: s.fillOpacity }),
       stroke,
       strokeWidth: s.strokeWidth,
       // A path has no corners, and its name isn't drawn.

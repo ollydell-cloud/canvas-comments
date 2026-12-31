@@ -686,6 +686,7 @@ describe("shapes", () => {
     h: 120,
     rotation: 0,
     fill: "#dbeafe",
+    fillOpacity: 1,
     stroke: "#3b82f6",
     strokeWidth: 2,
     radius: 8,
@@ -714,6 +715,14 @@ describe("shapes", () => {
     ...extra,
   });
   const on = (s: Shape | null) => state([], CANVAS, "Ann", [], [], [], [], [], [], [], [], s ? [s] : []);
+
+  it("undoes how see-through a fill is by itself, and not when it's that already", () => {
+    const { step } = undoFor({ type: "shape.update", shapeId: "s1", fillOpacity: 0.4 }, on(shape()))!;
+    expect(step).toEqual({ kind: "shape", shapeId: "s1", fields: { fillOpacity: 1 } });
+    // Another colour since stays.
+    expect(messageFor(step, on(shape({ fill: "#00ff00", fillOpacity: 0.4 })))).toEqual({ type: "shape.update", shapeId: "s1", fillOpacity: 1 });
+    expect(messageFor(step, on(shape()))).toBe("unchanged");
+  });
 
   it("compares a freeform shape's points by their values", () => {
     const now = shape({ type: "path", points: [0, 0, 5, 5], closed: false });
@@ -915,6 +924,7 @@ describe("shapes", () => {
       shapeId: "mine",
       fill: "#00ff00",
       fillName: null,
+      fillOpacity: 1,
     });
     const reset = undoFor({ type: "component.own", shapeId: "copy", parts: [{ id: "mine", follow: ["fill"] }] }, withFill(["fill"], "#ff0000", "brand"))!;
     expect(reset.step).toMatchObject({ parts: [{ own: { fill: "#ff0000", fillName: "brand" } }] });

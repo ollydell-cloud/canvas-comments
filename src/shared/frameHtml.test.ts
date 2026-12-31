@@ -14,6 +14,7 @@ const shape = (id: string, x: number, y: number, w: number, h: number, more: Par
     h,
     rotation: 0,
     fill: null,
+    fillOpacity: 1,
     stroke: null,
     strokeWidth: 2,
     radius: 0,
@@ -264,6 +265,41 @@ it("says what a page leaves out", () => {
   expect(leftOut(["shape", "picture"])).toBeNull();
   expect(leftOut(["note", "shape"])).toBe("1 sticky note");
   expect(leftOut(["asset", "note", "note", "stroke"])).toBe("2 sticky notes, 1 3D model and 1 highlighter line");
+});
+
+describe("see-through fills", () => {
+  const dark = { fill: "#102030", fillOpacity: 0.4 };
+  it("let what's behind show, and keep their words, outlines and names solid", () => {
+    const html = page(
+      canvas(
+        [
+          frame("Page", 0, 0, 600, 300, { fill: "#ffffff" }),
+          shape("b", 10, 10, 200, 100, { ...dark, text: "Read me", textColor: "#ffffff", stroke: "#ff0000" }),
+          frame("In", 10, 150, 200, 100, dark),
+          shape("n", 300, 10, 200, 100, { fill: "#ff0000", fillName: "r", fillOpacity: 0.25, text: "Named" }),
+          shape("l", 300, 200, 100, 0, { type: "line", stroke: "#ff0000", fillOpacity: 0.5 }),
+          shape("p", 300, 250, 40, 40, { type: "path", points: [0, 0, 40, 0, 0, 40], closed: true, stroke: "#ff0000", ...dark }),
+        ],
+        [],
+        [],
+        [{ id: "r", name: "Red", value: "#ff0000" }],
+      ),
+    );
+    expect(rulesOf(html, /Read me/)).toContain("background-color: rgb(16 32 48 / 40%);");
+    expect(rulesOf(html, /Read me/)).toMatch(/border: 2px solid (#ff0000|var\(--red\));[^]*color: #ffffff/);
+    expect(/\n\.in \{\n([^}]*)\}/.exec(html)![1]).toContain("background-color: rgb(16 32 48 / 40%);");
+    expect(rulesOf(html, /Named/)).toContain("background-color: color-mix(in srgb, var(--red) 25%, transparent);");
+    expect(html).toMatch(/<line [^>]*stroke-opacity="0.5"/);
+    expect(html).toMatch(/<path [^>]*fill="#102030"[^>]*fill-opacity="0.4"/);
+    expect(html).not.toMatch(/<path [^>]*stroke-opacity/);
+  });
+
+  it("are painted once on a page that's see-through itself, and not on a frame without a fill", () => {
+    const html = page(canvas([frame("Page", 0, 0, 600, 300, dark), frame("In", 10, 10, 100, 100, { fillOpacity: 0.4 })]));
+    expect(html.match(/rgb\(16 32 48 \/ 40%\)/g)).toHaveLength(1);
+    expect(/\nbody \{\n([^}]*)\}/.exec(html)![1]).toContain("rgb(16 32 48 / 40%)");
+    expect(/\n\.in \{\n([^}]*)\}/.exec(html)![1]).toContain("background-color: #ffffff;");
+  });
 });
 
 describe("named colours", () => {

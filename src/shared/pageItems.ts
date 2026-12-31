@@ -15,13 +15,15 @@ interface Box {
   h: number;
 }
 
-/** What's on a page, as it was drawn: places from the page's corner, colours as `#rrggbb` with what's see-through mixed in. */
+/** What's on a page, as it was drawn: places from the page's corner, colours as `#rrggbb` with what's see-through mixed in, but for a box's (`clear`). */
 export type PageNode = PageBox | PageText | PagePicture | PageDrawing;
 
 export interface PageBox extends Box {
   kind: "box";
   /** Its colour, or null when what's behind it shows. */
   fill: string | null;
+  /** Its colour when that's see-through, and how solid it is: `fill` is what it looks like on what's behind it. */
+  clear?: { color: string; opacity: number };
   /** An outline all the way round, inside its edges. */
   line: { color: string; width: number } | null;
   radius: number;
@@ -76,6 +78,8 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 interface Made {
   item: PageItem;
   kids: Made[];
+  /** A see-through frame's colour as it looks on what's behind it. */
+  mixed?: string;
   /** A frame nobody would see: only there for its layout. */
   unseen?: boolean;
 }
@@ -125,12 +129,13 @@ function boxWithText(b: PageBox, t: PageText): Made | null {
     item: {
       kind: "shape",
       ...boxOf(b),
-      fields: { type: b.round ? "ellipse" : "rect", fill: b.fill, ...outline(b), radius: radiusOf(b), ...textFields(t), rotation: b.rotation, align },
+      fields: { type: b.round ? "ellipse" : "rect", ...fillOf(b), ...outline(b), radius: radiusOf(b), ...textFields(t), rotation: b.rotation, align },
     },
     kids: [],
   };
 }
 
+const fillOf = ({ fill, clear }: PageBox): ShapeFieldsInput => (clear ? { fill: clear.color, fillOpacity: clear.opacity } : { fill });
 const boxOf = (b: Box): Box => ({ x: tenth(b.x), y: tenth(b.y), w: size(b.w), h: size(b.h) });
 const radiusOf = (b: PageBox) => Math.round(clamp(b.radius, 0, Math.min(b.w, b.h, 2 * LIMITS.shapeRadiusMax) / 2));
 
@@ -139,17 +144,39 @@ function frame(b: PageBox, fill: string, kids: Made[], unseen: boolean): Made {
   const fields: ShapeFieldsInput & { type: ShapeType } = {
     type: "frame",
     text: "",
-    fill,
+    ...(unseen ? { fill } : fillOf({ ...b, fill })),
     stroke: b.line?.color ?? fill,
     strokeWidth: b.line ? clamp(b.line.width, 0.5, LIMITS.shapeStrokeMax) : 0,
     radius: radiusOf(b),
     layout: null,
   };
-  return { item: { kind: "shape", ...boxOf(b), fields }, kids, ...(unseen && { unseen }) };
+  return { item: { kind: "shape", ...boxOf(b), fields }, kids, ...(unseen && { unseen }), ...(!unseen && b.clear && { mixed: fill }) };
 }
 
-/** What a node becomes, on a background of this colour (null: a picture, or more than one colour). Items that hold nothing visible are left out. */
-function made(node: PageNode, behind: string | null): Made[] {
+const overlap = (a: Box, b: Box) => a.x + a.w - b.x > NEAR && b.x + b.w - a.x > NEAR && a.y + a.h - b.y > NEAR && b.y + b.h - a.y > NEAR;
+
+/**
+ * The boxes that lie over a picture that's drawn before them, and those in them. They can't be frames: a frame is under everything
+ * else, so the picture would cover it.
+ */
+function overPictures(page: PageNode): Set<PageNode> {
+  const [pictures, over]: [Box[], Set<PageNode>] = [[], new Set()];
+  const look = (node: PageNode, inOne: boolean) => {
+    if (node.kind === "picture") pictures.push(node);
+    if (node.kind !== "box") return;
+    const is = inOne || pictures.some((p) => overlap(p, node));
+    if (is) over.add(node);
+    for (const kid of node.kids) look(kid, is);
+  };
+  look(page, false);
+  return over;
+}
+
+/**
+ * What a node becomes, on a background of this colour (null: a picture, or more than one colour). `over`: those that can't be a frame.
+ * Items that hold nothing visible are left out.
+ */
+function made(node: PageNode, behind: string | null, over: ReadonlySet<PageNode>): Made[] {
   if (node.kind === "text") return [textItem(node)];
   if (node.kind === "picture")
     return [
@@ -169,13 +196,13 @@ function made(node: PageNode, behind: string | null): Made[] {
     const one = boxWithText(node, alone);
     if (one) return [one];
   }
-  const kids = node.kids.flatMap((k) => made(k, node.onPicture ? null : fill));
+  const kids = node.kids.flatMap((k) => made(k, node.onPicture || over.has(node) ? null : fill, over));
   if (kids.length === 0) {
     if (!seen) return [];
     const fields = {
       type: node.round ? ("ellipse" as const) : ("rect" as const),
       text: "",
-      fill: node.fill,
+      ...fillOf(node),
       ...outline(node),
       radius: radiusOf(node),
       rotation: node.rotation,
@@ -183,16 +210,18 @@ function made(node: PageNode, behind: string | null): Made[] {
     return [{ item: { kind: "shape", ...boxOf(node), fields }, kids: [] }];
   }
   // A frame's colour is all its own: over a picture, only a box that has one can be a frame.
-  if (fill === null)
+  if (fill === null || over.has(node))
     return seen
       ? [
-          { item: { kind: "shape", ...boxOf(node), fields: { type: "rect", text: "", fill: null, ...outline(node), radius: radiusOf(node) } }, kids: [] },
+          { item: { kind: "shape", ...boxOf(node), fields: { type: "rect", text: "", ...fillOf(node), ...outline(node), radius: radiusOf(node) } }, kids: [] },
           ...kids,
         ]
       : kids;
   // One frame in another of the same size: the inner one, with what's seen of both.
   const only = kids.length === 1 ? kids[0]! : null;
   if (only && isFrame(only) && only.item.w >= size(node.w) && only.item.h >= size(node.h)) {
+    // Without what's behind it, a see-through one would be another colour.
+    if (only.mixed && node.fill !== null) Object.assign(only.item.fields, { fill: only.mixed, fillOpacity: 1 });
     if (seen && node.line && only.item.fields.strokeWidth === 0) Object.assign(only.item.fields, { stroke: node.line.color, strokeWidth: node.line.width });
     return kids;
   }
@@ -321,14 +350,15 @@ export function pageItems(page: PageBox, name: string): PageItem[] {
     const only: PageNode | undefined = body.kids.length === 1 ? body.kids[0] : undefined;
     if (only?.kind !== "box" || body.line || only.rotation || only.onPicture !== body.onPicture) break;
     if (only.fill !== null && only.fill !== body.fill && !(near(only.w, body.w) && near(only.h, body.h))) break;
-    body = { ...only, fill: only.fill ?? body.fill };
+    body = { ...only, fill: only.fill ?? body.fill, clear: undefined };
   }
+  const over = overPictures(body);
   const fill = body.fill ?? "#ffffff";
   const root = withLayout(
     frame(
       body,
       fill,
-      body.kids.flatMap((k) => made(k, body.onPicture ? null : fill)),
+      body.kids.flatMap((k) => made(k, body.onPicture ? null : fill, over)),
       false,
     ),
   );

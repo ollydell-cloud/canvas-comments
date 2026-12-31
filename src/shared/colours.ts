@@ -19,8 +19,21 @@ export const NAME_FIELDS = Object.values(NAME_FIELD);
 type Colours = Partial<Pick<Shape, ColourField | NameField>>;
 
 const isColourField = (key: string): key is ColourField => Object.hasOwn(NAME_FIELD, key);
-/** The colour a name field goes with; any other field is itself. */
-export const withoutName = (key: string): string => COLOUR_FIELDS.find((field) => NAME_FIELD[field] === key) ?? key;
+/** The colour that a name, or how solid the fill is, goes with; any other field is itself. */
+export const withoutName = (key: string): string => (key === "fillOpacity" ? "fill" : (COLOUR_FIELDS.find((field) => NAME_FIELD[field] === key) ?? key));
+
+/** Whether two items have the same value for something a linked copy can have of its own: a fill is how solid it is too. */
+export const sameOwn = (key: string, a: Partial<Pick<Shape, "fillOpacity">> & object, b: Partial<Pick<Shape, "fillOpacity">> & object): boolean =>
+  sameField(key, a, b) && (key !== "fill" || a.fillOpacity === undefined || b.fillOpacity === undefined || a.fillOpacity === b.fillOpacity);
+
+/** A colour as it's drawn, `#rrggbb` or `#rrggbbaa`: `opacity` is how solid it is, to 1. */
+export const seeThrough = (colour: string, opacity: number): string =>
+  opacity >= 1
+    ? colour
+    : colour +
+      Math.round(opacity * 255)
+        .toString(16)
+        .padStart(2, "0");
 
 /** Whether two items have the same value for a field: a colour that comes from a name is the same as one from that name, whatever it looks like now. */
 export function sameField(key: string, a: object, b: object): boolean {

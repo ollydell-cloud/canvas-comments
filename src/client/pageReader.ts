@@ -151,10 +151,10 @@ class Reader {
     if (seen !== null) this.uses.push({ el, property, asks, value: seen });
   }
 
-  /** A property's colour now; null when it's see-through. */
+  /** A property's colour now, however see-through; null when it's hardly there. */
   private valueOf({ el, property, asks }: Omit<Use, "value">): string | null {
     const [r, g, b, a] = this.colour((asks ? this.view.getComputedStyle(el, "::placeholder") : this.style(el))[property]);
-    return a === 1 ? hex([r, g, b]) : null;
+    return a > 0.05 ? hex([r, g, b]) : null;
   }
 
   /**
@@ -233,12 +233,14 @@ class Reader {
   private colour(css: string): readonly [number, number, number, number] {
     let known = this.colours.get(css);
     if (!known) {
+      // A see-through one is painted solid: the little of it there is would say too little of its red, green and blue.
+      const [, start, share] = /^rgba(\(.+), ([\d.]+)\)$/.exec(css) ?? /^(\w+\(.+) \/ ([\d.]+)\)$/.exec(css) ?? [];
       this.paint.clearRect(0, 0, 1, 1);
       this.paint.fillStyle = "#000";
-      this.paint.fillStyle = css;
+      this.paint.fillStyle = start === undefined ? css : `${start.startsWith("(") ? "rgb" : ""}${start})`;
       this.paint.fillRect(0, 0, 1, 1);
       const [r, g, b, a] = this.paint.getImageData(0, 0, 1, 1).data;
-      this.colours.set(css, (known = [r!, g!, b!, a! / 255]));
+      this.colours.set(css, (known = [r!, g!, b!, share === undefined ? a! / 255 : Number(share)]));
     }
     return known;
   }
@@ -278,7 +280,9 @@ class Reader {
     const own = this.colour(css.backgroundColor);
     let fill = own[3] * solid > 0.01 ? over([own[0], own[1], own[2], own[3] * solid], ground) : null;
     const back: PageNode[] = [];
-    let onPicture = behind === null && fill === null;
+    // Kept as it is only when it's its own colour that's see-through, not all of the element with what's in it.
+    let clear = fill && solid === 1 && own[3] >= 0.05 && own[3] <= 0.95 ? { color: hex(own), opacity: Math.round(own[3] * 100) / 100 } : undefined;
+    let onPicture = behind === null && (fill === null || clear !== undefined);
     if (shows && css.backgroundImage !== "none") {
       const link = /url\("((?:[^"\\]|\\.)*)"\)/.exec(css.backgroundImage)?.[1]?.replace(/\\(.)/g, "$1");
       const first = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}/i.exec(css.backgroundImage)?.[0];
@@ -288,11 +292,14 @@ class Reader {
       } else if (first) {
         // A gradient, as the colour it starts with.
         const c = this.colour(first);
-        if (c[3] * solid > 0.05) fill = over([c[0], c[1], c[2], c[3] * solid], fill ?? ground);
+        if (c[3] * solid > 0.05) {
+          fill = over([c[0], c[1], c[2], c[3] * solid], fill ?? ground);
+          clear = undefined;
+        }
       }
     }
-    if (!shows) fill = null;
-    if (fill) this.use(el, "backgroundColor", hex(fill));
+    if (!shows) [fill, clear] = [null, undefined];
+    if (fill) this.use(el, "backgroundColor", clear?.color ?? hex(fill));
     const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => {
       const style = css[`border${side}Style`];
       const width = style === "none" || style === "hidden" ? 0 : parseFloat(css[`border${side}Width`]);
@@ -329,7 +336,7 @@ class Reader {
     const corner = parseFloat(css.borderTopLeftRadius) || 0;
     const radius = css.borderTopLeftRadius.includes("%") ? (corner / 100) * Math.min(at.w, at.h) : corner;
     const round = css.borderTopLeftRadius.includes("%") ? corner >= 50 : radius >= at.w / 2 && radius >= at.h / 2 && Math.abs(at.w - at.h) < 1;
-    return [{ ...box(at), fill: fill && hex(fill), line, radius, round, rotation, onPicture, kids: [...back, ...kids, ...edges] }];
+    return [{ ...box(at), fill: fill && hex(fill), ...(clear && { clear }), line, radius, round, rotation, onPicture, kids: [...back, ...kids, ...edges] }];
   }
 
   /** What's in an element: its text, a piece for each run of it between other things, and those. */
@@ -586,7 +593,13 @@ class Reader {
       const css = one.getAttribute(key);
       return css && css !== "none" ? hex(over(this.colour(css), [255, 255, 255])) : null;
     };
-    const look = { stroke: colourOf("stroke"), strokeWidth: Number(one.getAttribute("stroke-width")) || 1, rotation };
+    const opacity = Number(one.getAttribute("fill-opacity") ?? one.getAttribute("stroke-opacity") ?? 1);
+    const look = {
+      ...(opacity < 1 && { fillOpacity: opacity }),
+      stroke: colourOf("stroke"),
+      strokeWidth: Number(one.getAttribute("stroke-width")) || 1,
+      rotation,
+    };
     if (one.tagName === "line") {
       const [x1, y1, x2, y2] = ["x1", "y1", "x2", "y2"].map((k, i) => Number(one.getAttribute(k)) * (i % 2 ? down : across)) as [
         number,
@@ -672,7 +685,7 @@ const over = ([r, g, b, a]: readonly [number, number, number, number], [br, bg, 
   g * a + bg * (1 - a),
   b * a + bb * (1 - a),
 ];
-const hex = (c: Rgb) => `#${c.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
+const hex = ([r, g, b]: Rgb | readonly [number, number, number, number]) => `#${[r, g, b].map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`;
 
 /** What a variable's value is a colour as: by itself, or three numbers that go in rgb() or hsl(), as Tailwind has them. Null for no colour. */
 function kindOf(value: string): ((value: string) => string) | null {

@@ -2205,6 +2205,22 @@ In the client, each page has its own connection: the index at `/`, or one canvas
 
 **Revisit when:** people keep opening **More** for the same tool.
 
+### 183. See-through colours: beside the colour, and only the fill
+
+**Decision:** A shape has `fillOpacity` beside its `fill`: how solid the fill is, or a line's colour. Its words and outline stay solid. A web page's see-through backgrounds keep it.
+
+**Why:**
+- **Only the fill,** as a dark box over a photo needs words that can be read. The whole of a shape would make it look faint, which few ask for.
+- **Beside the colour, not in it:** a named colour changes for all that use it, and each stays as see-through as it was. All that reads `#rrggbb` goes on working, and old canvases open as they are.
+- **One thing with the fill in linked copies.** Compared by themselves, a copy could get its colour from one place and its see-through from another.
+- **What's behind isn't mixed in any more** when a web page is added. It looked right only until something moved, and over a photo it was wrong from the start.
+
+**Also fixed:** a box over a picture on a web page became a frame, which lies under everything else, so the picture covered it. In the frame's HTML its words were gone too. It's now a box with its content on top.
+
+**Cost:** such a box doesn't keep what's on it in a row or column. An element that's see-through as a whole is still mixed in. Nothing checks that words can be read against what's behind.
+
+**Revisit when:** people ask for fading colours (`fade`, planned as a second part), or for see-through outlines or text.
+
 ## Not done yet
 
 These were left out deliberately for the demo. Each is the next step if its trigger happens.

@@ -4,6 +4,7 @@ import type { Shape } from "../../shared/protocol.js";
 import type { ShapeFields } from "../undo.js";
 import { useDragCursor } from "../dragCursor.js";
 import type { CanvasItem, DrawnPath } from "./items.js";
+import { seeThrough } from "../../shared/colours.js";
 import { drawnOutline, pathData } from "../../shared/path.js";
 import type { Tool } from "./Notes.js";
 import { BOX_HANDLES, type Handle, handleCursor, moveLineEnd, type Box, resizeTurned, turnedTo } from "./shapeGeometry.js";
@@ -41,11 +42,11 @@ export function shapeBox(s: Pick<Shape, "x" | "y" | "w" | "h">) {
 }
 
 // Curves only when it has some: the canvas's thumbnail is taken again when what's here changes.
-const pathItem = ({ points, curves, closed, stroke, strokeWidth, rotation }: Shape): DrawnPath => ({
+const pathItem = ({ points, curves, closed, stroke, strokeWidth, rotation, fillOpacity }: Shape): DrawnPath => ({
   points,
   ...(curves && { curves }),
   closed,
-  stroke,
+  stroke: stroke && !closed ? seeThrough(stroke, fillOpacity) : stroke,
   strokeWidth,
   rotation,
 });
@@ -57,7 +58,7 @@ export function shapeItems(shapes: readonly Shape[]): CanvasItem[] {
     kind: "shape",
     label: s.text || shapeName(s),
     type: s.type,
-    fill: s.fill,
+    fill: s.fill && seeThrough(s.fill, s.fillOpacity),
     ...(s.type === "path" && { path: pathItem(s) }),
     ...shapeBox(s),
   }));
@@ -342,6 +343,7 @@ const ShapeView = memo(function ShapeView({
             x2={shown.x + shown.w - box.x}
             y2={shown.y + shown.h - box.y}
             stroke={shown.stroke ?? fg}
+            strokeOpacity={shown.fillOpacity}
             strokeWidth={shown.strokeWidth}
             strokeLinecap="round"
           />
@@ -354,7 +356,7 @@ const ShapeView = memo(function ShapeView({
             data-frame-box={shape.id}
             className="size-full"
             style={{
-              backgroundColor: shown.fill ?? "var(--color-card)",
+              backgroundColor: shown.fill ? seeThrough(shown.fill, shown.fillOpacity) : "var(--color-card)",
               border: `${shown.stroke ? shown.strokeWidth : 1}px solid ${shown.stroke ?? "var(--color-line)"}`,
               borderRadius: shown.radius,
             }}
@@ -380,7 +382,7 @@ const ShapeView = memo(function ShapeView({
           className="flex size-full items-center overflow-hidden whitespace-pre-wrap break-words"
           style={{
             justifyContent: justify,
-            backgroundColor: shown.fill ?? "transparent",
+            backgroundColor: shown.fill ? seeThrough(shown.fill, shown.fillOpacity) : "transparent",
             border: shown.stroke && shown.strokeWidth > 0 ? `${shown.strokeWidth}px solid ${shown.stroke}` : undefined,
             borderRadius: shape.type === "ellipse" ? "50%" : shape.type === "rect" ? shown.radius : 0,
             padding: shape.type === "text" || (!shape.text && !editing) ? 0 : 8, // without text, a box can be thinner than its padding
@@ -455,10 +457,10 @@ function PathDrawing({
   shape,
   fallback,
 }: {
-  shape: Pick<Shape, "points" | "curves" | "closed" | "w" | "h" | "fill" | "stroke" | "strokeWidth">;
+  shape: Pick<Shape, "points" | "curves" | "closed" | "w" | "h" | "fill" | "fillOpacity" | "stroke" | "strokeWidth">;
   fallback: string;
 }) {
-  const { points, curves, closed, w, h, fill, stroke, strokeWidth } = shape;
+  const { points, curves, closed, w, h, fill, fillOpacity, stroke, strokeWidth } = shape;
   const d = useMemo(() => pathData(drawnOutline({ points, curves, w, h }), closed), [points, curves, w, h, closed]);
   const outline = stroke ?? (closed ? "none" : fallback);
   const filled = closed && fill !== null;
@@ -473,7 +475,15 @@ function PathDrawing({
         strokeLinecap="round"
         style={{ pointerEvents: filled ? "all" : "stroke" }}
       />
-      <path d={d} fill={filled ? fill : "none"} stroke={outline} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round" />
+      <path
+        d={d}
+        fill={filled ? fill : "none"}
+        {...(closed ? { fillOpacity } : { strokeOpacity: fillOpacity })}
+        stroke={outline}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

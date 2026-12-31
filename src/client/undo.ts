@@ -24,7 +24,7 @@ import type {
   NamedColour,
 } from "../shared/protocol.js";
 import type { Request, WithoutId } from "./useRealtime.js";
-import { COLOUR_FIELDS, NAME_FIELD, type OwnColours, patchTo, sameField, withoutName } from "../shared/colours.js";
+import { COLOUR_FIELDS, NAME_FIELD, type OwnColours, patchTo, sameField, sameOwn, withoutName } from "../shared/colours.js";
 import { type Kind, type Link, linkOf, ownFieldsOf, withNames } from "../shared/components.js";
 import { sameMaterials } from "../shared/modelLibrary.js";
 
@@ -167,7 +167,7 @@ const ownValues = ({ own = {}, follow = [] }: OwnChange): OwnValues => ({ ...own
 const valueOf = ({ item }: AddedItem, key: string): unknown => (item as unknown as Record<string, unknown>)[key];
 /** Those of these values that an item doesn't have now. */
 const ownDiffering = (found: AddedItem, values: OwnValues): OwnValues => {
-  const { ownColours, ...rest } = Object.fromEntries(Object.entries(values).filter(([key]) => !sameField(withoutName(key), found.item, values))) as OwnValues;
+  const { ownColours, ...rest } = Object.fromEntries(Object.entries(values).filter(([key]) => !sameOwn(withoutName(key), found.item, values))) as OwnValues;
   // A change to those it has now.
   return { ...rest, ...(ownColours !== undefined && { ownColours: patchTo((found.item as Shape).ownColours, ownColours as OwnColours | null) }) };
 };
@@ -224,7 +224,7 @@ const shapeDiffering = (shape: Shape, fields: ShapeFields): ShapeFields => {
   const own = Object.entries(ownColours ?? {}).filter(([id, value]) => (shape.ownColours?.[id] ?? null) !== value);
   for (const key of COLOUR_FIELDS) if (key in rest && sameField(key, shape, rest)) for (const k of [key, NAME_FIELD[key]] as const) delete rest[k];
   const same = points === undefined || JSON.stringify([points, curves]) === JSON.stringify([shape.points, shape.curves]);
-  const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => COLOUR_FIELDS.includes(withoutName(key) as never)));
+  const colours = Object.fromEntries(Object.entries(rest).filter(([key]) => key !== "fillOpacity" && COLOUR_FIELDS.includes(withoutName(key) as never)));
   return { ...differing(shapeView(shape), rest), ...colours, ...(own.length > 0 && { ownColours: Object.fromEntries(own) }), ...(!same && { points, curves }) };
 };
 

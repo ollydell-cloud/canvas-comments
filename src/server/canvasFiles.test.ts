@@ -135,7 +135,17 @@ function randomItems(random: () => number, x: number, y: number): NewItemMessage
       width: 0.01 + random() * 30,
     }),
     () => ({ type: "shape.create", shapeType: "line", ...near(), w: -random() * 300, h: random() * 200, stroke: "#1122ff" }),
-    () => ({ type: "shape.create", shapeType: "ellipse", ...near(), w: 50, h: 70.5, rotation: random() * 360, fill: "#123456", strokeWidth: 2.5 }),
+    () => ({
+      type: "shape.create",
+      shapeType: "ellipse",
+      ...near(),
+      w: 50,
+      h: 70.5,
+      rotation: random() * 360,
+      fill: "#123456",
+      fillOpacity: 0.1 + random() * 0.9,
+      strokeWidth: 2.5,
+    }),
     () => ({ type: "shape.create", shapeType: "text", ...near(), w: 200, h: 40, text: words(), fontSize: 33, fontWeight: 700, align: "right" }),
     () => ({
       type: "shape.create",
@@ -365,7 +375,7 @@ describe("a canvas as a file", () => {
 });
 
 describe("a canvas file with named colours", () => {
-  it.each([2, 3])("still opens as version %i was", async (version) => {
+  it.each([2, 3, 4])("still opens as version %i was", async (version) => {
     const file = JSON.parse(await readFile(`src/server/fixtures/version-${version}.canvas.json`, "utf8")) as CanvasFile;
     const made = await open(file);
     expect(made.colours).toEqual(file.canvas.colours);

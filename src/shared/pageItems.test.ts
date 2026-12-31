@@ -53,6 +53,34 @@ describe("pageItems", () => {
     expect(fields(items[3])).toMatchObject({ fill: "#ff0000", stroke: null, radius: 8 });
   });
 
+  it("keeps a see-through box as it is, but not where what's behind it isn't there any more", () => {
+    const clear = { fill: "#777777", clear: { color: "#111111", opacity: 0.6 } };
+    const seen = { fill: "#111111", fillOpacity: 0.6 };
+    const over = (more: Partial<PageBox>) => page([picture(0, 0, 400, 300), box(0, 0, 400, 300, { ...clear, ...more })]);
+    expect(fields(over({})[2])).toMatchObject({ type: "rect", ...seen });
+    expect(fields(over({ kids: [words(150, 140, 100, 20, { align: "center", longest: 100 })] })[2])).toMatchObject({
+      type: "rect",
+      text: "Fresh bread",
+      ...seen,
+    });
+    // The page itself, and one that fills a box with another colour, whose place it takes.
+    const all = { ...clear, kids: [words(10, 10, 80, 20), picture(200, 200, 50, 50)] };
+    expect(fields(pageItems(box(0, 0, 400, 300, { fill: "#ffffff", kids: [box(0, 0, 400, 300, all)] }), "Page")[0])).not.toHaveProperty("fillOpacity");
+    const [, both] = page([box(0, 0, 400, 300, { fill: "#ff0000", kids: [box(0, 0, 400, 300, all)] }), picture(600, 0, 50, 50)]);
+    expect(fields(both)).toMatchObject({ type: "frame", fill: "#777777", fillOpacity: 1 });
+  });
+
+  it("never makes a frame of what lies over a picture, which would cover it", () => {
+    const panel = (x: number) => box(x, 100, 300, 100, { fill: "#222222", kids: [box(x + 10, 110, 200, 80, { fill: "#ffffff", kids: [words(x + 20, 120, 80, 20), words(x + 20, 160, 80, 20)] })] }); // prettier-ignore
+    // Over it, beside it, and before it.
+    expect(types(page([picture(0, 0, 400, 300), panel(50)]))).toEqual(["frame", "picture", "rect", "rect", "text", "text"]);
+    expect(types(page([picture(0, 0, 400, 300), panel(400)]))).toEqual(["frame", "picture", "frame", "frame", "text", "text"]);
+    expect(types(page([panel(50), picture(0, 150, 400, 300)]))).toEqual(["frame", "frame", "frame", "text", "text", "picture"]);
+    // A box with a picture in it can be one.
+    const card = box(50, 50, 300, 300, { fill: "#222222", kids: [picture(50, 50, 300, 200), words(60, 260, 80, 20)] });
+    expect(types(page([card, words(600, 0, 80, 20)]))).toEqual(["frame", "frame", "picture", "text", "text"]);
+  });
+
   it("keeps text in the nearest look a canvas has, with room for its lines", () => {
     const [, text] = page([words(20, 100, 200.4, 40, { lines: 2, fontSize: 19.6, bold: 500, color: "#c0ffee", align: "right" }), picture(600, 5, 50, 50)]);
     expect(fields(text)).toMatchObject({ fontSize: 20, fontWeight: 600, textColor: "#c0ffee", align: "right" });

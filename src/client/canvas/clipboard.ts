@@ -90,10 +90,30 @@ export function createMessageFor({ kind, item: i }: AddedItem): NewItemMessage {
     case "diagram":
       return { type: "diagram.create", x, y, w: i.w, h: i.h, source: i.source };
     case "shape": {
-      const { type, w, h, rotation, fill, stroke, strokeWidth, radius, text, fontSize, fontWeight, align, textColor, layout, points, curves, closed } = i;
+      const {
+        type,
+        w,
+        h,
+        rotation,
+        fill,
+        fillOpacity,
+        stroke,
+        strokeWidth,
+        radius,
+        text,
+        fontSize,
+        fontWeight,
+        align,
+        textColor,
+        layout,
+        points,
+        curves,
+        closed,
+      } = i;
       const names = Object.fromEntries(NAME_FIELDS.flatMap((key) => (i[key] ? [[key, i[key]]] : [])));
       const look = {
         fill,
+        ...(fillOpacity < 1 && { fillOpacity }),
         stroke,
         strokeWidth,
         radius,

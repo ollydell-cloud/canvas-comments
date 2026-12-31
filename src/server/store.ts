@@ -539,6 +539,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
         shape.component === undefined ||
         shape.fillName === undefined ||
         shape.ownColours === undefined ||
+        shape.fillOpacity === undefined ||
         (shape.layout !== null && shape.layout.wrap === undefined);
       shape.layout ??= null; // saved before frames had layouts
       shape.points ??= null; // and before freeform shapes
@@ -552,6 +553,7 @@ export class ShapeStore extends CanvasItemStore<"shapes", StoredShape, Shape> {
       shape.strokeName ??= null;
       shape.textColorName ??= null;
       shape.ownColours ??= null; // before frames had values of their own
+      shape.fillOpacity ??= 1; // before see-through fills
       if (shape.layout) shape.layout = mergedLayout(null, shape.layout) as FrameLayout;
       return old;
     });
