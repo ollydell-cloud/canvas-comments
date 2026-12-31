@@ -52,9 +52,10 @@ const TEMPLATES: { value: CanvasTemplate; label: string; description: string; pr
 ];
 const templateOf = (value: CanvasTemplate) => TEMPLATES.find((t) => t.value === value)!;
 
-/** The canvas's dotted grid, behind thumbnails and previews. */
-const GRID =
-  "overflow-hidden rounded-md border border-line bg-bg bg-[radial-gradient(circle_at_1px_1px,color-mix(in_srgb,var(--muted)_45%,transparent)_0.8px,transparent_0)] bg-size-[8px_8px]";
+/** The box round thumbnails and previews: plain, without the canvas's grid. */
+const PICTURE_BOX = "overflow-hidden rounded-md border border-line bg-bg";
+/** In place of a picture, where a blank canvas is chosen. */
+const PLUS = <span className="text-3xl font-light text-muted">+</span>;
 
 /** "Live", "Connecting…", "Reconnecting…" or "Offline", with a coloured dot. */
 export function StatusLabel({ status, short = false }: { status: ConnectionStatus; /** Only the dot while all's well. */ short?: boolean }) {
@@ -339,13 +340,9 @@ function TemplateStrip({ onPick }: { onPick: (template: CanvasTemplate) => void 
             >
               <span
                 aria-hidden="true"
-                className={`${GRID} grid h-[84px] w-full place-items-center bg-card group-hover:border-accent group-focus-visible:outline-2 group-focus-visible:outline-accent`}
+                className={`${PICTURE_BOX} flex h-[84px] w-full items-center justify-center bg-card group-hover:border-accent group-focus-visible:outline-2 group-focus-visible:outline-accent`}
               >
-                {t.preview ? (
-                  <img src={t.preview} alt="" className="size-full object-contain p-1" />
-                ) : (
-                  <span className="text-3xl font-light text-muted">+</span>
-                )}
+                {t.preview ? <img src={t.preview} alt="" className="size-full object-contain p-1" /> : PLUS}
               </span>
               <span className="truncate text-[13px]">{t.value === "blank" ? "Blank canvas" : t.label}</span>
             </button>
@@ -442,8 +439,8 @@ function NewCanvas({ initial, rt, onCancel }: { initial: CanvasTemplate; rt: Ret
               key={t.value}
               className="flex cursor-pointer flex-col gap-2 rounded-md border border-line p-2 has-checked:border-accent has-checked:bg-accent/8 has-checked:outline-1 has-checked:outline-accent has-focus-visible:outline-2 has-focus-visible:outline-accent"
             >
-              <span aria-hidden="true" className={`${GRID} block h-20 sm:h-24`}>
-                {t.preview && <img src={t.preview} alt="" className="size-full object-contain p-1" />}
+              <span aria-hidden="true" className={`${PICTURE_BOX} flex h-20 items-center justify-center sm:h-24`}>
+                {t.preview ? <img src={t.preview} alt="" className="size-full object-contain p-1" /> : PLUS}
               </span>
               <span className="flex items-start gap-2">
                 {/* Hidden, but still a radio for the keyboard and screen readers: the card's border shows the choice. */}
@@ -963,13 +960,13 @@ function RenameDialog({ open, name, onRename, onClose }: { open: boolean; name: 
 /**
  * A picture of the canvas's items, without comments, at a fixed size, so the picture arriving
  * doesn't move anything. Until the canvas's own is captured, its type's preview (the items are
- * the same). Blank canvases show only the canvas's dotted grid.
+ * the same). Blank canvases show an empty box.
  */
 function Thumbnail({ canvas, className }: { canvas: CanvasSummary; className: string }) {
   const src = canvas.thumbnail ? thumbnailUrl(canvas.id, canvas.thumbnail) : templateOf(canvas.template).preview;
   return (
     // The picture is out of the layout (absolute), so its own size (480 px wide) never sizes the box: the box sizes it.
-    <span aria-hidden="true" className={`${GRID} relative block shrink-0 ${className}`}>
+    <span aria-hidden="true" className={`${PICTURE_BOX} relative block shrink-0 ${className}`}>
       {src && <img src={src} alt="" loading="lazy" className="absolute inset-0 size-full object-contain" />}
     </span>
   );
