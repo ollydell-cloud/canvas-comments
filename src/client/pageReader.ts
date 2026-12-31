@@ -7,7 +7,7 @@ import { readPath } from "../shared/svgPath.js";
 import { readFade, turnedRound, type Way, wayThrough } from "../shared/fade.js";
 import { readFilter } from "../shared/colourFilter.js";
 import { colourReader, hex, type Rgba } from "./colourReader.js";
-import { isPainted, middleOf } from "./gradientPainter.js";
+import { glowDrawing, isPainted, middleOf } from "./gradientPainter.js";
 import { inHiddenFrame } from "./hiddenFrame.js";
 
 /**
@@ -20,11 +20,12 @@ import { inHiddenFrame } from "./hiddenFrame.js";
  * A picture on the page, still to be kept by the server: at an address, or a drawing (SVG) as code. `crop`: only what shows of it
  * when it fills a box of this shape; `fits`: it's a background that doesn't, which only matters for a drawing; `size`: a drawing's,
  * which is made into a picture for each size it's shown at. `filter`: the page's colour filters on it, as CSS; `ink`: only its
- * outline is used, in this colour (a CSS mask).
+ * outline is used, in this colour (a CSS mask); `turn`: it's turned this far, being this large with corners this round before that.
  */
 export type PageSource = ({ url: string; crop?: { w: number; h: number }; fits?: true; size?: { w: number; h: number } } | { svg: string }) & {
   filter?: string;
   ink?: Rgba;
+  turn?: { degrees: number; w: number; h: number; corners?: Corners };
 };
 /** A link that says it's a drawing. */
 const DRAWING_LINK = /^data:image\/svg|\.svgz?(?:[?#]|$)/i;
@@ -42,6 +43,8 @@ const ELEMENTS_MAX = 20_000;
 const VARIABLES_MAX = 300;
 /** The most backgrounds painted to see what colour they are on the whole; the rest are the colour they start with. */
 const PAINTED_MAX = 300;
+/** A glow less solid than this is hardly seen, and not worth one of a canvas's pictures. */
+const FAINT = 0.1;
 /** A window no wider than this is a phone's, and stays so; and the widest a page can ask for. */
 const PHONE = 640;
 const WIDEST = 8000;
@@ -333,8 +336,8 @@ class Reader {
     if (REPLACED.has(tag)) return shows ? this.replaced(el, tag, css, at, behind, solid, rotation) : [];
     if (css.display === "contents") return this.content(el, css, at, behind, solid, clip, false, 0).kids;
 
-    const mask = shows ? this.maskIn(el, css, at, solid) : null;
-    if (mask) return [mask];
+    const masked = shows ? (this.iconIn(el, css, at, solid, rotation) ?? this.glowIn(el, css, at, solid, rotation)) : null;
+    if (masked) return masked;
 
     // The body's is the window's: it cuts nothing off, however low the body is.
     const cuts = el !== this.doc.body && (css.overflowX !== "visible" || css.overflowY !== "visible");
@@ -635,15 +638,26 @@ class Reader {
   }
 
   /** An icon that's a colour seen through a picture's outline (a CSS mask), as many icon sets are drawn; null for anything else. */
-  private maskIn(el: Element, css: CSSStyleDeclaration, at: Rect, solid: number): PagePicture | null {
+  private iconIn(el: Element, css: CSSStyleDeclaration, at: Rect, solid: number, rotation: number): PageNode[] | null {
     const link = /^url\("((?:[^"\\]|\\.)*)"\)$/.exec(css.maskImage)?.[1]?.replace(/\\(.)/g, "$1");
-    if (!link || !/^data:image|^https?:/.test(link) || el.childElementCount > 0 || el.textContent?.trim()) return null;
+    if (!link || !/^data:image|^https?:/.test(link) || !isEmpty(el)) return null;
     const own = this.colour(css.backgroundColor);
     const ink = this.middles.get(el) ?? own;
     if (ink[3] * solid < 0.05) return null;
     const crop = { w: Math.round(at.w), h: Math.round(at.h) };
-    const picture = this.source({ url: link, crop, ...(css.maskSize !== "cover" && { fits: true as const }), ink }, solid);
-    return { kind: "picture", ...at, picture, name: "Icon" };
+    const { place, turn } = turned(at, rotation);
+    const picture = this.source({ url: link, crop, ...(css.maskSize !== "cover" && { fits: true as const }), ink, ...turn }, solid);
+    return [{ kind: "picture", ...place, picture, name: "Icon" }];
+  }
+
+  /** A soft glow: an empty box whose background a gradient cuts to a shape without edges (a CSS mask). Null for anything else. */
+  private glowIn(el: Element, css: CSSStyleDeclaration, at: Rect, solid: number, rotation: number): PageNode[] | null {
+    if (!isPainted(css.maskImage) || !isEmpty(el)) return null;
+    if (css.backgroundImage === "none" ? this.colour(css.backgroundColor)[3] === 0 : !isPainted(css.backgroundImage)) return null;
+    if (solid < FAINT) return [];
+    const { place, turn } = turned(at, rotation);
+    const picture = this.source({ svg: glowDrawing(css, Math.round(at.w), Math.round(at.h)), ...turn }, solid);
+    return [{ kind: "picture", ...place, picture, name: "Glow" }];
   }
 
   /** What isn't made of other elements: pictures, drawings and form fields. */
@@ -654,15 +668,18 @@ class Reader {
       if (!/^(data:|https?:)/.test(url)) return [];
       const cropped = css.objectFit === "cover" || css.objectFit === "none";
       const size = { w: Math.round(at.w), h: Math.round(at.h) };
-      const picture = this.source({ url, ...(cropped ? { crop: size } : DRAWING_LINK.test(url) && { size }) }, solid);
       const corners = cornersOf(css, at);
+      const { place, turn } = turned(at, rotation, corners);
+      const picture = this.source({ url, ...(cropped ? { crop: size } : DRAWING_LINK.test(url) && { size }), ...turn }, solid);
       const name = (el.getAttribute("alt") ?? "").trim() || "Picture";
-      return [{ kind: "picture", ...at, picture, name, ...(corners.some((r) => r > 0) && { corners }) } satisfies PagePicture];
+      return [{ kind: "picture", ...place, picture, name, ...(!turn && corners.some((r) => r > 0) && { corners }) } satisfies PagePicture];
     }
-    if (tag === "SVG")
-      return [
-        this.shapeIn(el, css, at, rotation) ?? { kind: "picture", ...at, picture: this.source({ svg: this.drawingCode(el, at) }, solid), name: "Drawing" },
-      ];
+    if (tag === "SVG") {
+      const shape = this.shapeIn(el, css, at, rotation);
+      if (shape) return [shape];
+      const { place, turn } = turned(at, rotation);
+      return [{ kind: "picture", ...place, picture: this.source({ svg: this.drawingCode(el, at), ...turn }, solid), name: "Drawing" }];
+    }
     if (!["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return [];
     // A form field: its box, and what's written in it, or what it asks for.
     const input = el as HTMLInputElement;
@@ -900,6 +917,18 @@ function cornersOf(css: CSSStyleDeclaration, { w, h }: Rect): Corners {
   const [a, b, c, d] = asked;
   const by = Math.min(1, w / (a + b || 1), w / (c + d || 1), h / (a + d || 1), h / (b + c || 1));
   return asked.map((r) => r * by) as unknown as Corners;
+}
+
+/** Whether there's nothing in an element: it's only a box. */
+const isEmpty = (el: Element) => el.childElementCount === 0 && !el.textContent?.trim();
+
+/** Where a picture is once it's turned about its middle, and the turn to give it: a canvas's pictures are always upright. */
+function turned(at: Rect, degrees: number, corners?: Corners): { place: Rect; turn?: Pick<PageSource, "turn"> } {
+  if (degrees === 0) return { place: at };
+  const [c, s] = [Math.abs(Math.cos((degrees * Math.PI) / 180)), Math.abs(Math.sin((degrees * Math.PI) / 180))];
+  const [w, h] = [at.w * c + at.h * s, at.w * s + at.h * c];
+  const place = { x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2, w, h };
+  return { place, turn: { turn: { degrees, w: at.w, h: at.h, ...(corners?.some((r) => r > 0) && { corners }) } } };
 }
 
 /** How far an element is turned, in whole degrees. */

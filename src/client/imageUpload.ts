@@ -16,8 +16,9 @@ export function isImageFile(file: File): boolean {
 }
 
 /** Opens a picture in the browser, by way of an <img> (which also opens SVG, unlike createImageBitmap()). */
-function decode(file: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(file);
+async function decode(file: Blob): Promise<HTMLImageElement> {
+  // A drawing as text in its address: Chrome doesn't let one with HTML in it (foreignObject) be drawn again when it's opened as a file.
+  const url = file.type === "image/svg+xml" ? `data:image/svg+xml,${encodeURIComponent(await file.text())}` : URL.createObjectURL(file);
   const img = new Image();
   img.decoding = "async";
   img.src = url;
